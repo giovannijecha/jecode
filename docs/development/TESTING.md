@@ -658,6 +658,10 @@ CARGO_TARGET_DIR=target/floor cargo build --release --locked --offline
 node tools/npm/release.mjs stage target/floor/release/jecode target/npm-stage/linux-x64
 ```
 
+Run the test suite with the same compiler wrapper and target directory.
+This exercises process cancellation with the release build's headers on
+the host kernel.
+
 To run a build on an older distribution, unpack that distribution's root
 filesystem, install its OpenSSL, and start the binary with
 `unshare --user --map-root-user --mount --pid --fork` and `chroot`. No

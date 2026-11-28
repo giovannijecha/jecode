@@ -23,7 +23,9 @@ Changes since 0.10.1.
   Jecode can retry through HTTP on the same provider route. See
   [Network proxies](docs/reference/CONFIGURATION.md#network-proxies).
 - **Linux.** Startup reports a missing system cryptography library, and
-  timeout and cancellation clean up managed command descendants.
+  timeout and cancellation clean up managed command descendants. Linux x64
+  builds compiled with the pinned Debian 10 headers use process descriptors
+  on kernels that support them.
   See [Platform support](docs/usage/PLATFORMS.md).
 - **Installation.** Standalone packages select their documentation from a
   shared manifest. The [installation guide](docs/usage/INSTALLATION.md) covers
