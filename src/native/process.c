@@ -16,6 +16,11 @@
 #ifdef __linux__
 #include <sys/syscall.h>
 #include <time.h>
+
+/* Debian 10 headers predate this syscall on the native x86-64 ABI. */
+#if !defined(SYS_pidfd_send_signal) && defined(__x86_64__) && !defined(__ILP32__)
+#define SYS_pidfd_send_signal 424
+#endif
 #endif
 #include <unistd.h>
 
