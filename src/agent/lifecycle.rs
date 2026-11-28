@@ -54,6 +54,7 @@ impl Agent {
         let client = self.connection(backend, model.clone(), effort, routing.clone())?;
         self.stop_naming()?;
         self.save_session()?;
+        let system = self.initial_system_message();
         let next = if let Some(old) = &self.persistence {
             let input = old.snapshot().input;
             let mut document = Document::new(self.tools.root().to_path_buf(), model, effort)?;
@@ -62,7 +63,7 @@ impl Agent {
             document.routing = routing;
             document.input = input.clone();
             document.input.question = None;
-            document.messages = vec![self.system_message()];
+            document.messages = vec![system.clone()];
             let next = Handle::new(old.store(), document, self.redactor.clone());
             next.flush()?;
             old.input(Input {
@@ -88,7 +89,7 @@ impl Agent {
         self.redactor.include(self.client.redactor());
         self.tools.include_credentials(self.redactor.clone());
         self.tools.stop_processes();
-        self.clear();
+        self.clear_with_system(system);
         self.persistence = next;
         self.sync_conversation();
         self.collaboration

@@ -305,20 +305,20 @@ fn a_program_outside_the_grants_is_refused_with_an_explanation() {
 fn an_invalid_policy_stops_the_command_from_starting() {
     let root = Directory::new();
     let marker = root.path().join("started");
-    // Its own group, with stdin held open: the guardian kills the guarded group
-    // as soon as stdin closes, which is how an owner stops a command.
-    let mut child = std::os::unix::process::CommandExt::process_group(
-        Command::new(crate::native::helper("process_unix").unwrap())
-            .args(["guard", "/dev/null", "/bin/sh", "-c"])
-            .arg(format!("echo started > '{}'", marker.display()))
-            .env(MARKER, "?not a policy ("),
-        0,
-    )
-    .stdin(std::process::Stdio::piped())
-    .stdout(std::process::Stdio::piped())
-    .stderr(std::process::Stdio::null())
-    .spawn()
-    .unwrap();
+    let mut command = Command::new(crate::native::helper("process_unix").unwrap());
+    command
+        .args(["guard", "/dev/null", "/bin/sh", "-c"])
+        .arg(format!("echo started > '{}'", marker.display()))
+        .env(MARKER, "?not a policy (");
+    #[cfg(not(target_os = "linux"))]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    // Keep the control pipe open until the guardian reports its result.
+    let mut child = command
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
     let owner = child.stdin.take();
     let mut header = Vec::new();
     std::io::Read::read_to_end(&mut child.stdout.take().unwrap(), &mut header).unwrap();

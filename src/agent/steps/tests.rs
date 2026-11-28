@@ -215,10 +215,19 @@ fn plan(status: &str) -> Value {
 fn a_plan_set_in_steps_is_current_also_after_resume() {
     let project = Directory::new();
     let home = Directory::new();
-    let fixture = fixture(vec![plan("pending"), read("missing.txt"), plan("never")]);
+    let fixture = fixture(vec![
+        plan("pending"),
+        write("started.txt", "started"),
+        read("missing.txt"),
+        plan("never"),
+    ]);
     let mut first = agent(&project, &fixture);
     first.enable_sessions(home.path()).unwrap();
     first.run_turn("Do it", &mut |_| Ok(())).unwrap();
+    assert_eq!(
+        fs::read_to_string(project.path().join("started.txt")).unwrap(),
+        "started"
+    );
     let plan = first.todo_plan().expect("the plan is known");
     assert_eq!(plan.revision, 1);
     assert_eq!(plan.tasks[0].status, "pending");
@@ -230,6 +239,7 @@ fn a_plan_set_in_steps_is_current_also_after_resume() {
     resumed.enable_sessions(home.path()).unwrap();
     resumed.resume(&id).unwrap();
     assert_eq!(resumed.todo_plan().unwrap(), plan);
+    assert_eq!(fixture.finish().len(), 2);
 }
 
 #[test]

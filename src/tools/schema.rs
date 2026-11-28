@@ -6,53 +6,53 @@ mod mcp;
 mod web;
 mod work;
 
-/// Executable tools in Jecode's neutral name, description and parameters shape.
-/// Each backend owns the wrapper required by its request protocol.
-pub fn definitions() -> &'static Value {
-    static DEFINITIONS: OnceLock<Value> = OnceLock::new();
-    DEFINITIONS.get_or_init(build_definitions)
-}
+pub(crate) const NO_BROWSER: &str = "jecode_no_browser";
 
-pub fn encoded_size() -> usize {
-    static SIZE: OnceLock<usize> = OnceLock::new();
-    *SIZE.get_or_init(|| definitions().encode().len())
-}
-
+/// The complete applicable schema, also used to parse previously recorded calls.
 pub fn definitions_for(delegation: bool) -> &'static Value {
-    static WORKING: OnceLock<Value> = OnceLock::new();
-    if delegation {
-        definitions()
-    } else {
-        WORKING.get_or_init(|| {
-            let mut tools: Vec<_> = definitions()
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|tool| {
-                    !matches!(
-                        tool.get("name").and_then(Value::as_str),
-                        Some("agent" | "ask_user")
-                    )
-                })
-                .cloned()
-                .collect();
-            let index = tools
-                .iter()
-                .position(|tool| tool.get("name").and_then(Value::as_str) == Some("steps"))
-                .unwrap();
-            tools[index] = work::steps(&tools);
-            Value::Array(tools)
-        })
-    }
+    &catalog(delegation, true).0
 }
 
-pub fn encoded_size_for(delegation: bool) -> usize {
-    static WORKING_SIZE: OnceLock<usize> = OnceLock::new();
-    if delegation {
-        encoded_size()
-    } else {
-        *WORKING_SIZE.get_or_init(|| definitions_for(false).encode().len())
-    }
+pub(crate) fn advertised_definitions(delegation: bool, system: Option<&Value>) -> &'static Value {
+    &advertised(delegation, system).0
+}
+
+pub fn encoded_size_for(delegation: bool, system: Option<&Value>) -> usize {
+    advertised(delegation, system).1
+}
+
+fn advertised(delegation: bool, system: Option<&Value>) -> &'static (Value, usize) {
+    // An unmarked system message was created with the complete catalog. Keep
+    // its prefix stable even if the host's executable availability has changed.
+    let browser = system.and_then(|value| value.get(NO_BROWSER)) != Some(&Value::Bool(true));
+    catalog(delegation, browser)
+}
+
+fn catalog(delegation: bool, browser: bool) -> &'static (Value, usize) {
+    static FULL: OnceLock<(Value, usize)> = OnceLock::new();
+    static WITHOUT_BROWSER: OnceLock<(Value, usize)> = OnceLock::new();
+    static CHILD: OnceLock<(Value, usize)> = OnceLock::new();
+    static CHILD_WITHOUT_BROWSER: OnceLock<(Value, usize)> = OnceLock::new();
+    let slot = match (delegation, browser) {
+        (true, true) => &FULL,
+        (true, false) => &WITHOUT_BROWSER,
+        (false, true) => &CHILD,
+        (false, false) => &CHILD_WITHOUT_BROWSER,
+    };
+    slot.get_or_init(|| {
+        let value = build_definitions(delegation, browser);
+        let size = value.encode().len();
+        (value, size)
+    })
+}
+
+pub(super) fn definitions() -> &'static Value {
+    &catalog(true, true).0
+}
+
+#[cfg(test)]
+fn encoded_size() -> usize {
+    catalog(true, true).1
 }
 
 fn string() -> Value {
@@ -103,15 +103,22 @@ fn replacements() -> Value {
     ])
 }
 
-fn build_definitions() -> Value {
-    let mut tools = base_definitions();
+fn build_definitions(delegation: bool, browser: bool) -> Value {
+    let mut tools = base_definitions(browser);
+    if !browser {
+        tools.retain(|tool| tool.get("name").and_then(Value::as_str) != Some("browser"));
+    }
     tools.extend(super::discovery::definitions());
     tools.push(mcp::definition());
     tools.push(lsp::definition());
-    tools.push(collaboration::definition());
+    if delegation {
+        tools.push(collaboration::definition());
+    }
     let steps_index = tools.len();
     tools.push(work::todo());
-    tools.push(work::ask_user());
+    if delegation {
+        tools.push(work::ask_user());
+    }
     let steps = work::steps(&tools);
     tools.insert(steps_index, steps);
     Value::Array(tools)
@@ -191,7 +198,7 @@ pub(crate) fn routine(
     tool(name, description, properties, required)
 }
 
-fn base_definitions() -> Vec<Value> {
+fn base_definitions(browser: bool) -> Vec<Value> {
     vec![
         routine(
             "read",
@@ -251,7 +258,7 @@ fn base_definitions() -> Vec<Value> {
         ),
         routine(
             "bash",
-            "Run Jecode's built-in command language in the project directory on every host. It supports quotes, $variables, ${variable:-default}, ;, newlines, &&, ||, pipelines, for/while/until loops, if, file redirection including 2>&1 and &>, here-documents, * ? [...] patterns, the built-ins cat, cd, cp, echo, env, export, grep, head, ls, mkdir, mktemp, mv, printenv, printf, pwd, rm, seq, sleep, tail, test, touch, tr -d, wc -l/-c, and literal argv for installed programs. break [N] leaves N (default 1) enclosing loops of the same shell, never a subshell's or pipeline stage's parent loop. It is not GNU Bash; unsupported syntax fails explicitly. stdin is closed; shell state does not persist. JECODE_TMP, TMPDIR, TEMP and TMP point to session temporary storage; quote paths and write disposable output under \"$JECODE_TMP\". Run related commands together in one command line instead of one call each. Every command is a managed process. Without wait_ms the call waits up to 10 seconds: a command that ends in time returns exit/cancellation/timeout status, byte counts, 16 KiB head/tail previews per stream and full saved-output refs; interrupting that wait stops the command. Still running, it returns yielded:true, a process_id and its next output window, and keeps running. If the command's root process exits while its descendants keep running, the wait ends early with root_process (pid, exit_code) and waiting_for (and descendants, on Windows); the process stays owned until they exit, its timeout or stop. Set wait_ms to choose the wait; it returns the process_id form, and interrupting it leaves the command running. Waiting never ends execution; timeout_seconds does, and omitted means no deadline. The outcome reaches you automatically when the process ends, so continue independent work; builds, tests, generation and exports still need their outcome before dependent work or a claim of success. Servers and watchers need a real readiness check; a live process or empty output does not establish readiness. output_limit_bytes sets a positive per-stream budget, capped at 256 KiB; logs remain complete. poll/stop via process. Shell & does not create a separate process_id.",
+            "Run Jecode's built-in command language in the project directory on every host. It supports quotes, $variables, ${variable:-default}, ;, newlines, &&, ||, pipelines, for/while/until loops, if, { ...; } groups, file redirection including 2>&1 and &>, here-documents, * ? [...] patterns, the built-ins cat, cd, command -v, cp, echo, env, export, grep, head, ls, mkdir, mktemp, mv, printenv, printf, pwd, rm, seq, sleep, tail, test, touch, tr -d, wc -l/-c, and literal argv for installed programs. break [N] leaves N (default 1) enclosing loops of the same shell, never a subshell's or pipeline stage's parent loop. An unquoted separate <(command) argument captures stdout to a temporary file before the consumer runs. Unsupported syntax, including >(command), fails before execution. stdin is closed; shell state does not persist. JECODE_TMP, TMPDIR, TEMP and TMP point to session temporary storage; quote paths and write disposable output under \"$JECODE_TMP\". Run related commands together in one command line instead of one call each. Every command is a managed process. Without wait_ms the call waits up to 10 seconds: a command that ends in time returns exit/cancellation/timeout status, byte counts, 16 KiB head/tail previews per stream and full saved-output refs; interrupting that wait stops the command. Still running, it returns yielded:true, a process_id and its next output window, and keeps running. If the command's root process exits while its descendants keep running, the wait ends early with root_process (pid, exit_code) and waiting_for (and descendants, on Windows); the process stays owned until they exit, its timeout or stop. Set wait_ms to choose the wait; it returns the process_id form, and interrupting it leaves the command running. Waiting never ends execution; timeout_seconds does, and omitted means no deadline. The outcome reaches you automatically when the process ends, so continue independent work; builds, tests, generation and exports still need their outcome before dependent work or a claim of success. Servers and watchers need a real readiness check; a live process or empty output does not establish readiness. output_limit_bytes sets a positive per-stream budget, capped at 256 KiB; logs remain complete. poll/stop via process. Shell & does not create a separate process_id.",
             Value::object([
                 ("command", string()),
                 (
@@ -350,7 +357,7 @@ fn base_definitions() -> Vec<Value> {
             ]),
             &["action"],
         ),
-        web::web(),
+        web::web(browser),
         web::browser(),
         routine(
             "exec",

@@ -3,6 +3,87 @@ use crate::test_support::Directory;
 use std::fs;
 
 #[test]
+fn recursive_list_prunes_excluded_subtrees_before_the_page_limit() {
+    let project = Directory::new();
+    let root = fs::canonicalize(project.path()).unwrap();
+    for directory in ["node_modules/package", "src/node_modules"] {
+        fs::create_dir_all(root.join(directory)).unwrap();
+    }
+    for index in 0..220 {
+        fs::write(
+            root.join(format!("node_modules/package/file-{index:03}.json")),
+            "dependency",
+        )
+        .unwrap();
+    }
+    for file in [
+        "package.json",
+        "src/spec.json",
+        "src/output.bak",
+        "src/node_modules/example.json",
+    ] {
+        fs::write(root.join(file), "fixture").unwrap();
+    }
+    let result = execute(
+        &root,
+        "list",
+        &Value::object([
+            ("recursive", Value::Bool(true)),
+            ("include_hidden", Value::Bool(true)),
+            ("include_ignored", Value::Bool(true)),
+            (
+                "exclude",
+                Value::Array(["node_modules", "src/*.bak"].map(Value::string).into()),
+            ),
+        ]),
+        &Cancellation::default(),
+    )
+    .unwrap();
+    assert_eq!(result.get("complete"), Some(&Value::Bool(true)));
+    assert_eq!(result.get("next_offset"), Some(&Value::Null));
+    let paths = result
+        .get("entries")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .map(|entry| entry.get("path").and_then(Value::as_str).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(paths, ["package.json", "src", "src/spec.json"]);
+
+    let scoped = execute(
+        &root,
+        "list",
+        &Value::object([
+            ("path", Value::string("node_modules")),
+            ("exclude", Value::Array(vec![Value::string("node_modules")])),
+        ]),
+        &Cancellation::default(),
+    )
+    .unwrap();
+    assert_eq!(scoped.get("entries_returned"), Some(&Value::number(1)));
+}
+
+#[test]
+fn list_exclude_validates_each_glob() {
+    let project = Directory::new();
+    let root = fs::canonicalize(project.path()).unwrap();
+    for exclude in [
+        Value::string("node_modules"),
+        Value::Array(vec![Value::Null]),
+        Value::Array(vec![Value::string("")]),
+    ] {
+        let failure = execute(
+            &root,
+            "list",
+            &Value::object([("exclude", exclude)]),
+            &Cancellation::default(),
+        )
+        .unwrap_err();
+        assert_eq!(failure, "exclude must be an array of nonempty path globs");
+    }
+}
+
+#[test]
 fn a_large_absent_query_cannot_expand_the_result_beyond_the_tool_budget() {
     let project = Directory::new();
     let root = fs::canonicalize(project.path()).unwrap();

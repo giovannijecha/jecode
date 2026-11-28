@@ -124,7 +124,7 @@ impl Agent {
             .collect()
     }
 
-    /// Only tools this agent is offered can run as steps.
+    /// Restored tool calls use the full applicable schema when they execute.
     fn offered(&self, tool: &str) -> bool {
         crate::tools::definitions_for(!self.child)
             .as_array()
@@ -187,6 +187,20 @@ pub(crate) fn failed(tool: &str, result: &Value) -> bool {
                 .get("files")
                 .and_then(Value::as_array)
                 .is_some_and(|files| files.iter().any(|file| file.get("error").is_some())))
+}
+
+pub(super) fn contains_failure(result: &Value) -> bool {
+    result
+        .get("steps")
+        .and_then(Value::as_array)
+        .is_some_and(|steps| {
+            steps.iter().any(|step| {
+                step.get("tool")
+                    .and_then(Value::as_str)
+                    .zip(step.get("result"))
+                    .is_some_and(|(tool, result)| failed(tool, result))
+            })
+        })
 }
 
 fn combined(steps: &[ToolCall], results: &[(String, Value)]) -> Value {

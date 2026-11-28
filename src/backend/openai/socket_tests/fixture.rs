@@ -91,7 +91,12 @@ impl Peer {
     pub(super) fn upgrade(&mut self) -> Vec<(String, String)> {
         let (first, headers) = self.head();
         assert!(first.starts_with("GET /responses HTTP/1.1"), "{first}");
-        let key = header(&headers, "sec-websocket-key").unwrap();
+        self.accept_upgrade(&headers);
+        headers
+    }
+
+    pub(super) fn accept_upgrade(&mut self, headers: &[(String, String)]) {
+        let key = header(headers, "sec-websocket-key").unwrap();
         let accept = crate::attachments::base64::encode(&sha1(
             format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
         ));
@@ -100,7 +105,27 @@ impl Peer {
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
         )
         .unwrap();
-        headers
+    }
+
+    pub(super) fn respond_http(
+        &mut self,
+        headers: &[(String, String)],
+        events: &[String],
+    ) -> Value {
+        let length: usize = header(headers, "content-length").unwrap().parse().unwrap();
+        let mut body = vec![0; length];
+        self.reader.read_exact(&mut body).unwrap();
+        let events: String = events
+            .iter()
+            .map(|event| format!("data: {event}\n\n"))
+            .collect();
+        write!(
+            self.writer,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{events}",
+            events.len()
+        )
+        .unwrap();
+        json::parse(std::str::from_utf8(&body).unwrap()).unwrap()
     }
 
     /// The next whole message; `None` once the client is gone or closing.

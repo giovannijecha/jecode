@@ -16,7 +16,7 @@ pub(super) fn request(
         model,
         effort,
         messages,
-        with_tools.then(crate::tools::definitions),
+        with_tools.then(|| crate::tools::advertised_definitions(true, messages.first())),
         pool,
     )
 }

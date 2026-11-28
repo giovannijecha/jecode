@@ -44,3 +44,38 @@ fn native_replay_keeps_received_tool_input_while_canonical_call_holds_executed_a
     let canonical = ToolCall::parse(&projected.get("tool_calls").unwrap().as_array().unwrap()[0]);
     assert_eq!(canonical.unwrap().arguments, decoded);
 }
+
+#[test]
+fn replay_of_an_unmarked_tool_failure_keeps_its_wire_shape() {
+    let messages = crate::json::parse(
+        r#"[
+            {"role":"assistant","content":"","tool_calls":[{"id":"legacy","name":"bash","arguments":"{}"}]},
+            {"role":"tool","tool_call_id":"legacy","content":"{\"exit_code\":7}"}
+        ]"#,
+    )
+    .unwrap();
+    let body = request(
+        "claude-opus-5-5",
+        Effort::High,
+        messages.as_array().unwrap(),
+        None,
+        None,
+        Some("adaptive"),
+        None,
+    )
+    .unwrap();
+    let result = &body.get("messages").unwrap().as_array().unwrap()[1]
+        .get("content")
+        .unwrap()
+        .as_array()
+        .unwrap()[0];
+    assert_eq!(
+        result,
+        &Value::object([
+            ("cache_control", ephemeral()),
+            ("type", Value::string("tool_result")),
+            ("tool_use_id", Value::string("legacy")),
+            ("content", Value::string(r#"{"exit_code":7}"#)),
+        ])
+    );
+}

@@ -29,6 +29,16 @@ fn join<const N: usize>(parts: [String; N]) -> String {
 }
 
 impl Agent {
+    pub(super) fn initial_system_message(&self) -> Value {
+        let mut message = self.system_message();
+        if !crate::browser::executable_available()
+            && let Value::Object(fields) = &mut message
+        {
+            fields.insert(crate::tools::NO_BROWSER.into(), Value::Bool(true));
+        }
+        message
+    }
+
     pub(super) fn system_message(&self) -> Value {
         let environment = Value::object([
             (
@@ -74,7 +84,7 @@ impl Agent {
     /// The native prompt and environment. Project instructions and the skill
     /// catalog change during a conversation, so they travel in an instruction
     /// snapshot instead and leave this request prefix unchanged.
-    pub(super) fn current_system_message(&self) -> Value {
+    pub(super) fn current_system_message_for(&self, messages: &[Value]) -> Value {
         let mut message = self.system_message();
         // The prompt opens every conversation's instructions; adapters with
         // explicit cache breakpoints keep it apart from the folder's part.
@@ -87,8 +97,19 @@ impl Agent {
                 retention::MARKER.into(),
                 Value::string(self.cache_retention().id()),
             );
+            if let Some(browser) = messages
+                .first()
+                .and_then(|system| system.get(crate::tools::NO_BROWSER))
+            {
+                fields.insert(crate::tools::NO_BROWSER.into(), browser.clone());
+            }
         }
         message
+    }
+
+    #[cfg(test)]
+    pub(super) fn current_system_message(&self) -> Value {
+        self.current_system_message_for(&self.messages.lock().unwrap())
     }
 
     /// The complete current instructions. An empty section says so explicitly,
@@ -138,7 +159,7 @@ impl Agent {
     pub(super) fn request_environment(&self) -> String {
         let environment = self.environment();
         let messages = self.messages.lock().unwrap();
-        self.request_environment_for(&environment, &messages)
+        self.request_environment_for(&environment, &messages, &self.context)
     }
 
     /// Reads the request instructions that do not depend on messages. Call it
@@ -176,14 +197,28 @@ impl Agent {
         &self,
         environment: &Environment,
         messages: &[Value],
+        context: &crate::context::Context,
     ) -> String {
-        join([environment.0.clone(), self.todo_instructions(messages)])
+        join([
+            environment.0.clone(),
+            Self::todo_instructions(messages, context),
+        ])
     }
 
-    fn todo_instructions(&self, messages: &[Value]) -> String {
-        let Some(plan) = crate::todo::latest(messages) else {
+    fn todo_instructions(messages: &[Value], context: &crate::context::Context) -> String {
+        let Some(receipt) = crate::todo::latest_receipt(messages) else {
             return String::new();
         };
+        let plan = receipt.plan;
+        if receipt.call_index >= context.from
+            && !context.returned.contains(&receipt.call_index)
+            && !context.returned.contains(&receipt.result_index)
+        {
+            return format!(
+                "Current conversation plan, revision {}. See the matching tool result or use todo_list action=get for the full plan.",
+                plan.revision
+            );
+        }
         let mut text = format!(
             "Current conversation plan, revision {}: {}. The model owns updates through todo_list action=set; action=get retrieves the full plan.\n",
             plan.revision, plan.title
@@ -258,16 +293,15 @@ fn collaboration_instructions(records: &[Value]) -> String {
 /// Reports of active collaborators as `(marker, entry)`. Runtime state
 /// carries each report once, where it arrived, rather than on every update.
 fn collaboration_reports(records: &[Value]) -> Vec<(String, String)> {
-    records
-        .iter()
-        .filter_map(|record| {
-            let id = record.get("id").and_then(Value::as_str)?;
-            let report = record.get("report")?;
-            let version = report.get("version").and_then(Value::as_usize)?;
-            let text = report.get("text").and_then(Value::as_str)?;
-            let marker = format!("{id} report v{version}:");
-            let entry = format!("{marker} {}", text.chars().take(2000).collect::<String>());
-            Some((marker, entry))
-        })
-        .collect()
+    records.iter().filter_map(collaboration_report).collect()
+}
+
+pub(super) fn collaboration_report(record: &Value) -> Option<(String, String)> {
+    let id = record.get("id").and_then(Value::as_str)?;
+    let report = record.get("report")?;
+    let version = report.get("version").and_then(Value::as_usize)?;
+    let text = report.get("text").and_then(Value::as_str)?;
+    let marker = format!("{id} report v{version}:");
+    let entry = format!("{marker} {}", text.chars().take(2000).collect::<String>());
+    Some((marker, entry))
 }

@@ -202,7 +202,7 @@ fn profile(
     Ok((path, Some(ProfileLease { file: lease })))
 }
 
-fn find_browser() -> Result<PathBuf, String> {
+pub(super) fn find_browser() -> Result<PathBuf, String> {
     if let Some(path) = std::env::var_os("JECODE_BROWSER") {
         let path = PathBuf::from(path);
         if path.is_file() {

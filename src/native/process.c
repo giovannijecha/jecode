@@ -13,8 +13,15 @@
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#include <time.h>
+#endif
 #include <unistd.h>
 
+#ifdef __linux__
+#include "linux_session.h"
+#endif
 #include "process_confine.h"
 
 extern char **environ;
@@ -99,6 +106,46 @@ static void relay_input(int source, int output) {
     _exit(0);
 }
 
+#ifdef __linux__
+/* A proc directory identifies this process even if the numeric PID is reused. */
+static int stop_pinned_member(pid_t session, pid_t pid) {
+#ifdef SYS_pidfd_send_signal
+    char path[64];
+    int n = snprintf(path, sizeof(path), "/proc/%ld", (long)pid);
+    if (n < 0 || n >= (int)sizeof(path)) { errno = EINVAL; return -1; }
+    int member = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (member < 0) {
+        if (errno == ENOENT) errno = ESRCH;
+        return -1;
+    }
+    int result = 0;
+    if (getsid(pid) == session)
+        result = (int)syscall(SYS_pidfd_send_signal, member, SIGKILL, NULL, 0);
+    int cause = errno;
+    close(member);
+    errno = cause;
+    return result;
+#else
+    (void)session;
+    (void)pid;
+    errno = ENOSYS;
+    return -1;
+#endif
+}
+
+static void stop_owned_session(pid_t session) {
+    /* This watcher lives in another group in the same private session. */
+    (void)kill(-session, SIGKILL);
+    for (int pass = 0; pass < 8; ++pass) {
+        int active;
+        if (sweep_linux_session(session, getpid(), &active, stop_pinned_member) == 0 &&
+            !active) return;
+        struct timespec pause = { 0, 20 * 1000 * 1000 };
+        while (nanosleep(&pause, &pause) < 0 && errno == EINTR) {}
+    }
+}
+#endif
+
 static int guard(const char *input, char **argv) {
     char *program = resolve(argv[0]);
     struct stat metadata;
@@ -106,6 +153,13 @@ static int guard(const char *input, char **argv) {
         free(program);
         return 127;
     }
+#ifdef __linux__
+    if (setsid() < 0) {
+        fprintf(stderr, "Could not create a private process session: %s\n", strerror(errno));
+        free(program);
+        return 125;
+    }
+#endif
     pid_t group = getpgrp();
     pid_t guardian = fork();
     if (guardian < 0) { free(program); return 125; }
@@ -114,7 +168,8 @@ static int guard(const char *input, char **argv) {
         if (null < 0 || dup2(null, STDOUT_FILENO) < 0 || dup2(null, STDERR_FILENO) < 0) _exit(125);
         if (null > STDERR_FILENO) close(null);
         char byte;
-        while (read(STDIN_FILENO, &byte, 1) < 0 && errno == EINTR) {}
+        ssize_t request;
+        do { request = read(STDIN_FILENO, &byte, 1); } while (request < 0 && errno == EINTR);
         if (strcmp(input, "/dev/null")) {
             (void)unlink(input);
             char *folder = strdup(input);
@@ -124,9 +179,21 @@ static int guard(const char *input, char **argv) {
                 free(folder);
             }
         }
+#ifdef __linux__
+        stop_owned_session(group);
+        /* Keep the session ID reserved until the owner releases the pipe. */
+        if (request > 0) {
+            do { request = read(STDIN_FILENO, &byte, 1); }
+            while (request > 0 || (request < 0 && errno == EINTR));
+        }
+#else
         (void)kill(-group, SIGKILL);
+#endif
         _exit(0);
     }
+#ifdef __linux__
+    if (setpgid(guardian, guardian) < 0) { free(program); return 125; }
+#endif
     int source = open(input, O_RDONLY);
     if (source < 0) { free(program); return 125; }
     if (strcmp(input, "/dev/null")) {

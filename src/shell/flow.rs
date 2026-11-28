@@ -188,6 +188,7 @@ impl Shell {
                 }
                 otherwise.as_ref().map_or(0, |body| self.body(body, io))
             }
+            Compound::Group(body) => self.run_list(body, io),
             Compound::Subshell(list) => {
                 let mut shell = self.fork();
                 let status = shell.run_list(list, io);
@@ -281,8 +282,15 @@ impl Shell {
             }
         };
         let command = match (&item.and_or.rest[..], &item.and_or.first[..]) {
-            ([], [Node::Simple(simple)]) => self.background_simple(simple, &base),
-            _ => self.background_script(source, &base).map(Some),
+            ([], [Node::Simple(simple)])
+                if simple
+                    .arguments
+                    .iter()
+                    .all(|argument| matches!(argument, Argument::Word(_))) =>
+            {
+                self.background_simple(simple, &base)
+            }
+            _ => self.subshell_command(source, &base).map(Some),
         };
         let mut command = match command {
             Ok(Some(command)) => command,
@@ -307,7 +315,7 @@ impl Shell {
 
     /// A lone simple command starts directly, so `$!` names the program.
     fn background_simple(&self, simple: &Simple, io: &Io) -> Result<Option<Command>, String> {
-        let (args, local_env) = self.prepare(simple, io)?;
+        let (args, local_env, _inputs) = self.prepare(simple, io)?;
         if args.is_empty() {
             return Ok(None);
         }
@@ -323,8 +331,8 @@ impl Shell {
         Ok(Some(command))
     }
 
-    /// Any other background list runs, unexpanded, in a child shell.
-    fn background_script(&self, source: &str, io: &Io) -> Result<Command, String> {
+    /// Runs source in a child interpreter with the current shell environment.
+    pub(super) fn subshell_command(&self, source: &str, io: &Io) -> Result<Command, String> {
         let script = if self.stop_on_error {
             format!("set -e\n{source}")
         } else {

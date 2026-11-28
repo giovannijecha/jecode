@@ -286,12 +286,22 @@ fn plan_in_steps(result: &Value) -> Option<Plan> {
 
 /// Find the newest successful set result, including results removed from model context.
 pub fn latest(messages: &[Value]) -> Option<Plan> {
-    let mut results: BTreeMap<String, &Value> = BTreeMap::new();
-    for message in messages.iter().rev() {
+    latest_receipt(messages).map(|receipt| receipt.plan)
+}
+
+pub(crate) struct PlanReceipt {
+    pub plan: Plan,
+    pub call_index: usize,
+    pub result_index: usize,
+}
+
+pub(crate) fn latest_receipt(messages: &[Value]) -> Option<PlanReceipt> {
+    let mut results = BTreeMap::new();
+    for (index, message) in messages.iter().enumerate().rev() {
         match message.get("role").and_then(Value::as_str) {
             Some("tool") => {
                 if let Some(id) = message.get("tool_call_id").and_then(Value::as_str) {
-                    results.insert(id.to_owned(), message);
+                    results.insert(id, (index, message));
                 }
             }
             Some("assistant") => {
@@ -300,41 +310,31 @@ pub fn latest(messages: &[Value]) -> Option<Plan> {
                         let Ok(call) = crate::conversation::ToolCall::parse(call) else {
                             continue;
                         };
-                        if call.name == "steps" {
-                            let plan = results
-                                .get(&call.id)
-                                .and_then(|message| message.get("content")?.as_str())
-                                .and_then(|content| json::parse(content).ok())
-                                .and_then(|result| plan_in_steps(&result));
-                            if plan.is_some() {
-                                return plan;
+                        let parse: fn(&Value) -> Option<Plan> = match call.name.as_str() {
+                            "steps" => plan_in_steps,
+                            "todo_list"
+                                if json::parse(&call.arguments).ok().is_some_and(|args| {
+                                    args.get("action").and_then(Value::as_str) == Some("set")
+                                }) =>
+                            {
+                                plan_in
                             }
+                            _ => continue,
+                        };
+                        let Some(&(result_index, result)) = results.get(call.id.as_str()) else {
                             continue;
-                        }
-                        if call.name != "todo_list"
-                            || json::parse(&call.arguments).ok().is_none_or(|args| {
-                                args.get("action").and_then(Value::as_str) != Some("set")
-                            })
+                        };
+                        if let Some(plan) = result
+                            .get("content")
+                            .and_then(Value::as_str)
+                            .and_then(|text| json::parse(text).ok())
+                            .and_then(|result| parse(&result))
                         {
-                            continue;
-                        }
-                        let Some(result) = results
-                            .get(&call.id)
-                            .and_then(|message| message.get("content").and_then(Value::as_str))
-                        else {
-                            continue;
-                        };
-                        let Ok(result) = json::parse(result) else {
-                            continue;
-                        };
-                        if result.get("error").is_some() {
-                            continue;
-                        }
-                        let Ok(plan) = Plan::parse(&result) else {
-                            continue;
-                        };
-                        if plan.revision > 0 {
-                            return Some(plan);
+                            return Some(PlanReceipt {
+                                plan,
+                                call_index: index,
+                                result_index,
+                            });
                         }
                     }
                 }

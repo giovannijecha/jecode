@@ -168,6 +168,7 @@ fn unix(out: &Path, assets: &mut Vec<(String, PathBuf)>, target: &str) {
         assets.push((name.into(), binary));
     }
     println!("cargo:rerun-if-changed=src/pty/unix_session.h");
+    println!("cargo:rerun-if-changed=src/native/linux_session.h");
     let crypto = format!("src/native/{target}_crypto.c");
     {
         println!("cargo:rerun-if-changed={crypto}");

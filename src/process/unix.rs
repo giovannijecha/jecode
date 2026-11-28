@@ -3,7 +3,10 @@ use crate::cancel::Cancellation;
 use crate::sandbox::MARKER;
 use std::ffi::OsStr;
 use std::fs::File;
+#[cfg(target_os = "linux")]
+use std::io::Write;
 use std::io::{self, Read};
+#[cfg(not(target_os = "linux"))]
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +36,17 @@ pub(super) struct Spawned {
 pub(super) struct Owner {
     control: Option<ChildStdin>,
     stop: Arc<AtomicBool>,
+}
+
+#[cfg(target_os = "linux")]
+impl Owner {
+    pub(super) fn signal_stop(&mut self) {
+        if !self.stop.swap(true, Ordering::AcqRel)
+            && let Some(control) = self.control.as_mut()
+        {
+            let _ = control.write_all(b"s");
+        }
+    }
 }
 
 impl Drop for Owner {
@@ -95,8 +109,9 @@ fn spawn_input(
         .args(command.get_args())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
+    #[cfg(not(target_os = "linux"))]
+    helper.process_group(0);
     if let Some(directory) = command.get_current_dir() {
         helper.current_dir(directory);
     }

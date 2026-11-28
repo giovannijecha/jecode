@@ -30,8 +30,44 @@ fn recursive_copy_refuses_a_destination_inside_the_source() {
     );
     assert!(!directory.path().join("sub/inner").exists());
     assert_eq!(shell.run("cp -r sub sub"), 1);
+    assert_eq!(shell.run("cp -r sub/. sub/inner"), 1);
+    assert!(!directory.path().join("sub/inner").exists());
     assert_eq!(shell.run("cp -r sub copy"), 0);
     assert!(directory.path().join("copy/file").is_file());
+}
+
+#[test]
+fn recursive_copy_with_dot_copies_directory_contents() {
+    let (directory, mut shell) = shell();
+    assert_eq!(
+        shell.run(concat!(
+            "mkdir -p project/source saved ordinary; ",
+            "printf sample > project/source/file; ",
+            "printf hidden > project/.marker; ",
+            "printf preserved > saved/existing; ",
+            "cp -r project/. saved/ && ",
+            "cp -r project/./ new-copy && ",
+            "cp -r project ordinary/"
+        )),
+        0
+    );
+    assert_eq!(read(&directory, "saved/source/file"), "sample");
+    assert_eq!(read(&directory, "saved/.marker"), "hidden");
+    assert_eq!(read(&directory, "saved/existing"), "preserved");
+    assert!(!directory.path().join("saved/project").exists());
+    assert_eq!(read(&directory, "new-copy/source/file"), "sample");
+    assert_eq!(read(&directory, "ordinary/project/source/file"), "sample");
+
+    assert_eq!(
+        shell.run("mkdir mixed; cp -r project/. saved/existing mixed/"),
+        0
+    );
+    assert_eq!(read(&directory, "mixed/source/file"), "sample");
+    assert_eq!(read(&directory, "mixed/existing"), "preserved");
+    assert!(!directory.path().join("mixed/project").exists());
+
+    assert_eq!(shell.run("cd project && cp -r . ../saved/"), 0);
+    assert_eq!(read(&directory, "saved/source/file"), "sample");
 }
 
 #[test]

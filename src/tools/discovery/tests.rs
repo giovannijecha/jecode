@@ -30,7 +30,7 @@ fn paths<'a>(value: &'a Value, key: &str) -> Vec<&'a str> {
 }
 
 #[test]
-fn list_pages_sorted_tree_without_losing_directories_or_files() {
+fn list_pages_shallower_entries_before_descendants() {
     let (_directory, root) = fixture();
     for path in ["z.txt", "src/b.rs", "src/a.rs", "a.txt"] {
         put(&root, path, "source");
@@ -54,11 +54,12 @@ fn list_pages_sorted_tree_without_losing_directories_or_files() {
             ("offset", Value::number(3)),
         ],
     );
-    assert_eq!(paths(&second, "entries"), ["src/a.rs", "src/b.rs", "z.txt"]);
+    assert_eq!(paths(&second, "entries"), ["z.txt", "src/a.rs", "src/b.rs"]);
     assert_eq!(second.get("complete"), Some(&Value::Bool(true)));
     assert_eq!(second.get("next_offset"), Some(&Value::Null));
     let entries = second.get("entries").unwrap().as_array().unwrap();
-    assert_eq!(entries[0].get("depth"), Some(&Value::number(2)));
+    assert_eq!(entries[0].get("depth"), Some(&Value::number(1)));
+    assert_eq!(entries[1].get("depth"), Some(&Value::number(2)));
     let shallow = run(&root, "list", []);
     assert_eq!(paths(&shallow, "entries"), ["a.txt", "src", "z.txt"]);
     let scoped = run(&root, "list", [("path", Value::string("src"))]);
@@ -66,6 +67,48 @@ fn list_pages_sorted_tree_without_losing_directories_or_files() {
     assert_eq!(
         scoped.get("entries").unwrap().as_array().unwrap()[0].get("depth"),
         Some(&Value::number(1))
+    );
+}
+
+#[test]
+fn recursive_list_keeps_project_roots_on_the_first_page() {
+    let (_directory, root) = fixture();
+    for path in ["index.html", "package.json", "src/spec.json"] {
+        put(&root, path, "workspace");
+    }
+    for index in 0..220 {
+        put(
+            &root,
+            &format!("node_modules/package/file-{index:03}.js"),
+            "dependency",
+        );
+    }
+    let arguments = [
+        ("recursive", Value::Bool(true)),
+        ("include_hidden", Value::Bool(true)),
+    ];
+    let first = run(&root, "list", arguments.clone());
+    let first_paths = paths(&first, "entries");
+    assert_eq!(
+        &first_paths[..4],
+        ["index.html", "node_modules", "package.json", "src"],
+        "a descendant subtree must not fill the page before root entries"
+    );
+    assert!(first_paths.contains(&"src/spec.json"));
+    assert_eq!(first_paths.len(), 200);
+    let next = first.get("next_offset").unwrap();
+    assert_eq!(next, &Value::number(201));
+    let [recursive, hidden] = arguments;
+    let second = run(&root, "list", [recursive, hidden, ("offset", next.clone())]);
+    assert_eq!(second.get("complete"), Some(&Value::Bool(true)));
+    let all = first_paths
+        .into_iter()
+        .chain(paths(&second, "entries"))
+        .collect::<Vec<_>>();
+    assert_eq!(all.len(), 226);
+    assert_eq!(
+        all.iter().collect::<std::collections::HashSet<_>>().len(),
+        all.len()
     );
 }
 

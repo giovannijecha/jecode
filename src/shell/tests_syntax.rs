@@ -13,7 +13,7 @@ fn ops(script: &str) -> Vec<&'static str> {
         .into_iter()
         .filter_map(|spanned| match spanned.token {
             Token::Op(op) => Some(op),
-            Token::Word(_) => None,
+            Token::Word(_) | Token::InputProcess(_) => None,
         })
         .collect()
 }
@@ -58,6 +58,38 @@ fn stderr_joins_stdout_in_order_of_redirection() {
 }
 
 #[test]
+fn head_can_exclude_final_lines_from_files_and_standard_input() {
+    let (directory, mut shell) = shell();
+    let input = b"\xff\r\nsecond\nlast";
+    fs::write(directory.path().join("input"), input).unwrap();
+    assert_eq!(shell.run("head -n -2 input > from_file"), 0);
+    assert_eq!(shell.run("head -n-2 < input > from_stdin"), 0);
+    assert_eq!(shell.run("cat input | head -n -2 > from_pipe"), 0);
+    for name in ["from_file", "from_stdin", "from_pipe"] {
+        assert_eq!(fs::read(directory.path().join(name)).unwrap(), b"\xff\r\n");
+    }
+    assert_eq!(shell.run("head -n -0 input > all"), 0);
+    assert_eq!(fs::read(directory.path().join("all")).unwrap(), input);
+    assert_eq!(shell.run("head -n -9 input > none"), 0);
+    assert_eq!(read(&directory, "none"), "");
+    assert_eq!(shell.run("head -n -+2 input"), 1);
+}
+
+#[test]
+fn head_uses_the_last_count_option_with_the_correct_units() {
+    let (directory, mut shell) = shell();
+    fs::write(directory.path().join("input"), b"\xff\r\nsecond\nlast").unwrap();
+    assert_eq!(shell.run("head -c1 -n -2 input > lines"), 0);
+    assert_eq!(
+        fs::read(directory.path().join("lines")).unwrap(),
+        b"\xff\r\n"
+    );
+    assert_eq!(shell.run("head -n-2 -c 1 input > bytes"), 0);
+    assert_eq!(fs::read(directory.path().join("bytes")).unwrap(), b"\xff");
+    assert_eq!(shell.run("head -c -2 input"), 1);
+}
+
+#[test]
 fn head_and_tail_select_lines_from_files_and_pipes() {
     let (directory, mut shell) = shell();
     let script = "seq 1 20 > numbers; \
@@ -81,8 +113,34 @@ fn head_and_tail_select_lines_from_files_and_pipes() {
         "==> numbers <==\n1\n\n==> numbers <==\n1\n"
     );
     assert_eq!(read(&directory, "none"), "");
-    assert_eq!(shell.run("head -c 3 numbers"), 1);
     assert_eq!(shell.run("tail -f numbers"), 1);
+}
+
+#[test]
+fn head_selects_bytes_from_files_and_standard_input() {
+    let (directory, mut shell) = shell();
+    let bytes = b"\0\xffX\nYZ";
+    fs::write(directory.path().join("sample"), bytes).unwrap();
+    for (command, expected) in [
+        ("head -c 3 sample", &bytes[..3]),
+        ("cat sample | head -c4", &bytes[..4]),
+        ("head -c 0 sample", &bytes[..0]),
+        ("head -c 100 sample", &bytes[..]),
+    ] {
+        assert_eq!(shell.run(&format!("{command} > output")), 0);
+        assert_eq!(fs::read(directory.path().join("output")).unwrap(), expected);
+    }
+    assert_eq!(shell.run("head -c -1 sample 2> errors"), 1);
+    assert!(read(&directory, "errors").contains("invalid byte count"));
+}
+
+#[test]
+fn head_leaves_a_redirected_file_after_its_bytes() {
+    let (directory, mut shell) = shell();
+    fs::write(directory.path().join("sample"), b"ab\ncde").unwrap();
+    assert_eq!(shell.run("(head -c 2 > first; cat > rest) < sample"), 0);
+    assert_eq!(read(&directory, "first"), "ab");
+    assert_eq!(read(&directory, "rest"), "\ncde");
 }
 
 #[test]
@@ -194,6 +252,43 @@ fn compound_commands_join_lists_pipelines_and_redirections() {
 }
 
 #[test]
+fn brace_groups_redirect_a_here_document_and_keep_shell_state() {
+    let (directory, mut shell) = shell();
+    let script = "{ echo header; cat <<'BODY'\n$literal\nBODY\n\
+        echo trailer; label=complete; } > report\n\
+        echo \"$label\" > after";
+    assert_eq!(shell.run(script), 0);
+    assert_eq!(read(&directory, "report"), "header\n$literal\ntrailer\n");
+    assert_eq!(read(&directory, "after"), "complete\n");
+}
+
+#[test]
+fn brace_groups_nest_and_follow_pipeline_and_loop_scopes() {
+    let (directory, mut shell) = shell();
+    let script = "label=outside\n\
+        { { echo nested; }; label=inside; } | cat > piped\n\
+        echo \"$label\" > after\n\
+        for entry in first second; do { echo \"$entry\"; break; }; echo skipped; done > loop\n\
+        { false; } || echo recovered > recovered\n\
+        echo '{' '}' plain{brace} > literal";
+    assert_eq!(shell.run(script), 0);
+    assert_eq!(read(&directory, "piped"), "nested\n");
+    assert_eq!(read(&directory, "after"), "outside\n");
+    assert_eq!(read(&directory, "loop"), "first\n");
+    assert_eq!(read(&directory, "recovered"), "recovered\n");
+    assert_eq!(read(&directory, "literal"), "{ } plain{brace}\n");
+}
+
+#[test]
+fn malformed_brace_groups_stop_the_whole_script() {
+    let (directory, mut shell) = shell();
+    for malformed in ["{ echo open;", "{ echo no-separator }", "{ }", "}"] {
+        assert_eq!(shell.run(&format!("echo early > marker; {malformed}")), 2);
+        assert!(!directory.path().join("marker").exists());
+    }
+}
+
+#[test]
 fn nested_loops_and_conditionals_match_their_own_keywords() {
     let (directory, mut shell) = shell();
     let script = "for i in 1 2; do for j in a b; do echo $i$j; done; done > grid
@@ -231,12 +326,11 @@ fn background_lists_expand_in_the_child_shell() {
 }
 
 #[test]
-fn literal_braces_are_words_but_groups_and_expansion_fail() {
+fn literal_braces_are_words_and_expansion_is_unsupported() {
     let (directory, mut shell) = shell();
     assert_eq!(shell.run("echo {} HEAD@{1} '{a,b}' > braces"), 0);
     assert_eq!(read(&directory, "braces"), "{} HEAD@{1} {a,b}\n");
     assert_eq!(shell.run("touch made; echo {a,b}"), 2);
-    assert_eq!(shell.run("touch made; { echo grouped; }"), 2);
     assert!(!directory.path().join("made").exists());
 }
 

@@ -6,6 +6,8 @@ mod builtins;
 mod flow;
 #[path = "shell/glob.rs"]
 mod glob;
+#[path = "shell/input_process.rs"]
+mod input_process;
 #[path = "shell/lexer.rs"]
 mod lexer;
 #[path = "shell/parser.rs"]
@@ -18,7 +20,7 @@ mod streams;
 mod variables;
 
 use lexer::{Part, Word};
-use parser::{Command as Node, Compound, List, Redirect, Simple, parse};
+use parser::{Argument, Command as Node, Compound, List, Redirect, Simple, parse};
 use std::cell::Cell;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
@@ -168,7 +170,9 @@ impl Shell {
         let list = match lexer::tokenize(script).and_then(|tokens| parse(script, &tokens)) {
             Ok(list) => list,
             Err(error) => {
-                io.report(&error);
+                io.report(&format!(
+                    "{error}\nScript stopped before command execution."
+                ));
                 return 2;
             }
         };
@@ -348,6 +352,9 @@ mod tests_grep;
 #[cfg(test)]
 #[path = "shell/tests_grep_syntax.rs"]
 mod tests_grep_syntax;
+#[cfg(test)]
+#[path = "shell/tests_input_process.rs"]
+mod tests_input_process;
 #[cfg(test)]
 #[path = "shell/tests_runtime.rs"]
 mod tests_runtime;

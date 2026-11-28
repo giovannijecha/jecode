@@ -162,14 +162,20 @@ fn build_request(
             }
             Some("assistant") => wire.push(assistant(message)?),
             Some("tool") => {
-                results.push(Value::object([
+                let mut result = Value::object([
                     ("type", Value::string("tool_result")),
                     (
                         "tool_use_id",
                         Value::string(field(message, "tool_call_id")?),
                     ),
                     ("content", Value::string(field(message, "content")?)),
-                ]));
+                ]);
+                if message.get("is_error") == Some(&Value::Bool(true))
+                    && let Value::Object(fields) = &mut result
+                {
+                    fields.insert("is_error".into(), Value::Bool(true));
+                }
+                results.push(result);
                 if let Some(attachment) = attachments::requested(message) {
                     views.push(attachment);
                 }

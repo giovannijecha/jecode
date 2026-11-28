@@ -1,8 +1,5 @@
 #define _XOPEN_SOURCE 600
 #include <errno.h>
-#ifdef __linux__
-#include <dirent.h>
-#endif
 #include <fcntl.h>
 #include <limits.h>
 #include <poll.h>

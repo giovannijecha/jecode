@@ -25,23 +25,29 @@ Where the system cannot confine commands, they require the Full
 
 Install Node.js 22 or later and npm, using a version supported by your OS
 (see [runtime requirements](PLATFORMS.md#runtime-and-feature-requirements)).
-Then run:
+
+**Linux and macOS**
 
 ```sh
 npm install -g @giovannijecha/jecode
 jecode --version
 ```
 
-The command installs the current npm release, and `jecode --version` prints its
-installed version, platform and build details. The package includes the native
-executables and does not build Rust code or download a binary when first run.
+**Windows (PowerShell)**
+
+```powershell
+npm.cmd install -g @giovannijecha/jecode
+jecode.cmd --version
+```
+
+The `.cmd` commands work in PowerShell when the execution policy blocks
+`.ps1` scripts. The version command shows the installed version, platform
+and build fingerprint. The package includes the native executables and does not
+build Rust code or download a binary when first run.
 Node.js starts the npm command; the standalone executable below needs no Node.js.
 
 If a global npm install fails with a permissions error, follow
 [npm's user-owned installation guidance](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally/).
-On Windows, if PowerShell reports that running scripts is disabled, use `npm.cmd` and
-`jecode.cmd`, or allow local scripts with
-`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 Next, connect a provider and start working: see
 [First task](../../README.md#first-task).
@@ -54,8 +60,14 @@ Check which command runs:
 **Windows (PowerShell):**
 
 ```powershell
-Get-Command jecode -All
+Get-Command -Name jecode,jecode.cmd -All -ErrorAction SilentlyContinue |
+    Select-Object Name, Source
 ```
+
+If both command names resolve, compare `jecode --version` with
+`jecode.cmd --version`. PowerShell can find the standalone
+`%LOCALAPPDATA%\Jecode\bin\jecode.exe` for `jecode` while `jecode.cmd`
+uses an existing npm or Volta installation.
 
 **Linux and macOS:**
 
@@ -99,10 +111,18 @@ cargo build --release --locked --offline
 
 Once the pinned Rust toolchain and platform prerequisites are installed, the
 build runs offline. The result is
-`target/release/jecode` (`target\release\jecode.exe` on Windows). Check it:
+`target/release/jecode` (`target\release\jecode.exe` on Windows).
+
+**Linux and macOS**
 
 ```sh
 ./target/release/jecode --version
+```
+
+**Windows (PowerShell)**
+
+```powershell
+.\target\release\jecode.exe --version
 ```
 
 The output starts with `jecode` and the version from `Cargo.toml`, followed by
@@ -114,6 +134,8 @@ that helps tell builds apart.
 The installers copy a packaged executable into a per-user directory. They never
 build source, so prepare a package first. Both package scripts refuse an existing
 output directory; move or remove an earlier package before preparing a new one.
+Both scripts select the distributed documents from `tools/package-docs.txt`
+in the source checkout.
 
 #### Windows
 
@@ -206,6 +228,14 @@ jecode update            # install the latest release
 jecode --version
 ```
 
+For an npm or Volta installation in PowerShell, use its launcher explicitly:
+
+```powershell
+jecode.cmd update --check
+jecode.cmd update
+jecode.cmd --version
+```
+
 `jecode update` works on the installation that is running, identified by where
 its executable lives rather than by `PATH` order, so several installations can
 coexist:
@@ -268,9 +298,10 @@ Uninstalling never removes another installation or the Jecode home,
 holds your configuration, credentials and saved conversations. Delete that
 folder yourself if you want them gone; see [Files Jecode keeps](../reference/FILES.md).
 
-The package managers' own commands still work: `npm update -g
-@giovannijecha/jecode` and `npm uninstall -g @giovannijecha/jecode`. On Windows,
-close running Jecode processes first if npm reports that the executable is in
-use. To update a standalone installation from source instead, repeat the
+In PowerShell, run `jecode.cmd uninstall` for the npm or Volta installation.
+You can also use `npm update -g @giovannijecha/jecode` and `npm uninstall -g
+@giovannijecha/jecode`. In PowerShell, use `npm.cmd` for these commands.
+On Windows, close running Jecode processes if npm reports that the executable
+is in use. To update a standalone installation from source, repeat the
 package and install steps above; the installer replaces the executable it
 installed earlier.

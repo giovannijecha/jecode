@@ -237,3 +237,5 @@ addresses never use a proxy.
 OpenAI conversations first try a WebSocket to the same host, using the same proxy
 route. If the connection is refused, does not open within 15 seconds or keeps
 closing, the request goes over HTTP and that conversation stays on HTTP for 5 minutes.
+If the WebSocket goes inactive during a response, the retry uses HTTP on the
+same provider route.

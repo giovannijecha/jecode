@@ -6,6 +6,8 @@ use crate::redact::Redactor;
 use crate::test_support::Directory;
 use crate::tools::Tools;
 
+const OUTPUT_STORAGE: &str = "private-output-fixture";
+
 struct Fixture {
     _project: Directory,
     home: Directory,
@@ -19,7 +21,11 @@ fn fixture() -> Fixture {
     let mut tools = Tools::new(project.path()).unwrap();
     let session = crate::sessions::identifier();
     tools
-        .configure_session_output(home.path().join("sessions"), &session, Redactor::empty())
+        .configure_session_output(
+            home.path().join(OUTPUT_STORAGE),
+            &session,
+            Redactor::empty(),
+        )
         .unwrap();
     Fixture {
         _project: project,
@@ -137,14 +143,7 @@ fn both_streams_are_searched_by_reference_with_context_and_usable_offsets() {
     assert_eq!(hit.get("line"), Some(&Value::number(2)));
     assert_eq!(hit.get("before"), Some(&Value::Array(Vec::new())));
     // Results name logical references, never the private storage path.
-    let home = fixture
-        .home
-        .path()
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
-    assert!(!result.encode().contains(&home), "{result:?}");
+    assert!(!result.encode().contains(OUTPUT_STORAGE), "{result:?}");
 }
 
 #[test]
@@ -312,7 +311,7 @@ fn malformed_unavailable_and_foreign_references_are_refused() {
     let other_session = crate::sessions::identifier();
     other
         .configure_session_output(
-            fixture.home.path().join("sessions"),
+            fixture.home.path().join(OUTPUT_STORAGE),
             &other_session,
             Redactor::empty(),
         )

@@ -31,7 +31,9 @@ impl Started {
             control,
             #[cfg(windows)]
                 target_pid: _,
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
+            mut owner,
+            #[cfg(all(unix, not(target_os = "linux")))]
                 owner: _owner,
             #[cfg(unix)]
             pty_cleanup_receipt,
@@ -56,6 +58,8 @@ impl Started {
                 }
                 #[cfg(unix)]
                 {
+                    #[cfg(target_os = "linux")]
+                    owner.signal_stop();
                     unix::terminate($child).map(|()| false)
                 }
             }};

@@ -89,6 +89,40 @@ fn separate_agents_keep_separate_plans() {
 }
 
 #[test]
+fn visible_plan_receipt_supplies_the_task_list() {
+    let directory = Directory::new();
+    let mut agent = agent(&directory);
+    let plan = record(&mut agent, &set_call("plan", "Export report", "pending"));
+    let request = agent.transport_messages();
+    let receipt = request
+        .iter()
+        .find(|message| message.get("role").and_then(Value::as_str) == Some("tool"))
+        .unwrap();
+    assert_eq!(
+        receipt.get("content").and_then(Value::as_str),
+        Some(plan.encode().as_str())
+    );
+    let state = request.last().unwrap().get("content").unwrap();
+    let state = state.as_str().unwrap();
+    assert!(state.contains("revision 1"));
+    assert!(!state.contains("Export report"));
+    assert!(!state.contains("t1 [pending] Inspect"));
+
+    let end = agent.messages.lock().unwrap().len();
+    agent.context.returned.extend(1..end);
+    let request = agent.transport_messages();
+    assert!(
+        request
+            .iter()
+            .all(|message| message.get("role").and_then(Value::as_str) != Some("tool"))
+    );
+    let state = request.last().unwrap().get("content").unwrap();
+    let state = state.as_str().unwrap();
+    assert!(state.contains("Export report"));
+    assert!(state.contains("t1 [pending] Inspect"));
+}
+
+#[test]
 fn saved_plan_survives_resume_and_context_projection() {
     let directory = Directory::new();
     let home = Directory::new();
@@ -177,9 +211,10 @@ fn a_plan_past_the_former_caps_is_set_saved_and_resumed() {
     assert!(result.encode().len() > 32 * 1024);
     let plan = first.todo_plan().unwrap();
     assert_eq!(plan.tasks.len(), 150);
-    // Each request carries a bounded preview that points at the full plan.
+    // The request can use its complete receipt for a visible plan.
     let environment = first.request_environment();
     assert!(environment.contains("action=get for the full plan"));
+    assert!(!environment.contains("Step 0"));
     first.save_session().unwrap();
     drop(first);
     let mut resumed = agent(&directory);
