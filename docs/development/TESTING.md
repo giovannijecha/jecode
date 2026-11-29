@@ -660,7 +660,11 @@ node tools/npm/release.mjs stage target/floor/release/jecode target/npm-stage/li
 
 Run the test suite with the same compiler wrapper and target directory.
 This exercises process cancellation with the release build's headers on
-the host kernel.
+the host kernel:
+
+```sh
+CARGO_TARGET_DIR=target/floor cargo test --locked --offline
+```
 
 To run a build on an older distribution, unpack that distribution's root
 filesystem, install its OpenSSL, and start the binary with

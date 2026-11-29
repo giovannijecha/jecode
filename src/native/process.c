@@ -32,8 +32,8 @@
 extern char **environ;
 
 /* With a controlling terminal a confined command could type into Jecode or the
-   user's shell through TIOCSTI. This process never leads a session, so only it and
-   its future children let go of the terminal. */
+   user's shell through TIOCSTI. Only this process and its future children let go
+   of the terminal; a Linux helper that already leads its own session has none. */
 static int leave_terminal(void) {
     int terminal = open("/dev/tty", O_RDWR | O_NOCTTY | O_CLOEXEC);
     if (terminal < 0) return 0;
@@ -112,6 +112,13 @@ static void relay_input(int source, int output) {
 }
 
 #ifdef __linux__
+/* Without process descriptors, as before Linux 5.1 or under a seccomp filter,
+   the reserved session ID still bounds the PID check, as in the PTY sweep. */
+static int stop_session_member(pid_t session, pid_t pid) {
+    if (getsid(pid) != session) return 0;
+    return kill(pid, SIGKILL);
+}
+
 /* A proc directory identifies this process even if the numeric PID is reused. */
 static int stop_pinned_member(pid_t session, pid_t pid) {
 #ifdef SYS_pidfd_send_signal
@@ -128,13 +135,12 @@ static int stop_pinned_member(pid_t session, pid_t pid) {
         result = (int)syscall(SYS_pidfd_send_signal, member, SIGKILL, NULL, 0);
     int cause = errno;
     close(member);
+    if (result < 0 && (cause == ENOSYS || cause == EPERM))
+        return stop_session_member(session, pid);
     errno = cause;
     return result;
 #else
-    (void)session;
-    (void)pid;
-    errno = ENOSYS;
-    return -1;
+    return stop_session_member(session, pid);
 #endif
 }
 
