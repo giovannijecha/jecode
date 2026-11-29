@@ -4,8 +4,10 @@ use crate::events::Event;
 use crate::json::Value;
 use crate::test_support::{Directory, HttpFixture, Request, completion, tool_call};
 use crate::tools::Tools;
+use std::fs;
 
 mod lifecycle;
+mod scope;
 
 fn agent(directory: &Directory, fixture: &HttpFixture) -> Agent {
     Agent::new(
@@ -28,7 +30,7 @@ fn current(request: &Request) -> String {
 }
 
 #[test]
-fn only_files_inside_launch_root_are_loaded_and_utf8_bom_is_accepted() {
+fn launch_and_enclosing_files_apply_outermost_first_and_utf8_bom_is_accepted() {
     let directory = Directory::new();
     let project = directory.path().join("project");
     fs::create_dir_all(project.join("src")).unwrap();
@@ -43,26 +45,68 @@ fn only_files_inside_launch_root_are_loaded_and_utf8_bom_is_accepted() {
         fs::write(project.join(name), "Other project rules").unwrap();
     }
     let root = fs::canonicalize(project).unwrap();
-    let loaded = load(&root).unwrap();
-    assert!(loaded.contains("Source: src/AGENTS.md\nDirectory scope: src and its descendants"));
-    assert!(loaded.contains("Child rules"));
-    assert!(!loaded.contains("Parent rules"));
+    let loaded = load(&root, &[]).unwrap();
+    assert!(loaded.starts_with(ORDER));
+    assert!(loaded.contains(
+        "Source: ../AGENTS.md\nDirectory scope: the entire project tree, from an enclosing directory\n\nParent rules"
+    ));
+    // A file below the working directory waits until the conversation names its folder.
+    assert!(!loaded.contains("Child rules"));
     assert!(!loaded.contains("Ignored legacy rules"));
+    assert!(!loaded.contains("Other project rules"));
     let path = root.join(FILE_NAME);
     fs::write(&path, "\u{feff}# Project\r\nKeep café names.\r\n").unwrap();
-    let loaded = load(&root).unwrap();
-    assert!(loaded.starts_with("Source: AGENTS.md\nDirectory scope: the entire project tree\n\n# Project\r\nKeep café names.\r\n"));
-    assert!(loaded.contains("Child rules"));
+    let loaded = load(&root, &["src"]).unwrap();
+    let launch = "Source: AGENTS.md\nDirectory scope: the entire project tree\n\n# Project\r\nKeep café names.\r\n";
+    let positions = [
+        "Parent rules",
+        launch,
+        "Source: src/AGENTS.md",
+        "Child rules",
+    ]
+    .map(|text| loaded.find(text).unwrap());
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
     for empty in ["", "\u{feff} \r\n\t"] {
         fs::write(&path, empty).unwrap();
-        assert!(load(&root).unwrap().contains("Child rules"));
+        let loaded = load(&root, &["src"]).unwrap();
+        assert!(loaded.contains("Child rules"));
+        assert!(!loaded.contains("Source: AGENTS.md"));
     }
-    fs::write(path, "x".repeat(BYTE_LIMIT)).unwrap();
-    assert!(load(&root).unwrap_err().contains("combined 64 KiB"));
 }
 
 #[test]
-fn nested_sections_are_parent_first_and_keep_literal_references() {
+fn a_deep_launch_inherits_every_enclosing_file_without_version_control() {
+    let directory = Directory::new();
+    let root = directory.path().join("workspace/app/src/deep");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(directory.path().join(FILE_NAME), "Umbrella rules").unwrap();
+    fs::write(
+        directory.path().join("workspace/app").join(FILE_NAME),
+        "App rules",
+    )
+    .unwrap();
+    // A sibling of an enclosing directory is a different branch.
+    fs::create_dir_all(directory.path().join("workspace/other")).unwrap();
+    fs::write(
+        directory.path().join("workspace/other").join(FILE_NAME),
+        "Other rules",
+    )
+    .unwrap();
+    let root = fs::canonicalize(root).unwrap();
+    let loaded = load(&root, &[]).unwrap();
+    let umbrella = loaded.find("Source: ../../../../AGENTS.md").unwrap();
+    let app = loaded.find("Source: ../../AGENTS.md").unwrap();
+    assert!(umbrella < loaded.find("Umbrella rules").unwrap());
+    assert!(umbrella < app && app < loaded.find("App rules").unwrap());
+    assert!(!loaded.contains("Other rules"));
+    // A repository marker, as a folder or a worktree file, changes nothing.
+    fs::create_dir(directory.path().join("workspace/app/.git")).unwrap();
+    fs::write(root.join(".git"), "gitdir: elsewhere").unwrap();
+    assert_eq!(load(&root, &[]).unwrap(), loaded);
+}
+
+#[test]
+fn descendant_files_join_only_for_named_directories_and_stay_parent_first() {
     let directory = Directory::new();
     let root = fs::canonicalize(directory.path()).unwrap();
     for path in ["z", "a/deep", ".git/hooks", "target"] {
@@ -79,18 +123,19 @@ fn nested_sections_are_parent_first_and_keep_literal_references() {
     .unwrap();
     fs::write(root.join(".git/hooks/AGENTS.md"), "Git metadata rules").unwrap();
     fs::write(root.join("JECODE.md"), "Legacy rules").unwrap();
-    let loaded = load(&root).unwrap();
+    let loaded = load(&root, &["target", "a/deep", ".git/hooks"]).unwrap();
     let positions = [
         "Source: AGENTS.md",
         "Source: a/AGENTS.md",
+        "Directory scope: a and its descendants",
         "Source: a/deep/AGENTS.md",
         "Source: target/AGENTS.md",
-        "Source: z/AGENTS.md",
     ]
     .map(|source| loaded.find(source).unwrap());
     assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
     assert!(loaded.contains("Root @missing.md"));
     assert!(loaded.contains("Ignored by Git, still loaded"));
+    assert!(!loaded.contains("Z instructions"));
     assert!(!loaded.contains("Git metadata rules"));
     assert!(!loaded.contains("Legacy rules"));
 }
@@ -102,49 +147,49 @@ fn legacy_instruction_files_are_ignored_without_a_fallback() {
     fs::create_dir(root.join("src")).unwrap();
     fs::write(root.join("JECODE.md"), [0xff, 0xfe]).unwrap();
     fs::write(root.join("src/JECODE.md"), "Legacy child rules").unwrap();
-    assert!(load(&root).unwrap().is_empty());
+    assert!(load(&root, &["src"]).unwrap().is_empty());
 
     fs::write(root.join(FILE_NAME), " \n").unwrap();
-    assert!(load(&root).unwrap().is_empty());
+    assert!(load(&root, &["src"]).unwrap().is_empty());
 
     fs::write(root.join(FILE_NAME), "Current project rules").unwrap();
-    let loaded = load(&root).unwrap();
+    let loaded = load(&root, &["src"]).unwrap();
     assert!(loaded.contains("Current project rules"));
     assert!(!loaded.contains("Legacy child rules"));
 }
 
 #[test]
-fn a_directory_removed_during_discovery_does_not_block_other_instructions() {
+fn a_named_directory_that_is_missing_or_removed_adds_nothing() {
     let directory = Directory::new();
     let root = fs::canonicalize(directory.path()).unwrap();
-    let missing = root.join("removed");
-    let mut sections = Vec::new();
-    let mut total = 0;
-    scan(&root, &missing, &mut sections, &mut total).unwrap();
-    assert!(sections.is_empty());
-    assert_eq!(total, 0);
+    fs::write(root.join(FILE_NAME), "Root rules").unwrap();
+    assert_eq!(
+        load(&root, &["removed/deeper"]).unwrap(),
+        load(&root, &[]).unwrap()
+    );
 }
 
 #[test]
-fn nested_invalid_files_and_aggregate_overflow_fail_before_history_changes() {
+fn launch_files_must_be_valid_while_named_descendants_report_their_problem() {
     let directory = Directory::new();
     let child = directory.path().join("src");
     fs::create_dir(&child).unwrap();
     let root_file = directory.path().join(FILE_NAME);
     let child_file = child.join(FILE_NAME);
-    fs::write(&root_file, "r".repeat(BYTE_LIMIT / 2 + 1)).unwrap();
-    fs::write(&child_file, "c".repeat(BYTE_LIMIT / 2)).unwrap();
+    fs::write(&root_file, "Root rules").unwrap();
+    fs::write(&child_file, [0xff, 0xfe]).unwrap();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    let loaded = load(&root, &["src"]).unwrap();
+    assert!(loaded.contains(
+        "Source: src/AGENTS.md\nDirectory scope: src and its descendants\n\nNot loaded: "
+    ));
+    assert!(loaded.contains("must contain valid UTF-8 text"));
+    // The working directory's own file stops the request.
+    fs::write(&root_file, [0xff, 0xfe]).unwrap();
     let fixture = HttpFixture::new(vec![]);
     let mut agent = agent(&directory, &fixture);
     let original = agent.messages.lock().unwrap().clone();
     let error = agent.prepare_turn("Inspect").unwrap_err();
-    assert!(error.contains("combined 64 KiB"), "{error}");
-    assert!(error.contains("src"), "{error}");
-    assert_eq!(*agent.messages.lock().unwrap(), original);
-    fs::remove_file(&root_file).unwrap();
-    fs::write(&child_file, [0xff, 0xfe]).unwrap();
-    let error = agent.prepare_turn("Inspect").unwrap_err();
-    assert!(error.contains("src"), "{error}");
     assert!(error.contains("UTF-8"), "{error}");
     assert_eq!(*agent.messages.lock().unwrap(), original);
     assert!(fixture.finish().is_empty());
@@ -159,14 +204,6 @@ fn invalid_files_stop_preparation_without_adding_history_or_contacting_the_model
     let path = directory.path().join(FILE_NAME);
     fs::write(&path, [0xff, 0xfe]).unwrap();
     assert!(agent.prepare_turn("Inspect").unwrap_err().contains("UTF-8"));
-    assert_eq!(*agent.messages.lock().unwrap(), original);
-    fs::write(&path, vec![b'x'; BYTE_LIMIT + 1]).unwrap();
-    assert!(
-        agent
-            .prepare_turn("Inspect")
-            .unwrap_err()
-            .contains("64 KiB")
-    );
     assert_eq!(*agent.messages.lock().unwrap(), original);
     fs::remove_file(&path).unwrap();
     fs::create_dir(&path).unwrap();
@@ -184,7 +221,6 @@ fn invalid_files_stop_preparation_without_adding_history_or_contacting_the_model
 #[test]
 fn each_turn_keeps_one_snapshot_and_the_next_turn_reloads_creation_edits_and_deletion() {
     let directory = Directory::new();
-    fs::create_dir(directory.path().join("src")).unwrap();
     fs::write(directory.path().join("note.txt"), "A note").unwrap();
     let fixture = HttpFixture::new(vec![
         (200, completion("Before instructions", vec![])),
@@ -206,7 +242,7 @@ fn each_turn_keeps_one_snapshot_and_the_next_turn_reloads_creation_edits_and_del
     let mut agent = agent(&directory, &fixture);
     let original_system = agent.messages.lock().unwrap()[0].clone();
     agent.run_turn("First request", &mut |_| Ok(())).unwrap();
-    let path = directory.path().join("src").join(FILE_NAME);
+    let path = directory.path().join(FILE_NAME);
     fs::write(&path, "Original project rules").unwrap();
     let mut edited = false;
     agent
@@ -228,8 +264,7 @@ fn each_turn_keeps_one_snapshot_and_the_next_turn_reloads_creation_edits_and_del
     assert!(current(&requests[0]).is_empty());
     for request in &requests[1..3] {
         assert!(current(request).contains("Original project rules"));
-        assert!(current(request).contains("Source: src/AGENTS.md"));
-        assert!(current(request).contains("Directory scope: src and its descendants"));
+        assert!(current(request).contains("Source: AGENTS.md"));
         assert!(!current(request).contains("Revised project rules"));
         // The tool-loop request reuses the turn's snapshot instead of adding one.
         assert_eq!(crate::test_support::snapshot_count(&request.body), 1);

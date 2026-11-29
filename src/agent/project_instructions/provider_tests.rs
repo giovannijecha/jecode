@@ -11,6 +11,7 @@ use crate::context::SNAPSHOT_HEADER;
 use crate::json::Value;
 use crate::test_support::{Directory, HttpFixture, Request, Response, completion, tool_call};
 use crate::tools::Tools;
+use std::fs;
 use std::time::Duration;
 
 /// Native request parts: the instruction field and the ordered items.

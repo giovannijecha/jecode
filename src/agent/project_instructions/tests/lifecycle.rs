@@ -13,7 +13,9 @@ fn resumed_sessions_reload_current_rules_without_rewriting_original_history() {
     ]);
     let mut first = agent(&directory, &fixture);
     first.enable_sessions(home.path()).unwrap();
-    first.run_turn("Original request", &mut |_| Ok(())).unwrap();
+    first
+        .run_turn("Original request about @src/lib.rs", &mut |_| Ok(()))
+        .unwrap();
     let original = first.messages.lock().unwrap().clone();
     let id = first.sessions().unwrap().id();
     drop(first);
@@ -89,7 +91,10 @@ fn live_requests_keep_the_rules_after_context_compaction() {
     agent.enable_sessions(home.path()).unwrap();
     agent.set_auto_compact(90);
     let temporary = agent.tools.temporary_instructions();
-    let prompt = "original objective ".repeat(2000);
+    let prompt = format!(
+        "Inspect @src/lib.rs. {}",
+        "original objective ".repeat(2000)
+    );
     let original = agent.messages.lock().unwrap().clone();
     let mut notices = Vec::new();
     let result = agent.run_turn(&prompt, &mut |event| {

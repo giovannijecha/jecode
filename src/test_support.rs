@@ -86,7 +86,7 @@ pub fn request_messages(body: &Value) -> Vec<Value> {
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
-fn fixture_base() -> PathBuf {
+pub(crate) fn fixture_base() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("target/test-fixtures")
         .join(std::env::consts::OS)

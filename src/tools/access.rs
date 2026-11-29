@@ -191,19 +191,21 @@ impl Tools {
         })
     }
 
-    pub(super) fn file_access(&self, kind: Kind, path: &str, directory: bool) -> Option<Access> {
-        // Jecode's own areas: references, session history and temporary
-        // storage. Their tools check them; edits there change no project.
-        let temporary = path.starts_with("tmp:")
+    /// Jecode's own areas: references, session history and temporary
+    /// storage. Their tools check them; edits there change no project.
+    pub(super) fn own_area(&self, path: &str) -> bool {
+        path.starts_with("tmp:")
             || self
                 .temporary
                 .as_ref()
-                .is_some_and(|area| area.relative_path(path).is_some());
-        if temporary
+                .is_some_and(|area| area.relative_path(path).is_some())
             || ["history:", "skill:"].iter().any(|p| path.starts_with(p))
             || attachment::is_reference(path)
             || crate::output::is_reference(path)
-        {
+    }
+
+    pub(super) fn file_access(&self, kind: Kind, path: &str, directory: bool) -> Option<Access> {
+        if self.own_area(path) {
             return (kind == Kind::Reads).then(|| self.inside(kind, path.to_owned()));
         }
         let Some(resolved) = resolve(&self.root.join(path)) else {
@@ -263,7 +265,7 @@ fn creates_isolated(arguments: &Value) -> bool {
 }
 
 /// The canonical path, or where a new file and its missing parents would go.
-fn resolve(path: &Path) -> Option<PathBuf> {
+pub(super) fn resolve(path: &Path) -> Option<PathBuf> {
     fs::canonicalize(path).ok().or_else(|| {
         let parent = files::resolve_directory(path.parent()?).ok()?;
         Some(parent.join(path.file_name()?))

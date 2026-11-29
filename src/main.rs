@@ -35,6 +35,7 @@ mod permissions;
 mod process;
 mod pty;
 mod redact;
+mod references;
 mod sandbox;
 mod scratch;
 mod selection;

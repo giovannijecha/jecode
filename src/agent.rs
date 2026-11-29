@@ -42,7 +42,7 @@ pub struct Agent {
     /// Generate a title after the first request (`name_sessions`).
     naming: bool,
     naming_task: Option<naming::Task>,
-    inherited_project_instructions: Option<String>,
+    instruction_scope: project_instructions::Scope,
     collaboration_seen: usize,
     /// The `steps` call now running; its steps' results collect here.
     chain: Option<steps::Chain>,
@@ -112,7 +112,7 @@ impl Agent {
             process_resume: processes::Resume::Automatic,
             naming: false,
             naming_task: None,
-            inherited_project_instructions: None,
+            instruction_scope: project_instructions::Scope::default(),
             collaboration_seen: 0,
             chain: None,
             parent_conversation: None,
@@ -168,6 +168,7 @@ impl Agent {
     fn clear_with_system(&mut self, system: Value) {
         *self.charges.lock().unwrap() = crate::backend::Charges::default();
         self.project_instructions.clear();
+        self.instruction_scope.reset();
         self.used_skills.clear();
         self.prepared = None;
         self.context = crate::context::Context::default();
@@ -283,6 +284,7 @@ impl Agent {
             if self.cancellation.requested() {
                 return Err("Operation cancelled".into());
             }
+            self.extend_project_instructions();
             let completion = self.next_completion(limits, events)?;
             let mut message = completion.message;
             crate::conversation::record_output_tokens(

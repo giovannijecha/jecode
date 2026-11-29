@@ -1,208 +1,198 @@
+//! Project rules from `AGENTS.md` files. Files in the working directory and
+//! the directories enclosing it always apply; a file below it joins once the
+//! conversation names a path in its directory. Unrelated branches stay out.
+
 use super::Agent;
-use std::fs;
-use std::io::{ErrorKind, Read};
+use crate::json::Value;
+use crate::references::Sigil;
+use sources::FILE_NAME;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-const FILE_NAME: &str = "AGENTS.md";
-const BYTE_LIMIT: usize = 64 * 1024;
+mod sources;
+
+const ORDER: &str = "Files are listed from the outermost directory inward; each applies within its directory scope. Where two conflict for a path, the file nearer to that path takes precedence, and compatible rules from enclosing files still apply. A file in another directory below the working directory joins a later snapshot once the conversation names a path there.";
+
+fn append_section(instructions: &mut String, source: &str, scope: &str, body: Result<&str, &str>) {
+    if instructions.is_empty() {
+        instructions.push_str(ORDER);
+    }
+    write!(
+        instructions,
+        "\n\nSource: {source}\nDirectory scope: {scope}\n\n"
+    )
+    .unwrap();
+    match body {
+        Ok(text) => instructions.push_str(text),
+        Err(reason) => write!(
+            instructions,
+            "Not loaded: {reason}. Read this file before working in its scope."
+        )
+        .unwrap(),
+    }
+}
+
+/// Which files apply, derived from the filesystem and the conversation.
+#[derive(Default)]
+pub(super) struct Scope {
+    /// Directories below the working directory that the conversation named.
+    named: BTreeSet<PathBuf>,
+    /// Messages already searched for named directories.
+    scanned: usize,
+    /// This turn's reads by directory, so a file stays as read until the turn ends.
+    files: BTreeMap<PathBuf, Result<Option<String>, String>>,
+    /// An isolated copy reads enclosing rules from the original project.
+    inherited_root: Option<PathBuf>,
+}
+
+impl Scope {
+    pub(super) fn reset(&mut self) {
+        self.named.clear();
+        self.scanned = 0;
+        self.files.clear();
+    }
+
+    pub(super) fn inherit_ancestors_from(&mut self, root: &Path) {
+        self.inherited_root = Some(root.to_path_buf());
+    }
+
+    fn file(&mut self, allowed: &Path, directory: &Path) -> &Result<Option<String>, String> {
+        self.files
+            .entry(directory.to_path_buf())
+            .or_insert_with(|| sources::read(allowed, &directory.join(FILE_NAME)))
+    }
+}
 
 impl Agent {
+    /// At the start of a turn every applicable file is read again.
     pub(super) fn refresh_project_instructions(&mut self) -> Result<(), String> {
-        // Keep the source snapshot until the turn ends. Comparing before
-        // redaction also catches edits between two differently masked secrets.
-        let mut instructions = load(self.tools.root())?;
-        if let Some(inherited) = &self.inherited_project_instructions
-            && !inherited.is_empty()
+        self.instruction_scope.files.clear();
+        self.note_named_directories();
+        let instructions = self.load_project_instructions()?;
+        self.set_project_instructions(instructions);
+        Ok(())
+    }
+
+    /// Before each request, files for directories named since the previous
+    /// one join; files already read this turn stay as they were read.
+    pub(super) fn extend_project_instructions(&mut self) {
+        if self.note_named_directories()
+            && let Ok(instructions) = self.load_project_instructions()
         {
-            instructions = if instructions.is_empty() {
-                inherited.clone()
-            } else if instructions == *inherited {
-                instructions
-            } else {
-                format!("{inherited}\n\n{instructions}")
-            };
+            self.set_project_instructions(instructions);
         }
+    }
+
+    fn set_project_instructions(&mut self, instructions: String) {
+        // Comparing before redaction also catches edits between two
+        // differently masked secrets.
         if instructions != self.project_instructions {
             self.project_instructions = instructions;
             // The measured request carried different instructions. Keep its
             // conservative density and learned context ceiling.
             self.context.clear_measurement();
         }
-        Ok(())
-    }
-}
-
-fn load(root: &Path) -> Result<String, String> {
-    let mut sections = Vec::new();
-    let mut total = 0;
-    scan(root, root, &mut sections, &mut total)?;
-    Ok(sections.join("\n\n"))
-}
-
-fn scan(
-    root: &Path,
-    directory: &Path,
-    sections: &mut Vec<String>,
-    total: &mut usize,
-) -> Result<(), String> {
-    let relative = directory
-        .strip_prefix(root)
-        .expect("directory is below root");
-    let file = directory.join(FILE_NAME);
-    if let Some(text) = read_instruction(root, &file)? {
-        *total += text.len();
-        if *total > BYTE_LIMIT {
-            return Err(format!(
-                "{FILE_NAME} instructions exceed the combined 64 KiB source-text limit (at {})",
-                file.display()
-            ));
-        }
-        let source = if relative.as_os_str().is_empty() {
-            FILE_NAME.to_owned()
-        } else {
-            relative
-                .join(FILE_NAME)
-                .to_string_lossy()
-                .replace('\\', "/")
-        };
-        let scope = if relative.as_os_str().is_empty() {
-            "the entire project tree".to_owned()
-        } else {
-            format!(
-                "{} and its descendants",
-                relative.to_string_lossy().replace('\\', "/")
-            )
-        };
-        sections.push(format!(
-            "Source: {source}\nDirectory scope: {scope}\n\n{text}"
-        ));
     }
 
-    let mut children = Vec::<PathBuf>::new();
-    let entries = match fs::read_dir(directory) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(error) => {
-            return Err(format!(
-                "Could not scan {} for {FILE_NAME}: {error}",
-                directory.display()
-            ));
+    /// Records the directories named by messages added since the last search:
+    /// file references in user messages and paths in tool calls. Original
+    /// messages survive compaction and resume, so the scope follows the
+    /// conversation without separate saved state.
+    fn note_named_directories(&mut self) -> bool {
+        let messages = self.messages.lock().unwrap();
+        let scope = &mut self.instruction_scope;
+        if messages.len() < scope.scanned {
+            scope.named.clear();
+            scope.scanned = 0;
         }
-    };
-    for entry in entries {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(format!(
-                    "Could not scan {} for {FILE_NAME}: {error}",
-                    directory.display()
-                ));
+        let before = scope.named.len();
+        for message in &messages[scope.scanned..] {
+            match message.get("role").and_then(Value::as_str) {
+                Some("user") => {
+                    let text = message.get("content").and_then(Value::as_str);
+                    let tokens = text.map(crate::references::tokens).unwrap_or_default();
+                    for token in tokens {
+                        if token.sigil == Sigil::File {
+                            scope.named.extend(self.tools.named_directory(&token.value));
+                        }
+                    }
+                }
+                Some("assistant") => {
+                    let calls = message.get("tool_calls").and_then(Value::as_array);
+                    for call in calls.into_iter().flatten() {
+                        let name = call.get("name").and_then(Value::as_str);
+                        let arguments = call.get("arguments").and_then(Value::as_str);
+                        if let (Some(name), Some(arguments)) = (name, arguments) {
+                            scope
+                                .named
+                                .extend(self.tools.addressed_directories(name, arguments));
+                        }
+                    }
+                }
+                _ => {}
             }
-        };
-        if matches!(
-            entry.file_name().to_str(),
-            Some(".git" | ".tmp" | "node_modules" | ".venv" | "vendor")
-        ) {
-            // Working files can contain temporary checkouts with unrelated
-            // instructions, including files still being written or removed.
-            continue;
         }
-        let file_type = match entry.file_type() {
-            Ok(file_type) => file_type,
-            Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(format!(
-                    "Could not inspect {}: {error}",
-                    entry.path().display()
-                ));
-            }
-        };
-        if !file_type.is_dir() {
-            continue;
-        }
-        // Directory entries already carry this metadata on Windows. Keep the
-        // link check without looking the same path up a second time.
-        let metadata = match entry.metadata() {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(format!(
-                    "Could not inspect {}: {error}",
-                    entry.path().display()
-                ));
-            }
-        };
-        if metadata.is_dir() && !crate::disk::linked(&metadata) {
-            children.push(entry.path());
-        }
+        scope.scanned = messages.len();
+        scope.named.len() != before
     }
-    children.sort();
-    for child in children {
-        scan(root, &child, sections, total)?;
-    }
-    Ok(())
-}
 
-fn read_instruction(root: &Path, path: &Path) -> Result<Option<String>, String> {
-    match fs::symlink_metadata(path) {
-        Ok(_) => {}
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("Could not inspect {}: {error}", path.display())),
+    /// Invalid enclosing and working-directory files stop the request.
+    /// A descendant file that cannot be read is listed with the reason.
+    fn load_project_instructions(&mut self) -> Result<String, String> {
+        let root = self.tools.root();
+        let scope = &mut self.instruction_scope;
+        let ancestors = sources::ancestors(scope.inherited_root.as_deref().unwrap_or(root));
+        let inherited = scope.inherited_root.is_some();
+        let mut instructions = String::new();
+        for (index, directory) in ancestors.iter().enumerate() {
+            if let Some(text) = scope
+                .file(directory, directory)
+                .as_ref()
+                .map_err(String::clone)?
+            {
+                let source = if inherited {
+                    crate::permissions::plain(&directory.join(FILE_NAME))
+                } else {
+                    format!("{}{FILE_NAME}", "../".repeat(ancestors.len() - index))
+                };
+                append_section(
+                    &mut instructions,
+                    &source,
+                    "the entire project tree, from an enclosing directory",
+                    Ok(text),
+                );
+            }
+        }
+        if let Some(text) = scope.file(root, root).as_ref().map_err(String::clone)? {
+            append_section(
+                &mut instructions,
+                FILE_NAME,
+                "the entire project tree",
+                Ok(text),
+            );
+        }
+        let directories = scope
+            .named
+            .iter()
+            .flat_map(|named| sources::chain(root, named))
+            .collect::<BTreeSet<_>>();
+        for relative in directories {
+            let body = match scope.file(root, &root.join(&relative)) {
+                Ok(None) => continue,
+                Ok(Some(text)) => Ok(text.as_str()),
+                Err(error) => Err(error.as_str()),
+            };
+            let label = relative.to_string_lossy().replace('\\', "/");
+            append_section(
+                &mut instructions,
+                &format!("{label}/{FILE_NAME}"),
+                &format!("{label} and its descendants"),
+                body,
+            );
+        }
+        Ok(instructions)
     }
-    let resolved = match fs::canonicalize(path) {
-        Ok(resolved) => resolved,
-        Err(error) if error.kind() == ErrorKind::NotFound && vanished(path) => return Ok(None),
-        Err(error) => return Err(format!("Could not resolve {}: {error}", path.display())),
-    };
-    if !resolved.starts_with(root) {
-        return Err(format!(
-            "{} must resolve inside the working directory",
-            path.display()
-        ));
-    }
-    let metadata = match fs::metadata(&resolved) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound && vanished(path) => return Ok(None),
-        Err(error) => return Err(format!("Could not inspect {}: {error}", path.display())),
-    };
-    if !metadata.is_file() {
-        return Err(format!(
-            "{} must be a regular UTF-8 text file",
-            path.display()
-        ));
-    }
-    if metadata.len() > BYTE_LIMIT as u64 {
-        return Err(format!(
-            "{} exceeds the 64 KiB instruction limit",
-            path.display()
-        ));
-    }
-    let file = match fs::File::open(&resolved) {
-        Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound && vanished(path) => return Ok(None),
-        Err(error) => return Err(format!("Could not read {}: {error}", path.display())),
-    };
-    let mut bytes = Vec::new();
-    match file.take(BYTE_LIMIT as u64 + 1).read_to_end(&mut bytes) {
-        Ok(_) => {}
-        Err(error) if error.kind() == ErrorKind::NotFound && vanished(path) => return Ok(None),
-        Err(error) => return Err(format!("Could not read {}: {error}", path.display())),
-    }
-    if bytes.len() > BYTE_LIMIT {
-        return Err(format!(
-            "{} exceeds the 64 KiB instruction limit",
-            path.display()
-        ));
-    }
-    let text = String::from_utf8(bytes)
-        .map_err(|_| format!("{} must contain valid UTF-8 text", path.display()))?;
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    Ok((!text.trim().is_empty()).then(|| text.to_owned()))
-}
-
-fn vanished(path: &Path) -> bool {
-    matches!(fs::symlink_metadata(path), Err(error) if error.kind() == ErrorKind::NotFound)
 }
 
 #[cfg(test)]
@@ -219,3 +209,19 @@ mod snapshot_tests;
 
 #[cfg(test)]
 mod provider_tests;
+
+/// The instructions a fresh conversation in `root` loads after naming the
+/// given directories.
+#[cfg(test)]
+fn load(root: &Path, named: &[&str]) -> Result<String, String> {
+    let mut agent = Agent::new(
+        crate::backend::openrouter::OpenRouter::fixture("http://127.0.0.1:9".into()),
+        crate::tools::Tools::new(root)?,
+    );
+    agent
+        .instruction_scope
+        .named
+        .extend(named.iter().map(PathBuf::from));
+    agent.refresh_project_instructions()?;
+    Ok(agent.project_instructions.clone())
+}

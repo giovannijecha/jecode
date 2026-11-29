@@ -44,11 +44,16 @@ Paths are relative to `src/`.
 1. `bootstrap.rs` resolves configuration, the working directory and the
    interface. An interactive terminal on stdin and stdout selects the TUI; a
    prompt argument, piped stdin or `--plain` selects the line-based CLI.
-2. Before recording a new request, the agent snapshots every `AGENTS.md` in the
-   launch directory and its real subdirectories, skipping `.git`, `.tmp`,
-   `node_modules`, `.venv` and `vendor`. Each file keeps its directory
-   scope, and the snapshot stays fixed for the whole turn, including after
-   compaction. Parent directories are never read.
+2. Before recording a new request, the agent reads the `AGENTS.md` files of
+   the launch directory and its enclosing directories, up to the user's home,
+   from the filesystem alone. A file below the launch directory joins once
+   the conversation names a path in its folder, through a file reference or a
+   file tool call; the original messages record those paths, so resume and
+   compaction keep the same scope. `.git`, `.tmp`, `node_modules`, `.venv`
+   and `vendor` are never crossed. Each file keeps its directory scope and is
+   read in full once per turn. The regular request context calculation
+   includes instruction text. An isolated collaborator reads the original
+   launch directory's enclosing files and its own copy's project files.
 3. The context layer projects the active conversation. The selected `Backend`
    translates that canonical transcript and the neutral tool catalog into its
    wire format and streams text, reasoning progress and tool calls back as agent
