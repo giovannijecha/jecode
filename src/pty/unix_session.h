@@ -12,41 +12,15 @@ enum { WATCHER_EXITED = -2, WATCHER_RUNNING = -3, WATCHER_QUERY = 1 };
    while macOS uses its system ps. getsid verifies each before signaling.
    The session leader remains unreaped, so its session ID cannot be reused. */
 #ifdef __linux__
+#include "../native/linux_session.h"
+
+static int stop_pty_member(pid_t leader, pid_t pid) {
+    (void)leader;
+    return kill(pid, SIGKILL);
+}
+
 static int sweep_session(pid_t leader, int *active) {
-    DIR *entries = opendir("/proc");
-    if (!entries) return -1;
-    *active = 0;
-    int failure = 0;
-    struct dirent *entry;
-    while ((entry = readdir(entries))) {
-        char *end;
-        long number = strtol(entry->d_name, &end, 10);
-        if (*end || number <= 0 || number > INT_MAX || number == leader)
-            continue;
-        pid_t pid = (pid_t)number;
-        if (getsid(pid) != leader) continue;
-        char path[64], line[4096];
-        if (snprintf(path, sizeof(path), "/proc/%ld/stat", number) >=
-            (int)sizeof(path)) continue;
-        FILE *stat = fopen(path, "r");
-        if (!stat) {
-            if (errno != ENOENT && errno != ESRCH) failure = 1;
-            continue;
-        }
-        errno = 0;
-        int got = fgets(line, sizeof(line), stat) != NULL;
-        int zombie = got && strrchr(line, ')') && strrchr(line, ')')[2] == 'Z';
-        /* A member reaped between open and read is gone, as when open fails. */
-        int gone = !got && (errno == ENOENT || errno == ESRCH);
-        if (ferror(stat) && !gone) failure = 1;
-        fclose(stat);
-        if (zombie || gone) continue;
-        if (getsid(pid) != leader) continue;
-        ++*active;
-        if (kill(pid, SIGKILL) < 0 && errno != ESRCH) failure = 1;
-    }
-    if (closedir(entries) < 0) failure = 1;
-    return failure ? -1 : 0;
+    return sweep_linux_session(leader, leader, active, stop_pty_member);
 }
 #else
 static int sweep_session(pid_t leader, int *active) {

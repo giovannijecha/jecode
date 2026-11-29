@@ -66,6 +66,7 @@ fn client(fixture: &HttpFixture) -> Box<dyn Backend> {
 }
 
 mod api_key;
+mod browser_catalog;
 
 #[test]
 fn invalid_native_authorization_header_is_terminal() {

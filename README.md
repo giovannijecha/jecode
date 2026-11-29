@@ -13,7 +13,7 @@ available; read the [provider caveat](docs/usage/PROVIDERS.md#claude-account).
 
 ![Jecode running in Windows Terminal, with its startup screen, composer and model status](docs/images/jecode-startup.png)
 
-*Jecode 0.10.1 in Windows Terminal, with GPT-6.1 Sol selected.*
+*Jecode 0.11.0 in Windows Terminal with GPT-6.2 Sol selected.*
 
 ## Install
 
@@ -21,19 +21,29 @@ Install with Node.js 22 or later and npm on Windows x64, Linux x64 or macOS
 (Apple silicon or Intel). Check [Platform support](docs/usage/PLATFORMS.md)
 for verification status, minimum OS versions and Node.js support.
 
+**Linux and macOS**
+
 ```sh
 npm install -g @giovannijecha/jecode
 jecode --version
 ```
 
+**Windows (PowerShell)**
+
+```powershell
+npm.cmd install -g @giovannijecha/jecode
+jecode.cmd --version
+```
+
 The npm command launches a bundled native executable. It needs Node.js to
 start; the standalone executable does not. To build and install from source,
-see [Installation](docs/usage/INSTALLATION.md). That guide also
-covers `jecode update`, `jecode uninstall`, and existing standalone installations.
+see [Installation](docs/usage/INSTALLATION.md). The guide also covers updates,
+removal, and [identifying which installation runs](docs/usage/INSTALLATION.md#existing-standalone-installations).
 
 ## First task
 
 1. Open a terminal in the project you want to work on and run `jecode`.
+   For an npm installation in PowerShell, run `jecode.cmd`.
 2. Connect a provider: type `/settings`, choose **Providers**, then either
    **API keys** → **OpenRouter**, **OpenAI API** or **Anthropic API** and paste
    that provider's key. **Credentials** offers ChatGPT sign-in and the

@@ -24,7 +24,6 @@ use crate::cancel::Cancellation;
 use crate::effort::Effort;
 use crate::json::Value;
 use crate::redact::Redactor;
-use crate::tools;
 
 const BASE_URL: &str = "https://openrouter.ai/api/v1";
 pub(super) const CREDENTIAL_ENV: &[&str] = &["OPENROUTER_API_KEY"];
@@ -293,7 +292,8 @@ impl OpenRouter {
         self.sample_owned(
             messages.to_vec(),
             self.effort,
-            with_tools,
+            with_tools
+                .then(|| crate::tools::advertised_definitions(self.delegation, messages.first())),
             output_tokens,
             crate::backend::CacheRetention::requested(messages),
             emit,
@@ -304,20 +304,20 @@ impl OpenRouter {
         &self,
         mut messages: Vec<Value>,
         effort: Effort,
-        with_tools: bool,
+        catalog: Option<&Value>,
         output_tokens: Option<usize>,
         retention: crate::backend::CacheRetention,
         emit: &mut impl FnMut(Update) -> Result<(), String>,
     ) -> Result<Completion, Failure> {
         let has_files = attachments::has_files(&messages);
-        let claude_cache = with_tools
+        let claude_cache = catalog.is_some()
             && self
                 .model
                 .strip_prefix('~')
                 .unwrap_or(&self.model)
                 .starts_with("anthropic/claude-");
         // Runtime state keeps its first position, so the whole request is durable.
-        if with_tools && (claude_cache || cache::supports_openai(&self.model)) {
+        if catalog.is_some() && (claude_cache || cache::supports_openai(&self.model)) {
             // Only Claude takes a cache lifetime; OpenAI markers stay plain.
             let marker = cache::marker(if claude_cache {
                 retention
@@ -332,8 +332,7 @@ impl OpenRouter {
             ("stream", Value::Bool(true)),
         ]);
         if let Value::Object(fields) = &mut body {
-            if with_tools {
-                let definitions = tools::definitions_for(self.delegation);
+            if let Some(definitions) = catalog {
                 let wrapped = definitions
                     .as_array()
                     .unwrap_or(&[])

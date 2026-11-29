@@ -32,7 +32,9 @@ pub(super) fn execute(
         return search::execute(root, arguments, cancellation);
     }
     let recursive = boolean(arguments, "recursive", false)?;
-    let mut walk = Walk::new(root, arguments, recursive, false, cancellation)?;
+    let mut walk = Walk::new(root, arguments, recursive, false, cancellation)?
+        .with_exclusions(arguments)?
+        .shallower_first();
     let mut page = Page::new(arguments, 200, 2000)?;
     while let Some(entry) = walk.next()? {
         if !walk.selected(&entry)? {

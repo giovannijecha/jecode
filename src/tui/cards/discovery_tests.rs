@@ -25,6 +25,54 @@ fn text(card: &Card) -> String {
 }
 
 #[test]
+fn shallower_first_entries_are_drawn_under_their_directories() {
+    let entry = |path: &str, kind: &str, depth: usize| {
+        Value::object([
+            ("path", Value::string(path)),
+            ("type", Value::string(kind)),
+            ("depth", Value::number(depth)),
+        ])
+    };
+    let result = Value::object([(
+        "entries",
+        Value::Array(vec![
+            entry("a.txt", "file", 0),
+            entry("src", "directory", 0),
+            entry("z.txt", "file", 0),
+            entry("src/a.rs", "file", 1),
+            entry("src-old", "directory", 0),
+        ]),
+    )]);
+    let expanded = Presentation {
+        expanded: true,
+        ..Presentation::default()
+    };
+    let open = card(
+        tool("list", &Value::object([]), &result, &expanded),
+        80,
+        true,
+    );
+    let plain: Vec<_> = open.rows.iter().map(Line::plain).collect();
+    // (column of the entry kind, path) for each entry row.
+    let entries: Vec<_> = plain
+        .iter()
+        .filter_map(|line| {
+            let column = line.find("file  ").or_else(|| line.find("dir  "))?;
+            let (_, path) = line[column..].split_once("  ")?;
+            Some((column, path.trim()))
+        })
+        .collect();
+    let order: Vec<_> = entries.iter().map(|(_, path)| *path).collect();
+    assert_eq!(
+        order,
+        ["a.txt", "src", "src/a.rs", "src-old", "z.txt"],
+        "{plain:?}"
+    );
+    assert!(entries[2].0 > entries[1].0, "{plain:?}");
+    assert_eq!(entries[1].0, entries[3].0, "{plain:?}");
+}
+
+#[test]
 fn list_compact_and_expanded_show_entries_without_json() {
     let args = Value::object([
         ("path", Value::string("src")),

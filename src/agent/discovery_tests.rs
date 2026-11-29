@@ -7,6 +7,17 @@ use crate::{
 };
 use std::{fs, time::Duration};
 
+const DISCOVERY_SUFFIX: &[&str] = &[
+    "list",
+    "search",
+    "mcp",
+    "lsp",
+    "agent",
+    "steps",
+    "todo_list",
+    "ask_user",
+];
+
 fn receipt(messages: &[Value], id: &str) -> Value {
     let message = messages
         .iter()
@@ -79,19 +90,8 @@ fn openrouter_discovery_results_reach_the_next_request_and_survive_resume() {
         .iter()
         .map(|wrapper| wrapper.get("function").unwrap().clone())
         .collect::<Vec<_>>();
-    assert_eq!(
-        &catalog_names(&catalog)[8..],
-        &[
-            "list",
-            "search",
-            "mcp",
-            "lsp",
-            "agent",
-            "steps",
-            "todo_list",
-            "ask_user"
-        ]
-    );
+    let names = catalog_names(&catalog);
+    assert!(names.ends_with(DISCOVERY_SUFFIX), "{names:?}");
     let next = requests[1]
         .body
         .get("messages")
@@ -213,19 +213,8 @@ fn openai_namespace_carries_empty_search_receipt_to_the_followup() {
         Some("jecode")
     );
     let catalog = namespace.get("tools").unwrap().as_array().unwrap();
-    assert_eq!(
-        &catalog_names(catalog)[8..],
-        &[
-            "list",
-            "search",
-            "mcp",
-            "lsp",
-            "agent",
-            "steps",
-            "todo_list",
-            "ask_user"
-        ]
-    );
+    let names = catalog_names(catalog);
+    assert!(names.ends_with(DISCOVERY_SUFFIX), "{names:?}");
     assert!(
         catalog
             .iter()

@@ -35,6 +35,8 @@ run. Individual native terminal fixtures retain `--test-threads=1`.
 
 On WSL, use a checkout on a native Linux filesystem. Parallel tests on `/mnt/c`
 have intermittently failed to open existing files; the cause is not established.
+Remove `/mnt/` entries from `PATH` before running the suite with confinement
+required, so the Linux runtime probes pick up Linux executables.
 
 All four must succeed before a change is delivered. The test suite uses original
 Rust fixtures, synthetic credentials, isolated directories under `target` and
@@ -656,6 +658,14 @@ because Cargo does not track the compiler wrapper's contents:
 eval "$(sh tools/linux-sysroot.sh target/sysroot | sed 's/^/export /')"
 CARGO_TARGET_DIR=target/floor cargo build --release --locked --offline
 node tools/npm/release.mjs stage target/floor/release/jecode target/npm-stage/linux-x64
+```
+
+Run the test suite with the same compiler wrapper and target directory.
+This exercises process cancellation with the release build's headers on
+the host kernel:
+
+```sh
+CARGO_TARGET_DIR=target/floor cargo test --locked --offline
 ```
 
 To run a build on an older distribution, unpack that distribution's root

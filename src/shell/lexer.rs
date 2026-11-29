@@ -4,6 +4,7 @@ mod heredoc;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Token {
     Word(Word),
+    InputProcess(String),
     Op(&'static str),
 }
 
@@ -226,6 +227,30 @@ pub fn tokenize(script: &str) -> Result<Vec<Spanned>, String> {
                 heredoc::start(&mut chars, &mut tokens, at, &mut documents)?;
                 continue;
             }
+            if ch == '<' && chars.peek() == Some('(') {
+                if pending.started {
+                    return Err(
+                        "input process substitution must be a separate command argument".into(),
+                    );
+                }
+                chars.next();
+                let script = substitution(&mut chars, "input process")?;
+                if chars
+                    .peek()
+                    .is_some_and(|c| !c.is_whitespace() && !";&|<>()".contains(c))
+                {
+                    return Err(
+                        "input process substitution must be a separate command argument".into(),
+                    );
+                }
+                tokens.push(Spanned {
+                    token: Token::InputProcess(script),
+                    start: at,
+                    end: chars.position,
+                    body: None,
+                });
+                continue;
+            }
             if ";&|<>()".contains(ch) {
                 let fd = if ch == '>' {
                     pending.descriptor()
@@ -294,6 +319,9 @@ fn separator(tokens: &mut Vec<Spanned>, at: usize) {
 fn operator(ch: char, fd: Option<u8>, chars: &mut Cursor<'_>) -> Result<&'static str, String> {
     let errors = fd == Some(2);
     Ok(match (ch, chars.peek()) {
+        ('>', Some('(')) => {
+            return Err("unsupported shell syntax: output process substitution".into());
+        }
         ('>', Some('&')) => {
             chars.next();
             match chars.next() {
@@ -357,10 +385,7 @@ fn variable(next: char, chars: &mut Cursor<'_>) -> Result<Option<Part>, String> 
         }
         '(' => {
             chars.next();
-            let script = substitution(chars)?;
-            let tokens = tokenize(&script)?;
-            super::parser::parse(&script, &tokens)?;
-            Part::Command(script)
+            Part::Command(substitution(chars, "command")?)
         }
         '{' => {
             chars.next();
@@ -399,7 +424,7 @@ fn variable(next: char, chars: &mut Cursor<'_>) -> Result<Option<Part>, String> 
 /// The source text up to the `)` closing a `$(`. Quotes, comments and
 /// here-document bodies may hold an unbalanced `)` or quote, so they are skipped
 /// as the substitution's own interpreter will read them.
-fn substitution(chars: &mut Cursor<'_>) -> Result<String, String> {
+fn substitution(chars: &mut Cursor<'_>, kind: &str) -> Result<String, String> {
     let start = chars.position;
     let mut depth = 1;
     let mut inner_quote = None;
@@ -408,7 +433,7 @@ fn substitution(chars: &mut Cursor<'_>) -> Result<String, String> {
     loop {
         let at = chars.position;
         let Some(c) = chars.next() else {
-            return Err("unterminated command substitution".into());
+            return Err(format!("unterminated {kind} substitution"));
         };
         let starts_word =
             std::mem::replace(&mut word_start, c.is_whitespace() || ";&|(".contains(c));
@@ -432,7 +457,10 @@ fn substitution(chars: &mut Cursor<'_>) -> Result<String, String> {
             ')' => {
                 depth -= 1;
                 if depth == 0 {
-                    return Ok(chars.source[start..at].to_owned());
+                    let script = &chars.source[start..at];
+                    let tokens = tokenize(script)?;
+                    super::parser::parse(script, &tokens)?;
+                    return Ok(script.to_owned());
                 }
             }
             '#' if starts_word => {

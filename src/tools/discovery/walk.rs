@@ -5,6 +5,7 @@ use crate::{
     path_filter::{Ignore, Pattern},
 };
 use std::{
+    collections::VecDeque,
     fs,
     path::{Path, PathBuf},
 };
@@ -48,12 +49,21 @@ struct Pending {
     label: Option<String>,
 }
 
+struct ListedDirectory {
+    absolute: PathBuf,
+    relative: String,
+    depth: usize,
+}
+
 pub(crate) struct Walk<'a> {
     root: &'a Path,
     cancellation: &'a Cancellation,
     pending: Vec<Pending>,
+    listed_directories: Option<VecDeque<ListedDirectory>>,
     ignore: Ignore,
     pattern: Option<Pattern>,
+    /// Each glob, and whether a trailing `/` limits it to directories.
+    exclusions: Vec<(Pattern, bool)>,
     include_hidden: bool,
     include_ignored: bool,
     recursive: bool,
@@ -92,13 +102,10 @@ impl<'a> Walk<'a> {
             .into());
         }
         let scope = relative(root, &absolute)?;
-        let pattern = match arguments.get("pattern") {
-            None => None,
-            Some(Value::String(value)) if !value.is_empty() && !value.contains('\0') => {
-                Some(Pattern::new(value))
-            }
-            _ => return Err("pattern must be a nonempty path glob".into()),
-        };
+        let pattern = arguments
+            .get("pattern")
+            .map(|value| glob(value).ok_or("pattern must be a nonempty path glob"))
+            .transpose()?;
         Ok(Self {
             root,
             cancellation,
@@ -108,8 +115,10 @@ impl<'a> Walk<'a> {
                 explicit: true,
                 label: None,
             }],
+            listed_directories: None,
             ignore: Ignore::new(root),
             pattern,
+            exclusions: Vec::new(),
             include_hidden: boolean(arguments, "include_hidden", false)?,
             include_ignored: boolean(arguments, "include_ignored", false)?,
             recursive,
@@ -155,7 +164,9 @@ impl<'a> Walk<'a> {
                 explicit: true,
                 label: Some(reference.into()),
             }],
+            listed_directories: None,
             pattern: None,
+            exclusions: Vec::new(),
             include_hidden: true,
             include_ignored: true,
             recursive: false,
@@ -166,6 +177,36 @@ impl<'a> Walk<'a> {
             errors_count: 0,
             error_bytes: 0,
         })
+    }
+
+    /// Defer opening each directory until the entries at its depth have been offered.
+    pub(super) fn shallower_first(mut self) -> Self {
+        if self.recursive {
+            self.listed_directories = Some(VecDeque::new());
+        }
+        self
+    }
+
+    pub(super) fn with_exclusions(mut self, arguments: &Value) -> Result<Self, String> {
+        if let Some(value) = arguments.get("exclude") {
+            let error = "exclude must be an array of nonempty path globs";
+            self.exclusions = value
+                .as_array()
+                .ok_or(error)?
+                .iter()
+                .map(|entry| exclusion(entry).ok_or(error))
+                .collect::<Result<_, _>>()?;
+        }
+        Ok(self)
+    }
+
+    fn excluded(&self, path: &str, directory_only: bool) -> Result<bool, String> {
+        for (pattern, only_directories) in &self.exclusions {
+            if *only_directories == directory_only && pattern.matches(path, self.cancellation)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// True for one named saved stream rather than a project scope.
@@ -194,10 +235,16 @@ impl<'a> Walk<'a> {
     }
 
     pub fn next(&mut self) -> Result<Option<Entry>, String> {
-        while let Some(pending) = self.pending.pop() {
+        loop {
             if self.cancellation.requested() {
                 return Err("Operation cancelled".into());
             }
+            let Some(pending) = self.pending.pop() else {
+                if !self.descend_next_listed_directory() {
+                    return Ok(None);
+                }
+                continue;
+            };
             let path = match pending
                 .label
                 .map_or_else(|| relative(self.root, &pending.absolute), Ok)
@@ -209,6 +256,9 @@ impl<'a> Walk<'a> {
                     continue;
                 }
             };
+            if !pending.explicit && self.excluded(&path, false)? {
+                continue;
+            }
             let metadata = match fs::symlink_metadata(&pending.absolute) {
                 Ok(metadata) => metadata,
                 Err(error) => {
@@ -228,6 +278,9 @@ impl<'a> Walk<'a> {
                 continue;
             }
             let directory = metadata.is_dir() && !linked;
+            if directory && !pending.explicit && self.excluded(&path, true)? {
+                continue;
+            }
             let name = pending
                 .absolute
                 .file_name()
@@ -246,7 +299,17 @@ impl<'a> Walk<'a> {
                 }
             }
             if directory && (pending.explicit || self.recursive) {
-                self.descend(&pending.absolute, &path, pending.depth);
+                if !pending.explicit
+                    && let Some(directories) = &mut self.listed_directories
+                {
+                    directories.push_back(ListedDirectory {
+                        absolute: pending.absolute.clone(),
+                        relative: path.clone(),
+                        depth: pending.depth,
+                    });
+                } else {
+                    self.descend(&pending.absolute, &path, pending.depth);
+                }
             }
             if pending.explicit && directory {
                 continue;
@@ -267,11 +330,28 @@ impl<'a> Walk<'a> {
                 size: metadata.len(),
             }));
         }
-        if self.cancellation.requested() {
-            Err("Operation cancelled".into())
-        } else {
-            Ok(None)
+    }
+
+    fn descend_next_listed_directory(&mut self) -> bool {
+        let Some(directory) = self
+            .listed_directories
+            .as_mut()
+            .and_then(VecDeque::pop_front)
+        else {
+            return false;
+        };
+        // A queued directory can become a link before its page is built.
+        match fs::canonicalize(&directory.absolute) {
+            Ok(resolved) if resolved == directory.absolute => {
+                self.descend(&resolved, &directory.relative, directory.depth);
+            }
+            Ok(_) => self.error(
+                &directory.relative,
+                "Directory changed before it could be listed",
+            ),
+            Err(error) => self.error(&directory.relative, error),
         }
+        true
     }
 
     fn descend(&mut self, absolute: &Path, relative: &str, depth: usize) {
@@ -307,6 +387,23 @@ impl<'a> Walk<'a> {
                 label: None,
             }));
     }
+}
+
+fn glob(value: &Value) -> Option<Pattern> {
+    value
+        .as_str()
+        .filter(|text| !text.is_empty() && !text.contains('\0'))
+        .map(Pattern::new)
+}
+
+/// As in ignore rules, a trailing `/` names directories and does not anchor.
+fn exclusion(value: &Value) -> Option<(Pattern, bool)> {
+    let text = value.as_str()?;
+    let directories = text.trim_end_matches('/');
+    if directories.len() == text.len() {
+        return glob(value).map(|pattern| (pattern, false));
+    }
+    glob(&Value::string(directories)).map(|pattern| (pattern, true))
 }
 
 fn relative(root: &Path, path: &Path) -> Result<String, String> {

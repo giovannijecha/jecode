@@ -19,9 +19,9 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(120);
 /// The provider ends connections at 60 minutes. Replacing them first keeps that
 /// refusal away from an active request.
 const LIFETIME: Duration = Duration::from_secs(55 * 60);
-/// After a refusal or repeated closes this conversation uses HTTP for a while,
-/// instead of paying for a failed connection on every request.
-const REFUSAL_PAUSE: Duration = Duration::from_secs(5 * 60);
+/// After a refusal, repeated stale rounds, or inactivity, give the
+/// conversation time to recover on HTTP.
+const FALLBACK_PAUSE: Duration = Duration::from_secs(5 * 60);
 /// Milliseconds. A finished collaborator keeps its backend, so without this it
 /// would hold a process and a provider connection it may never use again.
 const IDLE_LIMIT: &str = "300000";
@@ -31,6 +31,8 @@ const POLL: Duration = Duration::from_millis(10);
 pub(super) struct Channel {
     connection: Option<Connection>,
     paused_until: Option<Instant>,
+    #[cfg(test)]
+    pub(super) fixture_silence_limit: Option<Duration>,
 }
 
 struct Connection {
@@ -45,6 +47,8 @@ enum Round {
     Ended,
     /// The connection ended before answering; nothing reached the caller.
     Stale,
+    /// No data frame arrived within the response deadline.
+    Inactive,
     Failed(Failure),
 }
 
@@ -72,6 +76,9 @@ pub(super) fn exchange(
         return Ok(false);
     }
     let message = Arc::new(message(&mut request));
+    let silence_limit = SILENCE_LIMIT;
+    #[cfg(test)]
+    let silence_limit = channel.fixture_silence_limit.unwrap_or(silence_limit);
     // A connection that ended while idle gets one fresh connection.
     for _ in 0..2 {
         if api.cancellation.requested() {
@@ -93,11 +100,15 @@ pub(super) fn exchange(
             break;
         };
         emit(Update::Transport("socket")).map_err(Failure::from)?;
-        match connection.round(&message, &api.cancellation, stream, emit) {
+        match connection.round(&message, &api.cancellation, stream, emit, silence_limit) {
             Round::Ended => return Ok(true),
             Round::Stale => {
                 channel.discard();
                 *stream = Stream::default();
+            }
+            Round::Inactive => {
+                channel.pause();
+                return Err(Failure::temporary("OpenAI connection became inactive"));
             }
             Round::Failed(failure) => {
                 channel.discard();
@@ -105,8 +116,7 @@ pub(super) fn exchange(
             }
         }
     }
-    channel.discard();
-    channel.paused_until = Some(Instant::now() + REFUSAL_PAUSE);
+    channel.pause();
     Ok(false)
 }
 
@@ -146,6 +156,11 @@ impl Channel {
         if let Some(connection) = self.connection.take() {
             connection.adapter.stop();
         }
+    }
+
+    fn pause(&mut self) {
+        self.discard();
+        self.paused_until = Some(Instant::now() + FALLBACK_PAUSE);
     }
 }
 
@@ -217,6 +232,7 @@ impl Connection {
         cancellation: &Cancellation,
         stream: &mut Stream,
         emit: &mut dyn FnMut(Update) -> Result<(), String>,
+        silence_limit: Duration,
     ) -> Round {
         let Some(delivery) = self.adapter.deliver(Arc::clone(message)) else {
             return Round::Stale;
@@ -227,8 +243,8 @@ impl Connection {
             if cancellation.requested() {
                 return Round::Failed(Failure::from("Operation cancelled"));
             }
-            if last_activity.elapsed() >= SILENCE_LIMIT {
-                return Round::Failed(Failure::temporary("OpenAI connection became inactive"));
+            if last_activity.elapsed() >= silence_limit {
+                return Round::Inactive;
             }
             match self.adapter.frames.recv_timeout(POLL) {
                 Ok(Frame::Data(bytes)) => {

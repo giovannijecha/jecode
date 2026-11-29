@@ -1,5 +1,7 @@
 use super::streams::{Io, closed};
 use super::{Shell, Variables};
+#[path = "builtins/command.rs"]
+mod command;
 #[path = "builtins/files.rs"]
 mod files;
 #[path = "builtins/format.rs"]
@@ -13,9 +15,9 @@ mod regex;
 mod text;
 #[path = "builtins/wc.rs"]
 mod wc;
-use files::{copy_move, mktemp, remove};
+use files::{copy_move, list, mktemp, remove};
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::time::Duration;
 use text::{head_tail, tr};
@@ -35,6 +37,7 @@ pub(super) fn is_builtin(name: &str) -> bool {
             | "set"
             | "pwd"
             | "cd"
+            | "command"
             | "echo"
             | "printf"
             | "cat"
@@ -64,7 +67,7 @@ pub(super) fn is_builtin(name: &str) -> bool {
 }
 
 /// The built-in commands as the model sees them when a program is missing.
-pub(super) const SUMMARY: &str = "cat, cd, cp, echo, env, export, grep, head, ls, mkdir, mktemp, mv, printenv, printf, pwd, rm, seq, sleep, tail, test, touch, tr -d, wc";
+pub(super) const SUMMARY: &str = "cat, cd, command -v, cp, echo, env, export, grep, head, ls, mkdir, mktemp, mv, printenv, printf, pwd, rm, seq, sleep, tail, test, touch, tr -d, wc";
 
 /// Whether `args` runs in-process; `env COMMAND` runs the external program.
 pub(super) fn handles(args: &[String]) -> bool {
@@ -156,6 +159,7 @@ pub(super) fn run(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
             }
             ok(text.into_bytes())
         }
+        "command" => command::lookup(shell, args),
         "printf" => printf(&args[1..]),
         "cat" => cat(shell, args, io),
         "wc" => wc::wc(shell, args, io),
@@ -178,36 +182,7 @@ pub(super) fn run(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
         "tr" => tr(shell, args, io),
         "head" | "tail" => head_tail(shell, args, io),
         "grep" => grep::grep(shell, args, io),
-        "ls" => {
-            let paths: Vec<&str> = args[1..]
-                .iter()
-                .filter(|arg| !arg.starts_with('-'))
-                .map(String::as_str)
-                .collect();
-            let paths = if paths.is_empty() { vec!["."] } else { paths };
-            let mut text = String::new();
-            for path in paths {
-                let full = shell.path(path);
-                if full.is_dir() {
-                    let mut entries = fs::read_dir(&full)
-                        .map_err(|e| format!("ls: {path}: {e}"))?
-                        .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
-                        .collect::<Result<Vec<_>, _>>()
-                        .map_err(|e| e.to_string())?;
-                    entries.sort();
-                    for entry in entries {
-                        text.push_str(&entry);
-                        text.push('\n');
-                    }
-                } else if fs::symlink_metadata(&full).is_ok() {
-                    text.push_str(path);
-                    text.push('\n');
-                } else {
-                    return Err(format!("ls: {path}: no such file or directory"));
-                }
-            }
-            ok(text.into_bytes())
-        }
+        "ls" => list(shell, args),
         "mkdir" => {
             let recursive = args.iter().any(|arg| arg == "-p");
             let paths: Vec<_> = args[1..]
@@ -309,23 +284,34 @@ fn ok(output: Vec<u8>) -> Outcome {
 
 /// Streams files or standard input to standard output.
 fn cat(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
-    let stdin = ["-".to_owned()];
-    let operands = if args.len() == 1 {
-        &stdin[..]
-    } else {
-        &args[1..]
-    };
+    let mut operands = Vec::new();
+    let mut numbered = false;
+    let mut positional = false;
+    for arg in &args[1..] {
+        match arg.as_str() {
+            "--" if !positional => positional = true,
+            "-n" | "--number" if !positional => numbered = true,
+            path => operands.push(path),
+        }
+    }
+    if operands.is_empty() {
+        operands.push("-");
+    }
+    let mut numbering = numbered.then_some(CatNumbering {
+        next_line: 1,
+        at_line_start: true,
+    });
     let mut stdout = &io.stdout;
     for operand in operands {
         let copied = if operand == "-" {
-            io::copy(&mut &io.stdin, &mut stdout)
+            copy_cat(&io.stdin, &mut stdout, &mut numbering)
         } else {
             let file =
                 fs::File::open(shell.path(operand)).map_err(|e| format!("cat: {operand}: {e}"))?;
-            io::copy(&mut &file, &mut stdout)
+            copy_cat(&file, &mut stdout, &mut numbering)
         };
         match copied {
-            Ok(_) => {}
+            Ok(()) => {}
             Err(error) if closed(&error) => {
                 shell.broken_output = true;
                 return Ok((1, Vec::new(), Vec::new()));
@@ -341,6 +327,45 @@ fn cat(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
         return Err(format!("cat: {error}"));
     }
     ok(Vec::new())
+}
+
+struct CatNumbering {
+    next_line: u64,
+    at_line_start: bool,
+}
+
+fn copy_cat(
+    mut input: impl io::Read,
+    output: &mut impl Write,
+    numbering: &mut Option<CatNumbering>,
+) -> io::Result<()> {
+    let Some(numbering) = numbering else {
+        return io::copy(&mut input, output).map(|_| ());
+    };
+    let mut input = io::BufReader::new(input);
+    let mut numbered = Vec::new();
+    loop {
+        let chunk = match input.fill_buf() {
+            Ok(chunk) => chunk,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        if chunk.is_empty() {
+            return Ok(());
+        }
+        numbered.clear();
+        for line in chunk.split_inclusive(|byte| *byte == b'\n') {
+            if numbering.at_line_start {
+                write!(numbered, "{:>6}\t", numbering.next_line)?;
+                numbering.next_line += 1;
+            }
+            numbered.extend_from_slice(line);
+            numbering.at_line_start = line.ends_with(b"\n");
+        }
+        output.write_all(&numbered)?;
+        let bytes = chunk.len();
+        input.consume(bytes);
+    }
 }
 
 /// Streams each number as it is formatted, so any range runs in constant

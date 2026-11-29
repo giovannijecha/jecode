@@ -110,7 +110,16 @@ pub(super) fn todo() -> Value {
     );
     super::tool(
         "todo_list",
-        "Own the current conversation's plan; the user reads it in /todo. Each set is a full request of your own: skip the plan for a fix or change you can finish in a few calls; for longer work set it once and update it when a task finishes or the plan changes, not to mark the next task in progress. get reads it; set atomically replaces the full task list and records a chronological snapshot. Keep existing task IDs when changing title, status or note; use cancelled for work removed by a decision. Only the main agent marks its plan and decides when a task is done, after reviewing any collaborator's returned work. Collaborators keep their own plans and never complete the main agent's tasks. Calls run in order even with parallel:true.",
+        concat!(
+            "Own the current conversation's plan, which the user reads in /todo. ",
+            "Skip it when you can finish in a few calls. For longer work, put set and the next tool call ",
+            "in the same steps call when that tool needs no result from set. A standalone set takes a model round trip. ",
+            "Update when a task finishes or the plan changes. get reads it. ",
+            "set atomically replaces the full task list and records a chronological snapshot. ",
+            "Keep existing task IDs when changing title, status or note. Use cancelled for work removed by a decision. ",
+            "Only the main agent marks its plan and decides when a task is done, after reviewing any collaborator's returned work. ",
+            "Collaborators keep their own plans. Calls run in order even with parallel:true."
+        ),
         Value::object([
             (
                 "action",
@@ -250,6 +259,12 @@ mod tests {
         let ask = ask_user();
         assert_eq!(todo.get("name").and_then(Value::as_str), Some("todo_list"));
         assert_eq!(ask.get("name").and_then(Value::as_str), Some("ask_user"));
+        assert!(
+            todo.get("description")
+                .and_then(Value::as_str)
+                .unwrap()
+                .contains("the same steps call")
+        );
         let todo_params = todo.get("parameters").unwrap();
         assert_eq!(
             todo_params

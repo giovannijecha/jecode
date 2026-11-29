@@ -1,4 +1,5 @@
 use super::*;
+use input_process::CapturedInputs;
 use std::sync::{Mutex, PoisonError};
 use std::thread::JoinHandle;
 
@@ -19,7 +20,7 @@ pub(super) fn join_writers() {
 impl Shell {
     pub(super) fn simple(&mut self, simple: &Simple, io: &Io) -> i32 {
         self.substitution.set(None);
-        let (args, local_env) = match self.prepare(simple, io) {
+        let (args, local_env, _inputs) = match self.prepare(simple, io) {
             Ok(prepared) => prepared,
             Err(error) => {
                 io.report(&error);
@@ -96,14 +97,20 @@ impl Shell {
             })
     }
 
-    /// Expands a simple command's words and separates leading `NAME=value`
-    /// assignments, which apply to the command's environment only.
+    /// Expands arguments and keeps any captured input files alive for the command.
     pub(super) fn prepare(
         &self,
         simple: &Simple,
         io: &Io,
-    ) -> Result<(Vec<String>, Assignments), String> {
-        let mut args = self.words(&simple.words, io)?;
+    ) -> Result<(Vec<String>, Assignments, CapturedInputs), String> {
+        let mut args = Vec::with_capacity(simple.arguments.len());
+        let mut inputs = CapturedInputs::default();
+        for argument in &simple.arguments {
+            match argument {
+                Argument::Word(word) => args.extend(self.fields(word, io)?),
+                Argument::InputProcess(script) => args.push(inputs.capture(self, script, io)?),
+            }
+        }
         let count = args.iter().take_while(|arg| assignment(arg)).count();
         let local_env = args
             .drain(..count)
@@ -112,7 +119,7 @@ impl Shell {
                 (name.to_owned(), value.to_owned())
             })
             .collect();
-        Ok((args, local_env))
+        Ok((args, local_env, inputs))
     }
 
     /// A redirection's path. As in Bash, a pattern may match one path; a

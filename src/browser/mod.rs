@@ -36,6 +36,10 @@ use std::time::{Duration, Instant};
 
 static NEXT_BROWSER: AtomicU64 = AtomicU64::new(1);
 
+pub(crate) fn executable_available() -> bool {
+    launch::find_browser().is_ok()
+}
+
 #[derive(Default)]
 pub struct Registry {
     browsers: Mutex<Vec<Browser>>,

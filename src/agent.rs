@@ -55,9 +55,15 @@ impl Agent {
     fn fixture_capacity(&self, headroom: usize, auto_percent: u8) -> usize {
         // Keep fixture budgets relative to native prompt/tool overhead, not
         // to the conversation whose compaction the test exercises.
-        let fixed = self.current_system_message().encode().len()
-            + crate::tools::encoded_size()
-            + self.request_environment_for(&self.environment(), &[]).len();
+        let system = self.initial_system_message();
+        let fixed = self
+            .current_system_message_for(std::slice::from_ref(&system))
+            .encode()
+            .len()
+            + crate::tools::encoded_size_for(!self.child, Some(&system))
+            + self
+                .request_environment_for(&self.environment(), &[], &self.context)
+                .len();
         crate::context::Context::default()
             .estimate_bytes(fixed + headroom)
             .saturating_mul(100)
@@ -156,6 +162,10 @@ impl Agent {
     }
 
     pub fn clear(&mut self) {
+        self.clear_with_system(self.initial_system_message());
+    }
+
+    fn clear_with_system(&mut self, system: Value) {
         *self.charges.lock().unwrap() = crate::backend::Charges::default();
         self.project_instructions.clear();
         self.used_skills.clear();
@@ -163,7 +173,7 @@ impl Agent {
         self.context = crate::context::Context::default();
         self.compatible_from = 0;
         self.events.lock().unwrap().clear();
-        *self.messages.lock().unwrap() = vec![self.system_message()];
+        *self.messages.lock().unwrap() = vec![system];
     }
 
     pub fn archive(&self) -> Archive {
@@ -332,14 +342,21 @@ impl Agent {
             chain.results.push((call.name.clone(), result.clone()));
             return;
         }
-        self.messages.lock().unwrap().push(Value::object([
+        let mut message = Value::object([
             ("role", Value::string("tool")),
             ("tool_call_id", Value::string(&call.id)),
             (
                 "content",
                 Value::string(self.redactor.value(result).encode()),
             ),
-        ]));
+        ]);
+        // Persist the flag with the result so signed request prefixes replay identically.
+        if steps::result_failed(&call.name, result)
+            && let Value::Object(fields) = &mut message
+        {
+            fields.insert("is_error".into(), Value::Bool(true));
+        }
+        self.messages.lock().unwrap().push(message);
     }
 
     fn cancel_calls(&mut self, calls: &[ToolCall]) {

@@ -2,8 +2,13 @@ use super::lexer::{Part, Spanned, Token, Word};
 
 #[derive(Default)]
 pub(super) struct Simple {
-    pub words: Vec<Word>,
+    pub arguments: Vec<Argument>,
     pub redirects: Vec<Redirect>,
+}
+
+pub(super) enum Argument {
+    Word(Word),
+    InputProcess(String),
 }
 
 pub(super) struct Redirect {
@@ -39,6 +44,7 @@ pub(super) enum Compound {
         branches: Vec<(List, List)>,
         otherwise: Option<List>,
     },
+    Group(List),
     Subshell(List),
 }
 
@@ -58,7 +64,7 @@ pub(super) struct Item {
 
 pub(super) type List = Vec<Item>;
 
-const CLOSERS: [&str; 6] = ["do", "done", "then", "else", "elif", "fi"];
+const CLOSERS: [&str; 7] = ["do", "done", "then", "else", "elif", "fi", "}"];
 pub(super) const COUNTED_FOR: &str = "for: expected 'for ((NAME=START; NAME<LIMIT; NAME++)); do'";
 
 pub(super) fn parse(script: &str, tokens: &[Spanned]) -> Result<List, String> {
@@ -210,6 +216,17 @@ impl Parser<'_> {
                 Compound::Subshell(list)
             }
             Some(token @ Token::Op(op)) if !redirect_op(op) => return Err(unexpected(token)),
+            Some(token) if literal(token, "{") => {
+                self.index += 1;
+                let body = self.list()?;
+                if !self.eat_word("}") {
+                    return Err("brace group: missing '}'".into());
+                }
+                if body.is_empty() {
+                    return Err("brace group: expected a command".into());
+                }
+                Compound::Group(body)
+            }
             Some(token) if literal(token, "for") => self.for_loop()?,
             Some(token) if literal(token, "while") || literal(token, "until") => {
                 let until = literal(token, "until");
@@ -231,9 +248,6 @@ impl Parser<'_> {
             Some(token) if literal(token, "if") => self.if_command()?,
             Some(token) if CLOSERS.iter().any(|closer| literal(token, closer)) => {
                 return Err(unexpected(token));
-            }
-            Some(token) if literal(token, "{") || literal(token, "}") => {
-                return Err("unsupported shell syntax: brace group".into());
             }
             _ => return self.simple().map(Command::Simple),
         };
@@ -262,7 +276,16 @@ impl Parser<'_> {
         loop {
             match self.peek() {
                 Some(Token::Word(word)) => {
-                    simple.words.push(word.clone());
+                    simple.arguments.push(Argument::Word(word.clone()));
+                    self.index += 1;
+                }
+                Some(token @ Token::InputProcess(script)) => {
+                    if simple.arguments.is_empty() {
+                        return Err(unexpected(token));
+                    }
+                    simple
+                        .arguments
+                        .push(Argument::InputProcess(script.clone()));
                     self.index += 1;
                 }
                 Some(Token::Op(op)) if redirect_op(op) => {
@@ -295,6 +318,13 @@ impl Parser<'_> {
             "<<" | "<<<" => (0, op),
             mode => (if mode == "<" { 0 } else { 1 }, mode),
         };
+        if let Some(Token::InputProcess(_)) = self.peek() {
+            return Err(
+                "input process substitution cannot be a redirection target; \
+                 pass <(command) as an argument or pipe the command"
+                    .into(),
+            );
+        }
         let target = self.take_word().ok_or("redirection needs a path")?;
         Ok(Redirect {
             stream,
@@ -395,6 +425,9 @@ fn redirect_op(op: &str) -> bool {
 fn unexpected(token: &Token) -> String {
     match token {
         Token::Op(op) => format!("unexpected '{op}'"),
+        Token::InputProcess(_) => {
+            "input process substitution needs a command argument position".into()
+        }
         Token::Word(Word(parts)) => match parts.as_slice() {
             [Part::Literal(text)] => format!("unexpected '{text}'"),
             _ => "unexpected word".into(),

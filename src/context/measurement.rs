@@ -69,7 +69,8 @@ impl Context {
         let media = media_tokens(request, inputs);
         RequestMeasurement {
             end: source.len(),
-            bytes: text_bytes(request).saturating_add(crate::tools::encoded_size_for(delegation)),
+            bytes: text_bytes(request)
+                .saturating_add(crate::tools::encoded_size_for(delegation, request.first())),
             overhead,
             media,
             fresh: !request
@@ -180,7 +181,7 @@ impl Context {
         inputs: Inputs,
         delegation: bool,
     ) -> usize {
-        let mut bytes = crate::tools::encoded_size_for(delegation);
+        let mut bytes = crate::tools::encoded_size_for(delegation, messages.first());
         let mut generated = 0usize;
         for message in messages {
             if let Some(tokens) = crate::conversation::output_tokens(message) {

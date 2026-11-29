@@ -107,7 +107,7 @@ fn media_weights_are_tokens_at_every_text_density() {
     let mut context = Context::default();
     for (tokens, bytes) in [(1, 6), (1, 2), (1, 1)] {
         context.calibration = Some((tokens, bytes));
-        let text = text_bytes(&source) + crate::tools::encoded_size_for(false);
+        let text = text_bytes(&source) + crate::tools::encoded_size_for(false, source.first());
         assert_eq!(
             context.estimate_projected_for(&source, Inputs::default(), false),
             context.estimate_bytes(text) + 85

@@ -314,7 +314,8 @@ impl Backend for OpenAi {
             &self.model,
             effort,
             &projected,
-            with_tools.then(|| crate::tools::definitions_for(self.delegation)),
+            with_tools
+                .then(|| crate::tools::advertised_definitions(self.delegation, messages.first())),
             pool,
         )
         .map_err(backend::Failure::from)?;

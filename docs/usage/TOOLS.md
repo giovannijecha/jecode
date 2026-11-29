@@ -90,6 +90,10 @@ expressions the model can run an installed program through `bash` or `exec`.
 `search` also reads a command's complete saved output when given its `output:`
 reference, with the same access as `read`.
 
+Recursive `list` returns shallower entries first. Its `exclude` argument accepts
+path globs such as `["node_modules", "dist/"]` and skips matching entries before
+traversal; a trailing `/` matches only directories.
+
 ## Commands
 
 `bash` runs commands in Jecode's own command language, the same on every

@@ -67,6 +67,7 @@ fn web_tool_acquires_locally_and_returns_provenance_without_provider_web_plugins
     assert!(!request.to_ascii_lowercase().contains("authorization:"));
     let requests = provider.finish();
     assert_eq!(requests.len(), 2);
+    let browser_available = crate::browser::executable_available();
     for request in &requests {
         assert!(request.body.get("plugins").is_none());
         let catalog = request.body.get("tools").unwrap().as_array().unwrap();
@@ -77,13 +78,14 @@ fn web_tool_acquires_locally_and_returns_provenance_without_provider_web_plugins
                 .and_then(Value::as_str)
                 == Some("web")
         }));
-        assert!(catalog.iter().any(|tool| {
+        let has_browser = catalog.iter().any(|tool| {
             tool.get("function")
                 .unwrap()
                 .get("name")
                 .and_then(Value::as_str)
                 == Some("browser")
-        }));
+        });
+        assert_eq!(has_browser, browser_available);
     }
     let messages = requests[1]
         .body

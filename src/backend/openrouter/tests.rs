@@ -261,7 +261,7 @@ fn growing_tool_batches_keep_the_prior_explicit_boundary() {
             .sample_owned(
                 messages.clone(),
                 Effort::Default,
-                true,
+                Some(crate::tools::definitions()),
                 None,
                 Default::default(),
                 &mut |_| Ok(()),
@@ -272,7 +272,7 @@ fn growing_tool_batches_keep_the_prior_explicit_boundary() {
             .sample_owned(
                 messages,
                 Effort::Default,
-                true,
+                Some(crate::tools::definitions()),
                 None,
                 Default::default(),
                 &mut |_| Ok(()),

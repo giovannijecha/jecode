@@ -2,11 +2,12 @@ use super::*;
 use crate::backend::FailureKind;
 use crate::http::adapter::{Adapter, Frame};
 use crate::test_support::server::{self, Server};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
 
 mod fixture;
+mod inactivity;
 use fixture::{Peer, header, reply};
 
 fn backend(endpoint: &str) -> OpenAi {
@@ -234,19 +235,7 @@ fn the_api_key_route_sends_no_session_header() {
 /// Answers one HTTP Responses request with a complete event stream.
 fn answer_http(peer: &mut Peer, text: &str) -> String {
     let (first, headers) = peer.head();
-    let length: usize = header(&headers, "content-length").unwrap().parse().unwrap();
-    let mut body = vec![0; length];
-    peer.reader.read_exact(&mut body).unwrap();
-    let events: String = reply(text)
-        .iter()
-        .map(|event| format!("data: {event}\n\n"))
-        .collect();
-    write!(
-        peer.writer,
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{events}",
-        events.len()
-    )
-    .unwrap();
+    peer.respond_http(&headers, &reply(text));
     first
 }
 

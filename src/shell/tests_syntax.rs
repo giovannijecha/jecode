@@ -13,7 +13,7 @@ fn ops(script: &str) -> Vec<&'static str> {
         .into_iter()
         .filter_map(|spanned| match spanned.token {
             Token::Op(op) => Some(op),
-            Token::Word(_) => None,
+            Token::Word(_) | Token::InputProcess(_) => None,
         })
         .collect()
 }
@@ -55,69 +55,6 @@ fn stderr_joins_stdout_in_order_of_redirection() {
         all.contains("missing-entry") && all.ends_with("d\n"),
         "{all}"
     );
-}
-
-#[test]
-fn head_and_tail_select_lines_from_files_and_pipes() {
-    let (directory, mut shell) = shell();
-    let script = "seq 1 20 > numbers; \
-        head -n 3 numbers > h3; head -2 numbers > h2; head numbers > h10; \
-        tail -n 2 numbers > t2; tail -3 numbers > t3; tail -n +19 numbers > from19; \
-        seq 1 5 | head -n2 > piped_head; seq 1 5 | tail -n 1 > piped_tail; \
-        printf 'x\\ny' | tail -n 1 > unterminated; \
-        head -n 1 numbers numbers > headers; head -n 0 numbers > none";
-    assert_eq!(shell.run(script), 0);
-    assert_eq!(read(&directory, "h3"), "1\n2\n3\n");
-    assert_eq!(read(&directory, "h2"), "1\n2\n");
-    assert_eq!(read(&directory, "h10").lines().count(), 10);
-    assert_eq!(read(&directory, "t2"), "19\n20\n");
-    assert_eq!(read(&directory, "t3"), "18\n19\n20\n");
-    assert_eq!(read(&directory, "from19"), "19\n20\n");
-    assert_eq!(read(&directory, "piped_head"), "1\n2\n");
-    assert_eq!(read(&directory, "piped_tail"), "5\n");
-    assert_eq!(read(&directory, "unterminated"), "y");
-    assert_eq!(
-        read(&directory, "headers"),
-        "==> numbers <==\n1\n\n==> numbers <==\n1\n"
-    );
-    assert_eq!(read(&directory, "none"), "");
-    assert_eq!(shell.run("head -c 3 numbers"), 1);
-    assert_eq!(shell.run("tail -f numbers"), 1);
-}
-
-#[test]
-fn head_and_tail_report_a_missing_file_and_go_on() {
-    let (directory, mut shell) = shell();
-    let script = "seq 1 2 > f; \
-        head -n1 f missing f > head_out 2> head_err; echo \"$?\" > head_status; \
-        tail -n1 missing f > tail_out 2> tail_err; echo \"$?\" > tail_status; \
-        head -n1 missing > alone 2> alone_err; echo \"$?\" > alone_status";
-    assert_eq!(shell.run(script), 0);
-    assert_eq!(
-        read(&directory, "head_out"),
-        "==> f <==\n1\n\n==> f <==\n1\n"
-    );
-    assert!(read(&directory, "head_err").contains("head: missing:"));
-    assert_eq!(read(&directory, "head_status"), "1\n");
-    assert_eq!(read(&directory, "tail_out"), "==> f <==\n2\n");
-    assert!(read(&directory, "tail_err").contains("tail: missing:"));
-    assert_eq!(read(&directory, "tail_status"), "1\n");
-    assert_eq!(read(&directory, "alone"), "");
-    assert!(read(&directory, "alone_err").contains("missing"));
-    assert_eq!(read(&directory, "alone_status"), "1\n");
-}
-
-#[test]
-fn head_leaves_a_redirected_file_after_its_lines() {
-    let (directory, mut shell) = shell();
-    let script = "seq 1 3 > f; (head -n1; cat) < f > rest; \
-        (head -n1; head -n1; cat) < f > steps; (head -n0; cat) < f > none; \
-        (tail -n1; cat) < f > all_read";
-    assert_eq!(shell.run(script), 0);
-    assert_eq!(read(&directory, "rest"), "1\n2\n3\n");
-    assert_eq!(read(&directory, "steps"), "1\n2\n3\n");
-    assert_eq!(read(&directory, "none"), "1\n2\n3\n");
-    assert_eq!(read(&directory, "all_read"), "3\n");
 }
 
 #[test]
@@ -194,6 +131,43 @@ fn compound_commands_join_lists_pipelines_and_redirections() {
 }
 
 #[test]
+fn brace_groups_redirect_a_here_document_and_keep_shell_state() {
+    let (directory, mut shell) = shell();
+    let script = "{ echo header; cat <<'BODY'\n$literal\nBODY\n\
+        echo trailer; label=complete; } > report\n\
+        echo \"$label\" > after";
+    assert_eq!(shell.run(script), 0);
+    assert_eq!(read(&directory, "report"), "header\n$literal\ntrailer\n");
+    assert_eq!(read(&directory, "after"), "complete\n");
+}
+
+#[test]
+fn brace_groups_nest_and_follow_pipeline_and_loop_scopes() {
+    let (directory, mut shell) = shell();
+    let script = "label=outside\n\
+        { { echo nested; }; label=inside; } | cat > piped\n\
+        echo \"$label\" > after\n\
+        for entry in first second; do { echo \"$entry\"; break; }; echo skipped; done > loop\n\
+        { false; } || echo recovered > recovered\n\
+        echo '{' '}' plain{brace} > literal";
+    assert_eq!(shell.run(script), 0);
+    assert_eq!(read(&directory, "piped"), "nested\n");
+    assert_eq!(read(&directory, "after"), "outside\n");
+    assert_eq!(read(&directory, "loop"), "first\n");
+    assert_eq!(read(&directory, "recovered"), "recovered\n");
+    assert_eq!(read(&directory, "literal"), "{ } plain{brace}\n");
+}
+
+#[test]
+fn malformed_brace_groups_stop_the_whole_script() {
+    let (directory, mut shell) = shell();
+    for malformed in ["{ echo open;", "{ echo no-separator }", "{ }", "}"] {
+        assert_eq!(shell.run(&format!("echo early > marker; {malformed}")), 2);
+        assert!(!directory.path().join("marker").exists());
+    }
+}
+
+#[test]
 fn nested_loops_and_conditionals_match_their_own_keywords() {
     let (directory, mut shell) = shell();
     let script = "for i in 1 2; do for j in a b; do echo $i$j; done; done > grid
@@ -231,12 +205,11 @@ fn background_lists_expand_in_the_child_shell() {
 }
 
 #[test]
-fn literal_braces_are_words_but_groups_and_expansion_fail() {
+fn literal_braces_are_words_and_expansion_is_unsupported() {
     let (directory, mut shell) = shell();
     assert_eq!(shell.run("echo {} HEAD@{1} '{a,b}' > braces"), 0);
     assert_eq!(read(&directory, "braces"), "{} HEAD@{1} {a,b}\n");
     assert_eq!(shell.run("touch made; echo {a,b}"), 2);
-    assert_eq!(shell.run("touch made; { echo grouped; }"), 2);
     assert!(!directory.path().join("made").exists());
 }
 
@@ -291,6 +264,23 @@ fn set_e_stops_only_on_unhandled_failures() {
     let script = "set -e; false || true; false && true; if false; then :; fi; echo ok > ok; false; echo no > no";
     assert_eq!(shell.run(script), 1);
     assert!(directory.path().join("ok").exists());
+    assert!(!directory.path().join("no").exists());
+}
+
+#[test]
+fn set_e_ignores_failures_inside_a_handled_compound_command() {
+    let (directory, mut shell) = shell();
+    let script = "set -e\n\
+        { false; echo after > group; } || echo unused\n\
+        { false; } && echo unused\n\
+        for entry in one; do false; echo loop > loop; done || echo unused\n\
+        { false; } || { false; echo last > last; }\n\
+        echo no > no";
+    assert_eq!(shell.run(script), 1);
+    assert_eq!(read(&directory, "group"), "after\n");
+    assert_eq!(read(&directory, "loop"), "loop\n");
+    // The final member is not handled by a later operator, so it still stops.
+    assert!(!directory.path().join("last").exists());
     assert!(!directory.path().join("no").exists());
 }
 

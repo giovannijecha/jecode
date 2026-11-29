@@ -107,6 +107,17 @@ fn both_native_backends_omit_delegation_from_child_requests() {
                 .collect();
             assert_eq!(names, expected, "{provider}, delegation={enabled}");
             assert_eq!(names.contains(&"agent"), enabled);
+            let bash = definitions
+                .iter()
+                .find(|tool| tool.get("name").and_then(Value::as_str) == Some("bash"))
+                .unwrap();
+            assert!(
+                bash.get("description")
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| {
+                        !text.contains("save the detailed rows in a file and print the fields")
+                    })
+            );
             for working_tool in ["read", "write", "edit", "bash", "exec", "browser"] {
                 assert!(
                     names.contains(&working_tool),

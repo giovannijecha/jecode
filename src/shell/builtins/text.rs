@@ -46,41 +46,55 @@ pub(super) fn tr(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
     ok(Vec::new())
 }
 
-/// `head` and `tail` over files or standard input: `-n N`, `-N`, and for
-/// `tail` also `-n +N` (from line N). Lines end at `\n`; bytes pass unchanged.
+/// Select lines with `-n N` or `-N`, or bytes with `head -c N`.
+/// `head -n -N` excludes the last N lines. `tail -n +N` starts at line N.
+/// All selections preserve the input bytes.
 pub(super) fn head_tail(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
     let name = args[0].as_str();
+    let head = name == "head";
     let mut count = None;
+    let mut byte_count = false;
     let mut operands = Vec::new();
     let mut rest = args[1..].iter();
     while let Some(arg) = rest.next() {
-        if arg == "-n" {
-            let value = rest.next().ok_or(format!("{name}: -n needs a number"))?;
+        if arg == "-n" || (head && arg == "-c") {
+            let value = rest.next().ok_or(format!("{name}: {arg} needs a number"))?;
             count = Some(value.as_str());
+            byte_count = arg == "-c";
         } else if let Some(value) = arg.strip_prefix("-n") {
             count = Some(value);
+            byte_count = false;
+        } else if head && let Some(value) = arg.strip_prefix("-c") {
+            count = Some(value);
+            byte_count = true;
         } else if arg.len() > 1
             && arg.starts_with('-')
             && arg[1..].bytes().all(|byte| byte.is_ascii_digit())
         {
             count = Some(&arg[1..]);
+            byte_count = false;
         } else if arg.starts_with('-') && arg != "-" {
             return Err(format!(
                 "{name}: only -n N, -N{} and file operands are supported",
-                if name == "tail" { ", -n +N" } else { "" }
+                if head { ", -n -N, -c N" } else { ", -n +N" }
             ));
         } else {
             operands.push(arg.as_str());
         }
     }
     let count = count.unwrap_or("10");
-    let (from_line, digits) = match count.strip_prefix('+') {
-        Some(digits) if name == "tail" => (true, digits),
-        _ => (false, count),
+    let (selection, digits) = match (head, byte_count, count.bytes().next()) {
+        (true, false, Some(b'-')) if count[1..].bytes().all(|digit| digit.is_ascii_digit()) => {
+            (LineSelection::ExceptLast, &count[1..])
+        }
+        (true, _, _) => (LineSelection::First, count),
+        (false, _, Some(b'+')) => (LineSelection::From, &count[1..]),
+        _ => (LineSelection::Last, count),
     };
-    let number: usize = digits
-        .parse()
-        .map_err(|_| format!("{name}: invalid line count: {count}"))?;
+    let number: usize = digits.parse().map_err(|_| {
+        let unit = if byte_count { "byte" } else { "line" };
+        format!("{name}: invalid {unit} count: {count}")
+    })?;
     if operands.is_empty() {
         operands.push("-");
     }
@@ -108,8 +122,16 @@ pub(super) fn head_tail(shell: &mut Shell, args: &[String], io: &Io) -> Outcome 
                 Some(file) => Box::new(file),
                 None => Box::new(&io.stdin),
             };
-            let mut lines = io::BufReader::new(source);
-            match select(&mut lines, &mut writer, name == "head", from_line, number) {
+            let mut unread = 0;
+            let result = if byte_count {
+                io::copy(&mut source.take(number as u64), &mut writer).map(|_| ())
+            } else {
+                let mut lines = io::BufReader::new(source);
+                let result = select(&mut lines, &mut writer, selection, number);
+                unread = lines.buffer().len() as i64;
+                result
+            };
+            match result {
                 Err(error) if !closed(&error) => {
                     errors.push_str(&format!("{name}: {operand}: {error}\n"));
                 }
@@ -117,10 +139,10 @@ pub(super) fn head_tail(shell: &mut Shell, args: &[String], io: &Io) -> Outcome 
             }
             // The next command on this standard input reads what was not selected.
             // A pipe opened as a file cannot seek and keeps nothing, as in GNU head.
-            if file.is_none()
+            if unread > 0
+                && file.is_none()
                 && let Source::File(input) = &io.stdin
             {
-                let unread = lines.buffer().len() as i64;
                 let _ = (&*input).seek(SeekFrom::Current(-unread));
             }
         }
@@ -140,18 +162,25 @@ pub(super) fn head_tail(shell: &mut Shell, args: &[String], io: &Io) -> Outcome 
     }
 }
 
+#[derive(Clone, Copy)]
+enum LineSelection {
+    First,
+    ExceptLast,
+    Last,
+    From,
+}
+
 fn select(
     lines: &mut dyn io::BufRead,
     writer: &mut dyn Write,
-    head: bool,
-    from_line: bool,
+    selection: LineSelection,
     number: usize,
 ) -> io::Result<()> {
     let mut line = Vec::new();
-    let mut kept = std::collections::VecDeque::new();
+    let mut kept = std::collections::VecDeque::<Vec<u8>>::new();
     let mut seen = 0usize;
     loop {
-        if head && seen == number {
+        if matches!(selection, LineSelection::First) && seen == number {
             return Ok(());
         }
         line.clear();
@@ -159,17 +188,26 @@ fn select(
             break;
         }
         seen += 1;
-        if head || (from_line && seen >= number.max(1)) {
-            writer.write_all(&line)?;
-        } else if !from_line && number > 0 {
-            if kept.len() == number {
-                kept.pop_front();
+        match selection {
+            LineSelection::First => writer.write_all(&line)?,
+            LineSelection::From if seen >= number.max(1) => writer.write_all(&line)?,
+            LineSelection::ExceptLast if number == 0 => writer.write_all(&line)?,
+            LineSelection::Last | LineSelection::ExceptLast if number > 0 => {
+                if kept.len() == number {
+                    let oldest = kept.pop_front().unwrap();
+                    if matches!(selection, LineSelection::ExceptLast) {
+                        writer.write_all(&oldest)?;
+                    }
+                }
+                kept.push_back(line.clone());
             }
-            kept.push_back(line.clone());
+            _ => {}
         }
     }
-    for line in kept {
-        writer.write_all(&line)?;
+    if matches!(selection, LineSelection::Last) {
+        for line in kept {
+            writer.write_all(&line)?;
+        }
     }
     Ok(())
 }

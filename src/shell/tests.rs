@@ -40,6 +40,250 @@ fn pipeline_and_working_directory() {
 }
 
 #[test]
+fn long_listing_distinguishes_file_metadata_and_treats_dashes_as_operands() {
+    let (directory, mut shell) = shell();
+    let root = directory.path();
+    let first = root.join("-executable");
+    let second = root.join("regular");
+    fs::write(&first, "x").unwrap();
+    fs::write(&second, "abc").unwrap();
+    #[cfg(unix)]
+    let (first_mode, second_mode) = {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&first, fs::Permissions::from_mode(0o111)).unwrap();
+        fs::set_permissions(&second, fs::Permissions::from_mode(0o644)).unwrap();
+        ("mode=0111", "mode=0644")
+    };
+    #[cfg(not(unix))]
+    let (first_mode, second_mode, original) = {
+        let original = fs::metadata(&first).unwrap().permissions();
+        let mut readonly = original.clone();
+        readonly.set_readonly(true);
+        fs::set_permissions(&first, readonly).unwrap();
+        ("readonly=true", "readonly=false", original)
+    };
+
+    let status = shell.run("ls -al -- -executable regular > long.txt");
+    #[cfg(not(unix))]
+    fs::set_permissions(&first, original).unwrap();
+    assert_eq!(status, 0);
+    assert_eq!(
+        fs::read_to_string(root.join("long.txt")).unwrap(),
+        format!("file\t{first_mode}\t1\t-executable\nfile\t{second_mode}\t3\tregular\n")
+    );
+    assert_eq!(shell.run("ls regular > names.txt"), 0);
+    assert_eq!(
+        fs::read_to_string(root.join("names.txt")).unwrap(),
+        "regular\n"
+    );
+    fs::create_dir(root.join("listing")).unwrap();
+    fs::rename(&second, root.join("listing/regular")).unwrap();
+    assert_eq!(shell.run("ls -la listing > directory.txt"), 0);
+    assert_eq!(
+        fs::read_to_string(root.join("directory.txt")).unwrap(),
+        format!("file\t{second_mode}\t3\tregular\n")
+    );
+    assert_eq!(shell.run("ls -lah listing > human.txt"), 0);
+    assert_eq!(
+        fs::read_to_string(root.join("human.txt")).unwrap(),
+        format!("file\t{second_mode}\t3\tregular\n")
+    );
+}
+
+#[test]
+fn cp_copies_multiple_recursive_sources_and_reaches_the_next_command() {
+    let (directory, mut shell) = shell();
+    let root = directory.path();
+    fs::create_dir(root.join("saved")).unwrap();
+    for source in ["include", "src", "tests"] {
+        fs::create_dir(root.join(source)).unwrap();
+        fs::write(root.join(source).join("marker"), source).unwrap();
+    }
+    assert_eq!(
+        shell.run("cp -r include src tests saved/ && printf reached > done"),
+        0
+    );
+    for source in ["include", "src", "tests"] {
+        assert_eq!(
+            fs::read_to_string(root.join("saved").join(source).join("marker")).unwrap(),
+            source
+        );
+        assert!(root.join(source).join("marker").is_file());
+    }
+    assert_eq!(fs::read_to_string(root.join("done")).unwrap(), "reached");
+    let script = "mkdir grouped && cp -Rf include src grouped/ && \
+        cp -rf include short && cp -a src archive && cp --recursive tests long";
+    assert_eq!(shell.run(script), 0);
+    for copy in ["grouped/include", "grouped/src", "short", "archive", "long"] {
+        assert!(root.join(copy).join("marker").is_file(), "{copy}");
+    }
+}
+
+#[test]
+fn cp_preserves_the_sources_and_continues_after_a_file_error() {
+    let (directory, mut shell) = shell();
+    let root = directory.path();
+    fs::create_dir(root.join("saved")).unwrap();
+    fs::write(root.join("entry"), "preserve").unwrap();
+    fs::write(root.join("-literal"), "copy").unwrap();
+    fs::hard_link(root.join("entry"), root.join("saved/entry")).unwrap();
+    assert_eq!(shell.run("cp -- entry -literal saved/ 2> errors"), 1);
+    assert_eq!(fs::read(root.join("entry")).unwrap(), b"preserve");
+    assert_eq!(fs::read(root.join("saved/entry")).unwrap(), b"preserve");
+    assert_eq!(fs::read(root.join("saved/-literal")).unwrap(), b"copy");
+    assert!(
+        fs::read_to_string(root.join("errors"))
+            .unwrap()
+            .contains("cp: entry:")
+    );
+    assert_eq!(shell.run("cp -- entry -literal missing"), 1);
+    assert!(!root.join("missing").exists());
+}
+
+#[test]
+fn mv_moves_multiple_sources_into_an_existing_directory() {
+    let (directory, mut shell) = shell();
+    let path = directory.path();
+    fs::create_dir(path.join("build")).unwrap();
+    fs::write(path.join("Proof.v"), b"proof").unwrap();
+    fs::write(path.join("Proof.glob"), b"compiled").unwrap();
+    fs::write(path.join("build/Proof.glob"), b"previous").unwrap();
+    assert_eq!(shell.run("mv Proof.v Proof.glob build/"), 0);
+    assert!(!path.join("Proof.v").exists());
+    assert!(!path.join("Proof.glob").exists());
+    assert_eq!(fs::read(path.join("build/Proof.v")).unwrap(), b"proof");
+    assert_eq!(
+        fs::read(path.join("build/Proof.glob")).unwrap(),
+        b"compiled"
+    );
+    fs::write(path.join("-literal.v"), b"literal").unwrap();
+    fs::write(path.join("More.v"), b"more").unwrap();
+    assert_eq!(shell.run("mv -f -- -literal.v More.v build/"), 0);
+    assert_eq!(fs::read(path.join("build/-literal.v")).unwrap(), b"literal");
+    assert_eq!(fs::read(path.join("build/More.v")).unwrap(), b"more");
+}
+
+#[test]
+fn mv_validates_the_directory_and_target_names_before_moving() {
+    let (directory, mut shell) = shell();
+    let path = directory.path();
+    for folder in ["first", "second", "build"] {
+        fs::create_dir(path.join(folder)).unwrap();
+    }
+    fs::write(path.join("first/Proof.v"), b"first").unwrap();
+    let second = if cfg!(windows) {
+        "second/proof.V"
+    } else {
+        "second/Proof.v"
+    };
+    fs::write(path.join(second), b"second").unwrap();
+    fs::write(path.join("target"), b"unchanged").unwrap();
+    assert_eq!(shell.run(&format!("mv first/Proof.v {second} target")), 1);
+    assert_eq!(shell.run(&format!("mv first/Proof.v {second} build/")), 1);
+    assert_eq!(fs::read(path.join("first/Proof.v")).unwrap(), b"first");
+    assert_eq!(fs::read(path.join(second)).unwrap(), b"second");
+    assert_eq!(fs::read(path.join("target")).unwrap(), b"unchanged");
+    assert_eq!(path.join("build").read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn mv_reports_a_missing_source_and_moves_the_other_sources() {
+    let (directory, mut shell) = shell();
+    let path = directory.path();
+    fs::create_dir(path.join("build")).unwrap();
+    fs::write(path.join("Proof.v"), b"proof").unwrap();
+    assert_eq!(shell.run("mv missing.v Proof.v build/ 2> errors"), 1);
+    assert!(
+        fs::read_to_string(path.join("errors"))
+            .unwrap()
+            .contains("mv: missing.v:")
+    );
+    assert_eq!(fs::read(path.join("build/Proof.v")).unwrap(), b"proof");
+    assert!(!path.join("Proof.v").exists());
+}
+
+#[test]
+fn cat_numbers_each_file_read_by_a_loop() {
+    let (directory, mut shell) = shell();
+    fs::write(directory.path().join("first.txt"), b"one\n\nlast").unwrap();
+    fs::write(directory.path().join("second.txt"), b"other\n").unwrap();
+    assert_eq!(
+        shell.run("for file in *.txt; do cat -n \"$file\" > \"${file}.numbered\"; done"),
+        0
+    );
+    assert_eq!(
+        fs::read(directory.path().join("first.txt.numbered")).unwrap(),
+        b"     1\tone\n     2\t\n     3\tlast"
+    );
+    assert_eq!(
+        fs::read(directory.path().join("second.txt.numbered")).unwrap(),
+        b"     1\tother\n"
+    );
+}
+
+#[test]
+fn cat_numbering_preserves_bytes_and_continues_across_inputs() {
+    let (directory, mut shell) = shell();
+    let long_line = vec![b'x'; 32 * 1024];
+    let first = [b"one\n".as_slice(), &long_line].concat();
+    fs::write(directory.path().join("first"), first).unwrap();
+    fs::write(directory.path().join("-n"), b" line\n\xff\r\n").unwrap();
+    assert_eq!(shell.run("cat first --number -- -n > joined"), 0);
+    let expected = [
+        b"     1\tone\n     2\t".as_slice(),
+        &long_line,
+        b" line\n     3\t\xff\r\n",
+    ]
+    .concat();
+    assert_eq!(fs::read(directory.path().join("joined")).unwrap(), expected);
+    assert_eq!(shell.run("cat -- -n > literal"), 0);
+    assert_eq!(
+        fs::read(directory.path().join("literal")).unwrap(),
+        b" line\n\xff\r\n"
+    );
+    assert_eq!(shell.run("printf 'a\\nb\\n' | cat -n > piped"), 0);
+    assert_eq!(
+        fs::read(directory.path().join("piped")).unwrap(),
+        b"     1\ta\n     2\tb\n"
+    );
+}
+
+#[test]
+fn long_listing_with_directory_flag_describes_the_operands() {
+    let (directory, mut shell) = shell();
+    let root = directory.path();
+    let operands = ["project", "-package"];
+    let expected: String = operands
+        .iter()
+        .map(|name| {
+            let path = root.join(name);
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("entry"), "x").unwrap();
+            let metadata = fs::symlink_metadata(path).unwrap();
+            let permissions = metadata.permissions();
+            #[cfg(unix)]
+            let attribute = {
+                use std::os::unix::fs::PermissionsExt;
+                format!("mode={:04o}", permissions.mode() & 0o7777)
+            };
+            #[cfg(not(unix))]
+            let attribute = format!("readonly={}", permissions.readonly());
+            format!("directory\t{attribute}\t{}\t{name}\n", metadata.len())
+        })
+        .collect();
+
+    for flags in ["-ld", "-dl", "-l --directory"] {
+        assert_eq!(
+            shell.run(&format!("ls {flags} -- project -package > long.txt")),
+            0
+        );
+        assert_eq!(fs::read_to_string(root.join("long.txt")).unwrap(), expected);
+    }
+    assert_eq!(shell.run("ls -d > self.txt"), 0);
+    assert_eq!(fs::read_to_string(root.join("self.txt")).unwrap(), ".\n");
+}
+
+#[test]
 fn unsupported_operators_fail_before_mutating_files() {
     let (directory, mut shell) = shell();
     assert_eq!(shell.run("touch made; echo `pwd`"), 2);

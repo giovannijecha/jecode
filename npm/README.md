@@ -4,29 +4,41 @@ Jecode is a coding agent for your terminal. Choose a model, describe a task,
 and let it read your project, edit files, run commands and check
 the result. Tool cards and diffs show the work as it happens.
 
-![Jecode running in Windows Terminal, with its startup screen, composer and model status](https://raw.githubusercontent.com/giovannijecha/jecode/8c4b831f3236ba80c8fa880755e0ea87c35fb561/docs/images/jecode-startup.png)
+![Jecode running in Windows Terminal, with its startup screen, composer and model status](https://raw.githubusercontent.com/giovannijecha/jecode/a8eee82008af7d7f1fa20ae6ec550194a52bcfa4/docs/images/jecode-startup.png)
 
-*Jecode 0.10.1 in Windows Terminal, with GPT-6.1 Sol selected.*
+*Jecode 0.11.0 in Windows Terminal with GPT-6.2 Sol selected.*
 
 ## Install
 
-Install with Node.js 22 or later and npm:
+Install with Node.js 22 or later and npm.
+
+**Linux and macOS**
 
 ```sh
 npm install -g @giovannijecha/jecode
 jecode --version
 ```
 
+**Windows (PowerShell)**
+
+```powershell
+npm.cmd install -g @giovannijecha/jecode
+jecode.cmd --version
+```
+
 The package includes native executables for Windows x64, Linux x64 and macOS
 on Apple silicon or Intel. Check [system requirements](https://github.com/giovannijecha/jecode/blob/main/docs/usage/PLATFORMS.md#supported-versions)
 for minimum OS versions, libraries and Node.js support. The launcher needs
 Node.js; a standalone build does not.
+If PowerShell finds two versions, see
+[Existing standalone installations](https://github.com/giovannijecha/jecode/blob/main/docs/usage/INSTALLATION.md#existing-standalone-installations).
 
 ## First task
 
-Run `jecode` in your project, open `/settings` and choose **Providers**. Connect
-an OpenRouter, OpenAI or Anthropic API key, or sign in with ChatGPT, then select
-a model. A Claude subscription compatibility route is also available; read the
+Run `jecode` in your project, or `jecode.cmd` in PowerShell. Open `/settings`,
+choose **Providers**, then connect an OpenRouter, OpenAI or Anthropic API key
+or sign in with ChatGPT. Select a model. A Claude subscription compatibility
+route is also available; read the
 [provider caveat](https://github.com/giovannijecha/jecode/blob/main/docs/usage/PROVIDERS.md#claude-account).
 API keys use API billing separately from subscription plans.
 
@@ -50,7 +62,8 @@ before updating: this build resumes only conversations in its current format
 and leaves unsupported files unchanged. `jecode update --check` reports whether
 a newer release is published, `jecode update` updates the running installation
 through npm or Volta, and `jecode uninstall` removes that installation while
-keeping your settings and conversations. The
+keeping your settings and conversations. In PowerShell, use `jecode.cmd`
+for these commands. The
 [installation guide](https://github.com/giovannijecha/jecode/blob/main/docs/usage/INSTALLATION.md#update-jecode)
 covers updates, removal and existing standalone installations.
 

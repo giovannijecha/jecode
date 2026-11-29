@@ -101,7 +101,8 @@ impl Backend for OpenRouter {
         let mut completion = self.sample_owned(
             request,
             effort,
-            with_tools,
+            with_tools
+                .then(|| crate::tools::advertised_definitions(self.delegation, messages.first())),
             output_tokens,
             retention,
             &mut forward,

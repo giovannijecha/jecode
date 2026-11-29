@@ -19,9 +19,20 @@ mod writes;
 
 pub(crate) use files::read_text_page;
 #[cfg(test)]
-pub use schema::definitions;
+pub fn definitions() -> &'static Value {
+    schema::definitions()
+}
+
 #[cfg(test)]
-pub use schema::encoded_size;
+pub fn encoded_size() -> usize {
+    let system = Value::object([(
+        NO_BROWSER,
+        Value::Bool(!crate::browser::executable_available()),
+    )]);
+    encoded_size_for(true, Some(&system))
+}
+
+pub(crate) use schema::{NO_BROWSER, advertised_definitions};
 pub use schema::{definitions_for, encoded_size_for};
 
 use crate::cancel::Cancellation;

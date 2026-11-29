@@ -75,9 +75,12 @@ Node.js 22. A standalone executable does not need Node.js.
   filesystem. This preserves case-sensitive volumes and lets the filesystem
   resolve case and Unicode normalization aliases. Case-sensitive APFS volumes
   remain unverified.
-- **Stopping commands.** Windows ends a command's whole job. Linux and macOS end its
-  process group, so a descendant that calls `setsid` keeps running; many build
-  daemons do this on purpose.
+- **Stopping commands.** Windows ends a command's whole job. Linux ends every
+  process left in the command's private session, including descendants in other
+  process groups. When process descriptors are unavailable, Linux rechecks
+  session membership before signaling each process. macOS ends the command's
+  process group. On Linux and macOS, a descendant that calls `setsid` leaves
+  that scope and keeps running. Many build daemons do this on purpose.
 - **Connection deadline.** The native HTTP adapters apply a 10-second connection
   deadline; on Unix it bounds each address attempt.
 - **Provider latency.** All three keep HTTP adapters alive between requests and

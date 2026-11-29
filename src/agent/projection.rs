@@ -4,6 +4,8 @@
 use super::{Agent, environment};
 use crate::{context::state_message, json::Value};
 
+mod reports;
+
 /// Starts the section of state that carries newly arrived collaborator reports.
 const REPORTS: &str = "Collaborator reports, each shown once when it arrives:";
 /// Starts the section of state that carries finished processes.
@@ -93,7 +95,7 @@ impl Agent {
         system
             .encode()
             .len()
-            .saturating_add(crate::tools::encoded_size_for(!self.child))
+            .saturating_add(crate::tools::encoded_size_for(!self.child, Some(system)))
             .saturating_add(states)
     }
 
@@ -151,8 +153,8 @@ impl Agent {
 
     /// Current runtime state when it differs from the latest state already in
     /// the window. Unchanged state is never repeated, so request prefixes stay
-    /// identical across tool calls and provider caches keep advancing. Reports
-    /// join once; after compaction, those of active collaborators are sent again.
+    /// identical across tool calls and provider caches keep advancing. A report
+    /// joins the state when the retained tool results have yet to deliver it.
     /// Finished processes join until a request carrying them is accepted.
     fn pending_state(
         &self,
@@ -160,8 +162,8 @@ impl Agent {
         environment: &environment::Environment,
         messages: &[Value],
     ) -> Option<String> {
-        let base = self.request_environment_for(environment, messages);
-        let reports = environment
+        let base = self.request_environment_for(environment, messages, context);
+        let mut reports = environment
             .1
             .iter()
             .filter(|(marker, _)| {
@@ -171,6 +173,10 @@ impl Agent {
             })
             .map(|(_, entry)| entry.as_str())
             .collect::<Vec<_>>();
+        if !reports.is_empty() {
+            let delivered = reports::in_tool_results(context, messages);
+            reports.retain(|entry| !delivered.contains(*entry));
+        }
         let latest = context
             .latest_state(false)
             .map(|state| lasting_state(&state.text));
@@ -212,7 +218,7 @@ impl Agent {
         }
         if let Some(system) = projected.first_mut() {
             // Send the current native prompt while retaining original history verbatim.
-            *system = self.current_system_message();
+            *system = self.current_system_message_for(messages);
         }
         projected
     }
@@ -235,7 +241,7 @@ impl Agent {
         environment: &environment::Environment,
         messages: &[Value],
     ) -> usize {
-        let system = self.current_system_message();
+        let system = self.current_system_message_for(messages);
         match context.measured_input(messages, self.client.inputs()) {
             Some(tokens) => {
                 let estimate = context.estimate_growth(messages, tokens, self.client.inputs());

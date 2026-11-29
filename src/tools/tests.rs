@@ -2,6 +2,20 @@ use super::*;
 use crate::test_support::Directory;
 
 #[test]
+fn shell_captures_a_redirected_brace_group() {
+    let root = Directory::new();
+    let tools = Tools::new(root.path()).unwrap();
+    let command = "{ echo header; cat <<'BODY'\nbody\nBODY\n} > report.txt; cat report.txt";
+    let arguments = Value::object([("command", Value::string(command))]).encode();
+    let result = tools.execute("bash", &arguments);
+    assert_eq!(result.get("exit_code").and_then(Value::as_usize), Some(0));
+    assert_eq!(
+        result.get("stdout").and_then(Value::as_str),
+        Some("header\nbody\n")
+    );
+}
+
+#[test]
 fn nul_in_a_shell_command_is_rejected_before_execution() {
     let root = Directory::new();
     let tools = Tools::new(root.path()).unwrap();
@@ -16,6 +30,73 @@ fn nul_in_a_shell_command_is_rejected_before_execution() {
             .is_some_and(|error| error.contains("NUL")),
         "{result:?}"
     );
+}
+
+#[test]
+fn shell_reports_unsupported_process_substitution() {
+    let root = Directory::new();
+    let tools = Tools::new(root.path()).unwrap();
+    let bash = |command: &str| {
+        tools.execute(
+            "bash",
+            &Value::object([("command", Value::string(command))]).encode(),
+        )
+    };
+
+    for (substitution, error) in [
+        (
+            "cat < <(printf sample)",
+            "input process substitution cannot be a redirection target; \
+             pass <(command) as an argument or pipe the command",
+        ),
+        (
+            "printf sample > >(cat)",
+            "unsupported shell syntax: output process substitution",
+        ),
+    ] {
+        let result = bash(&format!(
+            "cat > prepared.txt <<'EOF'\nsample\nEOF\n{substitution}"
+        ));
+        assert_eq!(result.get("exit_code"), Some(&Value::number(2)));
+        assert_eq!(
+            result.get("stderr").and_then(Value::as_str),
+            Some(format!("shell: {error}\nScript stopped before command execution.\n").as_str()),
+            "{result:?}"
+        );
+        assert!(!root.path().join("prepared.txt").exists());
+    }
+
+    let literal = bash(
+        "printf '%s\\n' '<(sample)' \">(sample)\" \\<\\(sample\\) > file; \
+         cat < file; cat <<'EOF'\n<(sample)\n>(sample)\nEOF\n",
+    );
+    assert_eq!(literal.get("exit_code"), Some(&Value::number(0)));
+    assert_eq!(
+        literal.get("stdout").and_then(Value::as_str),
+        Some("<(sample)\n>(sample)\n<(sample)\n<(sample)\n>(sample)\n")
+    );
+}
+
+#[test]
+fn shell_supplies_process_stdout_as_file_arguments() {
+    let root = Directory::new();
+    let tools = Tools::new(root.path()).unwrap();
+    let arguments = Value::object([(
+        "command",
+        Value::string("printf before > marker; cat <(printf 'left\n') <(printf 'right\n')"),
+    )])
+    .encode();
+    let result = tools.execute("bash", &arguments);
+    assert_eq!(
+        result.get("exit_code"),
+        Some(&Value::number(0)),
+        "{result:?}"
+    );
+    assert_eq!(
+        result.get("stdout").and_then(Value::as_str),
+        Some("left\nright\n")
+    );
+    assert_eq!(fs::read(root.path().join("marker")).unwrap(), b"before");
 }
 
 #[test]

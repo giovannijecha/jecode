@@ -263,7 +263,7 @@ fn returned_messages_do_not_enter_the_unmeasured_agent_estimate() {
     assert_eq!(
         projected,
         vec![
-            agent.current_system_message(),
+            agent.current_system_message_for(&messages),
             messages[1].clone(),
             messages[4].clone()
         ]

@@ -328,7 +328,15 @@ impl Backend for Anthropic {
         let origin = Origin::with_account(self.id(), self.model(), self.account());
         let projected: Vec<_> = messages
             .iter()
-            .map(|message| conversation::project(message, &origin))
+            .map(|message| {
+                let mut projected = conversation::project(message, &origin);
+                if message.get("is_error") == Some(&Value::Bool(true))
+                    && let Value::Object(fields) = &mut projected
+                {
+                    fields.insert("is_error".into(), Value::Bool(true));
+                }
+                projected
+            })
             .collect();
         let thinking_mode = if effort == Effort::None {
             self.api.thinking_off(&self.model)
@@ -345,7 +353,8 @@ impl Backend for Anthropic {
             &self.model,
             effort,
             &projected,
-            with_tools.then(|| crate::tools::definitions_for(self.delegation)),
+            with_tools
+                .then(|| crate::tools::advertised_definitions(self.delegation, messages.first())),
             output_tokens.or_else(|| self.known_limits().and_then(|v| v.output)),
             thinking_mode,
             pool,
