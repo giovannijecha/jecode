@@ -26,7 +26,9 @@ interactive terminal; see [Tools](../usage/TOOLS.md#commands).
   such as `cat <(printf '%s\n' ready)`. The interpreter captures the command's
   standard output in a temporary file and passes its path to the consumer.
   It removes the file after the consumer finishes. The consumer determines the
-  enclosing command's exit status.
+  enclosing command's exit status. The command finishes before the consumer
+  starts, so it must not run indefinitely. `>(command)` and redirections such
+  as `< <(command)` are unsupported; pipe the command instead.
 - **Lists and pipelines.** `;` and newlines, `&&`, `||`, pipelines with `|` and
   background commands with `&`. A newline or comment after `&&`, `||` or `|`
   continues the command. Pipeline stages run concurrently, each in its own
@@ -101,10 +103,14 @@ only `-d`. A few behaviors to know:
 - `command -v NAME` prints the built-in command name or the path of an executable
   found on `PATH`. Use its exit status to check whether the command is available.
 - `cat -n` and `cat --number` number lines, continuing across all inputs in the call.
+- `set -e` ignores a failure that a later `&&` or `||` handles, including
+  failures inside a group or loop on its left, as in Bash.
 - `ls -d` and `ls --directory` list directory operands themselves. Combine `-d`
-  with `-l` to see metadata for those operands.
+  with `-l` to see metadata for those operands. Other letters in a combined
+  option such as `-lah` do not change the listing.
 - `cp` and `mv` accept multiple sources when the destination is an existing
-  directory. `cp -r source/. destination/` copies the contents into an existing
+  directory. `cp -r`, `-R`, `-a` and combinations such as `-rf` copy directories.
+  `cp -r source/. destination/` copies the contents into an existing
   destination. `cp -r` refuses to copy a directory into itself.
 - `mv` falls back to copy and delete when moving across volumes.
 - `mktemp` accepts `-d` and a template ending in at least six `X` characters,

@@ -83,6 +83,11 @@ fn long_listing_distinguishes_file_metadata_and_treats_dashes_as_operands() {
         fs::read_to_string(root.join("directory.txt")).unwrap(),
         format!("file\t{second_mode}\t3\tregular\n")
     );
+    assert_eq!(shell.run("ls -lah listing > human.txt"), 0);
+    assert_eq!(
+        fs::read_to_string(root.join("human.txt")).unwrap(),
+        format!("file\t{second_mode}\t3\tregular\n")
+    );
 }
 
 #[test]
@@ -106,6 +111,12 @@ fn cp_copies_multiple_recursive_sources_and_reaches_the_next_command() {
         assert!(root.join(source).join("marker").is_file());
     }
     assert_eq!(fs::read_to_string(root.join("done")).unwrap(), "reached");
+    let script = "mkdir grouped && cp -Rf include src grouped/ && \
+        cp -rf include short && cp -a src archive && cp --recursive tests long";
+    assert_eq!(shell.run(script), 0);
+    for copy in ["grouped/include", "grouped/src", "short", "archive", "long"] {
+        assert!(root.join(copy).join("marker").is_file(), "{copy}");
+    }
 }
 
 #[test]

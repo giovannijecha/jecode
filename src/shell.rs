@@ -353,6 +353,9 @@ mod tests_grep;
 #[path = "shell/tests_grep_syntax.rs"]
 mod tests_grep_syntax;
 #[cfg(test)]
+#[path = "shell/tests_head.rs"]
+mod tests_head;
+#[cfg(test)]
 #[path = "shell/tests_input_process.rs"]
 mod tests_input_process;
 #[cfg(test)]

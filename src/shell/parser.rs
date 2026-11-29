@@ -318,6 +318,13 @@ impl Parser<'_> {
             "<<" | "<<<" => (0, op),
             mode => (if mode == "<" { 0 } else { 1 }, mode),
         };
+        if let Some(Token::InputProcess(_)) = self.peek() {
+            return Err(
+                "input process substitution cannot be a redirection target; \
+                 pass <(command) as an argument or pipe the command"
+                    .into(),
+            );
+        }
         let target = self.take_word().ok_or("redirection needs a path")?;
         Ok(Redirect {
             stream,

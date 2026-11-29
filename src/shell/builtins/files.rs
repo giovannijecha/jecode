@@ -18,13 +18,12 @@ pub(super) fn list(shell: &Shell, args: &[String]) -> Outcome {
         match arg.as_str() {
             "--" => options = false,
             "--directory" => directory = true,
-            value if value.starts_with('-') => {
-                let flags = &value[1..];
-                if flags.bytes().all(|flag| matches!(flag, b'a' | b'd' | b'l')) {
-                    long |= flags.contains('l');
-                    directory |= flags.contains('d');
-                }
+            // Other letters, such as -h or -t, do not change this listing.
+            value if value.starts_with('-') && !value.starts_with("--") => {
+                long |= value.contains('l');
+                directory |= value.contains('d');
             }
+            value if value.starts_with('-') => {}
             value => paths.push(value),
         }
     }
@@ -129,7 +128,12 @@ pub(super) fn copy_move(shell: &Shell, args: &[String]) -> Outcome {
         .map(String::as_str)
         .take_while(|arg| *arg != "--")
         .filter(|arg| arg.starts_with('-'));
-    let recursive = options.clone().any(|arg| matches!(arg, "-r" | "-R"));
+    // Short clusters such as -rf and -a imply a recursive copy, as in GNU cp.
+    let recursive_option = |option: &str| match option.strip_prefix("--") {
+        Some(long) => matches!(long, "recursive" | "archive"),
+        None => option[1..].contains(['r', 'R', 'a']),
+    };
+    let recursive = options.clone().any(recursive_option);
     let mut literal = false;
     let operands: Vec<_> = args[1..]
         .iter()
@@ -149,12 +153,12 @@ pub(super) fn copy_move(shell: &Shell, args: &[String]) -> Outcome {
         }
     };
     if operands.len() > 2 {
-        let allowed = if moving {
-            ["-f", "--force"]
-        } else {
-            ["-r", "-R"]
+        let allowed = |option: &str| match (moving, option.strip_prefix("--")) {
+            (true, _) => matches!(option, "-f" | "--force"),
+            (false, Some(long)) => matches!(long, "recursive" | "archive" | "force"),
+            (false, None) => option[1..].bytes().all(|flag| b"rRaf".contains(&flag)),
         };
-        if let Some(option) = options.find(|option| !allowed.contains(option)) {
+        if let Some(option) = options.find(|option| !allowed(option)) {
             return Err(format!(
                 "{command}: unsupported option '{option}' with multiple sources"
             ));

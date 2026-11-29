@@ -55,4 +55,10 @@ fn malformed_or_unsupported_substitution_fails_before_execution() {
         assert_eq!(shell.run(script), 2, "{script}");
         assert!(!directory.path().join("marker").exists(), "{script}");
     }
+    let script = "cat < <(echo redirect)";
+    let tokens = super::lexer::tokenize(script).unwrap();
+    let Err(error) = super::parser::parse(script, &tokens) else {
+        panic!("a redirection from an input process must not parse");
+    };
+    assert!(error.contains("pass <(command) as an argument"), "{error}");
 }

@@ -44,7 +44,11 @@ fn shell_reports_unsupported_process_substitution() {
     };
 
     for (substitution, error) in [
-        ("cat < <(printf sample)", "redirection needs a path"),
+        (
+            "cat < <(printf sample)",
+            "input process substitution cannot be a redirection target; \
+             pass <(command) as an argument or pipe the command",
+        ),
         (
             "printf sample > >(cat)",
             "unsupported shell syntax: output process substitution",

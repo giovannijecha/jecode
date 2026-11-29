@@ -17,7 +17,7 @@ impl Shell {
     }
 
     fn and_or(&mut self, and_or: &AndOr, io: &Io) {
-        self.status = self.pipeline(&and_or.first, io);
+        self.status = self.and_or_member(&and_or.first, and_or.rest.is_empty(), io);
         let mut ran_last = and_or.rest.is_empty();
         for (index, (op, pipeline)) in and_or.rest.iter().enumerate() {
             if self.stopped() {
@@ -25,8 +25,8 @@ impl Shell {
             }
             ran_last = (*op == "&&") == (self.status == 0);
             if ran_last {
-                self.status = self.pipeline(pipeline, io);
                 ran_last = index + 1 == and_or.rest.len();
+                self.status = self.and_or_member(pipeline, ran_last, io);
             }
         }
         // `set -e` ignores failures that a later `&&`/`||` handles.
@@ -38,6 +38,18 @@ impl Shell {
         {
             self.exit = Some(self.status);
         }
+    }
+
+    /// As in Bash, `set -e` ignores failures anywhere inside a member that a
+    /// later `&&`/`||` handles, including commands in a group or loop.
+    fn and_or_member(&mut self, stages: &[Node], last: bool, io: &Io) -> i32 {
+        if last {
+            return self.pipeline(stages, io);
+        }
+        self.conditions += 1;
+        let status = self.pipeline(stages, io);
+        self.conditions -= 1;
+        status
     }
 
     /// Whether the rest of the current list must not run: `exit`, a closed
