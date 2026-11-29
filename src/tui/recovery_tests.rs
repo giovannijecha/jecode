@@ -318,7 +318,7 @@ fn failed_queued_preparation_while_recalling_history_keeps_the_failed_prompt_aft
         if edited {
             app.input(Decoded::Text(" revised".into())).unwrap();
         }
-        std::fs::write(root.path().join("AGENTS.md"), "x".repeat(64 * 1024 + 1)).unwrap();
+        std::fs::write(root.path().join("AGENTS.md"), [0xff]).unwrap();
         app.state.queue.push("Queued task").unwrap();
         app.capture_input();
         app.poll().unwrap();
