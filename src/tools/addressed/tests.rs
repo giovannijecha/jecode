@@ -1,19 +1,10 @@
 use super::*;
 use crate::test_support::Directory;
-use std::fs;
 use std::path::Path;
-
-fn tools(directory: &Directory) -> Tools {
-    for folder in ["web/src", "api", "docs"] {
-        fs::create_dir_all(directory.path().join(folder)).unwrap();
-    }
-    fs::write(directory.path().join("web/src/app.ts"), "app").unwrap();
-    Tools::new(directory.path()).unwrap()
-}
 
 fn named(tools: &Tools, name: &str, arguments: Value) -> Vec<String> {
     tools
-        .addressed_directories(name, &arguments.encode())
+        .addressed_paths(name, &arguments.encode())
         .iter()
         .map(|path| path.to_string_lossy().replace('\\', "/"))
         .collect()
@@ -24,14 +15,16 @@ fn path(value: &str) -> Value {
 }
 
 #[test]
-fn file_tools_name_the_folder_of_each_path_they_address() {
+fn file_tools_keep_each_address_even_when_its_path_is_missing() {
     let directory = Directory::new();
-    let tools = tools(&directory);
-    assert_eq!(named(&tools, "read", path("web/src/app.ts")), ["web/src"]);
+    let tools = Tools::new(directory.path()).unwrap();
+    assert_eq!(
+        named(&tools, "read", path("web/src/app.ts")),
+        ["web/src/app.ts"]
+    );
     assert_eq!(named(&tools, "list", path("api")), ["api"]);
     assert_eq!(named(&tools, "search", path("docs")), ["docs"]);
-    // A new file names the folder it will be created in.
-    assert_eq!(named(&tools, "write", path("api/new.rs")), ["api"]);
+    assert_eq!(named(&tools, "write", path("api/new.rs")), ["api/new.rs"]);
     assert_eq!(
         named(
             &tools,
@@ -41,7 +34,7 @@ fn file_tools_name_the_folder_of_each_path_they_address() {
                 Value::Array(vec![Value::string("web/src/app.ts"), Value::string("docs")]),
             )]),
         ),
-        ["web/src", "docs"]
+        ["web/src/app.ts", "docs"]
     );
     let files = Value::Array(vec![Value::object([
         ("path", Value::string("api/lib.rs")),
@@ -55,18 +48,17 @@ fn file_tools_name_the_folder_of_each_path_they_address() {
     ])]);
     assert_eq!(
         named(&tools, "edit", Value::object([("files", files)])),
-        ["api"]
+        ["api/lib.rs"]
     );
 }
 
 #[test]
 fn the_working_directory_outside_paths_and_own_storage_name_nothing() {
     let directory = Directory::new();
-    let tools = tools(&directory);
+    let tools = Tools::new(directory.path()).unwrap();
     let outside = Directory::new();
     let outside = outside.path().to_string_lossy().into_owned();
     for arguments in [
-        path("README.md"),
         path("."),
         path(&outside),
         path("tmp:notes.md"),
@@ -97,7 +89,7 @@ fn the_working_directory_outside_paths_and_own_storage_name_nothing() {
 #[test]
 fn commands_name_an_explicit_working_directory_and_steps_name_their_calls() {
     let directory = Directory::new();
-    let tools = tools(&directory);
+    let tools = Tools::new(directory.path()).unwrap();
     assert_eq!(
         named(
             &tools,
@@ -129,46 +121,29 @@ fn commands_name_an_explicit_working_directory_and_steps_name_their_calls() {
     ]);
     assert_eq!(
         named(&tools, "steps", Value::object([("steps", steps)])),
-        ["docs", "web"]
+        ["docs/guide.md", "web"]
     );
 }
 
 #[test]
-fn a_referenced_path_names_its_folder_relative_to_the_working_directory() {
+fn references_keep_their_workspace_relative_suffix() {
     let directory = Directory::new();
-    let tools = tools(&directory);
+    let tools = Tools::new(directory.path()).unwrap();
     assert_eq!(
-        tools.named_directory("web/src/app.ts").as_deref(),
-        Some(Path::new("web").join("src").as_path())
+        tools.addressed_path("web/src/app.ts").as_deref(),
+        Some(Path::new("web/src/app.ts"))
     );
     assert_eq!(
-        tools.named_directory("api").as_deref(),
+        tools.addressed_path("api").as_deref(),
         Some(Path::new("api"))
     );
-    assert_eq!(tools.named_directory("AGENTS.md"), None);
-
     let absolute = crate::permissions::plain(&tools.root().join("web/src/app.ts"));
     assert_eq!(
-        tools.named_directory(&absolute),
-        tools.named_directory("web/src/app.ts"),
+        tools.addressed_path(&absolute),
+        tools.addressed_path("web/src/app.ts"),
     );
     assert_eq!(
-        tools.named_directory("web/src/../app.ts").as_deref(),
-        Some(Path::new("web")),
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn an_outside_file_link_still_names_its_own_directory() {
-    let directory = Directory::new();
-    let tools = tools(&directory);
-    let outside = Directory::new();
-    let target = outside.path().join("note.md");
-    std::fs::write(&target, "Outside").unwrap();
-    std::os::unix::fs::symlink(target, tools.root().join("web/outside.md")).unwrap();
-    assert_eq!(
-        tools.named_directory("web/outside.md").as_deref(),
-        Some(Path::new("web")),
+        tools.addressed_path("web/src/../app.ts").as_deref(),
+        Some(Path::new("web/src/../app.ts")),
     );
 }

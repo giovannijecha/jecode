@@ -67,27 +67,45 @@ fn ceiling(root: &Path) -> Option<PathBuf> {
     root.starts_with(&home).then_some(home)
 }
 
-/// Directories from the working directory down to a named one, relative to
-/// the working directory, outermost first. The chain ends before a foreign
-/// folder, a directory link or a missing directory.
-pub(super) fn chain(root: &Path, named: &Path) -> Vec<PathBuf> {
+/// Resolve an address as far as its existing ordinary directories, without
+/// crossing unrelated directories or following links below the workspace.
+pub(super) fn chain(root: &Path, address: &Path) -> Vec<PathBuf> {
+    let mut directory = root.to_path_buf();
+    for component in address.components() {
+        match component {
+            Component::Normal(name) => {
+                let child = directory.join(name);
+                if foreign(&child)
+                    || !fs::symlink_metadata(&child)
+                        .is_ok_and(|metadata| crate::disk::ordinary_directory(&metadata))
+                {
+                    break;
+                }
+                directory = child;
+            }
+            Component::ParentDir if directory != root => {
+                directory.pop();
+            }
+            Component::CurDir => {}
+            _ => return Vec::new(),
+        }
+    }
+    if directory == root {
+        return Vec::new();
+    }
+    // Use stored names to deduplicate aliases on case-insensitive volumes.
+    let directory = fs::canonicalize(&directory).unwrap_or(directory);
+    let Ok(relative) = directory.strip_prefix(root) else {
+        return Vec::new();
+    };
     let mut current = PathBuf::new();
     let mut found = Vec::new();
-    for component in named.components() {
-        let Component::Normal(name) = component else {
-            break;
-        };
-        current.push(name);
-        let directory = root.join(&current);
-        if foreign(&directory) {
+    for component in relative.components() {
+        current.push(component);
+        if foreign(&current) {
             break;
         }
-        match fs::symlink_metadata(&directory) {
-            Ok(metadata) if metadata.is_dir() && !crate::disk::linked(&metadata) => {
-                found.push(current.clone());
-            }
-            _ => break,
-        }
+        found.push(current.clone());
     }
     found
 }

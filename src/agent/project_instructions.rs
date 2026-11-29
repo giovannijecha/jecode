@@ -36,9 +36,12 @@ fn append_section(instructions: &mut String, source: &str, scope: &str, body: Re
 /// Which files apply, derived from the filesystem and the conversation.
 #[derive(Default)]
 pub(super) struct Scope {
-    /// Directories below the working directory that the conversation named.
-    named: BTreeSet<PathBuf>,
-    /// Messages already searched for named directories.
+    /// Paths below the working directory named by the conversation, including
+    /// paths that currently do not exist.
+    addresses: BTreeSet<PathBuf>,
+    /// Directories that have entered scope this turn.
+    directories: BTreeSet<PathBuf>,
+    /// Messages already searched for named paths.
     scanned: usize,
     /// This turn's reads by directory, so a file stays as read until the turn ends.
     files: BTreeMap<PathBuf, Result<Option<String>, String>>,
@@ -48,7 +51,8 @@ pub(super) struct Scope {
 
 impl Scope {
     pub(super) fn reset(&mut self) {
-        self.named.clear();
+        self.addresses.clear();
+        self.directories.clear();
         self.scanned = 0;
         self.files.clear();
     }
@@ -67,8 +71,16 @@ impl Scope {
 impl Agent {
     /// At the start of a turn every applicable file is read again.
     pub(super) fn refresh_project_instructions(&mut self) -> Result<(), String> {
-        self.instruction_scope.files.clear();
-        self.note_named_directories();
+        let paths = self.new_addresses();
+        let root = self.tools.root();
+        let scope = &mut self.instruction_scope;
+        scope.addresses.extend(paths);
+        scope.directories = scope
+            .addresses
+            .iter()
+            .flat_map(|path| sources::chain(root, path))
+            .collect();
+        scope.files.clear();
         let instructions = self.load_project_instructions()?;
         self.set_project_instructions(instructions);
         Ok(())
@@ -76,12 +88,21 @@ impl Agent {
 
     /// Before each request, files for directories named since the previous
     /// one join; files already read this turn stay as they were read.
-    pub(super) fn extend_project_instructions(&mut self) {
-        if self.note_named_directories()
-            && let Ok(instructions) = self.load_project_instructions()
-        {
+    pub(super) fn extend_project_instructions(&mut self) -> Result<(), String> {
+        let previous = self.instruction_scope.directories.len();
+        let paths = self.new_addresses();
+        let root = self.tools.root();
+        let scope = &mut self.instruction_scope;
+        let reset = scope.directories.len() != previous;
+        scope
+            .directories
+            .extend(paths.iter().flat_map(|path| sources::chain(root, path)));
+        scope.addresses.extend(paths);
+        if reset || scope.directories.len() != previous {
+            let instructions = self.load_project_instructions()?;
             self.set_project_instructions(instructions);
         }
+        Ok(())
     }
 
     fn set_project_instructions(&mut self, instructions: String) {
@@ -95,18 +116,16 @@ impl Agent {
         }
     }
 
-    /// Records the directories named by messages added since the last search:
-    /// file references in user messages and paths in tool calls. Original
-    /// messages survive compaction and resume, so the scope follows the
-    /// conversation without separate saved state.
-    fn note_named_directories(&mut self) -> bool {
+    /// Collects addresses named by messages added since the last search.
+    /// Original messages survive compaction and resume, so the scope follows
+    /// the conversation without separate saved state.
+    fn new_addresses(&mut self) -> Vec<PathBuf> {
         let messages = self.messages.lock().unwrap();
         let scope = &mut self.instruction_scope;
         if messages.len() < scope.scanned {
-            scope.named.clear();
-            scope.scanned = 0;
+            scope.reset();
         }
-        let before = scope.named.len();
+        let mut paths = Vec::new();
         for message in &messages[scope.scanned..] {
             match message.get("role").and_then(Value::as_str) {
                 Some("user") => {
@@ -114,7 +133,7 @@ impl Agent {
                     let tokens = text.map(crate::references::tokens).unwrap_or_default();
                     for token in tokens {
                         if token.sigil == Sigil::File {
-                            scope.named.extend(self.tools.named_directory(&token.value));
+                            paths.extend(self.tools.addressed_path(&token.value));
                         }
                     }
                 }
@@ -124,9 +143,7 @@ impl Agent {
                         let name = call.get("name").and_then(Value::as_str);
                         let arguments = call.get("arguments").and_then(Value::as_str);
                         if let (Some(name), Some(arguments)) = (name, arguments) {
-                            scope
-                                .named
-                                .extend(self.tools.addressed_directories(name, arguments));
+                            paths.extend(self.tools.addressed_paths(name, arguments));
                         }
                     }
                 }
@@ -134,7 +151,7 @@ impl Agent {
             }
         }
         scope.scanned = messages.len();
-        scope.named.len() != before
+        paths
     }
 
     /// Invalid enclosing and working-directory files stop the request.
@@ -172,11 +189,7 @@ impl Agent {
                 Ok(text),
             );
         }
-        let directories = scope
-            .named
-            .iter()
-            .flat_map(|named| sources::chain(root, named))
-            .collect::<BTreeSet<_>>();
+        let directories = scope.directories.iter().cloned().collect::<Vec<_>>();
         for relative in directories {
             let body = match scope.file(root, &root.join(&relative)) {
                 Ok(None) => continue,
@@ -220,7 +233,7 @@ fn load(root: &Path, named: &[&str]) -> Result<String, String> {
     );
     agent
         .instruction_scope
-        .named
+        .addresses
         .extend(named.iter().map(PathBuf::from));
     agent.refresh_project_instructions()?;
     Ok(agent.project_instructions.clone())

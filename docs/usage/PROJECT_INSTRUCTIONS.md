@@ -52,8 +52,9 @@ instructions, and Jecode's tool rules always apply.
 - A directory below the starting one is named by an `@path` reference in your
   message or by a file tool call: reading, listing, searching or editing a path
   there, or running a command with that working directory. Search results and
-  command text name nothing. The folder stays named for the rest of the
-  conversation, including after compaction and `/resume`.
+  command text name nothing. The name stays in scope after compaction and
+  `/resume`, so a temporarily missing folder's rules apply again once it
+  returns.
 - `.git`, `.tmp`, `node_modules`, `.venv` and `vendor` hold other material, such
   as packages or temporary checkouts, and are never crossed: files inside them
   do not join, and when you start inside one, nothing beyond it is inherited.
@@ -69,8 +70,9 @@ Each new turn reads the applicable instruction files once, and what it read
 stays fixed for the rest of the turn, including after compaction. Edits,
 additions and deletions, even ones made by the agent during a turn, apply from
 the next turn. A file whose folder the turn names for the first time is read
-then and joins the next request. After `/resume`, the next turn reads the
-current files.
+then and joins the next request. A queued `@path` reference brings its rules
+with the request that first carries that message. After `/resume`, the next
+turn reads the current files.
 
 Instructions enter the model's context without changing the saved conversation.
 They travel in an instruction snapshot, together with the skill list, at the

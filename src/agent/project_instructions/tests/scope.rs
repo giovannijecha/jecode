@@ -143,6 +143,47 @@ fn a_tool_path_adds_its_rules_within_the_turn_as_one_appended_snapshot() {
 }
 
 #[test]
+fn naming_a_new_directory_preserves_rules_from_an_earlier_directory_until_the_next_turn() {
+    let directory = Directory::new();
+    project(&directory);
+    let fixture = HttpFixture::new(vec![
+        (
+            200,
+            completion(
+                "",
+                vec![tool_call(
+                    "read-api",
+                    "read",
+                    Value::object([("path", Value::string("api/AGENTS.md"))]),
+                )],
+            ),
+        ),
+        (200, completion("Read it", vec![])),
+        (200, completion("Again", vec![])),
+    ]);
+    let mut agent = agent(&directory, &fixture);
+    agent
+        .run_turn("Inspect @web/app.ts and the API", &mut |event| {
+            if matches!(event, Event::ToolFinished { ref id, .. } if id == "read-api") {
+                fs::rename(
+                    directory.path().join("web"),
+                    directory.path().join("parked"),
+                )
+                .unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+    agent.run_turn("Continue", &mut |_| Ok(())).unwrap();
+    let requests = fixture.finish();
+    assert!(current(&requests[0]).contains("Web rules"));
+    assert!(current(&requests[1]).contains("Web rules"));
+    assert!(current(&requests[1]).contains("Api rules"));
+    assert!(!current(&requests[2]).contains("Web rules"));
+    assert!(current(&requests[2]).contains("Api rules"));
+}
+
+#[test]
 fn a_file_reference_adds_its_rules_before_the_first_request() {
     let directory = Directory::new();
     project(&directory);

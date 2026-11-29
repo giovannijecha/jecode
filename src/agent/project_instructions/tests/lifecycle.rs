@@ -63,6 +63,40 @@ fn resumed_sessions_reload_current_rules_without_rewriting_original_history() {
 }
 
 #[test]
+fn resume_keeps_a_named_directory_in_scope_while_it_is_missing() {
+    let directory = Directory::new();
+    let home = Directory::new();
+    let source = directory.path().join("src");
+    let parked = directory.path().join("parked");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join(FILE_NAME), "Earlier rules").unwrap();
+    let fixture = HttpFixture::new(vec![
+        (200, completion("First answer", vec![])),
+        (200, completion("Resumed answer", vec![])),
+        (200, completion("Restored answer", vec![])),
+    ]);
+    let mut first = agent(&directory, &fixture);
+    first.enable_sessions(home.path()).unwrap();
+    first.run_turn("Inspect @src", &mut |_| Ok(())).unwrap();
+    let id = first.sessions().unwrap().id();
+    drop(first);
+    fs::rename(&source, &parked).unwrap();
+
+    let mut resumed = agent(&directory, &fixture);
+    resumed.enable_sessions(home.path()).unwrap();
+    resumed.resume(&id).unwrap();
+    resumed.run_turn("Continue", &mut |_| Ok(())).unwrap();
+    fs::rename(&parked, &source).unwrap();
+    fs::write(source.join(FILE_NAME), "Restored rules").unwrap();
+    resumed.run_turn("Continue", &mut |_| Ok(())).unwrap();
+
+    let requests = fixture.finish();
+    assert!(current(&requests[0]).contains("Earlier rules"));
+    assert!(!current(&requests[1]).contains("Source: src/AGENTS.md"));
+    assert!(current(&requests[2]).contains("Restored rules"));
+}
+
+#[test]
 fn live_requests_keep_the_rules_after_context_compaction() {
     let directory = Directory::new();
     let home = Directory::new();

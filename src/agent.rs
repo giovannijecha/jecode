@@ -284,7 +284,6 @@ impl Agent {
             if self.cancellation.requested() {
                 return Err("Operation cancelled".into());
             }
-            self.extend_project_instructions();
             let completion = self.next_completion(limits, events)?;
             let mut message = completion.message;
             crate::conversation::record_output_tokens(

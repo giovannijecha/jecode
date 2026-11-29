@@ -265,7 +265,7 @@ fn creates_isolated(arguments: &Value) -> bool {
 }
 
 /// The canonical path, or where a new file and its missing parents would go.
-pub(super) fn resolve(path: &Path) -> Option<PathBuf> {
+fn resolve(path: &Path) -> Option<PathBuf> {
     fs::canonicalize(path).ok().or_else(|| {
         let parent = files::resolve_directory(path.parent()?).ok()?;
         Some(parent.join(path.file_name()?))

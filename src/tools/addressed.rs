@@ -1,4 +1,4 @@
-//! Directories a call names explicitly, so the project instructions for them
+//! Paths a call names explicitly, so their project instructions
 //! can join the conversation. This is instruction scope, not permission: it
 //! never decides whether a call may run, and a refused call still names its
 //! path.
@@ -6,53 +6,28 @@
 use super::{Tools, edit};
 use crate::json::{self, Value};
 use std::fs;
-use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 impl Tools {
-    /// Directories below the working directory that a call names, relative to
-    /// it. A file names its folder. Search results, command text and Jecode's
-    /// own storage name nothing.
-    pub fn addressed_directories(&self, name: &str, arguments: &str) -> Vec<PathBuf> {
+    /// Workspace-relative paths that a call explicitly names. Search results,
+    /// command text and Jecode's own storage name nothing.
+    pub fn addressed_paths(&self, name: &str, arguments: &str) -> Vec<PathBuf> {
         let mut found = Vec::new();
         self.collect(name, arguments, true, &mut found);
         found
     }
 
-    /// The directory named by the path as written. A link names its containing
-    /// directory without bringing the target's rules into scope.
-    pub fn named_directory(&self, path: &str) -> Option<PathBuf> {
+    /// The named path as written. Its suffix stays intact during replay even
+    /// when the file or directory has been removed.
+    pub fn addressed_path(&self, path: &str) -> Option<PathBuf> {
         if self.own_area(path) {
             return None;
         }
         let relative = addressed_suffix(&self.root, Path::new(path))?;
-        let mut directory = self.root.clone();
-        let mut parts = relative.components().peekable();
-        while let Some(part) = parts.next() {
-            match part {
-                Component::Normal(name) => {
-                    let entry = directory.join(name);
-                    let names_directory = match fs::symlink_metadata(&entry) {
-                        Ok(metadata) => crate::disk::ordinary_directory(&metadata),
-                        Err(error) => error.kind() == ErrorKind::NotFound && parts.peek().is_some(),
-                    };
-                    if !names_directory {
-                        break;
-                    }
-                    directory = entry;
-                }
-                Component::ParentDir if directory != self.root => {
-                    directory.pop();
-                }
-                Component::CurDir => {}
-                _ => return None,
-            }
-        }
-        // Keep the filesystem's spelling so aliases by case don't duplicate
-        // rules on case-insensitive volumes. The walk above stopped at links.
-        let directory = super::access::resolve(&directory).unwrap_or(directory);
-        let relative = directory.strip_prefix(&self.root).ok()?;
-        (!relative.as_os_str().is_empty()).then(|| relative.to_path_buf())
+        relative
+            .components()
+            .any(|component| matches!(component, Component::Normal(_)))
+            .then(|| relative.to_path_buf())
     }
 
     fn collect(&self, name: &str, arguments: &str, steps: bool, found: &mut Vec<PathBuf>) {
@@ -61,7 +36,7 @@ impl Tools {
         let Ok(arguments) = json::parse(&arguments) else {
             return;
         };
-        let mut note = |path: &str| found.extend(self.named_directory(path));
+        let mut note = |path: &str| found.extend(self.addressed_path(path));
         let path = arguments.get("path").and_then(Value::as_str);
         match name {
             "read" | "list" | "search" | "write" | "edit" => {

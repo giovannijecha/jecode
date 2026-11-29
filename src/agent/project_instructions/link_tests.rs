@@ -7,11 +7,30 @@ const NAMED: &[&str] = &["real", "linked-inside", "linked-outside"];
 fn assert_directory_links_do_not_name_their_targets(root: &Path) {
     let tools = crate::tools::Tools::new(root).unwrap();
     for link in ["linked-inside", "linked-outside"] {
-        assert_eq!(tools.named_directory(link), None);
-        assert_eq!(tools.named_directory(&format!("{link}/note.md")), None);
+        for path in [link.to_owned(), format!("{link}/note.md")] {
+            let address = tools.addressed_path(&path).unwrap();
+            assert!(sources::chain(root, &address).is_empty(), "{path}");
+        }
         let arguments = Value::object([("cwd", Value::string(link))]).encode();
-        assert!(tools.addressed_directories("exec", &arguments).is_empty());
+        let paths = tools.addressed_paths("exec", &arguments);
+        assert_eq!(paths.len(), 1);
+        assert!(sources::chain(root, &paths[0]).is_empty());
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_outside_file_link_still_names_its_own_directory() {
+    let directory = Directory::new();
+    let outside = Directory::new();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    fs::create_dir(root.join("web")).unwrap();
+    fs::write(root.join("web").join(FILE_NAME), "Web rules").unwrap();
+    let target = outside.path().join("note.md");
+    fs::write(&target, "Outside").unwrap();
+    std::os::unix::fs::symlink(target, root.join("web/outside.md")).unwrap();
+    let loaded = load(&root, &["web/outside.md"]).unwrap();
+    assert!(loaded.contains("Web rules"));
 }
 
 #[cfg(unix)]
