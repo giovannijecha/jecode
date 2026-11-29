@@ -350,19 +350,10 @@ impl Agent {
                 Value::string(self.redactor.value(result).encode()),
             ),
         ]);
-        let command_failed = matches!(call.name.as_str(), "bash" | "exec")
-            && (matches!(result.get("exit_code"), Some(Value::Number(code)) if code != "0")
-                || result.get("timed_out") == Some(&Value::Bool(true))
-                || result.get("cancelled") == Some(&Value::Bool(true))
-                || matches!(
-                    result.get("status").and_then(Value::as_str),
-                    Some("timed_out" | "stopped")
-                ));
-        let failed = result.get("error").is_some()
-            || command_failed
-            || (call.name == "steps" && steps::contains_failure(result));
         // Persist the flag with the result so signed request prefixes replay identically.
-        if failed && let Value::Object(fields) = &mut message {
+        if steps::result_failed(&call.name, result)
+            && let Value::Object(fields) = &mut message
+        {
             fields.insert("is_error".into(), Value::Bool(true));
         }
         self.messages.lock().unwrap().push(message);

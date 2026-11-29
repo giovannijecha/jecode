@@ -189,7 +189,20 @@ pub(crate) fn failed(tool: &str, result: &Value) -> bool {
                 .is_some_and(|files| files.iter().any(|file| file.get("error").is_some())))
 }
 
-pub(super) fn contains_failure(result: &Value) -> bool {
+/// Whether a top-level tool result reaches the provider marked as an error.
+pub(super) fn result_failed(tool: &str, result: &Value) -> bool {
+    let command_failed = matches!(tool, "bash" | "exec")
+        && (matches!(result.get("exit_code"), Some(Value::Number(code)) if code != "0")
+            || result.get("timed_out") == Some(&Value::Bool(true))
+            || result.get("cancelled") == Some(&Value::Bool(true))
+            || matches!(
+                result.get("status").and_then(Value::as_str),
+                Some("timed_out" | "stopped")
+            ));
+    result.get("error").is_some() || command_failed || (tool == "steps" && contains_failure(result))
+}
+
+fn contains_failure(result: &Value) -> bool {
     result
         .get("steps")
         .and_then(Value::as_array)
