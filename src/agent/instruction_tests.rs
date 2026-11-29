@@ -3,6 +3,20 @@ use crate::test_support::{Directory, HttpFixture, completion, tool_call};
 use std::fs;
 
 #[test]
+fn a_conversation_without_a_browser_gets_web_only_guidance() {
+    let with = super::environment::prompt(true);
+    let without = super::environment::prompt(false);
+    let (shared, browser) = with.rsplit_once("\n\nWeb and browser tools:\n").unwrap();
+    assert!(browser.contains("Public search is ordinary navigation to a search site in browser."));
+    let web = without.strip_prefix(shared).unwrap();
+    assert!(
+        web.starts_with("\n\nWeb tools:\nUse web for direct HTTP fetches"),
+        "{web}"
+    );
+    assert!(!web.to_lowercase().contains("browser"), "{web}");
+}
+
+#[test]
 fn system_environment_identifies_host_and_bash_shell() {
     let directory = Directory::new();
     let agent = Agent::new(

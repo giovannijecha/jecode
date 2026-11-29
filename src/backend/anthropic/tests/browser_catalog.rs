@@ -98,6 +98,12 @@ fn check_requests(expected: &str) {
     assert_eq!(requests[0].body.get("tools"), requests[1].body.get("tools"));
     for (request, expected) in requests.iter().zip([want_browser, want_browser, true]) {
         assert!(!request.body.encode().contains(crate::tools::NO_BROWSER));
+        let system = request.body.get("system").unwrap().encode();
+        assert_eq!(
+            system.contains("search site in browser"),
+            expected,
+            "browser guidance"
+        );
         let tools = request.body.get("tools").unwrap().as_array().unwrap();
         let named = |name| {
             tools
