@@ -134,6 +134,18 @@ pub(super) fn copy_move(shell: &Shell, args: &[String]) -> Outcome {
         None => option[1..].contains(['r', 'R', 'a']),
     };
     let recursive = options.clone().any(recursive_option);
+    let no_clobber = !moving
+        && options
+            .clone()
+            .any(|option| match option.strip_prefix("--") {
+                Some(long) => long == "no-clobber",
+                None => option[1..].contains('n'),
+            });
+    let copy_mode = if no_clobber {
+        CopyMode::KeepExisting
+    } else {
+        CopyMode::Replace
+    };
     let mut literal = false;
     let operands: Vec<_> = args[1..]
         .iter()
@@ -149,14 +161,14 @@ pub(super) fn copy_move(shell: &Shell, args: &[String]) -> Outcome {
         if moving {
             move_path(source, destination, operand)
         } else {
-            copy_path(source, destination, operand, recursive)
+            copy_path(source, destination, operand, recursive, copy_mode)
         }
     };
     if operands.len() > 2 {
         let allowed = |option: &str| match (moving, option.strip_prefix("--")) {
             (true, _) => matches!(option, "-f" | "--force"),
-            (false, Some(long)) => matches!(long, "recursive" | "archive" | "force"),
-            (false, None) => option[1..].bytes().all(|flag| b"rRaf".contains(&flag)),
+            (false, Some(long)) => matches!(long, "recursive" | "archive" | "force" | "no-clobber"),
+            (false, None) => option[1..].bytes().all(|flag| b"rRafn".contains(&flag)),
         };
         if let Some(option) = options.find(|option| !allowed(option)) {
             return Err(format!(
@@ -248,11 +260,18 @@ fn transfer_many(
     ))
 }
 
+#[derive(Clone, Copy)]
+enum CopyMode {
+    Replace,
+    KeepExisting,
+}
+
 fn copy_path(
     source: &Path,
     destination: &Path,
     operand: &str,
     recursive: bool,
+    mode: CopyMode,
 ) -> Result<(), String> {
     if source.is_dir() {
         if inside(source, destination) {
@@ -261,9 +280,9 @@ fn copy_path(
         if !recursive {
             return Err("directory requires -r".into());
         }
-        copy_tree(source, destination)
+        copy_tree(source, destination, mode)
     } else {
-        copy_file(source, destination)
+        copy_file(source, destination, mode)
     }
     .map_err(|error| error.to_string())
 }
@@ -284,7 +303,7 @@ fn move_path(source: &Path, destination: &Path, operand: &str) -> Result<(), Str
 /// Moves across volumes, where a rename cannot.
 pub(in crate::shell) fn copy_then_remove(source: &Path, destination: &Path) -> io::Result<()> {
     if source.is_dir() {
-        copy_tree(source, destination)?;
+        copy_tree(source, destination, CopyMode::Replace)?;
         fs::remove_dir_all(source)
     } else {
         fs::copy(source, destination)?;
@@ -306,21 +325,24 @@ fn inside(source: &Path, destination: &Path) -> bool {
     }
 }
 
-fn copy_tree(source: &Path, destination: &Path) -> io::Result<()> {
+fn copy_tree(source: &Path, destination: &Path, mode: CopyMode) -> io::Result<()> {
     fs::create_dir_all(destination)?;
     for entry in fs::read_dir(source)? {
         let entry = entry?;
         let target = destination.join(entry.file_name());
         if entry.file_type()?.is_dir() {
-            copy_tree(&entry.path(), &target)?;
+            copy_tree(&entry.path(), &target, mode)?;
         } else {
-            copy_file(&entry.path(), &target)?;
+            copy_file(&entry.path(), &target, mode)?;
         }
     }
     Ok(())
 }
 
-fn copy_file(source: &Path, destination: &Path) -> io::Result<()> {
+fn copy_file(source: &Path, destination: &Path, mode: CopyMode) -> io::Result<()> {
+    if matches!(mode, CopyMode::KeepExisting) {
+        return copy_new_file(source, destination);
+    }
     #[cfg(unix)]
     {
         // The Unix copy can truncate the source when both paths name its inode.
@@ -333,6 +355,28 @@ fn copy_file(source: &Path, destination: &Path) -> io::Result<()> {
     }
     fs::copy(source, destination)?;
     Ok(())
+}
+
+fn copy_new_file(source: &Path, destination: &Path) -> io::Result<()> {
+    let metadata = source.metadata()?;
+    if !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "source is not a regular file",
+        ));
+    }
+    let mut input = fs::File::open(source)?;
+    let mut output = match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)
+    {
+        Ok(output) => output,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    io::copy(&mut input, &mut output)?;
+    output.set_permissions(metadata.permissions())
 }
 
 pub(super) fn mktemp(shell: &Shell, args: &[String]) -> Outcome {

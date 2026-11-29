@@ -71,6 +71,28 @@ fn recursive_copy_with_dot_copies_directory_contents() {
 }
 
 #[test]
+fn no_clobber_preserves_existing_files_and_copies_new_ones() {
+    let (directory, mut shell) = shell();
+    assert_eq!(
+        shell.run(concat!(
+            "mkdir source single recursive multiple; ",
+            "printf new > source/kept; printf extra > source/added; ",
+            "printf single > single/kept; printf recursive > recursive/kept; ",
+            "printf multiple > multiple/kept; ",
+            "cp -n source/kept single/kept && ",
+            "cp -rn source/. recursive/ && ",
+            "cp --no-clobber source/kept source/added multiple/"
+        )),
+        0
+    );
+    assert_eq!(read(&directory, "single/kept"), "single");
+    assert_eq!(read(&directory, "recursive/kept"), "recursive");
+    assert_eq!(read(&directory, "multiple/kept"), "multiple");
+    assert_eq!(read(&directory, "recursive/added"), "extra");
+    assert_eq!(read(&directory, "multiple/added"), "extra");
+}
+
+#[test]
 fn moving_across_volumes_copies_then_removes() {
     let (directory, mut shell) = shell();
     assert_eq!(

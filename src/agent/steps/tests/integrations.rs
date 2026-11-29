@@ -1,6 +1,23 @@
 use super::*;
 
 #[test]
+fn provider_marks_partial_edits_and_unavailable_lsp_as_errors() {
+    let files = Value::object([(
+        "files",
+        Value::Array(vec![
+            Value::object([("path", Value::string("edited.txt"))]),
+            Value::object([("error", Value::string("replacement not found"))]),
+        ]),
+    )]);
+    assert!(result_failed("edit", &files));
+    assert!(!result_failed("read", &files));
+
+    let lsp = |status| Value::object([("status", Value::string(status))]);
+    assert!(result_failed("lsp", &lsp("unavailable")));
+    assert!(!result_failed("lsp", &lsp("ready")));
+}
+
+#[test]
 fn json_text_arguments_keep_the_same_cards_after_resume() {
     let project = Directory::new();
     let home = Directory::new();

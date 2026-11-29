@@ -35,6 +35,8 @@ run. Individual native terminal fixtures retain `--test-threads=1`.
 
 On WSL, use a checkout on a native Linux filesystem. Parallel tests on `/mnt/c`
 have intermittently failed to open existing files; the cause is not established.
+Remove `/mnt/` entries from `PATH` before running the suite with confinement
+required, so the Linux runtime probes pick up Linux executables.
 
 All four must succeed before a change is delivered. The test suite uses original
 Rust fixtures, synthetic credentials, isolated directories under `target` and

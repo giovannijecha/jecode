@@ -110,6 +110,9 @@ only `-d`. A few behaviors to know:
   option such as `-lah` do not change the listing.
 - `cp` and `mv` accept multiple sources when the destination is an existing
   directory. `cp -r`, `-R`, `-a` and combinations such as `-rf` copy directories.
+  The archive flags select the same recursive copy as `-r`. Use `cp -n` or
+  `cp --no-clobber` to keep existing destination files, including in a recursive
+  copy or a copy with multiple sources.
   `cp -r source/. destination/` copies the contents into an existing
   destination. `cp -r` refuses to copy a directory into itself.
 - `mv` falls back to copy and delete when moving across volumes.

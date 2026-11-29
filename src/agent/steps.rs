@@ -163,7 +163,7 @@ impl Agent {
 /// A multi-file edit fails when any file does; a multi-file read reports each
 /// path and goes on, as it does alone.
 pub(crate) fn failed(tool: &str, result: &Value) -> bool {
-    result.get("error").is_some()
+    tool_reported_failure(tool, result)
         || result
             .get("outcome")
             .is_some_and(|outcome| outcome.as_str() != Some("completed"))
@@ -171,22 +171,27 @@ pub(crate) fn failed(tool: &str, result: &Value) -> bool {
         || result.get("cancelled") == Some(&Value::Bool(true))
         || result.get("yielded") == Some(&Value::Bool(true))
         || result.get("moved_to_background") == Some(&Value::Bool(true))
-        || (tool == "lsp"
-            && result
-                .get("status")
-                .and_then(Value::as_str)
-                .is_some_and(|status| status != "ready"))
         || (matches!(tool, "bash" | "exec" | "process")
             && result.get("status").and_then(Value::as_str) == Some("timed_out"))
         // Stopping is what a process step can ask for; a command did not.
         || (matches!(tool, "bash" | "exec")
             && result.get("status").and_then(Value::as_str) == Some("stopped"))
         || matches!(result.get("exit_code"), Some(Value::Number(code)) if code != "0")
-        || (tool == "edit"
-            && result
+}
+
+fn tool_reported_failure(tool: &str, result: &Value) -> bool {
+    result.get("error").is_some()
+        || match tool {
+            "lsp" => result
+                .get("status")
+                .and_then(Value::as_str)
+                .is_some_and(|status| status != "ready"),
+            "edit" => result
                 .get("files")
                 .and_then(Value::as_array)
-                .is_some_and(|files| files.iter().any(|file| file.get("error").is_some())))
+                .is_some_and(|files| files.iter().any(|file| file.get("error").is_some())),
+            _ => false,
+        }
 }
 
 /// Whether a top-level tool result reaches the provider marked as an error.
@@ -199,7 +204,9 @@ pub(super) fn result_failed(tool: &str, result: &Value) -> bool {
                 result.get("status").and_then(Value::as_str),
                 Some("timed_out" | "stopped")
             ));
-    result.get("error").is_some() || command_failed || (tool == "steps" && contains_failure(result))
+    tool_reported_failure(tool, result)
+        || command_failed
+        || (tool == "steps" && contains_failure(result))
 }
 
 fn contains_failure(result: &Value) -> bool {

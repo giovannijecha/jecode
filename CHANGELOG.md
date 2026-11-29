@@ -14,13 +14,15 @@ Changes since 0.10.1.
   accept exclusion globs. Tool guidance favors batching independent calls and
   making targeted reads. Session state omits collaborator reports already
   present in retained tool results. A conversation that starts without a usable
-  browser omits the browser tool and its guidance. See
+  browser omits the browser tool and its guidance. Claude receives error
+  markers on partial multi-file edits and unavailable LSP results. See
   [Finding things](docs/usage/TOOLS.md#finding-things).
 - **Command language.** Jecode's shell supports `command -v`, numbered `cat`,
   `ls -d`, brace groups, input process substitution and more `head` options.
   Copy and move accept multiple sources, and `cp -r source/. destination/`
-  copies directory contents. `cp -rf` and `cp -a` copy directories, and
-  `ls -lah` shows metadata. `set -e` ignores failures inside a group or loop
+  copies directory contents. `cp -rf` and `cp -a` copy directories.
+  `cp -n` preserves existing destination files, and `ls -lah` shows metadata.
+  `set -e` ignores failures inside a group or loop
   that a later `&&` or `||` handles. See
   [Command language](docs/reference/SHELL.md).
 - **OpenAI.** If the Responses WebSocket goes inactive during a request,
