@@ -13,19 +13,24 @@ Changes since 0.10.1.
 - **Tools and context.** Recursive listings show shallower entries first and
   accept exclusion globs. Tool guidance favors batching independent calls and
   making targeted reads. Session state omits collaborator reports already
-  present in retained tool results. See [Finding things](docs/usage/TOOLS.md#finding-things).
+  present in retained tool results. A conversation that starts without a usable
+  browser omits the browser tool and its guidance. See
+  [Finding things](docs/usage/TOOLS.md#finding-things).
 - **Command language.** Jecode's shell supports `command -v`, numbered `cat`,
   `ls -d`, brace groups, input process substitution and more `head` options.
   Copy and move accept multiple sources, and `cp -r source/. destination/`
-  copies directory contents. See
+  copies directory contents. `cp -rf` and `cp -a` copy directories, and
+  `ls -lah` shows metadata. `set -e` ignores failures inside a group or loop
+  that a later `&&` or `||` handles. See
   [Command language](docs/reference/SHELL.md).
 - **OpenAI.** If the Responses WebSocket goes inactive during a request,
   Jecode can retry through HTTP on the same provider route. See
   [Network proxies](docs/reference/CONFIGURATION.md#network-proxies).
 - **Linux.** Startup reports a missing system cryptography library, and
-  timeout and cancellation clean up managed command descendants. Linux x64
-  builds compiled with the pinned Debian 10 headers use process descriptors
-  on kernels that support them.
+  timeout and cancellation end the processes left in a command's session,
+  including descendants in other process groups. Cleanup uses process
+  descriptors where the kernel provides them, including in Linux x64 builds
+  compiled with the pinned Debian 10 headers.
   See [Platform support](docs/usage/PLATFORMS.md).
 - **Installation.** Standalone packages select their documentation from a
   shared manifest. The [installation guide](docs/usage/INSTALLATION.md) covers

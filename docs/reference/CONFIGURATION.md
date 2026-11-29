@@ -217,7 +217,7 @@ Rules for the file:
 | Variable | Effect |
 | --- | --- |
 | `JECODE_HOME` | Absolute path of the [Jecode home](FILES.md#jecode-home); relative paths are rejected. |
-| `JECODE_BROWSER` | Path to the browser executable for the `browser` tool. |
+| `JECODE_BROWSER` | Path to the browser executable for the `browser` tool. A conversation that starts without a usable browser omits the tool until a new conversation. |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | Configure a run when no `config.json` exists; see [Providers](../usage/PROVIDERS.md#environment-variables). |
 | `JECODE_UPDATE_REGISTRY` | An npm registry mirror for `jecode update`, instead of `https://registry.npmjs.org`. |
 
@@ -237,5 +237,6 @@ addresses never use a proxy.
 OpenAI conversations first try a WebSocket to the same host, using the same proxy
 route. If the connection is refused, does not open within 15 seconds or keeps
 closing, the request goes over HTTP and that conversation stays on HTTP for 5 minutes.
-If the WebSocket goes inactive during a response, the retry uses HTTP on the
-same provider route.
+If the WebSocket receives nothing for 2 minutes during a request, the retry
+uses HTTP on the same provider route and the conversation stays on HTTP for
+5 minutes.
