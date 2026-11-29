@@ -19,7 +19,7 @@ Neither changes what the call does.
 | `read` | `path` or `paths` | `offset`, `limit`, `byte_offset` (with `path` only) |
 | `write` | `path`, `content` | — |
 | `edit` | `path` and `edits`, or `files` | — |
-| `list` | — | `path`, `recursive`, `pattern`, `include_hidden`, `include_ignored`, `offset`, `limit` |
+| `list` | — | `path`, `recursive`, `pattern`, `exclude`, `include_hidden`, `include_ignored`, `offset`, `limit` |
 | `search` | `query` | `path`, `pattern`, `case_sensitive`, `context`, `include_hidden`, `include_ignored`, `offset`, `limit` |
 | `bash` | `command` | `timeout_seconds`, `wait_ms`, `output_limit_bytes` |
 | `exec` | `executable` | `args`, `cwd`, `env`, `stdin`, `tty`, `cols`, `rows`, `wait_ms`, `timeout_seconds`, `output_limit_bytes`, `persistent` |
@@ -181,11 +181,14 @@ Absolute paths inside the project are accepted.
   it matches the basename; with `/` it matches the workspace-relative path.
   Windows matching ignores ASCII case. Patterns filter results without pruning
   directories from a recursive walk.
+- A recursive `list` returns every entry at one depth before the next depth.
+  Its `exclude` globs use the same matching, omit entries before traversal and
+  so prune excluded directories. A trailing `/` matches only directories.
 - `query` is literal, non-empty, single-line text. `case_sensitive: false`
   ignores ASCII case only.
 - Links and Windows junctions are listed but never followed.
-- An explicitly selected path bypasses its own hidden or ignored status; its
-  contents are still filtered.
+- An explicitly selected path bypasses its own hidden, ignored or excluded
+  status; its contents are still filtered.
 - Results are capped at 64 KiB per page. Continue with `next_offset` and the
   same arguments until it is `null`; restart after the workspace changes. A
   `limit` above the page maximum returns a full page. A single result too large

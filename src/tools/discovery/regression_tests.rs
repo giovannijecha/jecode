@@ -64,6 +64,48 @@ fn recursive_list_prunes_excluded_subtrees_before_the_page_limit() {
 }
 
 #[test]
+fn a_trailing_slash_excludes_only_directories_at_any_depth() {
+    let project = Directory::new();
+    let root = fs::canonicalize(project.path()).unwrap();
+    for directory in ["build/cache", "src/build", "docs/out"] {
+        fs::create_dir_all(root.join(directory)).unwrap();
+    }
+    for file in [
+        "build/cache/entry",
+        "src/build/entry",
+        "src/target",
+        "docs/out/page",
+    ] {
+        fs::write(root.join(file), "fixture").unwrap();
+    }
+    let result = execute(
+        &root,
+        "list",
+        &Value::object([
+            ("recursive", Value::Bool(true)),
+            (
+                "exclude",
+                Value::Array(
+                    ["build/", "target/", "docs/out//"]
+                        .map(Value::string)
+                        .into(),
+                ),
+            ),
+        ]),
+        &Cancellation::default(),
+    )
+    .unwrap();
+    let paths = result
+        .get("entries")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .map(|entry| entry.get("path").and_then(Value::as_str).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(paths, ["docs", "src", "src/target"]);
+}
+
+#[test]
 fn list_exclude_validates_each_glob() {
     let project = Directory::new();
     let root = fs::canonicalize(project.path()).unwrap();
@@ -71,6 +113,7 @@ fn list_exclude_validates_each_glob() {
         Value::string("node_modules"),
         Value::Array(vec![Value::Null]),
         Value::Array(vec![Value::string("")]),
+        Value::Array(vec![Value::string("/")]),
     ] {
         let failure = execute(
             &root,

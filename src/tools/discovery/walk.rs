@@ -62,7 +62,8 @@ pub(crate) struct Walk<'a> {
     listed_directories: Option<VecDeque<ListedDirectory>>,
     ignore: Ignore,
     pattern: Option<Pattern>,
-    exclusions: Vec<Pattern>,
+    /// Each glob, and whether a trailing `/` limits it to directories.
+    exclusions: Vec<(Pattern, bool)>,
     include_hidden: bool,
     include_ignored: bool,
     recursive: bool,
@@ -193,15 +194,15 @@ impl<'a> Walk<'a> {
                 .as_array()
                 .ok_or(error)?
                 .iter()
-                .map(|entry| glob(entry).ok_or(error))
+                .map(|entry| exclusion(entry).ok_or(error))
                 .collect::<Result<_, _>>()?;
         }
         Ok(self)
     }
 
-    fn excluded(&self, path: &str) -> Result<bool, String> {
-        for pattern in &self.exclusions {
-            if pattern.matches(path, self.cancellation)? {
+    fn excluded(&self, path: &str, directory_only: bool) -> Result<bool, String> {
+        for (pattern, only_directories) in &self.exclusions {
+            if *only_directories == directory_only && pattern.matches(path, self.cancellation)? {
                 return Ok(true);
             }
         }
@@ -255,7 +256,7 @@ impl<'a> Walk<'a> {
                     continue;
                 }
             };
-            if !pending.explicit && self.excluded(&path)? {
+            if !pending.explicit && self.excluded(&path, false)? {
                 continue;
             }
             let metadata = match fs::symlink_metadata(&pending.absolute) {
@@ -277,6 +278,9 @@ impl<'a> Walk<'a> {
                 continue;
             }
             let directory = metadata.is_dir() && !linked;
+            if directory && !pending.explicit && self.excluded(&path, true)? {
+                continue;
+            }
             let name = pending
                 .absolute
                 .file_name()
@@ -390,6 +394,16 @@ fn glob(value: &Value) -> Option<Pattern> {
         .as_str()
         .filter(|text| !text.is_empty() && !text.contains('\0'))
         .map(Pattern::new)
+}
+
+/// As in ignore rules, a trailing `/` names directories and does not anchor.
+fn exclusion(value: &Value) -> Option<(Pattern, bool)> {
+    let text = value.as_str()?;
+    let directories = text.trim_end_matches('/');
+    if directories.len() == text.len() {
+        return glob(value).map(|pattern| (pattern, false));
+    }
+    glob(&Value::string(directories)).map(|pattern| (pattern, true))
 }
 
 fn relative(root: &Path, path: &Path) -> Result<String, String> {
