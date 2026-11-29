@@ -48,6 +48,7 @@ impl Agent {
         loop {
             events.emit(Event::Preparing)?;
             self.accept_input(events)?;
+            self.extend_project_instructions()?;
             // Show the window automatic compaction is about to judge.
             events.emit(Event::Context(
                 self.context_status().with_estimate(self.locked_estimate()),

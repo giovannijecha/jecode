@@ -1,4 +1,5 @@
 mod access;
+mod addressed;
 mod attachment;
 pub(crate) mod coerce;
 mod configuration;

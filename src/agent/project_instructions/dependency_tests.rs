@@ -1,11 +1,19 @@
 use super::*;
-use crate::backend::openrouter::OpenRouter;
 use crate::test_support::Directory;
-use crate::tools::Tools;
+use std::fs;
+
+const DEPENDENCIES: [&str; 6] = [
+    "node_modules/package",
+    ".venv/lib/package",
+    "vendor/package",
+    "src/node_modules/package",
+    "src/.venv/lib/package",
+    "src/vendor/package",
+];
 
 fn assert_dependency_rules_are_excluded(rules: &[u8]) {
     let directory = Directory::new();
-    let root = directory.path();
+    let root = fs::canonicalize(directory.path()).unwrap();
     for (path, text) in [
         ("AGENTS.md", "Project rules"),
         ("src/AGENTS.md", "Source rules"),
@@ -17,26 +25,15 @@ fn assert_dependency_rules_are_excluded(rules: &[u8]) {
         fs::write(file, text).unwrap();
     }
     fs::write(root.join(".gitignore"), ".local/\ntarget/\n").unwrap();
-    let dependencies = [
-        "node_modules/package",
-        ".venv/lib/package",
-        "vendor/package",
-        "src/node_modules/package",
-        "src/.venv/lib/package",
-        "src/vendor/package",
-    ];
-    for path in dependencies {
+    for path in DEPENDENCIES {
         let folder = root.join(path);
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("AGENTS.md"), rules).unwrap();
     }
-    let mut agent = Agent::new(
-        OpenRouter::fixture("http://127.0.0.1:9".into()),
-        Tools::new(root).unwrap(),
-    );
-    agent.prepare_turn("Inspect the project").unwrap();
-    let snapshot = agent.instruction_snapshot();
-    let content = snapshot.as_str();
+    // Even a conversation working inside a package does not load its rules.
+    let mut named = vec!["src", ".local", "target"];
+    named.extend(DEPENDENCIES);
+    let content = load(&root, &named).unwrap();
     for text in [
         "Project rules",
         "Source rules",
@@ -45,7 +42,7 @@ fn assert_dependency_rules_are_excluded(rules: &[u8]) {
     ] {
         assert!(content.contains(text), "Missing {text}");
     }
-    for path in dependencies {
+    for path in DEPENDENCIES {
         assert!(
             !content.contains(path),
             "Loaded dependency rules from {path}"
@@ -64,23 +61,46 @@ fn invalid_dependency_instructions_do_not_block_turns() {
 }
 
 #[test]
-fn oversized_dependency_instructions_do_not_block_turns() {
-    assert_dependency_rules_are_excluded(&vec![b'x'; BYTE_LIMIT + 1]);
+fn large_dependency_instructions_stay_out_of_context() {
+    assert_dependency_rules_are_excluded(&vec![b'x'; 72 * 1024]);
 }
 
 #[test]
-fn dependency_instructions_do_not_consume_the_combined_budget() {
-    assert_dependency_rules_are_excluded(&vec![b'x'; BYTE_LIMIT / 2 + 1]);
+fn a_dependency_or_temporary_directory_can_be_the_launch_root_without_host_rules() {
+    let mut folders = vec!["vendor", ".tmp", "node_modules"];
+    if cfg!(windows) {
+        folders.push("VENDOR");
+    }
+    for name in folders {
+        let directory = Directory::new();
+        fs::write(directory.path().join(FILE_NAME), "Host project rules").unwrap();
+        let root = directory.path().join(name);
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join(FILE_NAME), "Selected project rules").unwrap();
+        let root = fs::canonicalize(root).unwrap();
+        let loaded = load(&root, &[]).unwrap();
+        assert!(loaded.contains("Selected project rules"), "{name}");
+        assert!(!loaded.contains("Host project rules"), "{name}");
+    }
 }
 
 #[test]
-fn a_dependency_directory_can_be_the_explicit_launch_root() {
+fn a_launch_inside_a_package_inherits_nothing_beyond_the_package_folder() {
     let directory = Directory::new();
-    let root = directory.path().join("vendor");
-    fs::create_dir(&root).unwrap();
-    fs::write(root.join("AGENTS.md"), "Selected project rules").unwrap();
-    let root = fs::canonicalize(root).unwrap();
-    assert!(load(&root).unwrap().contains("Selected project rules"));
+    fs::write(directory.path().join(FILE_NAME), "Host project rules").unwrap();
+    let package = directory.path().join("node_modules/package");
+    fs::create_dir_all(package.join("src")).unwrap();
+    fs::write(
+        directory.path().join("node_modules").join(FILE_NAME),
+        "Folder rules",
+    )
+    .unwrap();
+    fs::write(package.join(FILE_NAME), "Package rules").unwrap();
+    let root = fs::canonicalize(package.join("src")).unwrap();
+    let loaded = load(&root, &[]).unwrap();
+    assert!(loaded.contains("Package rules"));
+    assert!(!loaded.contains("Folder rules"));
+    assert!(!loaded.contains("Host project rules"));
 }
 
 #[test]
@@ -88,14 +108,15 @@ fn temporary_working_directories_do_not_load_nested_instructions() {
     let directory = Directory::new();
     let root = fs::canonicalize(directory.path()).unwrap();
     fs::write(root.join("AGENTS.md"), "Project rules").unwrap();
-    fs::create_dir_all(root.join("target/cli-isolated/.codex/.tmp/plugins-clone/skill")).unwrap();
+    let clone = "target/cli-isolated/.codex/.tmp/plugins-clone/skill";
+    fs::create_dir_all(root.join(clone)).unwrap();
     fs::write(root.join("target/AGENTS.md"), "Build rules").unwrap();
     fs::write(
-        root.join("target/cli-isolated/.codex/.tmp/plugins-clone/skill/AGENTS.md"),
-        vec![b'x'; BYTE_LIMIT + 1],
+        root.join(clone).join("AGENTS.md"),
+        "Temporary checkout rules",
     )
     .unwrap();
-    let loaded = load(&root).unwrap();
+    let loaded = load(&root, &[clone]).unwrap();
     assert!(loaded.contains("Project rules"));
     assert!(loaded.contains("Build rules"));
     assert!(!loaded.contains("plugins-clone"));
@@ -108,20 +129,7 @@ fn root_temporary_working_directory_does_not_load_instructions() {
     fs::write(root.join("AGENTS.md"), "Project rules").unwrap();
     fs::create_dir(root.join(".tmp")).unwrap();
     fs::write(root.join(".tmp/AGENTS.md"), [0xff, 0xfe]).unwrap();
-    let loaded = load(&root).unwrap();
+    let loaded = load(&root, &[".tmp"]).unwrap();
     assert!(loaded.contains("Project rules"));
-}
-
-#[test]
-fn a_temporary_directory_can_be_the_explicit_launch_root() {
-    let directory = Directory::new();
-    let root = directory.path().join(".tmp");
-    fs::create_dir(&root).unwrap();
-    fs::write(root.join("AGENTS.md"), "Selected temporary project rules").unwrap();
-    let root = fs::canonicalize(root).unwrap();
-    assert!(
-        load(&root)
-            .unwrap()
-            .contains("Selected temporary project rules")
-    );
+    assert!(!loaded.contains(".tmp"));
 }

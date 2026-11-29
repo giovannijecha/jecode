@@ -228,7 +228,9 @@ impl Agent {
         child.routing_preferences = self.routing_preferences.clone();
         child.redactor.include(self.redactor.clone());
         if mode == Mode::Isolated {
-            child.inherited_project_instructions = Some(self.project_instructions.clone());
+            child
+                .instruction_scope
+                .inherit_ancestors_from(self.tools.root());
         }
         let handle = self
             .persistence

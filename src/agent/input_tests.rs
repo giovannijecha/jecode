@@ -122,6 +122,48 @@ fn messages_sent_while_a_response_streams_join_the_next_request_once_in_order() 
 }
 
 #[test]
+fn a_path_queued_during_a_tool_activates_its_rules_in_the_next_request() {
+    let directory = Directory::new();
+    std::fs::create_dir(directory.path().join("web")).unwrap();
+    std::fs::write(directory.path().join("web/AGENTS.md"), "Web rules").unwrap();
+    std::fs::write(directory.path().join("note.txt"), "A note").unwrap();
+    let fixture = HttpFixture::new(vec![
+        (
+            200,
+            completion(
+                "",
+                vec![tool_call(
+                    "read-note",
+                    "read",
+                    Value::object([("path", Value::string("note.txt"))]),
+                )],
+            ),
+        ),
+        (200, completion("Done", vec![])),
+    ]);
+    let mut agent = agent(&directory, &fixture);
+    let inbox = agent.inbox();
+    agent
+        .run_turn("Read the note", &mut |event| {
+            if matches!(event, Event::ToolFinished { ref id, .. } if id == "read-note") {
+                send(&inbox, &["Also check @web/app.ts"]);
+            }
+            Ok(())
+        })
+        .unwrap();
+    let requests = fixture.finish();
+    assert_eq!(requests.len(), 2);
+    assert!(crate::test_support::latest_snapshot(&requests[0].body).is_none());
+    assert!(
+        users(&requests[1])
+            .iter()
+            .any(|text| text == "Also check @web/app.ts")
+    );
+    let snapshot = crate::test_support::latest_snapshot(&requests[1].body);
+    assert!(snapshot.is_some_and(|text| text.contains("Web rules")));
+}
+
+#[test]
 fn skill_added_during_a_turn_joins_the_accepted_prompts_instruction_snapshot() {
     let directory = Directory::new();
     let home = Directory::new();

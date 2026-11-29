@@ -5,7 +5,7 @@
 //! through its usual tools, when it needs to.
 
 mod files;
-pub mod syntax;
+pub(crate) use crate::references as syntax;
 
 pub(super) use files::{Browser, Entry, Kind, SEARCHED};
 

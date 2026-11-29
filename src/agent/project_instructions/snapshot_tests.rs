@@ -12,6 +12,7 @@ use crate::test_support::{
     tool_call,
 };
 use crate::tools::Tools;
+use std::fs;
 
 fn agent(directory: &Directory, fixture: &HttpFixture) -> Agent {
     Agent::new(
@@ -81,7 +82,9 @@ fn instruction_changes_keep_earlier_requests_as_exact_prefixes() {
     ]);
     let mut agent = agent(&directory, &fixture);
     let original_system = agent.messages.lock().unwrap()[0].clone();
-    agent.run_turn("First request", &mut |_| Ok(())).unwrap();
+    agent
+        .run_turn("First request about @src/lib.rs", &mut |_| Ok(()))
+        .unwrap();
     agent.run_turn("Second request", &mut |_| Ok(())).unwrap();
     let path = directory.path().join("src").join(FILE_NAME);
     fs::write(&path, "Project rules v1").unwrap();

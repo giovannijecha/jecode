@@ -218,6 +218,7 @@ impl Agent {
         self.context.calibration = calibration;
         self.prepared = None;
         self.project_instructions.clear();
+        self.instruction_scope.reset();
         self.cancellation.reset();
         self.persistence = Some(handle);
         self.sync_conversation();
