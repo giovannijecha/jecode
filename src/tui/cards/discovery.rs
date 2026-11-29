@@ -12,7 +12,15 @@ pub(super) fn render(name: &str, result: &Value, columns: usize, expanded: bool)
     }
     let mut rows = Vec::new();
     if name == "list" {
-        for entry in array(result, "entries") {
+        // Recursive pages arrive shallower first. Path order nests each entry
+        // under its directory, so the depth indentation draws a tree.
+        let mut entries: Vec<_> = array(result, "entries").iter().collect();
+        entries.sort_by(|left, right| {
+            field(left, "path")
+                .split('/')
+                .cmp(field(right, "path").split('/'))
+        });
+        for entry in entries {
             let kind = match field(entry, "type") {
                 "directory" => "dir",
                 "symlink" => "link",
