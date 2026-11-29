@@ -665,7 +665,19 @@ This exercises process cancellation with the release build's headers on
 the host kernel:
 
 ```sh
-CARGO_TARGET_DIR=target/floor cargo test --locked --offline
+CARGO_TARGET_DIR=target/floor cargo test --locked --offline -- --test-threads=4
+```
+
+To check the cancellation fallback, run the focused fixture on a Linux kernel
+without `pidfd_send_signal`, such as Debian 10's 4.19 kernel. The fixture
+cancels a command and checks that a descendant in another process group stops
+holding its output pipe. It uses the running kernel even when the build uses
+Debian 10 headers.
+
+```sh
+CARGO_TARGET_DIR=target/floor cargo test --locked --offline \
+  process::unix::tests::cancellation_stops_a_descendant_in_another_process_group \
+  -- --exact --test-threads=1
 ```
 
 To run a build on an older distribution, unpack that distribution's root
