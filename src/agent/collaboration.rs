@@ -22,8 +22,15 @@ impl Agent {
             .and_then(Value::as_str)
             .unwrap_or("");
         let id = arguments.get("id").and_then(Value::as_str);
-        self.agent_action(arguments)
-            .map(|value| view::result(action, id, value))
+        self.agent_action(arguments).map(|value| {
+            let mut view = view::result(action, id, value);
+            if action == "review" {
+                // The view keeps only the reviewed record, so the visible
+                // context is checked for that report alone.
+                self.compact_review_receipt(&mut view);
+            }
+            view
+        })
     }
 
     fn agent_action(&self, arguments: &Value) -> Result<Value, String> {
@@ -157,19 +164,15 @@ impl Agent {
                 )]))
             }
             "stop" => observer.stop(id()?),
-            "review" => {
-                let mut receipt = observer.review(
-                    id()?,
-                    arguments
-                        .get("report_version")
-                        .and_then(Value::as_usize)
-                        .filter(|version| *version > 0)
-                        .ok_or("report_version must be a positive integer")?,
-                    required(arguments, "note")?.into(),
-                )?;
-                self.compact_review_receipt(&mut receipt);
-                Ok(receipt)
-            }
+            "review" => observer.review(
+                id()?,
+                arguments
+                    .get("report_version")
+                    .and_then(Value::as_usize)
+                    .filter(|version| *version > 0)
+                    .ok_or("report_version must be a positive integer")?,
+                required(arguments, "note")?.into(),
+            ),
             "diff" => {
                 let id = id()?;
                 let workspace = observer.workspace(id)?;
