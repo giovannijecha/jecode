@@ -6,8 +6,67 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Reports already delivered by a collaborator receipt in the visible window.
 pub(super) fn in_tool_results(context: &Context, messages: &[Value]) -> BTreeSet<String> {
-    let mut calls = BTreeMap::new();
     let mut reports = BTreeSet::new();
+    visit_tool_records(context, messages, |record| {
+        if let Some((_, entry)) = crate::agent::environment::collaboration_report(record) {
+            reports.insert(entry);
+        }
+    });
+    reports
+}
+
+/// Review acknowledges a report. Keep the complete text when it is new
+/// to the current context, including when only a clipped preview remains.
+pub(super) fn compact_review_receipt(context: &Context, messages: &[Value], receipt: &mut Value) {
+    let Value::Object(fields) = receipt else {
+        return;
+    };
+    let Some(Value::Array(records)) = fields.get_mut("records") else {
+        return;
+    };
+    for record in records {
+        if report_is_visible(context, messages, record)
+            && let Value::Object(record) = record
+            && let Some(Value::Object(report)) = record.get_mut("report")
+        {
+            report.remove("text");
+            report.insert("already_delivered".into(), Value::Bool(true));
+        }
+    }
+}
+
+fn report_is_visible(context: &Context, messages: &[Value], record: &Value) -> bool {
+    let Some(report) = record.get("report") else {
+        return false;
+    };
+    let Some(text) = report.get("text").and_then(Value::as_str) else {
+        return false;
+    };
+    let Some((marker, preview)) = crate::agent::environment::collaboration_report(record) else {
+        return false;
+    };
+    let full_preview = preview.len() == marker.len() + 1 + text.len();
+    if full_preview {
+        let entry = format!("\n{preview}");
+        if context.visible_states().any(|state| {
+            !state.is_snapshot()
+                && state.text.match_indices(&entry).any(|(start, _)| {
+                    let tail = &state.text[start + entry.len()..];
+                    tail.is_empty() || tail.starts_with('\n')
+                })
+        }) {
+            return true;
+        }
+    }
+    let mut found = false;
+    visit_tool_records(context, messages, |previous| {
+        found |= previous.get("id") == record.get("id") && previous.get("report") == Some(report);
+    });
+    found
+}
+
+fn visit_tool_records(context: &Context, messages: &[Value], mut visit: impl FnMut(&Value)) {
+    let mut calls = BTreeMap::new();
     for (index, message) in messages.iter().enumerate().skip(context.from) {
         if context.returned.contains(&index) {
             continue;
@@ -44,13 +103,13 @@ pub(super) fn in_tool_results(context: &Context, messages: &[Value]) -> BTreeSet
                     continue;
                 };
                 if name == "agent" {
-                    add_reports(&receipt, &mut reports);
+                    visit_records(&receipt, &mut visit);
                 } else if let Some(steps) = receipt.get("steps").and_then(Value::as_array) {
                     for step in steps {
                         if step.get("tool").and_then(Value::as_str) == Some("agent")
                             && let Some(result) = step.get("result")
                         {
-                            add_reports(result, &mut reports);
+                            visit_records(result, &mut visit);
                         }
                     }
                 }
@@ -58,18 +117,12 @@ pub(super) fn in_tool_results(context: &Context, messages: &[Value]) -> BTreeSet
             _ => {}
         }
     }
-    reports
 }
 
-fn add_reports(receipt: &Value, reports: &mut BTreeSet<String>) {
+fn visit_records(receipt: &Value, visit: &mut impl FnMut(&Value)) {
     let records = receipt
         .get("records")
         .and_then(Value::as_array)
         .unwrap_or_else(|| std::slice::from_ref(receipt));
-    reports.extend(
-        records
-            .iter()
-            .filter_map(crate::agent::environment::collaboration_report)
-            .map(|(_, entry)| entry),
-    );
+    records.iter().for_each(visit);
 }

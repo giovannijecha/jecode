@@ -22,8 +22,15 @@ impl Agent {
             .and_then(Value::as_str)
             .unwrap_or("");
         let id = arguments.get("id").and_then(Value::as_str);
-        self.agent_action(arguments)
-            .map(|value| view::result(action, id, value))
+        self.agent_action(arguments).map(|value| {
+            let mut view = view::result(action, id, value);
+            if action == "review" {
+                // The view keeps only the reviewed record, so the visible
+                // context is checked for that report alone.
+                self.compact_review_receipt(&mut view);
+            }
+            view
+        })
     }
 
     fn agent_action(&self, arguments: &Value) -> Result<Value, String> {

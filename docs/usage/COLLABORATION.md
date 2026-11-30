@@ -115,6 +115,10 @@ integration.
 | `integrate` | `id`, `paths`, `expected_review_token` | Applies selected files after rechecking for conflicts. |
 | `close` | `id` | Releases the collaborator and its isolated copy. |
 
+A `review` receipt sets `report.already_delivered` when the full report is
+already in the conversation's visible context. Use `inspect` to fetch the full
+report and its current review state.
+
 Collaborator IDs are never reused within a conversation. The displayed number is
 the lowest one not held by an open collaborator, so `AGENT 1` can appear again
 after the first one is closed.

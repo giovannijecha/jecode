@@ -151,6 +151,10 @@ impl Agent {
         }
     }
 
+    pub(super) fn compact_review_receipt(&self, receipt: &mut Value) {
+        reports::compact_review_receipt(&self.context, &self.messages.lock().unwrap(), receipt);
+    }
+
     /// Current runtime state when it differs from the latest state already in
     /// the window. Unchanged state is never repeated, so request prefixes stay
     /// identical across tool calls and provider caches keep advancing. A report
