@@ -89,8 +89,105 @@ fn a_wait_receipt_delivers_a_report_once_in_the_projected_window() {
         let next = parent.transport_request();
         assert!(next.messages.starts_with(&first.messages));
         assert_eq!(report_count(&next.messages), 1);
+        let reviewed = append_review(&mut parent);
+        assert_eq!(
+            reviewed.get("kind").and_then(Value::as_str),
+            Some("reviewed")
+        );
+        let after_review = parent.transport_request();
+        assert!(after_review.messages.starts_with(&next.messages));
+        assert_eq!(
+            report_count(&after_review.messages),
+            1,
+            "batched: {batched}"
+        );
         parent.context.from = retained_start;
         assert_eq!(report_count(&parent.transport_request().messages), 1);
+        assert_eq!(fixture.finish().len(), 1);
+    }
+}
+
+fn append_review(parent: &mut Agent) -> Value {
+    let call = ToolCall {
+        id: "review-1".into(),
+        name: "agent".into(),
+        arguments: Value::object([
+            ("action", Value::string("review")),
+            ("id", Value::string("a1")),
+            ("report_version", Value::number(1)),
+            (
+                "note",
+                Value::string("Verified the report against the fixture."),
+            ),
+        ])
+        .encode(),
+    };
+    parent.messages.lock().unwrap().push(Value::object([
+        ("role", Value::string("assistant")),
+        ("content", Value::string("")),
+        ("tool_calls", Value::Array(vec![call.value()])),
+    ]));
+    let receipt = parent.execute_tool(&call);
+    parent.tool_result(&call, &receipt);
+    receipt
+}
+
+#[test]
+fn review_keeps_report_text_until_the_complete_report_has_been_delivered() {
+    let reports = [
+        "The fixture result is complete.".to_owned(),
+        format!("{}\nFinal evidence", "Fixture result. ".repeat(180)),
+    ];
+    for report in reports {
+        let project = Directory::new();
+        let home = Directory::new();
+        let fixture = HttpFixture::new(vec![(200, completion(&report, vec![]))]);
+        let mut parent = Agent::new(
+            OpenRouter::fixture(fixture.endpoint.clone()),
+            Tools::new(project.path()).unwrap(),
+        );
+        parent.enable_sessions(home.path()).unwrap();
+        parent.agent_tool(&super::tests::create()).unwrap();
+        parent
+            .collaboration()
+            .wait(Some("a1"), Duration::from_secs(5), &Cancellation::default())
+            .unwrap();
+        let before = parent.transport_request();
+        let full = before.messages.iter().any(|message| {
+            message
+                .get("content")
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.contains(&report))
+        });
+        assert_eq!(full, report.chars().count() <= 2000);
+        for (position, text) in before.states {
+            parent.context.anchor_state(position, text);
+        }
+
+        let reviewed = append_review(&mut parent);
+        let record = &reviewed.get("records").unwrap().as_array().unwrap()[0];
+        assert_eq!(record.get("reviewed"), Some(&Value::Bool(true)));
+        let text = record
+            .get("report")
+            .unwrap()
+            .get("text")
+            .and_then(Value::as_str);
+        assert_eq!(text, (!full).then_some(report.as_str()));
+
+        let inspect = parent
+            .agent_tool(&Value::object([
+                ("action", Value::string("inspect")),
+                ("id", Value::string("a1")),
+            ]))
+            .unwrap();
+        assert_eq!(
+            inspect
+                .get("report")
+                .unwrap()
+                .get("text")
+                .and_then(Value::as_str),
+            Some(report.as_str())
+        );
         assert_eq!(fixture.finish().len(), 1);
     }
 }

@@ -157,15 +157,19 @@ impl Agent {
                 )]))
             }
             "stop" => observer.stop(id()?),
-            "review" => observer.review(
-                id()?,
-                arguments
-                    .get("report_version")
-                    .and_then(Value::as_usize)
-                    .filter(|version| *version > 0)
-                    .ok_or("report_version must be a positive integer")?,
-                required(arguments, "note")?.into(),
-            ),
+            "review" => {
+                let mut receipt = observer.review(
+                    id()?,
+                    arguments
+                        .get("report_version")
+                        .and_then(Value::as_usize)
+                        .filter(|version| *version > 0)
+                        .ok_or("report_version must be a positive integer")?,
+                    required(arguments, "note")?.into(),
+                )?;
+                self.compact_review_receipt(&mut receipt);
+                Ok(receipt)
+            }
             "diff" => {
                 let id = id()?;
                 let workspace = observer.workspace(id)?;
