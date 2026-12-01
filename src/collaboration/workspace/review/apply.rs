@@ -97,12 +97,14 @@ pub(super) fn install(
             let input = fs::File::open(&source).map_err(|error| error.to_string())?;
             let mut staged = install::stage(&destination, input, *mode)
                 .map_err(|error| format!("Could not stage {name}: {error}"))?;
+            // An intent may only name staged bytes that match the review:
+            // recovery refuses to discard a stage it cannot account for.
+            if !staged.matches(&entry.child)? {
+                return Err("Staged file changed before installation".into());
+            }
             let pending = Pending::new(name, staged.temporary(), &entry.current, &entry.child);
             staged.keep_for_recovery();
             recorded(workspace, revisions, pending, || {
-                if !staged.matches(&entry.child)? {
-                    return Err("Staged file changed before installation".into());
-                }
                 check_copies(workspace, entry, "File changed before installation")?;
                 staged
                     .install()
@@ -152,3 +154,6 @@ fn create_parents(root: &Path, name: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
