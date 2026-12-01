@@ -150,7 +150,7 @@ and `-h`/`--help`; `--json` prints one JSON document. See
 | `jecode providers logout PROVIDER` | `--account ACCOUNT_ID`, `--yes` | Remove a saved API key, or sign out of the selected account (the active one by default). |
 | `jecode models endpoints MODEL` | `--provider ID`, `--json` | List OpenRouter endpoint IDs and their tool/reasoning compatibility, as `/routing` does. |
 | `jecode models [list]` | `--provider ID`, `--json` | The provider's tool-capable models, with efforts and list prices. |
-| `jecode models show ID` | `--provider ID`, `--json` | One model's efforts and prices. |
+| `jecode models show ID` | `--provider ID`, `--json` | One model's efforts, prices and known context limits. |
 | `jecode sessions [list]` | `--json` | This folder's saved conversations and any left unchanged. |
 | `jecode sessions show SESSION_ID` | `--json` | Details and messages, read without opening it. |
 | `jecode sessions export SESSION_ID` | `--output PATH` (`-` for stdout) | Save the `/export` JSON document; an existing file is never replaced. |

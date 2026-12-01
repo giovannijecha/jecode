@@ -5,7 +5,7 @@ use std::fs;
 #[test]
 fn context_report_distinguishes_catalog_windows_from_budgets() {
     use crate::backend::Limits;
-    let (account, _) = describe_context(
+    let (account, account_text) = describe_context(
         ModelContext {
             default_window: Some(272_000),
             max_window: Some(872_000),
@@ -35,7 +35,16 @@ fn context_report_distinguishes_catalog_windows_from_budgets() {
     assert_eq!(tokens(&api, "usable_input_tokens"), Some(922_000));
     assert_eq!(tokens(&api, "auto_compact_at_tokens"), Some(829_800));
     assert_eq!(tokens(&api, "max_output_tokens"), Some(128_000));
-    assert!(text.contains("829800 tokens (90%)"), "{text}");
+    assert_eq!(
+        account_text,
+        "\nContext:  default 272000 · maximum 872000 · initial 872000\nInput:    usable 872000 · auto-compact at 697600 (80%)"
+    );
+    assert!(
+        text.ends_with(
+            "\nInput:    usable 922000 · auto-compact at 829800 (90%)\nOutput:   maximum 128000"
+        ),
+        "{text}"
+    );
 }
 
 #[test]

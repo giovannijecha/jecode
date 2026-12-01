@@ -103,14 +103,15 @@ fn describe_context(window: ModelContext, percent: u8) -> (Value, String) {
     let threshold = crate::context::threshold(input, percent);
     let number = |tokens: Option<usize>| tokens.map_or(Value::Null, Value::number);
     let shown = |tokens: Option<usize>| tokens.map_or("unknown".into(), |n| n.to_string());
+    // Same label column as the model rows above.
     let mut text = format!(
-        "\nDefault context window: {}\nDeclared maximum:      {}\nInitial context window: {}\nUsable input budget:    {input}\nAuto-compact at:       {threshold} tokens ({percent}%)",
+        "\nContext:  default {} · maximum {} · initial {}\nInput:    usable {input} · auto-compact at {threshold} ({percent}%)",
         shown(window.default_window),
         shown(window.max_window),
         limits.context,
     );
     if let Some(output) = limits.output {
-        text.push_str(&format!("\nMaximum output:         {output}"));
+        text.push_str(&format!("\nOutput:   maximum {output}"));
     }
     let value = Value::object([
         ("default_window", number(window.default_window)),
