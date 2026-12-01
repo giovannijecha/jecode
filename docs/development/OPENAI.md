@@ -28,19 +28,20 @@ transcription and realtime model families that use other endpoints, as listed in
 the [OpenAI model reference](https://developers.openai.com/api/docs/models).
 Unrecognized IDs remain available, and `/model ID` still accepts explicit IDs.
 Catalog entries do not supply context or effort metadata. `metadata.rs` supplies
-documented API context windows, output limits and reasoning levels for these
-exact model IDs (limits checked 2026-11-08):
+documented API context windows, input and output limits, and reasoning levels
+for these exact model IDs (limits checked 2026-12-01):
 
-| API model | Context window | Maximum output | Explicit reasoning levels, in addition to `default` |
-| --- | ---: | ---: | --- |
-| [`gpt-6.1-sol`](https://developers.openai.com/api/docs/models/gpt-6.1-sol), [`gpt-6-astra`](https://developers.openai.com/api/docs/models/gpt-6-astra) | 1,050,000 | 128,000 | `low`, `medium`, `high`, `xhigh`, `max` |
-| [`gpt-6-sol`](https://developers.openai.com/api/docs/models/gpt-6-sol), [`gpt-6-luna`](https://developers.openai.com/api/docs/models/gpt-6-luna), [`gpt-6.1-terra`](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | 1,050,000 | 128,000 | `none`, `low`, `medium`, `high`, `xhigh`, `max` |
+| API model | Context window | Maximum input | Maximum output | Explicit reasoning levels, in addition to `default` |
+| --- | ---: | ---: | ---: | --- |
+| [`gpt-6.2-sol`](https://developers.openai.com/api/docs/models/gpt-6.2-sol), [`gpt-6.2-astra`](https://developers.openai.com/api/docs/models/gpt-6.2-astra), [`gpt-6.1-sol`](https://developers.openai.com/api/docs/models/gpt-6.1-sol), [`gpt-6-astra`](https://developers.openai.com/api/docs/models/gpt-6-astra) | 1,050,000 | 922,000 | 128,000 | `low`, `medium`, `high`, `xhigh`, `max` |
+| [`gpt-6-sol`](https://developers.openai.com/api/docs/models/gpt-6-sol), [`gpt-6-luna`](https://developers.openai.com/api/docs/models/gpt-6-luna), [`gpt-6.1-terra`](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | 1,050,000 | 922,000 | 128,000 | `none`, `low`, `medium`, `high`, `xhigh`, `max` |
 
-Subscription windows still come from account metadata and may differ. There is
-no guessed family or snapshot-name match. Other IDs keep an unknown window and
-`default` in the selector, and explicit `/effort NAME` remains available without
-local capability rejection. Automatic title/compaction requests use an explicit effort
-only when supported by known metadata; unknown models keep the provider default.
+Jecode computes its initial auto-compaction threshold from the maximum input.
+Subscription windows come from account metadata and may differ. Other IDs keep
+an unknown window and `default` in the selector, and explicit `/effort NAME`
+remains available without local capability rejection. Automatic title and
+compaction requests use an explicit effort when supported by known metadata.
+Unknown models keep the provider default.
 
 Keys have separate hashed identities for provider-owned history
 and usage. Key errors never retry with an account, and the existing account
@@ -115,11 +116,14 @@ For ChatGPT accounts, OpenAI's
 define this route; it is narrower than the API-key Responses API.
 
 - **Catalog.** `GET https://api.openai.com/v1/models` with the account token.
-  Jecode keeps models with `visibility: "list"` in server order, and uses each
-  model's `context_window` (not the larger `max_context_window`),
-  `supported_reasoning_levels` and `default_reasoning_level`. Missing capacity
-  stays unknown; missing effort metadata keeps the provider default, and
-  `/effort NAME` can still request a level explicitly.
+  Jecode keeps models with `visibility: "list"` in server order. It starts with
+  the model's valid `max_context_window`, or its standard `context_window` when
+  the maximum is unavailable. A context rejection for a request estimated
+  above the standard window lowers the conversation budget to that window and
+  triggers compaction. Capacity stays unknown if neither value is valid. The
+  catalog also supplies `supported_reasoning_levels` and
+  `default_reasoning_level`. Missing effort metadata keeps the provider
+  default, and `/effort NAME` can request a level explicitly.
 - **Generation.** `POST https://api.openai.com/v1/responses` with
   `stream: true`, `store: false` and the full required history in `input`. No
   continuation IDs, server conversations, output-token caps or unsupported
