@@ -2,7 +2,7 @@ use super::*;
 use crate::test_support::{Directory, link_directory};
 use std::process::Command;
 
-fn fixture() -> (Directory, PathBuf, PathBuf) {
+pub(super) fn fixture() -> (Directory, PathBuf, PathBuf) {
     let temp = Directory::new();
     let project = temp.path().join("project");
     let storage = temp.path().join("storage");
@@ -145,6 +145,38 @@ fn isolated_copy_integrates_and_closes_without_git_on_path() {
 }
 
 #[test]
+fn reintegrates_an_updated_isolated_file() {
+    let (_temp, project, storage) = fixture();
+    let workspace = Workspace::prepare(&project, &storage, "a1", Mode::Isolated).unwrap();
+    let path = "tracked.txt";
+    let child = workspace.root().join(path);
+    let parent = project.join(path);
+    let paths = [path.to_owned()];
+    fs::write(&child, "version one\n").unwrap();
+    let reviewed = workspace.inspect_file(path, 0, 1024).unwrap();
+    let token = reviewed.get("review_token").unwrap().as_str().unwrap();
+    let first = workspace.integrate(&paths, token).unwrap();
+    assert_eq!(
+        first.get("applied").unwrap().as_array().unwrap(),
+        &[Value::string(path)]
+    );
+    assert_eq!(fs::read_to_string(&parent).unwrap(), "version one\n");
+
+    fs::write(&child, "version two\n").unwrap();
+    let reviewed = workspace.inspect_file(path, 0, 1024).unwrap();
+    let next = reviewed.get("review_token").unwrap().as_str().unwrap();
+    assert_ne!(token, next);
+    let second = workspace.integrate(&paths, next).unwrap();
+    assert_eq!(
+        second.get("applied").unwrap().as_array().unwrap(),
+        &[Value::string(path)],
+        "{second:?}"
+    );
+    assert_eq!(fs::read_to_string(&parent).unwrap(), "version two\n");
+    workspace.close().unwrap();
+}
+
+#[test]
 fn integration_requires_selected_paths_and_reports_overlap() {
     let (_temp, project, storage) = fixture();
     let workspace = Workspace::prepare(&project, &storage, "a1", Mode::Isolated).unwrap();
@@ -229,7 +261,22 @@ fn a_failure_after_an_applied_path_reports_what_was_applied() {
         fs::read_to_string(project.join("tracked.txt")).unwrap(),
         "head\n"
     );
+    // The successful addition must still be a usable reference after the
+    // later path fails, even when its follow-up removes the entire file.
+    fs::write(workspace.storage.join("base/tracked.txt"), "head\n").unwrap();
+    fs::remove_file(workspace.root().join("new.txt")).unwrap();
+    let review = workspace.inspect().unwrap();
+    let token = review.get("review_token").unwrap().as_str().unwrap();
+    let removed = workspace.integrate(&["new.txt".into()], token).unwrap();
+    assert_eq!(
+        removed.get("applied").unwrap().as_array().unwrap(),
+        &[Value::string("new.txt")]
+    );
+    assert!(!project.join("new.txt").exists());
+    let staged = crate::disk::temporary_beside(&workspace.storage.join("baseline.json"));
+    fs::write(&staged, "interrupted marker update").unwrap();
     workspace.close().unwrap();
+    assert!(!staged.exists());
 }
 
 #[test]
