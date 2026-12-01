@@ -4,14 +4,34 @@ use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 
 /// A complete replacement waiting beside its destination. Dropping it without
-/// installation removes the temporary file.
+/// installation removes the temporary file unless an integration intent owns it.
 pub(super) struct PendingFile {
     path: PathBuf,
     temporary: PathBuf,
-    installed: bool,
+    remove_on_drop: bool,
 }
 
 impl PendingFile {
+    pub(super) fn temporary(&self) -> &Path {
+        &self.temporary
+    }
+
+    pub(super) fn keep_for_recovery(&mut self) {
+        self.remove_on_drop = false;
+    }
+
+    /// Only record a reference to the reviewed bytes, even if the source was
+    /// replaced while it was being copied and then restored before rechecking.
+    pub(super) fn matches(&self, expected: &super::files::Fingerprint) -> Result<bool, String> {
+        let name = self
+            .temporary
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or("Invalid staging file name")?;
+        let parent = self.temporary.parent().ok_or("Invalid staging directory")?;
+        Ok(super::files::observe(parent, name)? == *expected)
+    }
+
     /// Replaces the destination with the synced staged file by an atomic
     /// rename. The directory entry itself is not synced.
     pub(super) fn install(mut self) -> std::io::Result<()> {
@@ -28,14 +48,14 @@ impl PendingFile {
         }
         #[cfg(not(windows))]
         result?;
-        self.installed = true;
+        self.remove_on_drop = false;
         Ok(())
     }
 }
 
 impl Drop for PendingFile {
     fn drop(&mut self) {
-        if !self.installed {
+        if self.remove_on_drop {
             #[cfg(windows)]
             if let Ok(metadata) = fs::metadata(&self.temporary)
                 && metadata.permissions().readonly()
@@ -65,7 +85,7 @@ pub(super) fn stage(
     let pending = PendingFile {
         path: path.to_path_buf(),
         temporary,
-        installed: false,
+        remove_on_drop: true,
     };
     std::io::copy(&mut source, &mut file)?;
     #[cfg(unix)]

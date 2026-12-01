@@ -8,6 +8,7 @@ mod copy;
 mod files;
 mod install;
 mod review;
+mod revisions;
 mod tree;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,7 +156,9 @@ impl Workspace {
         if self.mode == Mode::Shared {
             return Ok(Value::object([("closed", Value::Bool(true))]));
         }
-        self.verify_owner()?;
+        self.owned_marker()?;
+        revisions::Revisions::clean_for_close(self)?;
+        remove_staged_markers(&self.storage)?;
         if crate::disk::metadata_if_present(&self.root)
             .map_err(|error| error.to_string())?
             .is_some()
@@ -166,6 +169,7 @@ impl Workspace {
         if base.exists() {
             files::remove_baseline(&base)?;
         }
+        revisions::Revisions::remove_state(self)?;
         fs::remove_file(self.storage.join("baseline.json"))
             .map_err(|error| format!("Copy removed; could not remove baseline: {error}"))?;
         fs::remove_dir(&self.storage).map_err(|error| {
@@ -206,24 +210,9 @@ impl Workspace {
             .map_err(|error| error.to_string())?
             .is_some()
         {
-            workspace.verify_owner()?;
+            workspace.owned_marker()?;
         }
-        // A stop while saving the marker leaves its staging file; a stop
-        // before it leaves only the empty directory.
-        let mut empty = true;
-        for entry in fs::read_dir(&storage).map_err(|error| error.to_string())? {
-            let entry = entry.map_err(|error| error.to_string())?;
-            let metadata = fs::symlink_metadata(entry.path()).map_err(|error| error.to_string())?;
-            if metadata.is_file()
-                && !crate::disk::linked(&metadata)
-                && crate::disk::temporary_name(&entry.file_name().to_string_lossy())
-            {
-                fs::remove_file(entry.path()).map_err(|error| error.to_string())?;
-            } else {
-                empty = false;
-            }
-        }
-        if empty {
+        if remove_staged_markers(&storage)? {
             return fs::remove_dir(&storage).map_err(|error| error.to_string());
         }
         workspace.close().map(|_| ())
@@ -276,17 +265,13 @@ impl Workspace {
             baseline: BTreeMap::new(),
             omitted: tree::Omitted::default(),
         };
-        workspace.verify_owner()?;
-        let bytes = fs::read(workspace.storage.join("baseline.json"))
-            .map_err(|error| format!("Could not read workspace baseline: {error}"))?;
-        let value =
-            json::parse(&String::from_utf8(bytes).map_err(|_| "Invalid baseline encoding")?)
-                .map_err(|error| format!("Invalid workspace baseline: {error}"))?;
+        let value = workspace.owned_marker()?;
         if value.get("ready") != Some(&Value::Bool(true)) {
             return Err(
                 "Workspace preparation was interrupted; its owned directory needs cleanup".into(),
             );
         }
+        revisions::Revisions::load(&workspace)?;
         let entries = value
             .get("entries")
             .and_then(|value| match value {
@@ -377,7 +362,7 @@ impl Workspace {
         .map_err(|error| format!("Could not save workspace baseline: {error}"))
     }
 
-    fn verify_owner(&self) -> Result<(), String> {
+    fn owned_marker(&self) -> Result<Value, String> {
         valid_id(&self.id)?;
         if self.storage.file_name().and_then(|part| part.to_str()) != Some(self.id.as_str())
             || self.root != self.storage.join("tree")
@@ -419,21 +404,35 @@ impl Workspace {
         if value.get("owner") != Some(&self.value()) {
             return Err("Workspace belongs to another project or assignment".into());
         }
-        Ok(())
+        Ok(value)
     }
 
     fn marker_ready(&self) -> Result<bool, String> {
-        self.verify_owner()?;
-        let bytes = fs::read(self.storage.join("baseline.json"))
-            .map_err(|error| format!("Could not read workspace state: {error}"))?;
-        let value =
-            json::parse(&String::from_utf8(bytes).map_err(|_| "Invalid workspace state encoding")?)
-                .map_err(|error| error.to_string())?;
+        let value = self.owned_marker()?;
         match value.get("ready") {
             Some(Value::Bool(ready)) => Ok(*ready),
             _ => Err("Existing assignment workspace has no valid preparation state".into()),
         }
     }
+}
+
+/// Remove only regular staging files left by an interrupted marker save.
+/// Returns true if nothing else is left in the owned directory.
+fn remove_staged_markers(storage: &Path) -> Result<bool, String> {
+    let mut empty = true;
+    for entry in fs::read_dir(storage).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let metadata = fs::symlink_metadata(entry.path()).map_err(|error| error.to_string())?;
+        if metadata.is_file()
+            && !crate::disk::linked(&metadata)
+            && crate::disk::temporary_name(&entry.file_name().to_string_lossy())
+        {
+            fs::remove_file(entry.path()).map_err(|error| error.to_string())?;
+        } else {
+            empty = false;
+        }
+    }
+    Ok(empty)
 }
 
 fn valid_id(id: &str) -> Result<(), String> {

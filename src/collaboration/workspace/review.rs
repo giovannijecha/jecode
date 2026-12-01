@@ -1,44 +1,65 @@
+use super::revisions::{Revisions, file_state};
 use super::{Mode, Workspace, files, tree};
 use crate::disk::hash;
 use crate::json::Value;
-use std::collections::BTreeSet;
-use std::fs;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
+mod apply;
 mod evidence;
 pub(super) use evidence::inspect_file;
 
 struct Entry {
     path: String,
     baseline: files::Fingerprint,
+    last_applied: Option<files::Fingerprint>,
     child: files::Fingerprint,
     current: files::Fingerprint,
 }
 
 impl Entry {
+    fn reference(&self) -> &files::Fingerprint {
+        self.last_applied.as_ref().unwrap_or(&self.baseline)
+    }
     fn conflict(&self) -> bool {
-        self.current != self.baseline && self.current != self.child
+        &self.current != self.reference() && self.current != self.child
+    }
+    fn before(&self, workspace: &Workspace) -> Result<(PathBuf, &files::Fingerprint), String> {
+        let base = workspace.storage.join("base");
+        if self.last_applied.is_some() {
+            // For a follow-up, review the proposed bytes against the current
+            // project. A divergent project still produces a conflict.
+            files::verify_content(&base, &self.path, &self.baseline)?;
+            Ok((workspace.project.clone(), &self.current))
+        } else {
+            Ok((base, &self.baseline))
+        }
     }
     fn status(&self) -> &'static str {
-        if !self.baseline.exists() {
+        let reference = self.reference();
+        if !reference.exists() {
             "added"
         } else if !self.child.exists() {
             "deleted"
-        } else if self.baseline.label() != self.child.label() {
+        } else if reference.label() != self.child.label() {
             "type_changed"
         } else {
             "modified"
         }
     }
     fn value(&self) -> Value {
-        Value::object([
+        let mut value = Value::object([
             ("path", Value::string(&self.path)),
             ("status", Value::string(self.status())),
             ("conflict", Value::Bool(self.conflict())),
             ("baseline", self.baseline.value()),
             ("child", self.child.value()),
             ("current", self.current.value()),
-        ])
+        ]);
+        if let (Value::Object(fields), Some(applied)) = (&mut value, &self.last_applied) {
+            fields.insert("last_applied".into(), applied.value());
+        }
+        value
     }
 }
 
@@ -89,10 +110,20 @@ pub(super) fn inspect(workspace: &Workspace) -> Result<Review, String> {
             unsupported: tree::Omitted::default(),
         });
     }
-    workspace.verify_owner()?;
+    workspace.owned_marker()?;
+    let revisions = Revisions::load(workspace)?;
+    inspect_with_references(workspace, &revisions.references(workspace)?)
+}
+
+fn inspect_with_references(
+    workspace: &Workspace,
+    applied: &BTreeMap<String, files::Fingerprint>,
+) -> Result<Review, String> {
     let (child_names, unsupported) = tree::inventory(&workspace.root)?;
     let mut names: BTreeSet<_> = workspace.baseline.keys().cloned().collect();
     names.extend(child_names);
+    // A follow-up can delete a file that was absent in the original copy.
+    names.extend(applied.keys().cloned());
     let mut entries = Vec::new();
     for name in names {
         files::validate_name(&name)?;
@@ -105,13 +136,15 @@ pub(super) fn inspect(workspace: &Workspace) -> Result<Review, String> {
             .cloned()
             .unwrap_or(files::Fingerprint::Absent);
         let child = files::observe(&workspace.root, &name)?;
-        if child == baseline {
+        let last_applied = applied.get(&name).filter(|_| file_state(&child)).cloned();
+        if &child == last_applied.as_ref().unwrap_or(&baseline) {
             continue;
         }
         let current = files::observe(&workspace.project, &name)?;
         entries.push(Entry {
             path: name,
             baseline,
+            last_applied,
             child,
             current,
         });
@@ -137,7 +170,10 @@ pub(super) fn integrate(
                 .into(),
         );
     }
-    let review = inspect(workspace)?;
+    workspace.owned_marker()?;
+    let mut revisions = Revisions::load(workspace)?;
+    revisions.recover(workspace)?;
+    let review = inspect_with_references(workspace, &revisions.references(workspace)?)?;
     if review.token != token {
         return Err("Workspace or project changed since review; inspect again".into());
     }
@@ -215,11 +251,18 @@ pub(super) fn integrate(
             conflicts.push(issue(&entry.path, "project_changed_since_baseline"));
             continue;
         }
-        if let Err(error) = install(workspace, entry) {
+        let state_error = match apply::install(workspace, entry, &mut revisions) {
+            Ok(error) => error,
+            Err(error) => {
+                failed.push(issue(&entry.path, &error));
+                break;
+            }
+        };
+        applied.push(Value::string(&entry.path));
+        if let Some(error) = state_error {
             failed.push(issue(&entry.path, &error));
             break;
         }
-        applied.push(Value::string(&entry.path));
         // The path is installed: from here a failure is reported with it.
         if let files::Fingerprint::Directory { mode } = entry.child {
             match files::observe(&workspace.project, &entry.path) {
@@ -261,96 +304,4 @@ fn issue(path: &str, reason: &str) -> Value {
         ("path", Value::string(path)),
         ("reason", Value::string(reason)),
     ])
-}
-
-fn install(workspace: &Workspace, entry: &Entry) -> Result<(), String> {
-    let name = &entry.path;
-    match &entry.child {
-        files::Fingerprint::Link { .. } => {
-            Err("Link integration requires coordinator handling".into())
-        }
-        files::Fingerprint::Directory { mode } => {
-            if !matches!(
-                entry.current,
-                files::Fingerprint::Absent | files::Fingerprint::Directory { .. }
-            ) {
-                return Err("Replacement of a non-directory requires coordinator handling".into());
-            }
-            let destination = files::path(&workspace.project, name)?;
-            create_parents(&workspace.project, name)?;
-            if files::observe(&workspace.project, name)? != entry.current
-                || files::observe(&workspace.root, name)? != entry.child
-            {
-                return Err("Directory changed before installation".into());
-            }
-            if matches!(entry.current, files::Fingerprint::Absent) {
-                fs::create_dir(&destination).map_err(|error| error.to_string())?;
-            } else if let files::Fingerprint::Directory { mode: current_mode } = entry.current {
-                #[cfg(unix)]
-                let unblocks_children = current_mode & 0o200 == 0 && mode & 0o200 != 0;
-                #[cfg(not(unix))]
-                let unblocks_children = current_mode != 0 && *mode == 0;
-                if unblocks_children {
-                    files::apply_mode(&destination, *mode)?;
-                }
-            }
-            Ok(())
-        }
-        files::Fingerprint::Absent => {
-            let destination = files::path(&workspace.project, name)?;
-            if files::observe(&workspace.project, name)? != entry.current {
-                return Err("Project changed before deletion".into());
-            }
-            match entry.current {
-                files::Fingerprint::Directory { .. } => {
-                    fs::remove_dir(&destination).map_err(|error| error.to_string())?;
-                }
-                files::Fingerprint::File { .. } | files::Fingerprint::Absent => {
-                    super::install::remove(&destination).map_err(|error| error.to_string())?;
-                }
-                files::Fingerprint::Link { .. } => {
-                    return Err("Deletion of a link requires coordinator handling".into());
-                }
-            }
-            Ok(())
-        }
-        files::Fingerprint::File { mode, .. } => {
-            if !matches!(
-                entry.current,
-                files::Fingerprint::File { .. } | files::Fingerprint::Absent
-            ) {
-                return Err("Replacement of a non-file requires coordinator handling".into());
-            }
-            let source = files::path(&workspace.root, name)?;
-            let destination = files::path(&workspace.project, name)?;
-            create_parents(&workspace.project, name)?;
-            let input = fs::File::open(&source).map_err(|error| error.to_string())?;
-            let staged = super::install::stage(&destination, input, *mode)
-                .map_err(|error| format!("Could not stage {name}: {error}"))?;
-            if files::observe(&workspace.root, name)? != entry.child
-                || files::observe(&workspace.project, name)? != entry.current
-            {
-                return Err("File changed before installation".into());
-            }
-            staged
-                .install()
-                .map_err(|error| format!("Could not install {name}: {error}"))
-        }
-    }
-}
-
-fn create_parents(root: &Path, name: &str) -> Result<(), String> {
-    let mut path = root.to_path_buf();
-    for part in name
-        .split('/')
-        .take(name.split('/').count().saturating_sub(1))
-    {
-        path.push(part);
-        match crate::disk::metadata_if_present(&path).map_err(|error| error.to_string())? {
-            Some(metadata) if crate::disk::ordinary_directory(&metadata) => {}
-            Some(_) => return Err(format!("{name} has a linked or non-directory parent")),
-            None => fs::create_dir(&path).map_err(|error| error.to_string())?,
-        }
-    }
-    Ok(())
 }

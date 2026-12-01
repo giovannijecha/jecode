@@ -5,6 +5,93 @@ use crate::{
 };
 
 #[test]
+fn resumed_isolated_work_integrates_a_follow_up_that_restores_the_original() {
+    let project = Directory::new();
+    let home = Directory::new();
+    let fixture = HttpFixture::new(vec![(200, completion("Finished", vec![]))]);
+    let make_agent = || {
+        let mut agent = Agent::new(
+            OpenRouter::fixture(fixture.endpoint.clone()),
+            Tools::new(project.path()).unwrap(),
+        );
+        agent.enable_sessions(home.path()).unwrap();
+        agent
+    };
+    let diff = Value::object([
+        ("action", Value::string("diff")),
+        ("id", Value::string("a1")),
+        ("path", Value::string("file.txt")),
+    ]);
+    let apply = |agent: &mut Agent, review: &Value| {
+        let result = agent
+            .agent_tool(&Value::object([
+                ("action", Value::string("integrate")),
+                ("id", Value::string("a1")),
+                ("paths", Value::Array(vec![Value::string("file.txt")])),
+                (
+                    "expected_review_token",
+                    review.get("review_token").unwrap().clone(),
+                ),
+            ]))
+            .unwrap();
+        assert_eq!(
+            result.get("applied").unwrap().as_array().unwrap(),
+            &[Value::string("file.txt")]
+        );
+    };
+    let parent_path = project.path().join("file.txt");
+    std::fs::write(&parent_path, "original\n").unwrap();
+    let mut parent = make_agent();
+    parent
+        .agent_tool(&super::recovery_tests::create("isolated"))
+        .unwrap();
+    parent
+        .collaboration()
+        .wait(
+            Some("a1"),
+            Duration::from_secs(5),
+            &crate::cancel::Cancellation::default(),
+        )
+        .unwrap();
+    let child_path = parent
+        .collaboration()
+        .workspace("a1")
+        .unwrap()
+        .root()
+        .join("file.txt");
+    std::fs::write(&child_path, "version one\n").unwrap();
+    let first = parent.agent_tool(&diff).unwrap();
+    apply(&mut parent, &first);
+    assert_eq!(
+        std::fs::read_to_string(&parent_path).unwrap(),
+        "version one\n"
+    );
+    std::fs::write(&child_path, "original\n").unwrap();
+    let id = parent.sessions().unwrap().id();
+    parent.save_session().unwrap();
+    drop(parent);
+
+    let mut resumed = make_agent();
+    resumed.resume(&id).unwrap();
+    let next = resumed.agent_tool(&diff).unwrap();
+    let content = |page: &str| {
+        next.get(page)
+            .unwrap()
+            .get("content")
+            .and_then(Value::as_str)
+    };
+    assert_eq!(content("before"), Some("version one\n"));
+    assert_eq!(content("after"), Some("original\n"));
+    assert_ne!(first.get("review_token"), next.get("review_token"));
+    apply(&mut resumed, &next);
+    assert_eq!(std::fs::read_to_string(&parent_path).unwrap(), "original\n");
+    resumed
+        .agent_tool(&super::recovery_tests::action("close"))
+        .unwrap();
+    assert_eq!(fixture.finish().len(), 1);
+}
+
+#[test]
 fn resume_returns_open_reports_to_main_once_and_closed_history_stays_closed() {
     for reviewed in [false, true] {
         let project = Directory::new();

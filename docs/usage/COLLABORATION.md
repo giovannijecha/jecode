@@ -85,12 +85,13 @@ the same network and system access as anywhere else.
    removes it from `/agents`. A closed collaborator cannot take more work; the
    main agent creates a new assignment instead.
 
-For isolated work, `diff` shows changed files against the starting state and
-your current project, and `integrate` applies explicitly selected files. A file
-you changed in the meantime is reported as a conflict instead of being
-overwritten. Integration works file by file, not as one transaction, and
-handles ordinary file additions, edits and deletions. Check the combined
-project afterwards.
+For isolated work, `diff` shows changed files and `integrate` applies
+explicitly selected paths with a fresh review token. For a follow-up to an
+applied file, conflict checks use the last version installed from that copy.
+The diff shows your current file beside the follow-up, including a change
+that restores the original content. A concurrent change to your file leaves
+a conflict. Integration works file by file, and the saved references carry
+across session resume. Check the combined project afterwards.
 
 For shared work, `diff` lists recorded changed files. With `path`, it pages the
 collaborator's recorded edit hunks in call order, including multi-file edits.
@@ -111,7 +112,7 @@ integration.
 | `wait` | optional `id`, `timeout_ms` (0–60,000) | Waits for running work; stays cancellable. |
 | `stop` | `id` | Requests cancellation. |
 | `review` | `id`, `report_version`, `note` | Records the main agent's assessment of the latest report. |
-| `diff` | `id`; optional `path`, `offset`, `limit` | Isolated: compares the copy with its start and your project, with a review token. Shared: recorded changed files and paged edit history, without a review token. Use the returned path and `next_offset` for subsequent pages. Pages default to 16,384 bytes, at most 65,536. |
+| `diff` | `id`; optional `path`, `offset`, `limit` | Isolated work shows a review token, the copy's changes and any conflicts with the project. Follow-up file diffs use the current project as their comparison. Shared: recorded changed files and paged edit history, without a review token. Use the returned path and `next_offset` for subsequent pages. Pages default to 16,384 bytes, at most 65,536. |
 | `integrate` | `id`, `paths`, `expected_review_token` | Applies selected files after rechecking for conflicts. |
 | `close` | `id` | Releases the collaborator and its isolated copy. |
 

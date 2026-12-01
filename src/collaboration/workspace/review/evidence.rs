@@ -1,17 +1,12 @@
-use super::{Entry, Mode, Workspace, files, inspect};
+use super::{Entry, Mode, Workspace, file_state, files, inspect};
 use crate::json::Value;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 pub(super) fn evidence(workspace: &Workspace, entry: &Entry) -> Result<Value, String> {
-    let regular = |state: &files::Fingerprint| {
-        matches!(
-            state,
-            files::Fingerprint::File { .. } | files::Fingerprint::Absent
-        )
-    };
-    if !regular(&entry.baseline) || !regular(&entry.child) {
+    let (before_root, before_state) = entry.before(workspace)?;
+    if !file_state(before_state) || !file_state(&entry.child) {
         return Ok(Value::object([
             ("kind", Value::string("metadata")),
             (
@@ -21,7 +16,7 @@ pub(super) fn evidence(workspace: &Workspace, entry: &Entry) -> Result<Value, St
         ]));
     }
     let max = crate::file_change::MAX_DIFF_BYTES as u64;
-    if [&entry.baseline, &entry.child]
+    if [before_state, &entry.child]
         .iter()
         .any(|state| matches!(state, files::Fingerprint::File { size, .. } if *size > max))
     {
@@ -33,11 +28,7 @@ pub(super) fn evidence(workspace: &Workspace, entry: &Entry) -> Result<Value, St
             ),
         ]));
     }
-    let before = read_small(
-        &workspace.storage.join("base"),
-        &entry.path,
-        &entry.baseline,
-    )?;
+    let before = read_small(&before_root, &entry.path, before_state)?;
     let after = read_small(&workspace.root, &entry.path, &entry.child)?;
     let (before, after) = match (before, after) {
         (Some(before), Some(after)) => (before, after),
@@ -54,7 +45,7 @@ pub(super) fn evidence(workspace: &Workspace, entry: &Entry) -> Result<Value, St
         }
     };
     if let Some(change) = crate::file_change::Change::between(
-        entry.baseline.exists().then_some(before.as_str()),
+        before_state.exists().then_some(before.as_str()),
         &after,
     ) {
         let value = change.value();
@@ -119,21 +110,28 @@ pub(in crate::collaboration::workspace) fn inspect_file(
         .iter()
         .find(|entry| entry.path == path)
         .ok_or("Path is not changed in this workspace")?;
-    let before = page(
-        &workspace.storage.join("base"),
-        path,
-        &entry.baseline,
-        offset,
-        limit,
-    )?;
+    let (before_root, before_state) = entry.before(workspace)?;
+    if offset as u64 > file_size(path, before_state)?.max(file_size(path, &entry.child)?) {
+        return Err(format!("Offset exceeds {path} length"));
+    }
+    let before = page(&before_root, path, before_state, offset, limit)?;
     let after = page(&workspace.root, path, &entry.child, offset, limit)?;
     Ok(Value::object([
         ("path", Value::string(path)),
         ("offset", Value::number(offset)),
         ("before", before),
         ("after", after),
+        ("conflict", Value::Bool(entry.conflict())),
         ("review_token", Value::string(review.token)),
     ]))
+}
+
+fn file_size(name: &str, state: &files::Fingerprint) -> Result<u64, String> {
+    match state {
+        files::Fingerprint::File { size, .. } => Ok(*size),
+        files::Fingerprint::Absent => Ok(0),
+        _ => Err(format!("{name} is not a regular text file")),
+    }
 }
 
 fn page(
@@ -143,21 +141,15 @@ fn page(
     offset: usize,
     limit: usize,
 ) -> Result<Value, String> {
-    let size = match state {
-        files::Fingerprint::File { size, .. } => *size,
-        files::Fingerprint::Absent => {
-            return Ok(Value::object([
-                ("content", Value::string("")),
-                ("size", Value::number(0)),
-                ("next_offset", Value::Null),
-            ]));
-        }
-        _ => return Err(format!("{name} is not a regular text file")),
-    };
-    if offset as u64 > size {
-        return Err(format!("Offset exceeds {name} length"));
-    }
+    let size = file_size(name, state)?;
     files::verify_content(root, name, state)?;
+    if offset as u64 >= size {
+        return Ok(Value::object([
+            ("content", Value::string("")),
+            ("size", Value::number(size)),
+            ("next_offset", Value::Null),
+        ]));
+    }
     let mut file = fs::File::open(files::path(root, name)?).map_err(|error| error.to_string())?;
     file.seek(SeekFrom::Start(offset as u64))
         .map_err(|error| error.to_string())?;
