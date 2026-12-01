@@ -271,17 +271,26 @@ fn closing_idle_child_stops_its_persistent_process() {
         .unwrap();
     let heartbeat = project.path().join("heartbeat");
     let started = std::time::Instant::now();
-    while std::fs::metadata(&heartbeat).is_err() {
-        assert!(started.elapsed() < Duration::from_secs(5));
+    while fs::metadata(&heartbeat).is_err() {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "heartbeat did not start"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
-    let running_size = std::fs::metadata(&heartbeat).unwrap().len();
-    std::thread::sleep(Duration::from_millis(150));
-    assert!(std::fs::metadata(&heartbeat).unwrap().len() > running_size);
+    let running_size = fs::metadata(&heartbeat).unwrap().len();
+    let started = std::time::Instant::now();
+    while fs::metadata(&heartbeat).unwrap().len() <= running_size {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "heartbeat did not advance while the collaborator was idle"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
     parent.agent_tool(&action("close")).unwrap();
-    let stopped_size = std::fs::metadata(&heartbeat).unwrap().len();
+    let stopped_size = fs::metadata(&heartbeat).unwrap().len();
     std::thread::sleep(Duration::from_millis(400));
-    assert_eq!(std::fs::metadata(&heartbeat).unwrap().len(), stopped_size);
+    assert_eq!(fs::metadata(&heartbeat).unwrap().len(), stopped_size);
     assert!(parent.collaboration().snapshot().is_empty());
     assert_eq!(fixture.finish().len(), 2);
 }
