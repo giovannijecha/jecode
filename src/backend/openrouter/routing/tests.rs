@@ -239,10 +239,7 @@ fn a_pin_is_exact_without_fallbacks_or_required_parameters() {
 
 #[test]
 fn pinned_endpoint_limits_narrow_the_model_only_when_known() {
-    let model = Some(Limits {
-        context: 200_000,
-        output: Some(64_000),
-    });
+    let model = Some(Limits::new(200_000, Some(64_000)));
     let mut listed = endpoint("one");
     listed.output = Some(16_000);
     let mut unlisted = endpoint("two");

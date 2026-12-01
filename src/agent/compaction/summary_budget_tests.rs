@@ -53,14 +53,7 @@ fn a_large_window_requests_a_compact_handoff_with_room_to_recover_truncation() {
     ]);
     let original = agent.messages.lock().unwrap().clone();
     agent
-        .compact_if_needed(
-            Some(Limits {
-                context: 272_000,
-                output: None,
-            }),
-            true,
-            &mut |_| Ok(()),
-        )
+        .compact_if_needed(Some(Limits::new(272_000, None)), true, &mut |_| Ok(()))
         .unwrap();
     assert_eq!(*agent.messages.lock().unwrap(), original);
     let requests = fixture.finish();
@@ -100,14 +93,7 @@ fn routing_charges_include_truncated_summary_attempts_and_their_recovery() {
     historical_notes(&agent);
     agent.prepare_turn("Inspect only").unwrap();
     agent
-        .compact_if_needed(
-            Some(Limits {
-                context: capacity,
-                output: None,
-            }),
-            true,
-            &mut |_| Ok(()),
-        )
+        .compact_if_needed(Some(Limits::new(capacity, None)), true, &mut |_| Ok(()))
         .unwrap();
     assert_eq!(agent.charges().requests, 2);
     assert!((agent.charges().cost - 0.005).abs() < 1e-9);
@@ -144,10 +130,7 @@ fn learned_summary_allowance_survives_resume_and_avoids_repeated_truncation() {
     };
     let mut first = new_agent();
     let capacity = first.fixture_capacity(8_192, 90);
-    let limits = Some(Limits {
-        context: capacity,
-        output: None,
-    });
+    let limits = Some(Limits::new(capacity, None));
     historical_notes(&first);
     first.prepare_turn("Inspect only").unwrap();
     let original = first.messages.lock().unwrap().clone();
@@ -223,10 +206,7 @@ fn learned_summary_allowance_respects_smaller_windows_and_provider_limits() {
             .summarize(
                 &records,
                 "Inspect only",
-                Limits {
-                    context: capacity,
-                    output,
-                },
+                Limits::new(capacity, output),
                 4096,
                 &mut |_| Ok(()),
             )
@@ -369,10 +349,7 @@ fn output_regression_compaction_uses_a_modest_allowance_and_medium_effort() {
         .summarize(
             &records,
             "Inspect only",
-            Limits {
-                context: 24000,
-                output: Some(9000),
-            },
+            Limits::new(24000, Some(9000)),
             4096,
             &mut |_| Ok(()),
         )

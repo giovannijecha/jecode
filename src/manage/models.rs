@@ -2,7 +2,7 @@
 //! read with the provider's saved credentials. Nothing is saved.
 
 use super::{Context, Report};
-use crate::backend::{Model, Routing, Services};
+use crate::backend::{Model, ModelContext, Routing, Services};
 use crate::cli::{Failure, Manage, usage};
 use crate::config::Settings;
 use crate::json::Value;
@@ -72,23 +72,56 @@ pub fn run(context: &Context, command: &Manage) -> Result<Report, Failure> {
                 .map(|effort| effort.name())
                 .collect::<Vec<_>>()
                 .join(", ");
-            Ok(Report::new(
-                value(model, &default),
-                format!(
-                    "{}\nName:     {}\nProvider: {provider}\nEfforts:  {}\nPrices:   {}",
-                    model.id,
-                    model.name,
-                    if efforts.is_empty() {
-                        "default"
-                    } else {
-                        &efforts
-                    },
-                    prices(model)
-                ),
-            ))
+            let mut value = value(model, &default);
+            let mut text = format!(
+                "{}\nName:     {}\nProvider: {provider}\nEfforts:  {}\nPrices:   {}",
+                model.id,
+                model.name,
+                if efforts.is_empty() {
+                    "default"
+                } else {
+                    &efforts
+                },
+                prices(model)
+            );
+            if let Some(window) = services.model_context(id)
+                && let Value::Object(fields) = &mut value
+            {
+                let (context, description) = describe_context(window, settings.auto_compact);
+                fields.insert("context".into(), context);
+                text.push_str(&description);
+            }
+            Ok(Report::new(value, text))
         }
         action => unreachable!("models {action}"),
     }
+}
+
+fn describe_context(window: ModelContext, percent: u8) -> (Value, String) {
+    let limits = window.limits;
+    let input = limits.input_capacity();
+    let threshold = crate::context::threshold(input, percent);
+    let number = |tokens: Option<usize>| tokens.map_or(Value::Null, Value::number);
+    let shown = |tokens: Option<usize>| tokens.map_or("unknown".into(), |n| n.to_string());
+    // Same label column as the model rows above.
+    let mut text = format!(
+        "\nContext:  default {} · maximum {} · initial {}\nInput:    usable {input} · auto-compact at {threshold} ({percent}%)",
+        shown(window.default_window),
+        shown(window.max_window),
+        limits.context,
+    );
+    if let Some(output) = limits.output {
+        text.push_str(&format!("\nOutput:   maximum {output}"));
+    }
+    let value = Value::object([
+        ("default_window", number(window.default_window)),
+        ("max_window", number(window.max_window)),
+        ("initial_window", Value::number(limits.context)),
+        ("usable_input_tokens", Value::number(input)),
+        ("auto_compact_at_tokens", Value::number(threshold)),
+        ("max_output_tokens", number(limits.output)),
+    ]);
+    (value, text)
 }
 
 fn endpoints(services: &Services, model: &str) -> Result<Report, Failure> {

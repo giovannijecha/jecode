@@ -12,7 +12,7 @@ use crate::tui::{
 pub(super) fn render(menu: &Selector) -> Option<Field> {
     let (label, placeholder, suffix) = match &menu.purpose {
         Purpose::Key(_) => ("Paste your key".to_string(), "", ""),
-        Purpose::AutoCompact => ("Threshold".into(), "1–99", "% of the context window"),
+        Purpose::AutoCompact => ("Threshold".into(), "1–99", "% of usable input"),
         Purpose::Mcp(McpPanel::Field(field)) => match field {
             McpField::Name => ("Shown in /mcp and tool cards".into(), "", ""),
             McpField::Endpoint => ("Server address".into(), "https://…", ""),

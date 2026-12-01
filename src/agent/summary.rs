@@ -49,7 +49,7 @@ impl Agent {
         let capacity = self
             .context
             .capacity(Some(limits))
-            .unwrap_or(limits.context);
+            .unwrap_or(limits.input_capacity());
         let output_tokens = (capacity / 8)
             .clamp(2_048, 8_192)
             .max(self.context.summary_output_tokens)
@@ -122,7 +122,7 @@ impl Agent {
         let capacity = self
             .context
             .capacity(Some(limits))
-            .unwrap_or(limits.context);
+            .unwrap_or(limits.input_capacity());
         let mut previous = self.context.summary.clone();
         let mut cursor = parts::Cursor::default();
         let mut output_floor = self.context.summary_output_tokens;

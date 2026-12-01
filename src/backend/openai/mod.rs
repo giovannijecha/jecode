@@ -94,7 +94,7 @@ impl Api {
             base_url: endpoint.into(),
             metadata: Arc::new(Mutex::new(Some(metadata::Catalog {
                 models: vec![],
-                limits: Default::default(),
+                windows: Default::default(),
             }))),
             sockets: false,
         }
@@ -141,12 +141,12 @@ impl Api {
         Ok(())
     }
 
-    fn known_limits(&self, model: &str) -> Option<backend::Limits> {
+    fn model_context(&self, model: &str) -> Option<backend::ModelContext> {
         self.metadata
             .lock()
             .ok()?
             .as_ref()?
-            .limits
+            .windows
             .get(model)
             .copied()
     }
@@ -242,6 +242,9 @@ impl Service for Api {
     fn check_credential(&self) -> Result<(), String> {
         self.catalog().map(|_| ())
     }
+    fn model_context(&self, model: &str) -> Option<backend::ModelContext> {
+        self.model_context(model)
+    }
     fn redactor(&self) -> Redactor {
         self.redactor()
     }
@@ -281,10 +284,16 @@ impl Backend for OpenAi {
     }
     fn limits(&mut self) -> Result<Option<backend::Limits>, backend::Failure> {
         self.api.ensure_metadata().map_err(backend::Failure::from)?;
-        Ok(self.api.known_limits(&self.model))
+        Ok(self.known_limits())
     }
     fn known_limits(&self) -> Option<backend::Limits> {
-        self.api.known_limits(&self.model)
+        Some(self.api.model_context(&self.model)?.limits)
+    }
+    fn context_fallback(&self) -> Option<usize> {
+        let window = self.api.model_context(&self.model)?;
+        window
+            .default_window
+            .filter(|&standard| standard < window.limits.input_capacity())
     }
     fn sample(
         &self,

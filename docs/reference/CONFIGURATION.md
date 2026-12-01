@@ -82,7 +82,7 @@ model receives the portable history.
 ## Automatic compaction
 
 Requests grow with the conversation. Until a request would exceed a share of the
-model's context window, set by **Auto-compact at** (default 80%), Jecode only
+model's usable input budget, set by **Auto-compact at** (default 80%), Jecode only
 appends to it, so earlier messages can come from the provider's prompt cache.
 At that point the model summarizes earlier work and keeps the recent messages
 verbatim. The original history stays saved and readable. See
@@ -91,7 +91,8 @@ verbatim. The original history stays saved and readable. See
 Set the threshold in `/settings` → **Context** → **Auto-compact at** as a whole
 number from 1 to 99, with or without `%`. A saved change applies from the next model request,
 including in the current conversation and its collaborators. A higher value
-uses more of the window before compacting but leaves less room for the reply.
+uses more of the budget before compacting. The provider determines the window;
+there is no separate window setting. See [OpenAI context limits](../usage/LONG_WORK.md#openai-context-limits).
 
 If even the instructions, your original requests and a minimal summary cannot
 fit, the turn stops with an error that names the budget. Raise the threshold or

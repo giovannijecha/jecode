@@ -90,10 +90,7 @@ fn a_latest_request_larger_than_the_recent_tail_is_shown_as_a_marked_excerpt_wit
         message("assistant", &"Parser inspected. ".repeat(200)),
         message("user", &latest),
     ]);
-    let limits = crate::backend::Limits {
-        context: agent.fixture_capacity(latest.len(), 80),
-        output: Some(4096),
-    };
+    let limits = crate::backend::Limits::new(agent.fixture_capacity(latest.len(), 80), Some(4096));
     assert!(
         agent
             .compact_if_needed(Some(limits), true, &mut |_| Ok(()))

@@ -202,7 +202,7 @@ fn changing_endpoints_forgets_the_previous_rejection_ceiling() {
         agent.context.capacity(agent.client.known_limits()),
         Some(100_000)
     );
-    assert_eq!(agent.context_status().capacity, Some(500_000));
+    assert_eq!(agent.context_status().capacity, Some(100_000));
     let next = if agent.routing() == crate::backend::Routing::Auto {
         crate::backend::Routing::Default
     } else {

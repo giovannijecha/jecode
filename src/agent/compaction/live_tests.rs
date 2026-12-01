@@ -113,28 +113,21 @@ fn live_summary_and_resumed_readback_preserve_critical_work() {
     let started = Instant::now();
     assert!(
         agent
-            .compact_if_needed(
-                Some(Limits {
-                    context: 50_000,
-                    output: Some(8_192),
-                }),
-                true,
-                &mut |event| {
-                    match event {
-                        Event::Waiting { .. } => {
-                            attempts += 1;
-                            if attempts > 1 {
-                                return Err("Live compaction request limit reached".into());
-                            }
+            .compact_if_needed(Some(Limits::new(50_000, Some(8_192))), true, &mut |event| {
+                match event {
+                    Event::Waiting { .. } => {
+                        attempts += 1;
+                        if attempts > 1 {
+                            return Err("Live compaction request limit reached".into());
                         }
-                        Event::Recovering { .. } | Event::RequestDiscarded => {
-                            return Err("Unexpected live compaction retry".into());
-                        }
-                        _ => {}
                     }
-                    Ok(())
-                },
-            )
+                    Event::Recovering { .. } | Event::RequestDiscarded => {
+                        return Err("Unexpected live compaction retry".into());
+                    }
+                    _ => {}
+                }
+                Ok(())
+            },)
             .unwrap()
     );
     let summary_elapsed = started.elapsed();

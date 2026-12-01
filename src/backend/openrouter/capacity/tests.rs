@@ -156,14 +156,7 @@ fn output_allowance_respects_both_model_output_and_remaining_context() {
         (None, 20000, 4000),
         (Some(9000), 25000, 0),
     ] {
-        assert_eq!(
-            Limits {
-                context: 24000,
-                output
-            }
-            .output_allowance(input),
-            expected
-        );
+        assert_eq!(Limits::new(24000, output).output_allowance(input), expected);
     }
 }
 

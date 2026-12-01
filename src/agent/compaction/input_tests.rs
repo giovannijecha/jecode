@@ -33,10 +33,7 @@ fn input_during_a_summary_is_compacted_again_before_generation_when_needed() {
     let update = "updated requirement ".repeat(900);
     // The arriving request must fit after its second summary, while a recent
     // assistant tail still makes that second reduction necessary.
-    let limits = Limits {
-        context: agent.fixture_capacity(update.len() + 2048, 80),
-        output: Some(4096),
-    };
+    let limits = Limits::new(agent.fixture_capacity(update.len() + 2048, 80), Some(4096));
     agent.client.fixture_limits(limits.context, limits.output);
     agent
         .prepare_turn("Continue the current inspection.")

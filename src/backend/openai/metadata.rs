@@ -1,13 +1,13 @@
 //! Model catalogs for ChatGPT accounts and direct OpenAI API connections.
 
-use crate::backend::{Limits, Model, validate_model};
+use crate::backend::{Limits, Model, ModelContext, validate_model};
 use crate::effort::Effort;
 use crate::json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct Catalog {
     pub models: Vec<Model>,
-    pub limits: BTreeMap<String, Limits>,
+    pub windows: BTreeMap<String, ModelContext>,
 }
 
 pub(super) fn parse(response: &Value) -> Result<Catalog, String> {
@@ -16,7 +16,7 @@ pub(super) fn parse(response: &Value) -> Result<Catalog, String> {
         .and_then(Value::as_array)
         .ok_or("OpenAI returned an invalid ChatGPT model catalog")?;
     let mut models = Vec::new();
-    let mut limits = BTreeMap::new();
+    let mut windows = BTreeMap::new();
     let mut seen = BTreeSet::new();
     for row in rows {
         if row.get("visibility").and_then(Value::as_str) != Some("list") {
@@ -40,19 +40,23 @@ pub(super) fn parse(response: &Value) -> Result<Catalog, String> {
             completion_price: None,
             efforts: efforts(row),
         });
-        if let Some(context) = row.get("context_window").and_then(Value::as_usize)
-            && context > 0
-        {
-            limits.insert(
-                slug.into(),
-                Limits {
-                    context,
-                    output: None,
-                },
-            );
+        if let Some(window) = account_context(row) {
+            windows.insert(slug.into(), window);
         }
     }
-    Ok(Catalog { models, limits })
+    Ok(Catalog { models, windows })
+}
+
+fn account_context(row: &Value) -> Option<ModelContext> {
+    let tokens = |field| row.get(field).and_then(Value::as_usize).filter(|n| *n > 0);
+    let default_window = tokens("context_window");
+    let max_window = tokens("max_context_window")
+        .filter(|&max| default_window.is_none_or(|default| max >= default));
+    Some(ModelContext {
+        default_window,
+        max_window,
+        limits: Limits::new(max_window.or(default_window)?, None),
+    })
 }
 
 /// The public Models API supplies IDs and creation times but no context or
@@ -65,7 +69,7 @@ pub(super) fn parse_api(response: &Value) -> Result<Catalog, String> {
         .ok_or("OpenAI returned an invalid API model list")?;
     let mut seen = BTreeSet::new();
     let mut dated = Vec::new();
-    let mut limits = BTreeMap::new();
+    let mut windows = BTreeMap::new();
     for row in rows {
         let Some(id) = row.get("id").and_then(Value::as_str) else {
             continue;
@@ -74,9 +78,16 @@ pub(super) fn parse_api(response: &Value) -> Result<Catalog, String> {
             continue;
         }
         let mut efforts = vec![Effort::Default];
-        if let Some((documented, limit)) = documented_api_model(id) {
+        if let Some((documented, limits)) = documented_api_model(id) {
             efforts.extend_from_slice(documented);
-            limits.insert(id.into(), limit);
+            windows.insert(
+                id.into(),
+                ModelContext {
+                    default_window: Some(limits.context),
+                    max_window: Some(limits.context),
+                    limits,
+                },
+            );
         }
         let created = row.get("created").and_then(Value::as_usize).unwrap_or(0);
         dated.push((
@@ -93,7 +104,7 @@ pub(super) fn parse_api(response: &Value) -> Result<Catalog, String> {
     dated.sort_by_key(|(created, _)| std::cmp::Reverse(*created));
     Ok(Catalog {
         models: dated.into_iter().map(|(_, model)| model).collect(),
-        limits,
+        windows,
     })
 }
 
@@ -104,10 +115,11 @@ pub(super) fn parse_api(response: &Value) -> Result<Catalog, String> {
 fn documented_api_model(id: &str) -> Option<(&'static [Effort], Limits)> {
     const LIMITS: Limits = Limits {
         context: 1_050_000,
+        input: Some(922_000),
         output: Some(128_000),
     };
     let efforts: &'static [Effort] = match id {
-        "gpt-6-astra" | "gpt-6.1-sol" => &[
+        "gpt-6-astra" | "gpt-6.1-sol" | "gpt-6.2-astra" | "gpt-6.2-sol" => &[
             Effort::Low,
             Effort::Medium,
             Effort::High,
@@ -178,15 +190,19 @@ fn efforts(row: &Value) -> Vec<Effort> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn api_catalog_uses_only_documented_exact_model_efforts() {
+    fn api_catalog() -> Catalog {
         let response = crate::json::parse(
-            r#"{"data":[{"id":"gpt-6-astra"},{"id":"gpt-6.1-sol"},{"id":"gpt-6-sol"},{"id":"gpt-6-luna"},{"id":"gpt-6.1-terra"},{"id":"gpt-6.1-sol-2026-11-01"},{"id":"other"}]}"#,
+            r#"{"data":[{"id":"gpt-6-astra"},{"id":"gpt-6.1-sol"},{"id":"gpt-6.2-sol"},{"id":"gpt-6.2-astra"},{"id":"gpt-6-sol"},{"id":"gpt-6-luna"},{"id":"gpt-6.1-terra"},{"id":"gpt-6.2-sol-2026-11-01"},{"id":"unknown-model"}]}"#,
         )
         .unwrap();
-        let models = parse_api(&response).unwrap().models;
-        assert_eq!(models.len(), 7);
-        for model in &models[..2] {
+        parse_api(&response).unwrap()
+    }
+
+    #[test]
+    fn api_catalog_uses_only_documented_exact_model_efforts() {
+        let models = api_catalog().models;
+        assert_eq!(models.len(), 9);
+        for model in &models[..4] {
             assert_eq!(
                 model.efforts,
                 [
@@ -199,7 +215,7 @@ mod tests {
                 ]
             );
         }
-        for model in &models[2..5] {
+        for model in &models[4..7] {
             assert_eq!(
                 model.efforts,
                 [
@@ -213,30 +229,31 @@ mod tests {
                 ]
             );
         }
-        assert_eq!(models[5].efforts, [Effort::Default]);
-        assert_eq!(models[6].efforts, [Effort::Default]);
+        assert_eq!(models[7].efforts, [Effort::Default]);
+        assert_eq!(models[8].efforts, [Effort::Default]);
     }
 
     #[test]
     fn api_catalog_uses_documented_windows_for_exact_models_only() {
-        let response = crate::json::parse(
-            r#"{"data":[{"id":"gpt-6-astra"},{"id":"gpt-6.1-sol"},{"id":"gpt-6-sol"},{"id":"gpt-6-luna"},{"id":"gpt-6.1-terra"},{"id":"gpt-6.1-sol-2026-11-01"},{"id":"unknown-model"}]}"#,
-        )
-        .unwrap();
-        let catalog = parse_api(&response).unwrap();
+        let catalog = api_catalog();
         for id in [
             "gpt-6-astra",
             "gpt-6.1-sol",
+            "gpt-6.2-sol",
+            "gpt-6.2-astra",
             "gpt-6-sol",
             "gpt-6-luna",
             "gpt-6.1-terra",
         ] {
-            let limits = catalog.limits.get(id).unwrap();
-            assert_eq!(limits.context, 1_050_000);
-            assert_eq!(limits.output, Some(128_000));
+            let window = catalog.windows.get(id).unwrap();
+            assert_eq!(window.default_window, Some(1_050_000));
+            assert_eq!(window.max_window, Some(1_050_000));
+            assert_eq!(window.limits.input_capacity(), 922_000);
+            assert_eq!(window.limits.output, Some(128_000));
+            assert_eq!(window.limits.output_allowance(922_000), 128_000);
         }
-        assert!(!catalog.limits.contains_key("gpt-6.1-sol-2026-11-01"));
-        assert!(!catalog.limits.contains_key("unknown-model"));
+        assert!(!catalog.windows.contains_key("gpt-6.2-sol-2026-11-01"));
+        assert!(!catalog.windows.contains_key("unknown-model"));
     }
 
     #[test]
@@ -297,9 +314,8 @@ mod tests {
     }
 
     #[test]
-    fn account_catalog_keeps_order_efforts_and_effective_context() {
-        // Sanitized shape of the account catalog. max_context_window is not
-        // the currently available limit, and no output cap is declared.
+    fn account_catalog_keeps_order_efforts_and_both_windows() {
+        // Sanitized shape of the account catalog. No output cap is declared.
         let response = crate::json::parse(
             r#"{"models":[{"slug":"gpt-6.1-sol","display_name":"GPT-6.1-Sol","visibility":"list","context_window":500000,"max_context_window":872000,"supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"},{"effort":"max"},{"effort":"ultra"}],"default_reasoning_level":"low"},{"slug":"hidden","visibility":"hidden","context_window":999999},{"slug":"second","visibility":"list","supported_reasoning_levels":[{"effort":"medium"}]},{"slug":"gpt-6.1-sol","visibility":"list","context_window":1}]}"#,
         )
@@ -326,9 +342,33 @@ mod tests {
             ]
         );
         assert_eq!(catalog.models[1].efforts, [Effort::Default, Effort::Medium]);
-        let limit = catalog.limits.get("gpt-6.1-sol").unwrap();
-        assert_eq!(limit.context, 500_000);
-        assert_eq!(limit.output, None);
-        assert!(!catalog.limits.contains_key("second"));
+        let window = catalog.windows.get("gpt-6.1-sol").unwrap();
+        assert_eq!(window.default_window, Some(500_000));
+        assert_eq!(window.max_window, Some(872_000));
+        assert_eq!(window.limits.input_capacity(), 872_000);
+        assert_eq!(window.limits.output, None);
+        assert!(!catalog.windows.contains_key("second"));
+    }
+
+    #[test]
+    fn account_catalog_uses_standard_when_maximum_is_absent_or_invalid() {
+        for max in ["null", "0", "-1", "12.5", "\"872000\"", "271999"] {
+            let row = crate::json::parse(&format!(
+                r#"{{"context_window":272000,"max_context_window":{max}}}"#
+            ))
+            .unwrap();
+            let window = account_context(&row).unwrap();
+            assert_eq!(window.max_window, None, "{max}");
+            assert_eq!(window.limits.context, 272_000, "{max}");
+        }
+        let standard_only = crate::json::parse(r#"{"context_window":272000}"#).unwrap();
+        assert_eq!(
+            account_context(&standard_only).unwrap().limits.context,
+            272_000
+        );
+        let max_only = crate::json::parse(r#"{"max_context_window":872000}"#).unwrap();
+        let window = account_context(&max_only).unwrap();
+        assert_eq!(window.default_window, None);
+        assert_eq!(window.limits.context, 872_000);
     }
 }

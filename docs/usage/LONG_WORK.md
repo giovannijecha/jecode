@@ -31,14 +31,14 @@ retrying.
 
 ## Context and compaction
 
-Every model has a context window. The TUI footer shows how much of it the latest
-request used, as a share of the window, filling toward the **Auto-compact at**
-threshold (default 80%). A leading `~` means the figure is Jecode's estimate of
-the next request, shown when it differs from the last provider reading by at
-least one point of the window. `?` means no usage has been reported yet or the
-window is unknown. The figure includes cached input. It is not your plan's
-usage or remaining quota. The `↑` and `↓` counts in the status row are the
-turn's input tokens sent and generated output, not context.
+The TUI footer compares the latest provider-reported input and output to the
+usable input budget for the next request. The gauge fills toward **Auto-compact
+at** (default 80% of that budget). A leading `~` means the figure is Jecode's
+estimate of the next request, shown when it differs from the last provider
+reading by at least one percentage point. `?` means usage or the budget is
+unknown. The figure includes cached input. It is not your plan's usage or
+remaining quota. The `↑` and `↓` counts in the status row are the turn's input
+tokens sent and generated output, not context.
 
 Until the request reaches that threshold, Jecode only adds to it: earlier
 messages are sent again unchanged, so the provider can serve them from its
@@ -78,11 +78,27 @@ minimal summary do not fit, the turn stops with an error naming the budget:
 raise **Auto-compact at** or choose a model with a larger window, then continue.
 A failed or interrupted summary leaves the previous context in place.
 
-The context window comes from the provider's catalog. The OpenAI API model list
-reports none, so Jecode uses the documented window of recognized API models;
-with other API models the window stays unknown, and Jecode reduces the context
-only after the provider rejects a request as too long. Your account may offer
-less than a model's public specification.
+### OpenAI context limits
+
+- **Sign in with ChatGPT (`openai`):** Jecode starts with the maximum in your
+  account's model catalog. If the maximum is unavailable or invalid, it uses
+  the catalog default. A context rejection in the extended range falls back to
+  the default for that conversation and triggers compaction. Further context
+  rejections can lower the budget again. No setting is needed. For example,
+  with a catalog maximum of 872,000 tokens, Auto-compact at 80% starts at
+  697,600 tokens. If GPT-6.2 Sol falls back to its 500,000-token default, the
+  threshold drops to 400,000 tokens.
+- **OpenAI with an API key (`openai-api`):** The API model list doesn't report
+  limits, so Jecode uses published values for exact IDs. GPT-6.2 Sol and Astra
+  have a 1,050,000-token total window, at most 922,000 input tokens and at most
+  128,000 output tokens. At 80% of the input budget, compaction starts at
+  737,600 tokens. Unknown API IDs have no known budget until the provider
+  rejects a request as too long.
+
+Use `jecode models show gpt-6.2-sol --provider openai` (or `--provider openai-api`)
+with optional `--json` to inspect the default, maximum, initial usable budget
+and compaction threshold before any session-specific fallback. An advertised
+maximum is a planning limit, not a guarantee of acceptance.
 
 ## Input you take back
 

@@ -37,10 +37,7 @@ fn compaction_drops_retained_thinking_once_and_later_thinking_survives_resume() 
     // The largest window whose recent tail starts at the second request.
     let limits = (1..=2_000)
         .rev()
-        .map(|step| crate::backend::Limits {
-            context: step * 5,
-            output: None,
-        })
+        .map(|step| crate::backend::Limits::new(step * 5, None))
         .find(|limits| {
             let budget = agent.context.budget(*limits, agent.auto_compact_percent()) / 4;
             agent.recent_boundary(&messages, budget) == second
