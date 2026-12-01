@@ -300,10 +300,7 @@ fn cancelling_compaction_keeps_the_previous_context_and_original_tool_results() 
     let capacity = agent.fixture_capacity(40_000, 80);
     let error = agent
         .next_completion(
-            Some(crate::backend::Limits {
-                context: capacity,
-                output: Some(4096),
-            }),
+            Some(crate::backend::Limits::new(capacity, Some(4096))),
             &mut |event| {
                 if matches!(event, Event::Maintenance { .. }) {
                     signal.cancel();

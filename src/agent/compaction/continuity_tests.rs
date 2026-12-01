@@ -90,10 +90,7 @@ fn a_later_correction_stays_after_the_requirement_it_reverses_across_compactions
     );
     agent.enable_sessions(home.path()).unwrap();
     agent.prepare_turn(REQUIREMENT).unwrap();
-    let limits = Limits {
-        context: agent.fixture_capacity(16_000, 80),
-        output: Some(4096),
-    };
+    let limits = Limits::new(agent.fixture_capacity(16_000, 80), Some(4096));
     add_batch(&agent, limits, 1, CORRECTION);
     assert!(
         agent
@@ -155,14 +152,9 @@ fn compaction_keeps_the_recent_request_and_complete_tool_pair_after_resume() {
         + agent.request_environment().len();
     let capacity = (fixed + 8192).div_ceil(4) * 5;
     agent
-        .compact_if_needed(
-            Some(Limits {
-                context: capacity,
-                output: Some(4096),
-            }),
-            true,
-            &mut |_| Ok(()),
-        )
+        .compact_if_needed(Some(Limits::new(capacity, Some(4096))), true, &mut |_| {
+            Ok(())
+        })
         .unwrap();
     assert_eq!(agent.context.from, 3);
     assert_eq!(*agent.messages.lock().unwrap(), original);
@@ -224,10 +216,7 @@ fn repeated_model_summaries_carry_prior_work_across_resume_without_changing_hist
         .prepare_turn("Inspect both batches and report.")
         .unwrap();
     let capacity = agent.fixture_capacity(16_000, 80);
-    let limits = Limits {
-        context: capacity,
-        output: Some(4096),
-    };
+    let limits = Limits::new(capacity, Some(4096));
     add_batch(&agent, limits, 1, "Continue with batch 1.");
     let first_original = agent.messages.lock().unwrap().clone();
     assert!(
@@ -359,14 +348,10 @@ fn a_failure_in_a_later_summary_portion_keeps_the_previous_context_and_originals
         + agent.request_environment().len();
     let capacity = (fixed + 8192).div_ceil(4) * 5;
     let previous = agent.context.value();
-    let result = agent.compact_if_needed(
-        Some(Limits {
-            context: capacity,
-            output: Some(4096),
-        }),
-        true,
-        &mut |_| Ok(()),
-    );
+    let result =
+        agent.compact_if_needed(Some(Limits::new(capacity, Some(4096))), true, &mut |_| {
+            Ok(())
+        });
     assert!(
         result.unwrap_err().contains("Fixture credential rejection"),
         "compaction must reach the second summary portion"
@@ -435,10 +420,10 @@ fn compaction_saves_skill_references_even_when_the_model_summary_omits_them() {
     ]);
     agent
         .compact_if_needed(
-            Some(crate::backend::openrouter::Limits {
-                context: capacity,
-                output: Some(4096),
-            }),
+            Some(crate::backend::openrouter::Limits::new(
+                capacity,
+                Some(4096),
+            )),
             true,
             &mut |_| Ok(()),
         )

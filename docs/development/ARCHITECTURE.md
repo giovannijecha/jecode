@@ -124,10 +124,12 @@ See [Tool activity](../usage/TOOL_ACTIVITY.md) for the user-visible result.
 
 ### Context and compaction
 
-`context.rs` derives the input budget from the **Auto-compact at** percentage
-and the effective model window, lowered when a provider rejection reveals a
-smaller ceiling. Prompt estimates calibrate from provider usage when it is
-available.
+`context.rs` applies the **Auto-compact at** percentage to the usable input
+budget, which can be smaller than the model's total window. The same budget
+sets the meter denominator. ChatGPT starts with the account catalog maximum;
+`agent/compaction.rs` learns the standard window as a ceiling after a rejection
+in the extended range, then adapts downward on further rejections. Prompt
+estimates calibrate from provider usage when it is available.
 
 Between compactions every request only appends to the previous one: the system
 message, the archived-request message and the summary when there is one, then

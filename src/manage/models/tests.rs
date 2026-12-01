@@ -3,6 +3,42 @@ use crate::test_support::{Directory, HttpFixture};
 use std::fs;
 
 #[test]
+fn context_report_distinguishes_catalog_windows_from_budgets() {
+    use crate::backend::Limits;
+    let (account, _) = describe_context(
+        ModelContext {
+            default_window: Some(272_000),
+            max_window: Some(872_000),
+            limits: Limits::new(872_000, None),
+        },
+        80,
+    );
+    let (api, text) = describe_context(
+        ModelContext {
+            default_window: Some(1_050_000),
+            max_window: Some(1_050_000),
+            limits: Limits {
+                context: 1_050_000,
+                input: Some(922_000),
+                output: Some(128_000),
+            },
+        },
+        90,
+    );
+    let tokens = |context: &Value, key| context.get(key).and_then(Value::as_usize);
+    assert_eq!(tokens(&account, "default_window"), Some(272_000));
+    assert_eq!(tokens(&account, "max_window"), Some(872_000));
+    assert_eq!(tokens(&account, "initial_window"), Some(872_000));
+    assert_eq!(tokens(&account, "usable_input_tokens"), Some(872_000));
+    assert_eq!(tokens(&account, "auto_compact_at_tokens"), Some(697_600));
+    assert_eq!(account.get("max_output_tokens"), Some(&Value::Null));
+    assert_eq!(tokens(&api, "usable_input_tokens"), Some(922_000));
+    assert_eq!(tokens(&api, "auto_compact_at_tokens"), Some(829_800));
+    assert_eq!(tokens(&api, "max_output_tokens"), Some(128_000));
+    assert!(text.contains("829800 tokens (90%)"), "{text}");
+}
+
+#[test]
 fn endpoint_listing_uses_tui_compatibility_without_a_model_request() {
     let fixture = HttpFixture::new(vec![(
         200,

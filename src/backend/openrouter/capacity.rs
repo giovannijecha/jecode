@@ -53,7 +53,7 @@ impl OpenRouter {
                 .and_then(|provider| provider.get("max_completion_tokens"))
                 .and_then(Value::as_usize)
                 .filter(|tokens| *tokens > 0);
-            Some(Limits { context, output })
+            Some(Limits::new(context, output))
         });
         self.limits = Some(limits);
         Ok(limits)
@@ -67,7 +67,7 @@ impl OpenRouter {
 
     #[cfg(test)]
     pub fn fixture_limits(&mut self, context: usize, output: Option<usize>) {
-        self.limits = Some(Some(Limits { context, output }));
+        self.limits = Some(Some(Limits::new(context, output)));
     }
 
     /// A catalog entry without a context length.

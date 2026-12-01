@@ -11,9 +11,11 @@ mod providers;
 pub(crate) mod retention;
 mod retry;
 pub(crate) mod unconfigured;
+mod window;
 pub(crate) use charges::{price, quantity};
 pub use providers::{available, info};
 pub use retention::CacheRetention;
+pub use window::{Limits, ModelContext};
 
 use crate::attachments::{Inputs, Pool};
 use crate::cancel::Cancellation;
@@ -24,20 +26,6 @@ use crate::redact::Redactor;
 use std::any::Any;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-#[derive(Clone, Copy, Debug)]
-pub struct Limits {
-    pub context: usize,
-    pub output: Option<usize>,
-}
-
-impl Limits {
-    pub fn output_allowance(self, input_tokens: usize) -> usize {
-        self.output
-            .unwrap_or(self.context)
-            .min(self.context.saturating_sub(input_tokens))
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FailureKind {
@@ -311,6 +299,10 @@ pub trait Backend: Send {
     fn inputs(&self) -> Inputs;
     fn limits(&mut self) -> Result<Option<Limits>, Failure>;
     fn known_limits(&self) -> Option<Limits>;
+    /// The provider's standard input window, if we started with a larger one.
+    fn context_fallback(&self) -> Option<usize> {
+        None
+    }
     /// Report usage through `Update::Usage` when the provider supplies it;
     /// `Completion::usage` also supports providers with only a final measurement.
     fn sample(
@@ -391,6 +383,10 @@ pub trait Service: Send + Sync {
     fn catalog(&self) -> Result<Vec<Model>, String>;
     fn models(&self, query: &str) -> Result<Vec<Model>, String>;
     fn check_credential(&self) -> Result<(), String>;
+    /// Published window metadata from the catalog already loaded for this account.
+    fn model_context(&self, _model: &str) -> Option<ModelContext> {
+        None
+    }
     fn redactor(&self) -> Redactor;
     fn endpoints(&self, _model: &str) -> Result<Option<Endpoints>, String> {
         Ok(None)
@@ -489,6 +485,9 @@ impl Services {
     }
     pub fn check_credential(&self) -> Result<(), String> {
         self.inner.check_credential()
+    }
+    pub fn model_context(&self, model: &str) -> Option<ModelContext> {
+        self.inner.model_context(model)
     }
     pub fn redact(&self, text: &str) -> String {
         self.redactor().text(text)

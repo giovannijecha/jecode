@@ -136,10 +136,7 @@ fn different_protocols_share_a_session_without_replaying_tools_or_foreign_native
         .summarize(
             &records,
             "Review the file",
-            Limits {
-                context: 24000,
-                output: None,
-            },
+            Limits::new(24000, None),
             4096,
             &mut |_| Ok(()),
         )

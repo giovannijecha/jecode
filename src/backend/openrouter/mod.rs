@@ -74,10 +74,7 @@ impl Api {
     fn initial_limits(&self) -> Option<Option<Limits>> {
         self.base_url
             .starts_with("http://127.0.0.1:")
-            .then_some(Some(Limits {
-                context: usize::MAX,
-                output: None,
-            }))
+            .then_some(Some(Limits::new(usize::MAX, None)))
     }
 
     pub fn redact(&self, text: &str) -> String {

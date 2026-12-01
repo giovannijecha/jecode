@@ -2,7 +2,7 @@ use super::*;
 use crate::context::{AUTO_COMPACT_DEFAULT, Status, threshold};
 use crate::test_support::{Directory, HttpFixture, completion, tool_call};
 
-mod openai_api_tests;
+mod openai_tests;
 
 /// Provider usage snapshots in order, with the turn events that explain them.
 fn trace(agent: &mut Agent, prompt: &str) -> (Result<(), String>, Vec<(&'static str, Status)>) {
@@ -85,7 +85,7 @@ fn unknown_capacity_stays_unknown_and_a_model_switch_forgets_the_previous_window
     assert_eq!(status.auto_compact, AUTO_COMPACT_DEFAULT);
     agent.client.fixture_limits(24000, Some(4096));
     agent.context.ceiling = Some(12000);
-    assert_eq!(agent.context_status().capacity, Some(24000));
+    assert_eq!(agent.context_status().capacity, Some(12000));
     assert_eq!(agent.context_status().percent(), None);
     let origin = agent.identity();
     agent.context.reported.observe(
@@ -97,7 +97,7 @@ fn unknown_capacity_stays_unknown_and_a_model_switch_forgets_the_previous_window
         },
     );
     assert_eq!(agent.context_status().tokens, Some(3000));
-    assert_eq!(agent.context_status().percent(), Some(12));
+    assert_eq!(agent.context_status().percent(), Some(25));
     agent.set_model("fixture/other".into()).unwrap();
     assert_eq!(agent.context_status().capacity, None);
     assert_eq!(agent.context_status().tokens, None);

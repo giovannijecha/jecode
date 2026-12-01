@@ -213,9 +213,9 @@ conversation:
 The right side shows the model and effort, then an eight-cell context gauge. The
 gauge fills toward the **Auto-compact at** threshold, so a full gauge means
 compaction is due, and turns amber within three points of it. It shows the last
-provider reading; a leading `~`, as in `~52%`, marks an estimate of the next
-request instead, shown while it differs from that reading by at least one point
-of the window. `<1%` means a little context is used; `?` means there is no
+provider reading as a share of the usable input budget; a leading `~`, as in
+`~52%`, marks an estimate of the next request when it differs from that reading
+by at least one percentage point. `<1%` means a little context is used; `?` means there is no
 reliable figure yet. See
 [Long-running work](LONG_WORK.md#context-and-compaction).
 

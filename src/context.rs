@@ -43,15 +43,14 @@ pub struct Status {
     /// the window at least one point from the reading. Automatic compaction
     /// decides with the same estimate; the next provider reading replaces it.
     pub pending: Option<usize>,
-    /// Context window from provider metadata or an exact documented model ID;
-    /// None while unknown.
+    /// Usable input of the known window, including any lower learned ceiling.
     pub capacity: Option<usize>,
     /// Configured automatic reduction threshold, in percent.
     pub auto_compact: u8,
 }
 
 impl Status {
-    /// Whole percentage of the known context window, rounded down.
+    /// Whole percentage of the usable window, rounded down.
     pub fn percent(&self) -> Option<usize> {
         let capacity = self.capacity.filter(|capacity| *capacity > 0)?;
         let percent = self.pending.or(self.tokens)? as u128 * 100 / capacity as u128;
@@ -355,20 +354,20 @@ impl Context {
         })
         .unwrap_or_default()
     }
-    /// The effective window: declared capacity lowered by any ceiling learned
-    /// from backend rejections, or that ceiling alone without catalog metadata.
+    /// Usable input, lowered by any ceiling learned from provider rejections.
     pub fn capacity(&self, limits: Option<Limits>) -> Option<usize> {
-        match (self.ceiling, limits) {
-            (Some(ceiling), Some(limits)) => Some(ceiling.min(limits.context)),
-            (ceiling, limits) => ceiling.or(limits.map(|limits| limits.context)),
+        match (self.ceiling, limits.map(Limits::input_capacity)) {
+            (Some(ceiling), Some(capacity)) => Some(ceiling.min(capacity)),
+            (ceiling, capacity) => ceiling.or(capacity),
         }
     }
 
-    /// The input budget for proactive reduction: `percent` of the effective window.
+    /// Proactive compaction starts at `percent` of the usable input budget.
     /// Output allowance is calculated separately from the provider limits.
     pub fn budget(&self, limits: Limits, percent: u8) -> usize {
         threshold(
-            self.capacity(Some(limits)).unwrap_or(limits.context),
+            self.capacity(Some(limits))
+                .unwrap_or(limits.input_capacity()),
             percent,
         )
     }

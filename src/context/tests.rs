@@ -300,10 +300,7 @@ fn the_displayed_percentage_reaches_the_threshold_exactly_with_the_budget() {
 
 #[test]
 fn the_effective_capacity_includes_a_learned_ceiling() {
-    let limits = Limits {
-        context: 24000,
-        output: Some(4096),
-    };
+    let limits = Limits::new(24000, Some(4096));
     let mut context = Context::default();
     assert_eq!(context.capacity(None), None);
     assert_eq!(context.capacity(Some(limits)), Some(24000));

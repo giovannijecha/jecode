@@ -33,10 +33,7 @@ fn failed_compaction_checkpoint_cannot_be_saved_later() {
     let fixed = agent.current_system_message().encode().len()
         + crate::tools::encoded_size()
         + agent.request_environment().len();
-    let limits = Limits {
-        context: (fixed + 8192).div_ceil(4) * 5,
-        output: Some(4096),
-    };
+    let limits = Limits::new((fixed + 8192).div_ceil(4) * 5, Some(4096));
     agent.save_session().unwrap();
     let handle = agent.sessions().unwrap();
     let previous = agent.context.value();

@@ -187,6 +187,17 @@ fn the_meter_turns_gold_near_the_threshold_and_stays_empty_when_unknown() {
 }
 
 #[test]
+fn the_meter_follows_a_chatgpt_fallback_to_the_standard_budget() {
+    let mut state = with_status(400_000, Some(872_000));
+    assert!(footer(&state).ends_with("▰▰▰▰▰▱▱▱ 45%"));
+    state.context.as_mut().unwrap().capacity = Some(500_000);
+    let fallback = frame(&state, "provider/model", r"C:\project");
+    let line = fallback.live.last().unwrap();
+    assert!(line.plain().ends_with("▰▰▰▰▰▰▰▰ 80%"));
+    assert!(line.spans.iter().any(|span| span.style == WARNING.bold()));
+}
+
+#[test]
 fn a_low_auto_compact_threshold_is_not_warned_at_zero_percent() {
     let mut state = with_status(0, Some(100_000));
     for threshold in 1..=3 {
@@ -329,10 +340,7 @@ fn open_panels_replace_the_footer_on_the_terminal_surface() {
     // The title rule sits above the field, which holds the caret; one blank row
     // precedes the keys.
     let (row, column) = open.cursor.unwrap();
-    assert_eq!(
-        rows[row], "  Threshold  80% of the context window",
-        "{rows:#?}"
-    );
+    assert_eq!(rows[row], "  Threshold  80% of usable input", "{rows:#?}");
     assert_eq!(column, 15, "{rows:#?}");
     assert!(
         rows[row - 1].starts_with("─ Context › Auto-compact at "),

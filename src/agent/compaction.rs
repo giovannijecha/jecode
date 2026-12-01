@@ -22,7 +22,10 @@ impl Agent {
     pub fn context_status(&self) -> context::Status {
         context::Status {
             tokens: self.context.reported.tokens_for(&self.identity()),
-            capacity: self.client.known_limits().map(|limits| limits.context),
+            capacity: self
+                .client
+                .known_limits()
+                .and_then(|limits| self.context.capacity(Some(limits))),
             auto_compact: self.auto_compact_percent(),
             pending: None,
         }
@@ -137,11 +140,16 @@ impl Agent {
                     }
                     events.emit(Event::RequestDiscarded)?;
                     let estimate = self.locked_estimate();
-                    let ceiling = self
-                        .context
-                        .ceiling
-                        .unwrap_or_else(|| limits.map_or(estimate, |limits| limits.context));
-                    self.context.ceiling = Some(ceiling.min(estimate).saturating_mul(3) / 4);
+                    let capacity = self.context.capacity(limits).unwrap_or(estimate);
+                    let rejected = capacity.min(estimate);
+                    // Try the advertised standard window once when the larger
+                    // window is rejected. Smaller rejections keep adapting.
+                    self.context.ceiling = Some(
+                        self.client
+                            .context_fallback()
+                            .filter(|&standard| standard < capacity.min(request.estimated_tokens))
+                            .unwrap_or_else(|| (rejected.saturating_mul(3) / 4).max(1)),
+                    );
                     self.emit_context(events)?;
                     if !self.compact_if_needed(limits, true, events)? {
                         return Err(format!(
@@ -178,10 +186,9 @@ impl Agent {
         let estimate = self.context_estimate(&environment, &original);
         let limits = match limits {
             Some(limits) => limits,
-            None if forced || self.context.ceiling.is_some() => Limits {
-                context: self.context.ceiling.unwrap_or(estimate).max(1),
-                output: None,
-            },
+            None if forced || self.context.ceiling.is_some() => {
+                Limits::new(self.context.ceiling.unwrap_or(estimate).max(1), None)
+            }
             None => return Ok(false),
         };
         // One configured budget triggers reduction, sizes previews and the
@@ -193,7 +200,7 @@ impl Agent {
             percent,
             self.context
                 .capacity(Some(limits))
-                .unwrap_or(limits.context)
+                .unwrap_or(limits.input_capacity())
         );
         // One mechanism: at the budget, or on a provider rejection, the same
         // model summarizes the older prefix. Until then requests only append.

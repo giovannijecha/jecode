@@ -82,13 +82,12 @@ pub(super) fn parse(response: &Value) -> Result<Catalog, String> {
         {
             catalog.limits.insert(
                 id.into(),
-                Limits {
+                Limits::new(
                     context,
-                    output: row
-                        .get("max_tokens")
+                    row.get("max_tokens")
                         .and_then(Value::as_usize)
                         .filter(|output| *output > 0),
-                },
+                ),
             );
         }
     }

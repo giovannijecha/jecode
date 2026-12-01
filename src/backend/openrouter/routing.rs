@@ -271,12 +271,12 @@ impl Router {
             (Some(model), Some(endpoint)) => model.min(endpoint),
             (model, endpoint) => model.or(endpoint)?,
         };
-        Some(Limits {
+        Some(Limits::new(
             context,
-            output: endpoint
+            endpoint
                 .output
                 .or_else(|| limits.and_then(|limits| limits.output)),
-        })
+        ))
     }
 
     pub fn guard(&self, model: &str, reasoning: bool, now: Instant) -> Option<Guard> {
