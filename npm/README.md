@@ -4,9 +4,9 @@ Jecode is a coding agent for your terminal. Choose a model, describe a task,
 and let it read your project, edit files, run commands and check
 the result. Tool cards and diffs show the work as it happens.
 
-![Jecode running in Windows Terminal, with its startup screen, composer and model status](https://raw.githubusercontent.com/giovannijecha/jecode/a8eee82008af7d7f1fa20ae6ec550194a52bcfa4/docs/images/jecode-startup.png)
+![Jecode running in Windows Terminal, with its startup screen, composer and model status](https://raw.githubusercontent.com/giovannijecha/jecode/8dcd0c2433923d9e5d9a320fbf3e5aee9f0d0511/docs/images/jecode-startup.png)
 
-*Jecode 0.11.0 in Windows Terminal with GPT-6.2 Sol selected.*
+*Jecode 0.11.1 in Windows Terminal with GPT-6.2 Sol selected.*
 
 ## Install
 
@@ -49,6 +49,8 @@ continues saved work. `/help` or F1 lists commands and shortcuts. See the
 Type `$` to choose a personal skill or `@` to browse project files. References
 appear as editable cards in the composer; Tab on a reference reopens its
 selector. See [Reference skills and files](https://github.com/giovannijecha/jecode/blob/main/docs/usage/INTERFACE.md#reference-skills-and-files).
+Use [project instructions](https://github.com/giovannijecha/jecode/blob/main/docs/usage/PROJECT_INSTRUCTIONS.md)
+to set `AGENTS.md` rules for a workspace, a project or a specific directory.
 
 The default permission level is Workspace; see [Permissions](https://github.com/giovannijecha/jecode/blob/main/docs/usage/PERMISSIONS.md)
 for command confinement, approvals and platform limits. Read
