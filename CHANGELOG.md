@@ -1,5 +1,28 @@
 # Release notes
 
+## 0.11.1
+
+Changes since 0.11.0.
+
+- **Project instructions.** Jecode inherits `AGENTS.md` from enclosing
+  directories and loads more specific files when the conversation names a
+  path in their scope. Unrelated subdirectories are no longer scanned.
+  See [Project instructions](docs/usage/PROJECT_INSTRUCTIONS.md#which-files-apply).
+- **Collaboration.** You can review and integrate another revision of a file
+  from the same isolated copy. Conflict checks use the last integrated
+  revision, even after resume. Review receipts no longer repeat a report
+  already visible to the model; the full report remains available through
+  `inspect`. See [Collaborators](docs/usage/COLLABORATION.md).
+- **OpenAI.** ChatGPT conversations start with the maximum context window
+  advertised for the selected model, then fall back to the standard window
+  if the provider rejects a request in the extended range. API-key sessions
+  use published input and output limits for exact model IDs, including
+  GPT-6.2 Sol and Astra. See
+  [OpenAI context limits](docs/usage/LONG_WORK.md#openai-context-limits).
+- **CI monitoring.** Built-in guidance asks the agent to track a specific
+  commit and verify each required check with the CI service, rather than
+  treating a finished watcher as proof that the checks passed.
+
 ## 0.11.0
 
 Changes since 0.10.1.

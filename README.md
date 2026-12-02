@@ -13,7 +13,7 @@ available; read the [provider caveat](docs/usage/PROVIDERS.md#claude-account).
 
 ![Jecode running in Windows Terminal, with its startup screen, composer and model status](docs/images/jecode-startup.png)
 
-*Jecode 0.11.0 in Windows Terminal with GPT-6.2 Sol selected.*
+*Jecode 0.11.1 in Windows Terminal with GPT-6.2 Sol selected.*
 
 ## Install
 
@@ -109,8 +109,8 @@ jecode update
 - [Permissions](docs/usage/PERMISSIONS.md): what the agent may do, and approvals.
 - [MCP connections](docs/usage/MCP.md): connect remote tools from Settings.
 - [Language servers](docs/usage/LSP.md): query definitions, references and diagnostics.
-- [Project instructions](docs/usage/PROJECT_INSTRUCTIONS.md): give the agent
-  your project's rules with `AGENTS.md`.
+- [Project instructions](docs/usage/PROJECT_INSTRUCTIONS.md): set rules in
+  `AGENTS.md` for a workspace, a project or a specific directory.
 - [Documentation index](docs/README.md): every guide and reference.
 
 ## Status
