@@ -11,7 +11,7 @@ system requirements, verification status and remaining platform limitations.
 | --- | --- | --- |
 | Windows, x86_64 | CI on pull requests from this repository, on Windows 11: build, formatting, Clippy, the full test suite and the ConPTY terminal fixtures. Opt-in confinement, browser and light-background fixtures run locally. | Primary development platform. Live ChatGPT and Claude sign-in, inference and token refresh have been exercised. |
 | Linux, x86_64 | CI on pull requests from this repository: build, formatting, Clippy, the full test suite, the PTY terminal fixture and the native conversation scenarios. Browser fixtures and X11 clipboard transfer have been run locally. | Exercised under WSL on a native Linux filesystem, including live OpenAI and Anthropic conversations with API keys on Debian 10 and Ubuntu 26.04. Wayland clipboard access is implemented but has not been exercised with a real compositor. |
-| macOS, ARM64 and Intel | CI on every pull request on GitHub's hosted `macos-26` and `macos-26-intel` runners: build, formatting, Clippy, the full test suite, the PTY terminal fixture and the native conversation scenarios. | No interactive, browser or live-provider use has been recorded on a Mac. |
+| macOS, ARM64 and Intel | CI on every pull request on GitHub's hosted `macos-15` and `macos-26-intel` runners: build, formatting, Clippy, the full test suite, the PTY terminal fixture and the native conversation scenarios. | No interactive, browser or live-provider use has been recorded on a Mac. |
 
 The Windows and Linux runners reject fork code before workflow steps. Queued,
 skipped or rejected checks do not establish verification.
