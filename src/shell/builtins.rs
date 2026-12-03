@@ -435,6 +435,26 @@ fn test(shell: &Shell, args: &[String]) -> Outcome {
         [flag, path] if flag == "-d" => shell.path(path).is_dir(),
         [left, op, right] if op == "=" || op == "==" => left == right,
         [left, op, right] if op == "!=" => left != right,
+        [left, op, right] => {
+            let compare: fn(&i64, &i64) -> bool = match op.as_str() {
+                "-eq" => i64::eq,
+                "-ne" => i64::ne,
+                "-lt" => i64::lt,
+                "-le" => i64::le,
+                "-gt" => i64::gt,
+                "-ge" => i64::ge,
+                _ => return Err("test: unsupported expression".into()),
+            };
+            let integer = |text: &str| {
+                text.parse::<i64>().map_err(|_| {
+                    format!(
+                        "{}: {text:?}: expected a signed 64-bit decimal integer",
+                        args[0]
+                    )
+                })
+            };
+            compare(&integer(left)?, &integer(right)?)
+        }
         _ => return Err("test: unsupported expression".into()),
     };
     Ok((if passed { 0 } else { 1 }, Vec::new(), Vec::new()))

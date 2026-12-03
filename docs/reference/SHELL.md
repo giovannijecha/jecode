@@ -143,6 +143,35 @@ only `-d`. A few behaviors to know:
   `-a` or `--binary-files=text` searches it as text; `-I` or
   `--binary-files=without-match` treats it as not matching.
 
+### `test` and `[`
+
+Use `test EXPRESSION` or `[ EXPRESSION ]`, with `]` as a separate final
+argument. Both support:
+
+- **Strings:** `STRING` or `-n STRING` tests for a nonempty string, and
+  `-z STRING` tests for an empty one. `LEFT = RIGHT` and `LEFT == RIGHT` test
+  for equal strings; `LEFT != RIGHT` tests for different strings.
+- **Files:** `-e PATH` tests whether a path exists, `-f PATH` whether it is a
+  regular file, and `-d PATH` whether it is a directory.
+- **Integers:** `LEFT OP RIGHT`, where `OP` is `-eq` (equal), `-ne` (not equal),
+  `-lt` (less than), `-le` (less than or equal), `-gt` (greater than), or `-ge`
+  (greater than or equal). Operands must be signed 64-bit decimal integers.
+  A leading `+` or `-` and leading zeros are allowed. Whitespace, base prefixes
+  and arithmetic expressions are not accepted in an operand.
+
+An empty expression is false. Both commands return status `0` for true and
+`1` for false. Invalid operands and unsupported expressions also return `1`,
+but write a diagnostic to standard error.
+
+Check the previous command's exit status in the same `bash` tool call:
+
+```text
+false
+test "$?" -eq 1 && echo 'Got status 1'
+```
+
+This prints `Got status 1` and returns status `0`.
+
 ## Not supported
 
 The interpreter is deliberately small. It does not do unquoted word splitting,
