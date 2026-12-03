@@ -714,6 +714,6 @@ Windows and Linux jobs run on maintainer-hosted runners with fresh checkouts and
 one-job credentials; the host rejects fork code before workflow steps run.
 These jobs queue while the maintainer's machine is offline, and a queued or
 skipped job is not a successful verification. The Linux job links against the
-glibc floor. macOS runs on GitHub's hosted `macos-15` ARM64 and `macos-26-intel`
+glibc floor. macOS runs on GitHub's hosted `macos-26` ARM64 and `macos-26-intel`
 runners, for native terminal checks and the `darwin-arm64` and `darwin-x64` npm
 artifacts, with `MACOSX_DEPLOYMENT_TARGET=11.0`.
