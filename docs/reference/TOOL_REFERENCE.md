@@ -242,7 +242,8 @@ a `process` result, and keeps running. Interrupting the turn during that wait st
 the command; interrupting a wait the model chose returns `wait_cancelled: true` and
 leaves it running. `moved_to_background: true` means the user released the wait
 from `/process`. In a `steps` call, a command that yielded stops the remaining steps,
-which were planned on its outcome; a step with its own `wait_ms` does not.
+which were planned on its outcome, without marking the call as an error; a step
+with its own `wait_ms` does not stop them.
 
 A command's process is its root plus every descendant it starts, and it ends
 only when all of them have ended. When the root exits first, for example a

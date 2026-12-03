@@ -58,9 +58,8 @@ pub(super) fn steps(tools: &[Value]) -> Value {
                 "Every separate call sends the whole conversation again, so prefer this over consecutive calls. ",
                 "Each step keeps its own permission check and card. Results return in order. ",
                 "The first failed or refused step, including a command with a non-zero exit, stops the rest, which report not_run. ",
-                "A command that yields during the default wait also leaves later steps not_run, but keeps running and is not an error. ",
-                "Moving a wait to the background does the same. An explicit wait_ms, including 0, lets later independent steps run ",
-                "if the command simply returns a running process ID. Check the outcome before dependent work. ",
+                "A command still running after the default wait, or moved to the background, also stops the rest; it keeps running and is not an error. ",
+                "With an explicit wait_ms, even 0, a running command lets later steps run. Check its outcome before dependent work. ",
                 "ask_user and steps cannot be steps; media files need a read of their own."
             )),
         ),

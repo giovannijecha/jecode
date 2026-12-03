@@ -18,6 +18,24 @@ fn provider_marks_partial_edits_and_unavailable_lsp_as_errors() {
 }
 
 #[test]
+fn moving_a_wait_to_the_background_does_not_hide_or_imply_failure() {
+    let steps = [ToolCall {
+        id: "chain_s1".into(),
+        name: "process".into(),
+        arguments: "{}".into(),
+    }];
+    for (status, error) in [("running", false), ("timed_out", true)] {
+        let result = Value::object([
+            ("status", Value::string(status)),
+            ("moved_to_background", Value::Bool(true)),
+        ]);
+        assert!(blocks_following_steps("process", &result));
+        let batch = combined(&steps, &[("process".into(), result)]);
+        assert_eq!(result_failed("steps", &batch), error, "{status}");
+    }
+}
+
+#[test]
 fn json_text_arguments_keep_the_same_cards_after_resume() {
     let project = Directory::new();
     let home = Directory::new();
