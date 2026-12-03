@@ -372,6 +372,9 @@ mod tests_head;
 #[path = "shell/tests_input_process.rs"]
 mod tests_input_process;
 #[cfg(test)]
+#[path = "shell/tests_predicates.rs"]
+mod tests_predicates;
+#[cfg(test)]
 #[path = "shell/tests_pwd.rs"]
 mod tests_pwd;
 #[cfg(test)]
