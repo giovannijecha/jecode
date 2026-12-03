@@ -98,8 +98,8 @@ test('release assembly requires every supported native artifact', t => {
 
 test('Cargo OUT_DIR belongs to the exact executable from a single successful build', t => {
   const directory = fixture(t);
-  const binary = path.join(directory, 'release', 'jecode');
-  const outDir = path.join(directory, 'separate build dir', 'jecode', 'hash', 'out');
+  const binary = path.join(directory, 'release-è', 'jecode');
+  const outDir = path.join(directory, 'separate build dir 🦀', 'jecode', 'hash', 'out');
   const log = path.join(directory, 'cargo.jsonl');
   const id = 'path+file:///fixture#jecode@0.0.0';
   const artifact = {reason: 'compiler-artifact', package_id: id, executable: binary,

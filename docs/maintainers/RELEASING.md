@@ -88,13 +88,32 @@ tarball's `sha512` integrity, and accepts `native/<target>/<binary>` only when
 same version and SHA-256 for that target. Keep those fields when changing the
 package layout, or standalone updates will refuse the release.
 
-To check one platform from a local checkout, build its release executable with
-`cargo build --release --locked --offline --message-format=json-render-diagnostics`
-and redirect its standard output to a file such as `target/cargo-release.jsonl`
-(on Linux, against the sysroot; on macOS, with `MACOSX_DEPLOYMENT_TARGET=11.0`; see
-[Development and testing](../development/TESTING.md#os-floors)). `stage` reads the
-embedded helpers from the `OUT_DIR` that this log reports for the executable's
-package and rejects a log from a different build. Then run:
+To check one platform from a local checkout, create the `target` directory and
+save the standard output from `cargo build --release --locked --offline
+--message-format=json-render-diagnostics` to `target/cargo-release.jsonl`.
+On Linux, build against the sysroot; on macOS, set
+`MACOSX_DEPLOYMENT_TARGET=11.0` (see
+[Development and testing](../development/TESTING.md#os-floors)).
+
+In Windows PowerShell 5.1, set UTF-8 for native stdout before redirecting it.
+The shell otherwise decodes Cargo's paths using the console code page before
+writing the log as UTF-16LE, which can corrupt non-ASCII paths:
+
+```powershell
+New-Item -ItemType Directory -Path target -Force | Out-Null
+$previousEncoding = [Console]::OutputEncoding
+try {
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    cargo build --release --locked --offline --message-format=json-render-diagnostics > target/cargo-release.jsonl
+    if ($LASTEXITCODE -ne 0) { throw 'Cargo release build failed.' }
+} finally {
+    [Console]::OutputEncoding = $previousEncoding
+}
+```
+
+Pass the log from that invocation. `stage` matches the executable path to a
+Cargo artifact, gets its package's `OUT_DIR` and compares the helper files with
+the bytes embedded in the binary. Then run:
 
 ```text
 node tools/npm/release.mjs stage <path-to-native-executable> target/npm-stage/<target> target/cargo-release.jsonl
