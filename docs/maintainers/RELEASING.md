@@ -89,12 +89,15 @@ same version and SHA-256 for that target. Keep those fields when changing the
 package layout, or standalone updates will refuse the release.
 
 To check one platform from a local checkout, build its release executable with
-`cargo build --release --locked --offline` (on Linux, against the sysroot; on macOS,
-with `MACOSX_DEPLOYMENT_TARGET=11.0`; see
-[Development and testing](../development/TESTING.md#os-floors)), then run:
+`cargo build --release --locked --offline --message-format=json-render-diagnostics`
+and redirect its standard output to a file such as `target/cargo-release.jsonl`
+(on Linux, against the sysroot; on macOS, with `MACOSX_DEPLOYMENT_TARGET=11.0`; see
+[Development and testing](../development/TESTING.md#os-floors)). `stage` reads the
+embedded helpers from the `OUT_DIR` that this log reports for the executable's
+package and rejects a log from a different build. Then run:
 
 ```text
-node tools/npm/release.mjs stage <path-to-native-executable> target/npm-stage/<target>
+node tools/npm/release.mjs stage <path-to-native-executable> target/npm-stage/<target> target/cargo-release.jsonl
 node tools/npm/release.mjs pack target/npm-stage target/npm-local --local
 node tools/npm/lifecycle.mjs target/npm-local/giovannijecha-jecode-<version>.tgz
 ```

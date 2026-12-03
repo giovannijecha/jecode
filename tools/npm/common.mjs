@@ -49,7 +49,10 @@ export function exceeds(version, ceiling) {
 
 // Use one successful Cargo invocation, not the layout of its build cache.
 export function cargoOutDir(binary, messagesFile) {
-  const messages = fs.readFileSync(messagesFile, 'utf8').split(/\r?\n/)
+  // Windows PowerShell 5.1 redirects native output as UTF-16LE with a BOM.
+  const raw = fs.readFileSync(messagesFile);
+  const text = raw[0] === 0xff && raw[1] === 0xfe ? raw.toString('utf16le') : raw.toString('utf8');
+  const messages = text.replace(/^\uFEFF/, '').split(/\r?\n/)
     .filter(line => line.trimStart().startsWith('{')).map(line => JSON.parse(line));
   const finished = messages.filter(message => message.reason === 'build-finished');
   if (finished.length !== 1 || finished[0].success !== true) {

@@ -111,6 +111,12 @@ test('Cargo OUT_DIR belongs to the exact executable from a single successful bui
   write(output, {...artifact, package_id: otherOutput.package_id, executable: path.join(directory, 'debug', 'jecode')},
     otherOutput, artifact, finished);
   assert.equal(cargoOutDir(binary, log), outDir);
+  // Windows PowerShell 5.1 writes `>` output as UTF-16LE; Cargo's first line is JSON.
+  const lines = [output, artifact, finished].map(value => JSON.stringify(value)).join('\r\n');
+  fs.writeFileSync(log, Buffer.from(`\uFEFF${lines}\r\n`, 'utf16le'));
+  assert.equal(cargoOutDir(binary, log), outDir);
+  fs.writeFileSync(log, `\uFEFF${lines}\n`);
+  assert.equal(cargoOutDir(binary, log), outDir);
   assert.throws(() => cargoOutDir(path.join(directory, 'somewhere', 'jecode'), log), /one Cargo artifact/);
   write(artifact, otherOutput, finished);
   assert.throws(() => cargoOutDir(binary, log), /one Cargo build-script OUT_DIR/);
