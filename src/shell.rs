@@ -2,6 +2,8 @@
 //! to a host shell. External programs still use the host's process APIs.
 #[path = "shell/builtins.rs"]
 mod builtins;
+#[path = "shell/directory.rs"]
+mod directory;
 #[path = "shell/flow.rs"]
 mod flow;
 #[path = "shell/glob.rs"]
@@ -127,7 +129,18 @@ struct Shell {
 impl Shell {
     fn new() -> Result<Self, String> {
         let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
-        Ok(Self::with(cwd, Variables::from_environment()))
+        Ok(Self::from_environment(cwd))
+    }
+
+    fn from_environment(cwd: PathBuf) -> Self {
+        let mut shell = Self::with(cwd, Variables::from_environment());
+        shell.update_pwd();
+        shell
+    }
+
+    fn update_pwd(&mut self) {
+        self.variables
+            .set("PWD", directory::display(&self.cwd).into_owned());
     }
 
     fn with(cwd: PathBuf, variables: Variables) -> Self {
@@ -358,6 +371,9 @@ mod tests_head;
 #[cfg(test)]
 #[path = "shell/tests_input_process.rs"]
 mod tests_input_process;
+#[cfg(test)]
+#[path = "shell/tests_pwd.rs"]
+mod tests_pwd;
 #[cfg(test)]
 #[path = "shell/tests_runtime.rs"]
 mod tests_runtime;

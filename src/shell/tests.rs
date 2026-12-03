@@ -3,8 +3,7 @@ use crate::test_support::Directory;
 
 pub(super) fn shell() -> (Directory, Shell) {
     let directory = Directory::new();
-    let mut shell = Shell::new().unwrap();
-    shell.cwd = directory.path().to_path_buf();
+    let shell = Shell::from_environment(directory.path().to_path_buf());
     (directory, shell)
 }
 

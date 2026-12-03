@@ -126,7 +126,7 @@ pub(super) fn run(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
             }
             ok(Vec::new())
         }
-        "pwd" => ok(format!("{}\n", shell.cwd.display()).into_bytes()),
+        "pwd" => ok(format!("{}\n", super::directory::display(&shell.cwd)).into_bytes()),
         "cd" => {
             let path = args
                 .get(1)
@@ -407,6 +407,8 @@ fn script(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
     let text =
         fs::read_to_string(shell.path(path)).map_err(|e| format!("{}: {path}: {e}", args[0]))?;
     let mut child = Shell::with(shell.cwd.clone(), Variables::clone(&shell.variables));
+    // A fresh interpreter starts with PWD naming its actual directory.
+    child.update_pwd();
     child.positional = args[2..].to_vec();
     child.arg_zero = path.clone();
     let status = child.run_script(&text, io);
