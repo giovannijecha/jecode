@@ -126,7 +126,7 @@ fn subscription_continuation_keeps_valid_roles_and_signed_prefix_through_resume(
 }
 
 #[test]
-fn subscription_replays_failed_tool_result_flags_through_resume() {
+fn subscription_replays_failed_and_yielded_tool_results_through_resume() {
     let directory = Directory::new();
     let home = Directory::new();
     std::fs::create_dir(directory.path().join("existing-folder")).unwrap();
@@ -138,13 +138,15 @@ fn subscription_replays_failed_tool_result_flags_through_resume() {
             ("input", input),
         ])
     };
-    let bash = |id: &str, command: &str| {
-        tool(
-            id,
-            "bash",
-            Value::object([("command", Value::string(command))]),
-        )
+    let wait_for_exit = |command: &str| {
+        Value::object([
+            ("command", Value::string(command)),
+            ("wait_ms", Value::number(10_000)),
+        ])
     };
+    let bash = |id: &str, command: &str| tool(id, "bash", wait_for_exit(command));
+    let bash_step =
+        |arguments| Value::object([("tool", Value::string("bash")), ("arguments", arguments)]);
     let write_step = |path: &str| {
         Value::object([
             ("tool", Value::string("write")),
@@ -176,23 +178,40 @@ fn subscription_replays_failed_tool_result_flags_through_resume() {
                 vec![write_step("existing-folder"), write_step("skipped.txt")],
             ),
             steps("toolu_ok_steps", vec![write_step("saved.txt")]),
+            steps(
+                "toolu_failed_command_steps",
+                vec![bash_step(wait_for_exit("exit 7"))],
+            ),
+            steps(
+                "toolu_yielded_steps",
+                vec![bash_step(Value::object([(
+                    "command",
+                    Value::string("until test -e release; do sleep 0.02; done"),
+                )]))],
+            ),
         ]),
         reply(&[signed("", "sig-2"), text("I inspected the results.")]),
     ]);
     let mut initial = agent(&fixture, &directory, &home);
+    initial
+        .tools
+        .set_default_wait(std::time::Duration::from_millis(50));
     initial.run_turn("Run the checks", &mut |_| Ok(())).unwrap();
     let id = initial.sessions().unwrap().id();
+    std::fs::write(directory.path().join("release"), "").unwrap();
     drop(initial);
     let requests = bodies(fixture);
     assert_eq!(requests.len(), 2);
     let results: Vec<_> = blocks_of(&requests[1], "tool_result").collect();
-    assert_eq!(results.len(), 5);
+    assert_eq!(results.len(), 7);
     for (result, (id, is_error)) in results.iter().zip([
         ("toolu_exit", true),
         ("toolu_missing", true),
         ("toolu_ok", false),
         ("toolu_failed_steps", true),
         ("toolu_ok_steps", false),
+        ("toolu_failed_command_steps", true),
+        ("toolu_yielded_steps", false),
     ]) {
         assert_eq!(result.get("tool_use_id").and_then(Value::as_str), Some(id));
         assert_eq!(
@@ -211,6 +230,21 @@ fn subscription_replays_failed_tool_result_flags_through_resume() {
     );
     assert!(!directory.path().join("skipped.txt").exists());
     assert!(directory.path().join("saved.txt").is_file());
+    let first_step = |index: usize| {
+        let report =
+            crate::json::parse(results[index].get("content").unwrap().as_str().unwrap()).unwrap();
+        report.get("steps").unwrap().as_array().unwrap()[0]
+            .get("result")
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(first_step(5).get("exit_code"), Some(&Value::number(7)));
+    let pending = first_step(6);
+    assert_eq!(
+        pending.get("status").and_then(Value::as_str),
+        Some("running")
+    );
+    assert_eq!(pending.get("yielded"), Some(&Value::Bool(true)));
 
     let resume_fixture = HttpFixture::streaming(vec![
         catalog(),

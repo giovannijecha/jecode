@@ -43,11 +43,19 @@ The schema lists the tools available as steps. `ask_user` needs its own call;
 nested `steps`, unknown tools and empty arrays are refused before anything runs.
 
 The call has one result, a `steps` array in the same order. Each entry names its
-`tool` and has its `result`, or `outcome: "not_run"` after a failed step. A step
-fails on an `error`, a refused or unknown `outcome`, a timeout, a cancellation, a
-non-zero exit or, for `edit`, any file that failed; a multi-file `read` reports
-each path and goes on. A successful MCP `completed` outcome continues. LSP
-statuses other than `ready` and background command timeouts stop the rest.
+`tool` and has its `result`, or `outcome: "not_run"` if the sequence stopped
+before reaching it. A step fails on an `error`, a refused or unknown `outcome`,
+a timeout, a cancellation, a non-zero exit or, for `edit`, any file that failed;
+a multi-file `read` reports each path and goes on. A successful MCP `completed`
+outcome continues. LSP statuses other than `ready` stop the rest.
+
+When `bash` or `exec` yields from the default wait, it reports `yielded: true`
+and a `process_id`. The process keeps running and later steps are `not_run`,
+but the pending result is not an error. Moving a wait to the background has
+the same effect. If a command just returns a running process ID after an
+explicit `wait_ms` (including `0`), later independent steps may run. Check the
+process outcome before doing work that depends on its success.
+
 `ask_user` and `steps` cannot be steps. Media files need a `read` of their own,
 because the model is shown them only after a single read. If Jecode closes during
 the call, its outcome is unknown and the model is told to check before repeating

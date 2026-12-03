@@ -51,7 +51,8 @@ fn request_replays_native_items_and_canonical_tool_output() {
         Value::object([
             ("role", Value::string("tool")),
             ("tool_call_id", Value::string("c")),
-            ("content", Value::string("done")),
+            ("content", Value::string(r#"{"error":"File not found"}"#)),
+            ("is_error", Value::Bool(true)),
         ]),
     ];
     let request = request("model", Effort::High, &messages, true, None).unwrap();
@@ -71,8 +72,12 @@ fn request_replays_native_items_and_canonical_tool_output() {
         Some(r#"{"path":"src/main.rs","work":"Inspect source"}"#)
     );
     assert_eq!(
-        input[3].get("type").and_then(Value::as_str),
-        Some("function_call_output")
+        input[3],
+        Value::object([
+            ("type", Value::string("function_call_output")),
+            ("call_id", Value::string("c")),
+            ("output", Value::string(r#"{"error":"File not found"}"#)),
+        ])
     );
     assert!(request.get("previous_response_id").is_none());
     assert!(request.get("max_output_tokens").is_none());

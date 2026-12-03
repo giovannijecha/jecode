@@ -239,4 +239,10 @@ fn a_background_command_timeout_stops_the_rest() {
         Some("not_run")
     );
     assert!(!project.path().join("after.txt").exists());
+    let messages = agent.messages.lock().unwrap();
+    let batch = messages
+        .iter()
+        .find(|message| message.get("tool_call_id").and_then(Value::as_str) == Some("chain"))
+        .unwrap();
+    assert_eq!(batch.get("is_error"), Some(&Value::Bool(true)));
 }

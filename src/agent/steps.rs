@@ -61,7 +61,7 @@ impl Agent {
                 .chain
                 .as_ref()
                 .and_then(|chain| chain.results.last())
-                .is_some_and(|(tool, result)| failed(tool, result));
+                .is_some_and(|(tool, result)| blocks_following_steps(tool, result));
             if outcome.is_err() || stopped {
                 break;
             }
@@ -155,22 +155,23 @@ impl Agent {
     }
 }
 
-/// A step that failed stops the rest: they were planned on its success.
-/// An outcome other than `completed` means refused, failed or unknown. LSP
-/// queries and background commands report failures through their status.
-/// A command that yielded before its outcome was known cannot have succeeded
-/// yet, unless the step asked for that with its own `wait_ms`.
-/// A multi-file edit fails when any file does; a multi-file read reports each
-/// path and goes on, as it does alone.
-pub(crate) fn failed(tool: &str, result: &Value) -> bool {
+/// Stop on failure or when a wait ended without the needed outcome. A running
+/// receipt from an explicit `wait_ms` does not block later steps on its own.
+fn blocks_following_steps(tool: &str, result: &Value) -> bool {
+    step_failed(tool, result)
+        || result.get("yielded") == Some(&Value::Bool(true))
+        || result.get("moved_to_background") == Some(&Value::Bool(true))
+}
+
+/// Errors or failures reported by an executed step. A multi-file edit fails
+/// when any file does; a multi-file read reports each path and goes on.
+fn step_failed(tool: &str, result: &Value) -> bool {
     tool_reported_failure(tool, result)
         || result
             .get("outcome")
             .is_some_and(|outcome| outcome.as_str() != Some("completed"))
         || result.get("timed_out") == Some(&Value::Bool(true))
         || result.get("cancelled") == Some(&Value::Bool(true))
-        || result.get("yielded") == Some(&Value::Bool(true))
-        || result.get("moved_to_background") == Some(&Value::Bool(true))
         || (matches!(tool, "bash" | "exec" | "process")
             && result.get("status").and_then(Value::as_str) == Some("timed_out"))
         // Stopping is what a process step can ask for; a command did not.
@@ -194,7 +195,8 @@ fn tool_reported_failure(tool: &str, result: &Value) -> bool {
         }
 }
 
-/// Whether a top-level tool result reaches the provider marked as an error.
+/// Whether a top-level tool result is marked as an error in history and on
+/// provider routes that serialize the flag.
 pub(super) fn result_failed(tool: &str, result: &Value) -> bool {
     let command_failed = matches!(tool, "bash" | "exec")
         && (matches!(result.get("exit_code"), Some(Value::Number(code)) if code != "0")
@@ -218,7 +220,7 @@ fn contains_failure(result: &Value) -> bool {
                 step.get("tool")
                     .and_then(Value::as_str)
                     .zip(step.get("result"))
-                    .is_some_and(|(tool, result)| failed(tool, result))
+                    .is_some_and(|(tool, result)| step_failed(tool, result))
             })
         })
 }

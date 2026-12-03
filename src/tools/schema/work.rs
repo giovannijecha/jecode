@@ -52,9 +52,17 @@ pub(super) fn steps(tools: &[Value]) -> Value {
         ("name", Value::string("steps")),
         (
             "description",
-            Value::string(
-                "Run several tools in order with one call, whenever you can already write the next calls without seeing earlier results: edit then bash to verify, several edits, todo_list then read, or read plus search. Every separate call sends the whole conversation again, so prefer this over consecutive calls. Each step keeps its own permission check and card. Results return in order. The first failed or refused step, including a command with a non-zero exit, stops the rest, which report not_run. ask_user and steps cannot be steps; media files need a read of their own.",
-            ),
+            Value::string(concat!(
+                "Run several tools in order with one call, whenever you can already write the next calls without seeing earlier results: ",
+                "edit then bash to verify, several edits, todo_list then read, or read plus search. ",
+                "Every separate call sends the whole conversation again, so prefer this over consecutive calls. ",
+                "Each step keeps its own permission check and card. Results return in order. ",
+                "The first failed or refused step, including a command with a non-zero exit, stops the rest, which report not_run. ",
+                "A command that yields during the default wait also leaves later steps not_run, but keeps running and is not an error. ",
+                "Moving a wait to the background does the same. An explicit wait_ms, including 0, lets later independent steps run ",
+                "if the command simply returns a running process ID. Check the outcome before dependent work. ",
+                "ask_user and steps cannot be steps; media files need a read of their own."
+            )),
         ),
         (
             "parameters",
