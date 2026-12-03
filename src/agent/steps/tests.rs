@@ -15,9 +15,9 @@ fn a_stopped_command_fails_its_step_and_a_requested_stop_does_not() {
         ("process_id", Value::string("process-1")),
         ("status", Value::string("stopped")),
     ]);
-    assert!(failed("bash", &stopped));
-    assert!(failed("exec", &stopped));
-    assert!(!failed("process", &stopped));
+    assert!(step_failed("bash", &stopped));
+    assert!(step_failed("exec", &stopped));
+    assert!(!step_failed("process", &stopped));
 }
 
 fn step(tool: &str, arguments: Value) -> Value {
