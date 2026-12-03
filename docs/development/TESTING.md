@@ -1,7 +1,7 @@
 # Development and testing
 
-Run every command on this page from the repository root. Rust 1.95.0 is pinned
-by `rust-toolchain.toml`, so `rustup` selects it automatically. The build
+Run every command on this page from the repository root. `rust-toolchain.toml`
+pins Rust and Cargo 1.100.1, so `rustup` selects them automatically. The build
 prerequisites for each platform are listed in
 [Installation](../usage/INSTALLATION.md#build-prerequisites).
 
@@ -12,8 +12,8 @@ linker must be on `PATH`. To use the GNU LLVM toolchain and its bundled linker
 instead, run this once per PowerShell session:
 
 ```powershell
-rustup toolchain install 1.95.0-x86_64-pc-windows-gnullvm --component rust-mingw --component rustfmt --component clippy
-$env:RUSTUP_TOOLCHAIN = '1.95.0-x86_64-pc-windows-gnullvm'
+rustup toolchain install 1.100.1-x86_64-pc-windows-gnullvm --component rust-mingw --component rustfmt --component clippy --no-self-update
+$env:RUSTUP_TOOLCHAIN = '1.100.1-x86_64-pc-windows-gnullvm'
 $sysroot = rustc --print sysroot
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER = "$sysroot\lib\rustlib\x86_64-pc-windows-gnullvm\bin\rust-lld.exe"
 ```
@@ -410,11 +410,11 @@ cargo test --locked --offline tools::lsp::live_tests -- --ignored --nocapture --
 ```
 
 On Unix set the same two environment variables to the selected executables.
-Use rust-analyzer compatible with the pinned Rust 1.95 toolchain. An official
+Use rust-analyzer compatible with the pinned Rust 1.100.1 toolchain. An official
 toolchain component may need its compiler library directory on the server's
 PATH; `JECODE_LSP_RUST_PATH` overrides PATH for that test server only.
 `JECODE_LSP_RUST_TOOLCHAIN` selects the test server's Cargo toolchain, default
-`1.95.0`. These variables do not configure Jecode's application defaults.
+`1.100.1`. These variables do not configure Jecode's application defaults.
 
 The Rust fixture disables sysroot source loading, build scripts and proc macros
 and uses offline Cargo checks; it does not install rust-src. Cargo diagnostics

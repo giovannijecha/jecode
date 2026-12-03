@@ -34,7 +34,7 @@ should check.
 
 ## Development
 
-Use Rust 1.95.0, pinned by `rust-toolchain.toml`, and the build prerequisites in
+Use Rust 1.100.1, pinned by `rust-toolchain.toml`, and the build prerequisites in
 [Installation](docs/usage/INSTALLATION.md#build-prerequisites). Before opening a
 pull request, run the [normal checks](docs/development/TESTING.md#normal-checks)
 from the repository root:

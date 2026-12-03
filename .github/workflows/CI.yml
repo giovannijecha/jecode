@@ -24,19 +24,19 @@ jobs:
         include:
           - name: Windows
             os: [self-hosted, Windows, X64, workspace-ci]
-            toolchain: 1.95.0-x86_64-pc-windows-gnullvm
+            toolchain: 1.100.1-x86_64-pc-windows-gnullvm
             npm_target: win32-x64
           - name: Linux
             os: [self-hosted, Linux, X64, workspace-ci]
-            toolchain: 1.95.0
+            toolchain: 1.100.1
             npm_target: linux-x64
           - name: macOS
             os: macos-26
-            toolchain: 1.95.0
+            toolchain: 1.100.1
             npm_target: darwin-arm64
           - name: macOS Intel
             os: macos-26-intel
-            toolchain: 1.95.0
+            toolchain: 1.100.1
             npm_target: darwin-x64
     env:
       CARGO_TERM_COLOR: always
@@ -58,11 +58,11 @@ jobs:
             export PATH="$HOME/.cargo/bin:$PATH"
             printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           fi
-          rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy
+          rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy --no-self-update
       - name: Install pinned Windows Rust
         if: runner.os == 'Windows'
         shell: pwsh
-        run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy
+        run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy --no-self-update
       - name: Use the bundled Windows linker
         if: runner.os == 'Windows'
         shell: pwsh

@@ -293,7 +293,7 @@ fn real_rust_navigation_and_diagnostics() {
         .insert("CARGO_NET_OFFLINE".into(), "true".into());
     profile.environment.insert(
         "RUSTUP_TOOLCHAIN".into(),
-        std::env::var("JECODE_LSP_RUST_TOOLCHAIN").unwrap_or_else(|_| "1.95.0".into()),
+        std::env::var("JECODE_LSP_RUST_TOOLCHAIN").unwrap_or_else(|_| "1.100.1".into()),
     );
     profile.initialization_options = crate::json::parse(r#"{"cargo":{"sysroot":null,"buildScripts":{"enable":false}},"procMacro":{"enable":false},"check":{"extraArgs":["--offline"]}}"#).unwrap();
     semantic_case(

@@ -19,7 +19,7 @@ fn terminal_input_beyond_64_kib_arrives_in_order_once() {
     assert!(input.len() > 2 * 64 * 1024, "{}", input.len());
     action(&tools, &id, "write", &[("text", Value::string(&input))]);
     let (mut bytes, mut hash) = (0u64, 0xcbf29ce484222325u64);
-    for byte in lines.iter().flat_map(|line| line.bytes().chain([b'\n'])) {
+    for byte in lines.iter().flat_map(|line| line.bytes().chain(*b"\n")) {
         bytes += 1;
         hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
     }

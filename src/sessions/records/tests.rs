@@ -270,7 +270,7 @@ fn large_histories_restore_all_messages_and_events_in_conversation_order() {
     }
     let records = doc.records();
     assert_eq!(records.len(), 20000);
-    for (index, pair) in records.chunks_exact(2).enumerate() {
+    for (index, pair) in records.as_chunks::<2>().0.iter().enumerate() {
         assert!(
             matches!(&pair[0], Record::Local { result, .. } if result == &format!("event {index}"))
         );
