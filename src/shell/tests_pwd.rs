@@ -66,6 +66,28 @@ fn pwd_tracks_startup_and_cd_and_reaches_external_children() {
 }
 
 #[test]
+fn script_builtins_start_with_their_actual_directory() {
+    // Start from the canonical directory, as a launched shell or `cd` does,
+    // so `$(pwd)` in a child interpreter spells it the same way.
+    let fixture = Directory::new();
+    let mut shell = Shell::from_environment(fixture.path().canonicalize().unwrap());
+    fs::write(
+        fixture.path().join("check.sh"),
+        r#"test "$PWD" = "$1" && test "$(pwd)" = "$1" && test -f "$PWD/check.sh""#,
+    )
+    .unwrap();
+
+    let script = r#"set -e
+        actual="$PWD"
+        PWD=temporary sh check.sh "$actual"
+        PWD=manually-assigned
+        bash check.sh "$actual"
+        test "$PWD" = manually-assigned
+    "#;
+    assert_eq!(shell.run(script), 0);
+}
+
+#[test]
 #[ignore = "owned subprocess fixture; launched by the PWD test"]
 fn child_reads_pwd() {
     let expected = std::env::var_os("JECODE_EXPECTED_PWD").unwrap();
@@ -109,9 +131,10 @@ fn windows_directories_that_need_verbatim_spelling_keep_it() {
         assert_eq!(directory::display(Path::new(path)), path);
     }
 
-    // A non-BMP character takes two units, and MAX_PATH includes the NUL.
-    let ordinary = format!(r"C:\{}\{}x", "d".repeat(200), "🧭".repeat(27));
-    assert_eq!(ordinary.encode_utf16().count(), 259);
+    // A non-BMP character takes two units. A current directory needs room
+    // for its trailing backslash and the NUL within MAX_PATH.
+    let ordinary = format!(r"C:\{}\{}", "d".repeat(200), "🧭".repeat(27));
+    assert_eq!(ordinary.encode_utf16().count(), 258);
     let short = format!(r"\\?\{ordinary}");
     let long = format!("{short}x");
     assert_eq!(directory::display(Path::new(&short)), ordinary.as_str());

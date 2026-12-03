@@ -27,10 +27,11 @@ fn ordinary_windows_path(path: &Path) -> Option<Cow<'_, str>> {
         }
         _ => return None,
     };
-    // Legacy APIs count the terminating NUL as part of MAX_PATH. Also keep
+    // A legacy current directory must fit in MAX_PATH together with its
+    // trailing backslash and terminating NUL (SetCurrentDirectory). Also keep
     // the prefix when Win32 would normalize or reinterpret a component.
     const MAX_PATH: usize = 260;
-    (ordinary.encode_utf16().count() < MAX_PATH
+    (ordinary.trim_end_matches('\\').encode_utf16().count() + 2 <= MAX_PATH
         && tail.split_terminator('\\').all(ordinary_windows_component))
     .then_some(ordinary)
 }

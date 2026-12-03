@@ -10,8 +10,9 @@ Each call starts a fresh interpreter in the project directory. Changes made with
 built-in commands are launched directly by the operating system and must be
 installed or present in the project.
 
-The interpreter initializes `PWD` to its actual working directory and passes it
-on to child processes. A successful `cd` updates `PWD`; a failed `cd` leaves it
+The interpreter, including a script started with the `bash` or `sh` built-in,
+initializes `PWD` to its actual working directory and passes it on to child
+processes. A successful `cd` updates `PWD`; a failed `cd` leaves it
 unchanged. `pwd` reports the working directory independently of assignments to
 `PWD`. On Windows, both use ordinary drive or UNC paths when possible and keep
 the `\\?\` prefix for paths that need it.
