@@ -1,20 +1,13 @@
 //! Exact large-text edits with bounded working memory and a staged replacement.
 use super::*;
 use std::io::Seek;
+use std::mem::DropGuard;
 
 #[cfg(test)]
 mod measurements;
 mod pieces;
 
 const BLOCK: usize = 64 * 1024;
-
-struct Temporary(PathBuf);
-
-impl Drop for Temporary {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
 
 /// Streaming KMP includes overlapping occurrences and matches across reads.
 fn locate(
@@ -199,11 +192,13 @@ pub(super) fn edit(
     }
     // All matching and sequential composition is complete before any staging
     // write. Materialize the final view once, independent of the edit count.
-    let temporary = Temporary(crate::disk::temporary_beside(path));
+    let temporary = DropGuard::new(crate::disk::temporary_beside(path), |file| {
+        let _ = fs::remove_file(file);
+    });
     let mut output = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&temporary.0)
+        .open(temporary.as_path())
         .map_err(|error| format!("Could not stage file: {error}"))?;
     let staged = (|| -> Result<(), String> {
         copy_cancellable(view.reader(&mut original), &mut output, cancellation)?;
@@ -220,7 +215,8 @@ pub(super) fn edit(
         unchanged(path, &original, &metadata)?;
         drop(original);
         check_cancelled(cancellation)?;
-        fs::rename(&temporary.0, path).map_err(|error| format!("Could not replace file: {error}"))
+        fs::rename(temporary.as_path(), path)
+            .map_err(|error| format!("Could not replace file: {error}"))
     })();
     match result {
         Ok(()) => Ok((edited(view.len(), true), None)),
