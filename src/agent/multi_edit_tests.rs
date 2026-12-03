@@ -265,7 +265,7 @@ fn json_text_files_from_the_model_run_and_are_stored_decoded() {
         .find(|call| call.id == "text")
         .unwrap();
     let arguments = crate::json::parse(&call.arguments).unwrap();
-    assert!(matches!(arguments.get("files"), Some(Value::Array(_))));
+    std::assert_matches!(arguments.get("files"), Some(Value::Array(_)));
     drop(messages);
     assert_eq!(fixture.finish().len(), 2);
 }
