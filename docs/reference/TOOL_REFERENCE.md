@@ -241,9 +241,8 @@ One still running after those 10 seconds returns `yielded: true` and the fields 
 a `process` result, and keeps running. Interrupting the turn during that wait stops
 the command; interrupting a wait the model chose returns `wait_cancelled: true` and
 leaves it running. `moved_to_background: true` means the user released the wait
-from `/process`. In a `steps` call, a command that yielded stops the remaining steps,
-which were planned on its outcome, without marking the call as an error; a step
-with its own `wait_ms` does not stop them.
+from `/process`. See [Steps](#steps) for how yielded commands, backgrounded
+waits and an explicit `wait_ms` affect the rest of a batch.
 
 A command's process is its root plus every descendant it starts, and it ends
 only when all of them have ended. When the root exits first, for example a
