@@ -158,10 +158,15 @@ argument. Both support:
   (greater than or equal). Operands must be signed 64-bit decimal integers.
   A leading `+` or `-` and leading zeros are allowed. Whitespace, base prefixes
   and arithmetic expressions are not accepted in an operand.
+- **Negation:** `! EXPRESSION` inverts any of the forms above. In a
+  three-word expression a binary operator comes first, so `! = !` compares
+  two strings.
 
 An empty expression is false. Both commands return status `0` for true and
-`1` for false. Invalid operands and unsupported expressions also return `1`,
-but write a diagnostic to standard error.
+`1` for false. Invalid operands, unsupported operators and a missing `]`
+return status `2` and write a diagnostic to standard error, so a malformed
+test is distinguishable from a false one. The diagnostic for an unsupported
+operator or expression lists the supported forms.
 
 Check the previous command's exit status in the same `bash` tool call:
 

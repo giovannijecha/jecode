@@ -9,6 +9,8 @@ mod format;
 use format::printf;
 #[path = "builtins/grep.rs"]
 mod grep;
+#[path = "builtins/predicates.rs"]
+mod predicates;
 #[path = "builtins/regex.rs"]
 mod regex;
 #[path = "builtins/text.rs"]
@@ -220,7 +222,7 @@ pub(super) fn run(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
         }
         "rm" => remove(shell, args),
         "cp" | "mv" => copy_move(shell, args),
-        "test" | "[" => test(shell, args),
+        "test" | "[" => predicates::test(shell, args),
         "sleep" => {
             let seconds = args
                 .get(1)
@@ -414,48 +416,4 @@ fn script(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
     let status = child.run_script(&text, io);
     shell.broken_output |= child.broken_output;
     Ok((status, Vec::new(), Vec::new()))
-}
-
-fn test(shell: &Shell, args: &[String]) -> Outcome {
-    let words = if args[0] == "[" {
-        if args.last().map(String::as_str) != Some("]") {
-            return Err("[: missing ]".into());
-        }
-        &args[1..args.len() - 1]
-    } else {
-        &args[1..]
-    };
-    let passed = match words {
-        [] => false,
-        [value] => !value.is_empty(),
-        [flag, value] if flag == "-n" => !value.is_empty(),
-        [flag, value] if flag == "-z" => value.is_empty(),
-        [flag, path] if flag == "-e" => shell.path(path).exists(),
-        [flag, path] if flag == "-f" => shell.path(path).is_file(),
-        [flag, path] if flag == "-d" => shell.path(path).is_dir(),
-        [left, op, right] if op == "=" || op == "==" => left == right,
-        [left, op, right] if op == "!=" => left != right,
-        [left, op, right] => {
-            let compare: fn(&i64, &i64) -> bool = match op.as_str() {
-                "-eq" => i64::eq,
-                "-ne" => i64::ne,
-                "-lt" => i64::lt,
-                "-le" => i64::le,
-                "-gt" => i64::gt,
-                "-ge" => i64::ge,
-                _ => return Err("test: unsupported expression".into()),
-            };
-            let integer = |text: &str| {
-                text.parse::<i64>().map_err(|_| {
-                    format!(
-                        "{}: {text:?}: expected a signed 64-bit decimal integer",
-                        args[0]
-                    )
-                })
-            };
-            compare(&integer(left)?, &integer(right)?)
-        }
-        _ => return Err("test: unsupported expression".into()),
-    };
-    Ok((if passed { 0 } else { 1 }, Vec::new(), Vec::new()))
 }
