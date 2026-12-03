@@ -1,5 +1,20 @@
 # Release notes
 
+## 0.11.2
+
+Changes since 0.11.1.
+
+- **Shell.** The native shell keeps `PWD` in sync with its working directory
+  and passes it to child processes. `test` and `[` now support signed integer
+  comparisons (`-eq`, `-ne`, `-lt`, `-le`, `-gt`, and `-ge`).
+  See [Shell reference](docs/reference/SHELL.md).
+- **Batched tools.** A command that is still running after the default wait
+  stops the rest of `steps` without being reported as a failure. Set `wait_ms`
+  explicitly to let later independent steps run while the command is pending.
+  See [Steps](docs/reference/TOOL_REFERENCE.md#steps).
+- **Builds.** Source builds and release workflows now use Rust and Cargo
+  1.100.1. Installing a prebuilt package still does not require Rust.
+
 ## 0.11.1
 
 Changes since 0.11.0.

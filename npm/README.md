@@ -4,9 +4,9 @@ Jecode is a coding agent for your terminal. Choose a model, describe a task,
 and let it read your project, edit files, run commands and check
 the result. Tool cards and diffs show the work as it happens.
 
-![Jecode running in Windows Terminal, with its startup screen, composer and model status](https://raw.githubusercontent.com/giovannijecha/jecode/8dcd0c2433923d9e5d9a320fbf3e5aee9f0d0511/docs/images/jecode-startup.png)
+![Jecode running in Windows Terminal, with its startup screen, composer and model status](https://raw.githubusercontent.com/giovannijecha/jecode/c1b5a89e2295c772498b97457e4322c0356983f1/docs/images/jecode-startup.png)
 
-*Jecode 0.11.1 in Windows Terminal with GPT-6.2 Sol selected.*
+*Jecode 0.11.2 in Windows Terminal with GPT-6.2 Sol selected.*
 
 ## Install
 
