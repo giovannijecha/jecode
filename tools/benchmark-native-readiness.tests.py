@@ -17,6 +17,32 @@ spec.loader.exec_module(readiness)
 
 
 class NativeReadinessTests(unittest.TestCase):
+    def test_crypto_uses_only_the_supplied_build_output_with_matching_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lab = Path(directory).resolve()
+            release = lab / "builds/build-id/release"
+            stale_out = release / "build/jecode-stale/out"
+            out = lab / "builds/build-id/intermediate/release/build/jecode/hash/out"
+            stale_out.mkdir(parents=True)
+            out.mkdir(parents=True)
+            binary = release / "jecode"
+            binary.write_bytes(b"binary with embedded fixture bytes")
+            helper = out / "jecode-openai_crypto"
+            (stale_out / helper.name).write_bytes(b"embedded fixture bytes")
+            with patch.object(readiness, "LAB", lab):
+                with self.assertRaisesRegex(readiness.ReadinessError, "Pass the OUT_DIR"):
+                    readiness.embedded_crypto(binary, None)
+                with self.assertRaisesRegex(readiness.ReadinessError, "lacks its embedded crypto helper"):
+                    readiness.embedded_crypto(binary, str(out))
+                for invalid in (b"", b"different bytes"):
+                    helper.write_bytes(invalid)
+                    with self.assertRaisesRegex(readiness.ReadinessError, "is not embedded"):
+                        readiness.embedded_crypto(binary, str(out))
+                helper.write_bytes(b"embedded fixture bytes")
+                self.assertEqual(readiness.embedded_crypto(binary, str(out)), helper)
+                with self.assertRaisesRegex(readiness.ReadinessError, "inside the lab builds directory"):
+                    readiness.embedded_crypto(binary, str(lab))
+
     def test_rejects_a_different_task_even_when_staging_digests_match(self):
         with tempfile.TemporaryDirectory() as directory:
             lab = Path(directory)

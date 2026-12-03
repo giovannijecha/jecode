@@ -109,7 +109,23 @@ def runtime_mounts(environment, harness):
     return mounts
 
 
-def staged_runtime(run_id, mode, report):
+def embedded_crypto(binary, out_dir):
+    require(out_dir, "Pass the OUT_DIR of the staged Jecode build to verify its crypto helper.")
+    output = Path(out_dir)
+    require(output.is_absolute() and output.is_relative_to(LAB / "builds")
+            and re.fullmatch(r"[a-zA-Z0-9_./-]+", output.relative_to(LAB / "builds").as_posix())
+            and output == output.resolve(),
+            "The Jecode OUT_DIR must be a canonical path inside the lab builds directory.")
+    helper = output / "jecode-openai_crypto"
+    require(helper.is_file() and helper == helper.resolve(),
+            "The staged Jecode build lacks its embedded crypto helper in the supplied OUT_DIR.")
+    helper_bytes = helper.read_bytes()
+    require(helper_bytes and helper_bytes in binary.read_bytes(),
+            "The crypto helper in the supplied OUT_DIR is not embedded in the staged Jecode binary.")
+    return helper
+
+
+def staged_runtime(run_id, mode, report, jecode_out_dir=None):
     root = LAB / "pilot" / run_id
     checkpoint_path = root / "checkpoint.json"
     checkpoint = checkpoint_path.read_bytes()
@@ -154,13 +170,7 @@ def staged_runtime(run_id, mode, report):
     report.update(image=image, expected_uid=uid)
     mounts = runtime_mounts(environment, harness)
     if harness == "jecode":
-        native_bytes = mounts[NATIVE].read_bytes()
-        candidates = sorted(mounts[NATIVE].parent.glob("build/jecode-*/out/jecode-openai_crypto"))
-        for candidate in candidates:
-            if candidate.is_file() and candidate == candidate.resolve() and candidate.read_bytes() in native_bytes:
-                mounts[CRYPTO] = candidate
-                break
-        require(CRYPTO in mounts, "The staged Jecode build lacks its embedded crypto helper artifact.")
+        mounts[CRYPTO] = embedded_crypto(mounts[NATIVE], jecode_out_dir)
     mounts[PROBE] = Path(__file__).resolve()
     pins = {BRIDGE: record["acp_sha256"]}
     if harness == "jecode":
@@ -349,7 +359,7 @@ def inside(spec):
     return 0 if passed else 1
 
 
-def main(run_id, mode):
+def main(run_id, mode, jecode_out_dir=None):
     require(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,59}", run_id) and mode in {"probe", "run"},
             "Invalid readiness ID or mode.")
     evidence = LAB / "native-readiness"
@@ -363,7 +373,7 @@ def main(run_id, mode):
         "verdict": "failed",
     }
     try:
-        mounts, task = staged_runtime(run_id, mode, report)
+        mounts, task = staged_runtime(run_id, mode, report, jecode_out_dir)
         check_container(report, mounts, task)
         if mode == "run":
             root = LAB / "pilot" / run_id

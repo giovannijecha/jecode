@@ -109,7 +109,7 @@ jobs:
         if: runner.os != 'Windows'
         run: cargo +${{ matrix.toolchain }} test --locked --offline tui::terminal::unix::native_tests::scenarios::native_unix -- --ignored --nocapture --test-threads=1
       - name: Build release executable
-        run: cargo +${{ matrix.toolchain }} build --release --locked --offline
+        run: cargo +${{ matrix.toolchain }} build --release --locked --offline --message-format=json-render-diagnostics > target/cargo-release.jsonl
       - name: Run the release executable on the glibc floor
         if: runner.os == 'Linux'
         shell: bash
@@ -126,7 +126,7 @@ jobs:
       - name: Test npm release packaging
         run: node --test tools/npm/release.test.mjs
       - name: Stage native artifact
-        run: node tools/npm/release.mjs stage "${{ runner.os == 'Windows' && 'target/release/jecode.exe' || 'target/release/jecode' }}" "target/npm-stage/${{ matrix.npm_target }}"
+        run: node tools/npm/release.mjs stage "${{ runner.os == 'Windows' && 'target/release/jecode.exe' || 'target/release/jecode' }}" "target/npm-stage/${{ matrix.npm_target }}" target/cargo-release.jsonl
       - name: Check local npm lifecycle
         run: |
           node tools/npm/release.mjs pack target/npm-stage target/npm-local --local

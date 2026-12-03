@@ -17,8 +17,8 @@ export function checkVersions(text, ceiling, file) {
   }
 }
 
-export function auditLinux(binary, mainBytes, ceiling) {
-  const files = embeddedFiles(binary, mainBytes, bytes => bytes.subarray(0, 4).equals(Elf));
+export function auditLinux(binary, mainBytes, outDir, ceiling) {
+  const files = embeddedFiles(outDir, mainBytes, bytes => bytes.subarray(0, 4).equals(Elf));
   requireFiles(files, [
     'jecode-shell', 'jecode-clipboard_linux', 'jecode-http', 'jecode-openai_crypto',
     'jecode-process_unix', 'jecode-pty_unix', 'jecode-terminal_unix',

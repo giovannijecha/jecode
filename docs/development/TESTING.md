@@ -656,9 +656,16 @@ because Cargo does not track the compiler wrapper's contents:
 
 ```sh
 eval "$(sh tools/linux-sysroot.sh target/sysroot | sed 's/^/export /')"
-CARGO_TARGET_DIR=target/floor cargo build --release --locked --offline
-node tools/npm/release.mjs stage target/floor/release/jecode target/npm-stage/linux-x64
+CARGO_TARGET_DIR=target/floor cargo build --release --locked --offline \
+  --message-format=json-render-diagnostics > target/cargo-release.jsonl
+node tools/npm/release.mjs stage target/floor/release/jecode target/npm-stage/linux-x64 \
+  target/cargo-release.jsonl
 ```
+
+Pass the JSON lines from that single build to `stage`. It matches the executable
+in Cargo's `compiler-artifact` message to the same package's `build-script-executed`
+message. The ABI audit checks the main executable and the helpers whose bytes it
+embeds from the reported `out_dir`; it does not search the build cache.
 
 Run the test suite with the same compiler wrapper and target directory.
 This exercises process cancellation with the release build's headers on
