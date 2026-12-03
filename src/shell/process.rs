@@ -72,6 +72,11 @@ impl Shell {
                     return 1;
                 }
             };
+            // Commit the new PWD after restoring any temporary PWD assignment
+            // on this command. A failed cd leaves both the directory and PWD alone.
+            if args[0] == "cd" && status == 0 {
+                self.update_pwd();
+            }
             for (sink, data) in [(&io.stdout, stdout), (&io.stderr, stderr)] {
                 if data.is_empty() {
                     continue;

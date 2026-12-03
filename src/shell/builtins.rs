@@ -126,7 +126,7 @@ pub(super) fn run(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
             }
             ok(Vec::new())
         }
-        "pwd" => ok(format!("{}\n", shell.cwd.display()).into_bytes()),
+        "pwd" => ok(format!("{}\n", super::directory::display(&shell.cwd)).into_bytes()),
         "cd" => {
             let path = args
                 .get(1)
