@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import {root, targets, version, revision, sourceClean, digest, json, command, exceeds} from './common.mjs';
+import {root, targets, version, revision, sourceClean, digest, json, command, exceeds, cargoOutDir} from './common.mjs';
 import {stage, collect, pack} from './release.mjs';
 import {unpack} from './archive.mjs';
 import {checkVersions} from './linux-abi.mjs';
@@ -49,7 +49,7 @@ function peFile({subsystem = [6, 0], libraries = ['KERNEL32.dll']} = {}) {
 }
 
 function releaseTree(directory, binary, helpers, stale = {}) {
-  const main = path.join(directory, binary), output = path.join(directory, 'build/jecode-0123/out');
+  const main = path.join(directory, binary), output = path.join(directory, 'cargo build dir/release/build/jecode/0123/out');
   fs.mkdirSync(output, {recursive: true});
   const embedded = [];
   for (const [name, bytes] of Object.entries(helpers)) {
@@ -57,7 +57,7 @@ function releaseTree(directory, binary, helpers, stale = {}) {
     embedded.push(bytes);
   }
   for (const [name, bytes] of Object.entries(stale)) fs.writeFileSync(path.join(output, name), bytes);
-  return {main, write: first => {
+  return {main, outDir: output, write: first => {
     const bytes = Buffer.concat([first, ...embedded]);
     fs.writeFileSync(main, bytes);
     return bytes;
@@ -96,6 +96,38 @@ test('release assembly requires every supported native artifact', t => {
   assert.deepEqual(collect(directory, {local: true}).payloads.map(item => item.id), ['win32-x64']);
 });
 
+test('Cargo OUT_DIR belongs to the exact executable from a single successful build', t => {
+  const directory = fixture(t);
+  const binary = path.join(directory, 'release-è', 'jecode');
+  const outDir = path.join(directory, 'separate build dir 🦀', 'jecode', 'hash', 'out');
+  const log = path.join(directory, 'cargo.jsonl');
+  const id = 'path+file:///fixture#jecode@0.0.0';
+  const artifact = {reason: 'compiler-artifact', package_id: id, executable: binary,
+    target: {name: 'jecode', kind: ['bin']}, fresh: true};
+  const output = {reason: 'build-script-executed', package_id: id, out_dir: outDir};
+  const finished = {reason: 'build-finished', success: true};
+  const write = (...messages) => fs.writeFileSync(log, `non-JSON output\r\n${messages.map(value => JSON.stringify(value)).join('\r\n')}\r\n`);
+  const otherOutput = {...output, package_id: 'path+file:///other#jecode@0.0.0', out_dir: directory};
+  write(output, {...artifact, package_id: otherOutput.package_id, executable: path.join(directory, 'debug', 'jecode')},
+    otherOutput, artifact, finished);
+  assert.equal(cargoOutDir(binary, log), outDir);
+  // Windows PowerShell 5.1 writes `>` output as UTF-16LE; Cargo's first line is JSON.
+  const lines = [output, artifact, finished].map(value => JSON.stringify(value)).join('\r\n');
+  fs.writeFileSync(log, Buffer.from(`\uFEFF${lines}\r\n`, 'utf16le'));
+  assert.equal(cargoOutDir(binary, log), outDir);
+  fs.writeFileSync(log, `\uFEFF${lines}\n`);
+  assert.equal(cargoOutDir(binary, log), outDir);
+  assert.throws(() => cargoOutDir(path.join(directory, 'somewhere', 'jecode'), log), /one Cargo artifact/);
+  write(artifact, otherOutput, finished);
+  assert.throws(() => cargoOutDir(binary, log), /one Cargo build-script OUT_DIR/);
+  write(output, {...output, out_dir: directory}, artifact, finished);
+  assert.throws(() => cargoOutDir(binary, log), /one Cargo build-script OUT_DIR/);
+  write(output, artifact, {...finished, success: false});
+  assert.throws(() => cargoOutDir(binary, log), /one successful Cargo build/);
+  write(output, artifact, finished, finished);
+  assert.throws(() => cargoOutDir(binary, log), /one successful Cargo build/);
+});
+
 test('Linux ABI checks include version needs beyond the documented runtime baseline', () => {
   checkVersions('Name: GLIBC_2.2.5 Flags: none\nName: GLIBC_2.39 Flags: none', '2.39', 'fixture');
   assert.throws(() => checkVersions('Name: GLIBC_2.40 Flags: none', '2.39', 'fixture'), /requires glibc 2.40/);
@@ -125,19 +157,25 @@ test('the macOS audit fails when the executable or an embedded helper exceeds th
   const helpers = Object.fromEntries(names.map(name => [name, machO('11.0')]));
   // A stale helper from an earlier build must not fail a clean release.
   const tree = releaseTree(directory, 'jecode', helpers, {'jecode-stale': machO('26.0')});
-  assert.deepEqual(auditMacos(tree.main, tree.write(machO('11.0')), '11.0').sort(), [...names, 'jecode'].sort());
-  assert.throws(() => auditMacos(tree.main, tree.write(machO('15.0')), '11.0'), /jecode requires macOS 15\.0\.0, above the supported minimum 11\.0/);
+  assert.deepEqual(auditMacos(tree.main, tree.write(machO('11.0')), tree.outDir, '11.0').sort(), [...names, 'jecode'].sort());
+  assert.throws(() => auditMacos(tree.main, tree.write(machO('15.0')), tree.outDir, '11.0'), /jecode requires macOS 15\.0\.0, above the supported minimum 11\.0/);
 
   const raised = path.join(directory, 'raised');
   fs.mkdirSync(raised);
   const high = releaseTree(raised, 'jecode', {...helpers, 'jecode-http': machO('26.0', {platform: 1})});
-  assert.throws(() => auditMacos(high.main, high.write(machO('11.0')), '11.0'), /jecode-http requires macOS 26\.0\.0/);
+  assert.throws(() => auditMacos(high.main, high.write(machO('11.0')), high.outDir, '11.0'), /jecode-http requires macOS 26\.0\.0/);
 
   const missing = path.join(directory, 'missing');
   fs.mkdirSync(missing);
-  const {'jecode-pty_unix': _, ...partial} = helpers;
-  const absent = releaseTree(missing, 'jecode', partial);
-  assert.throws(() => auditMacos(absent.main, absent.write(machO('11.0')), '11.0'), /Cannot audit embedded macOS helper jecode-pty_unix/);
+  const absent = releaseTree(missing, 'jecode', helpers);
+  const bytes = absent.write(machO('11.0'));
+  const staleOutDir = path.join(missing, 'build/jecode-stale/out');
+  fs.mkdirSync(staleOutDir, {recursive: true});
+  fs.writeFileSync(path.join(staleOutDir, 'jecode-pty_unix'), helpers['jecode-pty_unix']);
+  // Neither matching bytes from another build nor different bytes from the
+  // selected directory can stand in for the expected embedded helper.
+  fs.writeFileSync(path.join(absent.outDir, 'jecode-pty_unix'), machO('26.0'));
+  assert.throws(() => auditMacos(absent.main, bytes, absent.outDir, '11.0'), /Cannot audit embedded macOS helper jecode-pty_unix/);
 });
 
 test('PE files expose their subsystem and imports, and unreviewed ones fail', () => {
@@ -156,12 +194,12 @@ test('the Windows audit covers the executable and every embedded helper', t => {
     'jecode-openai_crypto.exe', 'jecode-http.exe'];
   const helpers = Object.fromEntries(names.map(name => [name, peFile({libraries: ['mscoree.dll']})]));
   const tree = releaseTree(directory, 'jecode.exe', helpers);
-  assert.deepEqual(auditWindows(tree.main, tree.write(peFile()), 17763).sort(), [...names, 'jecode.exe'].sort());
+  assert.deepEqual(auditWindows(tree.main, tree.write(peFile()), tree.outDir, 17763).sort(), [...names, 'jecode.exe'].sort());
 
   const raised = path.join(directory, 'raised');
   fs.mkdirSync(raised);
   const high = releaseTree(raised, 'jecode.exe', {...helpers, 'jecode-http.exe': peFile({libraries: ['newsystem.dll']})});
-  assert.throws(() => auditWindows(high.main, high.write(peFile()), 17763), /jecode-http\.exe imports newsystem\.dll/);
+  assert.throws(() => auditWindows(high.main, high.write(peFile()), high.outDir, 17763), /jecode-http\.exe imports newsystem\.dll/);
 });
 
 test('every Windows P/Invoke an adapter declares was reviewed against the floor', () => {
@@ -216,7 +254,7 @@ test('release assembly rejects an artifact staged against a different OS floor',
 
 test('staging rejects an executable that is not the native Jecode release', async t => {
   const directory = fixture(t);
-  await assert.rejects(stage(process.execPath, path.join(directory, 'output')), /Expected the native/);
+  await assert.rejects(stage(process.execPath, path.join(directory, 'output'), path.join(directory, 'cargo.jsonl')), /Expected the native/);
   assert.ok(!fs.existsSync(path.join(directory, 'output')));
 });
 

@@ -53,11 +53,10 @@ impl Hasher {
                 self.tail_len = 0;
             }
         }
-        let mut blocks = bytes.chunks_exact(16);
-        for block in &mut blocks {
+        let (blocks, tail) = bytes.as_chunks::<16>();
+        for block in blocks {
             self.block(block);
         }
-        let tail = blocks.remainder();
         self.tail[..tail.len()].copy_from_slice(tail);
         self.tail_len = tail.len();
     }
@@ -112,14 +111,13 @@ mod tests {
         let length = bytes.len() as u64;
         let mut a = 0x243f_6a88_85a3_08d3 ^ length;
         let mut b = 0x1319_8a2e_0370_7344 ^ length.rotate_left(32);
-        let mut blocks = bytes.chunks_exact(16);
-        for block in &mut blocks {
+        let (blocks, tail) = bytes.as_chunks::<16>();
+        for block in blocks {
             let (x, y) = block.split_at(8);
             a = round(a, word(x), LANE[0]);
             b = round(b, word(y), LANE[1]);
             a = a.wrapping_add(b.rotate_left(17));
         }
-        let tail = blocks.remainder();
         if !tail.is_empty() {
             let mut padded = [0u8; 16];
             padded[..tail.len()].copy_from_slice(tail);

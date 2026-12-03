@@ -86,8 +86,8 @@ executable to remove it; see [Remove Jecode](#remove-jecode).
 ### Build prerequisites
 
 - **Git.** Needed to clone the source repository.
-- **Rust.** Install [rustup](https://rustup.rs/). The repository pins Rust
-  1.95.0, which rustup installs on first use.
+- **Rust.** Install [rustup](https://rustup.rs/). The repository pins Rust and
+  Cargo 1.100.1, which rustup installs on first use.
 - **Windows.** A Rust linker: either the Visual Studio C++ build tools for the
   default MSVC toolchain, or the GNU LLVM toolchain described in
   [Development and testing](../development/TESTING.md#windows-toolchain). The

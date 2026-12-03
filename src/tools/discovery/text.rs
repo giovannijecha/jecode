@@ -184,7 +184,7 @@ impl<R: BufRead> Lines<R> {
             std::str::from_utf8(bytes).map_or_else(|error| error.valid_up_to(), |text| text.len());
         let text = std::str::from_utf8(&bytes[..valid]).unwrap();
         let omitted_start = if found.is_some() { preview_start } else { 0 };
-        let newline = usize::from(ending[1] == b'\n') + usize::from(ending == [b'\r', b'\n']);
+        let newline = usize::from(ending[1] == b'\n') + usize::from(ending == *b"\r\n");
         let content_length = length.saturating_sub(newline);
         let end = text
             .floor_char_boundary(PREVIEW.min(content_length.saturating_sub(omitted_start + first)));

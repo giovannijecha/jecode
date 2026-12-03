@@ -106,8 +106,8 @@ export function checkImage({subsystem, libraries}, build, file) {
   }
 }
 
-export function auditWindows(binary, mainBytes, build) {
-  const files = embeddedFiles(binary, mainBytes, bytes => bytes.toString('latin1', 0, 2) === 'MZ');
+export function auditWindows(binary, mainBytes, outDir, build) {
+  const files = embeddedFiles(outDir, mainBytes, bytes => bytes.toString('latin1', 0, 2) === 'MZ');
   requireFiles(files, [
     'jecode-shell.exe', 'jecode-supervisor.exe', 'jecode-pty.exe', 'jecode-terminal.exe',
     'jecode-openai_crypto.exe', 'jecode-http.exe',

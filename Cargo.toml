@@ -2,7 +2,7 @@
 name = "jecode"
 version = "0.11.1"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.100.1"
 description = "A terminal coding agent in Rust"
 license = "MIT"
 authors = ["Giovanni Jecha"]

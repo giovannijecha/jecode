@@ -21,19 +21,19 @@ jobs:
         include:
           - name: Windows x64
             os: [self-hosted, Windows, X64, workspace-ci]
-            toolchain: 1.95.0-x86_64-pc-windows-gnullvm
+            toolchain: 1.100.1-x86_64-pc-windows-gnullvm
             npm_target: win32-x64
           - name: Linux x64
             os: [self-hosted, Linux, X64, workspace-ci]
-            toolchain: 1.95.0
+            toolchain: 1.100.1
             npm_target: linux-x64
           - name: macOS ARM64
             os: macos-26
-            toolchain: 1.95.0
+            toolchain: 1.100.1
             npm_target: darwin-arm64
           - name: macOS x64
             os: macos-26-intel
-            toolchain: 1.95.0
+            toolchain: 1.100.1
             npm_target: darwin-x64
     env:
       CARGO_TERM_COLOR: always
@@ -55,11 +55,11 @@ jobs:
             export PATH="$HOME/.cargo/bin:$PATH"
             printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           fi
-          rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy
+          rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy --no-self-update
       - name: Install pinned Windows Rust
         if: runner.os == 'Windows'
         shell: pwsh
-        run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy
+        run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy --no-self-update
       - name: Use the bundled Windows linker
         if: runner.os == 'Windows'
         shell: pwsh
@@ -109,7 +109,7 @@ jobs:
         if: runner.os != 'Windows'
         run: cargo +${{ matrix.toolchain }} test --locked --offline tui::terminal::unix::native_tests::scenarios::native_unix -- --ignored --nocapture --test-threads=1
       - name: Build release executable
-        run: cargo +${{ matrix.toolchain }} build --release --locked --offline
+        run: cargo +${{ matrix.toolchain }} build --release --locked --offline --message-format=json-render-diagnostics > target/cargo-release.jsonl
       - name: Run the release executable on the glibc floor
         if: runner.os == 'Linux'
         shell: bash
@@ -126,7 +126,7 @@ jobs:
       - name: Test npm release packaging
         run: node --test tools/npm/release.test.mjs
       - name: Stage native artifact
-        run: node tools/npm/release.mjs stage "${{ runner.os == 'Windows' && 'target/release/jecode.exe' || 'target/release/jecode' }}" "target/npm-stage/${{ matrix.npm_target }}"
+        run: node tools/npm/release.mjs stage "${{ runner.os == 'Windows' && 'target/release/jecode.exe' || 'target/release/jecode' }}" "target/npm-stage/${{ matrix.npm_target }}" target/cargo-release.jsonl
       - name: Check local npm lifecycle
         run: |
           node tools/npm/release.mjs pack target/npm-stage target/npm-local --local
@@ -153,7 +153,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 20
     env:
-      RUSTUP_TOOLCHAIN: 1.95.0
+      RUSTUP_TOOLCHAIN: 1.100.1
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -167,7 +167,7 @@ jobs:
             export PATH="$HOME/.cargo/bin:$PATH"
             printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           fi
-          rustup toolchain install 1.95.0 --profile minimal
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
       - name: Install Node for npm packaging
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

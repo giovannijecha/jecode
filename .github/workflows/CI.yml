@@ -24,19 +24,19 @@ jobs:
         include:
           - name: Windows
             os: [self-hosted, Windows, X64, workspace-ci]
-            toolchain: 1.95.0-x86_64-pc-windows-gnullvm
+            toolchain: 1.100.1-x86_64-pc-windows-gnullvm
             npm_target: win32-x64
           - name: Linux
             os: [self-hosted, Linux, X64, workspace-ci]
-            toolchain: 1.95.0
+            toolchain: 1.100.1
             npm_target: linux-x64
           - name: macOS
             os: macos-26
-            toolchain: 1.95.0
+            toolchain: 1.100.1
             npm_target: darwin-arm64
           - name: macOS Intel
             os: macos-26-intel
-            toolchain: 1.95.0
+            toolchain: 1.100.1
             npm_target: darwin-x64
     env:
       CARGO_TERM_COLOR: always
@@ -58,11 +58,11 @@ jobs:
             export PATH="$HOME/.cargo/bin:$PATH"
             printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           fi
-          rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy
+          rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy --no-self-update
       - name: Install pinned Windows Rust
         if: runner.os == 'Windows'
         shell: pwsh
-        run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy
+        run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy --no-self-update
       - name: Use the bundled Windows linker
         if: runner.os == 'Windows'
         shell: pwsh
@@ -129,7 +129,7 @@ jobs:
       - name: Test distribution packaging
         run: node --test tools/npm/release.test.mjs tools/package.test.mjs
       - name: Build release executable
-        run: cargo +${{ matrix.toolchain }} build --release --locked --offline
+        run: cargo +${{ matrix.toolchain }} build --release --locked --offline --message-format=json-render-diagnostics > target/cargo-release.jsonl
       - name: Verify standalone update and uninstall
         run: node tools/npm/native-lifecycle.mjs "${{ runner.os == 'Windows' && 'target/release/jecode.exe' || 'target/release/jecode' }}"
       - name: Run the release executable on the glibc floor
@@ -139,7 +139,7 @@ jobs:
           libraries="$RUNNER_TEMP/jecode-sysroot/lib/x86_64-linux-gnu"
           "$libraries/ld-2.28.so" --library-path "$libraries" target/release/jecode --version
       - name: Stage native npm artifact
-        run: node tools/npm/release.mjs stage "${{ runner.os == 'Windows' && 'target/release/jecode.exe' || 'target/release/jecode' }}" "target/npm-stage/${{ matrix.npm_target }}"
+        run: node tools/npm/release.mjs stage "${{ runner.os == 'Windows' && 'target/release/jecode.exe' || 'target/release/jecode' }}" "target/npm-stage/${{ matrix.npm_target }}" target/cargo-release.jsonl
       - name: Pack local npm fixture
         run: node tools/npm/release.mjs pack target/npm-stage target/npm-package --local
       - name: Locate npm runtime for native terminal checks

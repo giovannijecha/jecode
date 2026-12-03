@@ -119,11 +119,11 @@ impl Sha512 {
                 self.compress(&block);
             }
         }
-        let mut blocks = data.chunks_exact(128);
-        for block in &mut blocks {
+        let (blocks, remainder) = data.as_chunks::<128>();
+        for block in blocks {
             self.compress(block);
         }
-        self.buffer.extend_from_slice(blocks.remainder());
+        self.buffer.extend_from_slice(remainder);
     }
 
     pub fn finish(mut self) -> [u8; 64] {
@@ -134,12 +134,12 @@ impl Sha512 {
             tail.push(0);
         }
         tail.extend_from_slice(&bits.to_be_bytes());
-        for block in tail.chunks_exact(128) {
+        for block in tail.as_chunks::<128>().0 {
             self.compress(block);
         }
         let mut digest = [0u8; 64];
-        for (chunk, word) in digest.chunks_exact_mut(8).zip(self.state) {
-            chunk.copy_from_slice(&word.to_be_bytes());
+        for (chunk, word) in digest.as_chunks_mut::<8>().0.iter_mut().zip(self.state) {
+            *chunk = word.to_be_bytes();
         }
         digest
     }

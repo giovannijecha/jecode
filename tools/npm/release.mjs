@@ -3,7 +3,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {
   root, packageName, targets, host, version, revision, sourceClean, digest, regularFile,
-  freshDirectory, json, npm, command,
+  freshDirectory, json, npm, command, cargoOutDir,
 } from './common.mjs';
 import {verifyArchive} from './archive.mjs';
 import {auditLinux} from './linux-abi.mjs';
@@ -13,20 +13,20 @@ import {auditWindows} from './windows-abi.mjs';
 const OsFloors = ['glibcMinimum', 'macosMinimum', 'windowsBuildMinimum'];
 
 // Fails when the executable or an embedded helper needs more than the OS floor.
-function auditFloor(target, executable, bytes) {
+function auditFloor(target, executable, bytes, outDir) {
   if (target.platform === 'linux') {
-    return {glibcMinimum: target.glibcMinimum, abiCheckedFiles: auditLinux(executable, bytes, target.glibcMinimum)};
+    return {glibcMinimum: target.glibcMinimum, abiCheckedFiles: auditLinux(executable, bytes, outDir, target.glibcMinimum)};
   }
   if (target.platform === 'darwin') {
-    return {macosMinimum: target.macosMinimum, abiCheckedFiles: auditMacos(executable, bytes, target.macosMinimum)};
+    return {macosMinimum: target.macosMinimum, abiCheckedFiles: auditMacos(executable, bytes, outDir, target.macosMinimum)};
   }
   return {
     windowsBuildMinimum: target.windowsBuildMinimum,
-    abiCheckedFiles: auditWindows(executable, bytes, target.windowsBuildMinimum),
+    abiCheckedFiles: auditWindows(executable, bytes, outDir, target.windowsBuildMinimum),
   };
 }
 
-export async function stage(binary, destination) {
+export async function stage(binary, destination, messagesFile) {
   const target = targets[host];
   if (!target) throw new Error(`Unsupported build host: ${host}`);
   const releaseVersion = version();
@@ -38,7 +38,7 @@ export async function stage(binary, destination) {
     throw new Error(`Expected the native ${host} release build ${releaseVersion}; got ${check.stdout.trim() || check.stderr.trim()}`);
   }
   if (digest(regularFile(executable)) !== digest(bytes)) throw new Error('The binary changed during staging.');
-  const abi = auditFloor(target, executable, bytes);
+  const abi = auditFloor(target, executable, bytes, cargoOutDir(executable, messagesFile));
   const output = freshDirectory(destination);
   fs.writeFileSync(path.join(output, target.binary), bytes, {mode: 0o755, flag: 'wx'});
   json(path.join(output, 'manifest.json'), {
@@ -138,11 +138,18 @@ export async function pack(artifacts, destination, {local = false} = {}) {
 
 async function main(args) {
   const [action, input, output, option, ...rest] = args;
-  if (!['stage', 'pack'].includes(action) || !input || !output || rest.length ||
-      (option && (action !== 'pack' || option !== '--local'))) {
-    throw new Error('Usage: node tools/npm/release.mjs stage <release-binary> <artifact-dir>\n       node tools/npm/release.mjs pack <artifacts-root> <output-dir> [--local]');
+  let result;
+  if (!rest.length && input && output && action === 'stage' && option) {
+    result = await stage(input, output, option);
+  } else if (!rest.length && input && output && action === 'pack' && (option === undefined || option === '--local')) {
+    result = await pack(input, output, {local: option === '--local'});
+  } else if (action === 'out-dir' && input && output && option === undefined) {
+    result = cargoOutDir(input, output);
+  } else {
+    throw new Error('Usage: node tools/npm/release.mjs stage <release-binary> <artifact-dir> <cargo-messages.jsonl>\n' +
+      '       node tools/npm/release.mjs pack <artifacts-root> <output-dir> [--local]\n' +
+      '       node tools/npm/release.mjs out-dir <release-binary> <cargo-messages.jsonl>');
   }
-  const result = action === 'stage' ? await stage(input, output) : await pack(input, output, {local: option === '--local'});
   process.stdout.write(`${result}\n`);
 }
 

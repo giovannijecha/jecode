@@ -47,21 +47,39 @@ export function exceeds(version, ceiling) {
   return false;
 }
 
-// The native helpers a release executable carries, by name. Cargo keeps stale
-// build outputs, so only files whose exact bytes are embedded are returned.
-export function embeddedFiles(binary, mainBytes, isNative) {
-  const build = path.join(path.dirname(binary), 'build');
-  if (!fs.existsSync(build)) throw new Error('Stage release binaries from their Cargo release output directory.');
+// Use one successful Cargo invocation, not the layout of its build cache.
+export function cargoOutDir(binary, messagesFile) {
+  // Windows PowerShell 5.1 redirects native output as UTF-16LE with a BOM.
+  const raw = fs.readFileSync(messagesFile);
+  const text = raw[0] === 0xff && raw[1] === 0xfe ? raw.toString('utf16le') : raw.toString('utf8');
+  const messages = text.replace(/^\uFEFF/, '').split(/\r?\n/)
+    .filter(line => line.trimStart().startsWith('{')).map(line => JSON.parse(line));
+  const finished = messages.filter(message => message.reason === 'build-finished');
+  if (finished.length !== 1 || finished[0].success !== true) {
+    throw new Error('Expected JSON messages from one successful Cargo build.');
+  }
+  const artifacts = messages.filter(message => message.reason === 'compiler-artifact' &&
+    message.target?.name === 'jecode' && message.target.kind?.includes('bin') &&
+    typeof message.executable === 'string' && path.isAbsolute(message.executable) &&
+    path.relative(binary, message.executable) === '');
+  if (artifacts.length !== 1 || !artifacts[0].package_id) {
+    throw new Error(`Expected one Cargo artifact for ${binary}.`);
+  }
+  const outputs = messages.filter(message => message.reason === 'build-script-executed' &&
+    message.package_id === artifacts[0].package_id);
+  if (outputs.length !== 1 || typeof outputs[0].out_dir !== 'string' || !path.isAbsolute(outputs[0].out_dir)) {
+    throw new Error(`Expected one Cargo build-script OUT_DIR for ${binary}.`);
+  }
+  return outputs[0].out_dir;
+}
+
+// Even in the selected OUT_DIR, audit only helpers whose exact bytes are embedded.
+export function embeddedFiles(outDir, mainBytes, isNative) {
   const files = new Map();
-  for (const entry of fs.readdirSync(build, {withFileTypes: true})) {
-    if (!entry.isDirectory() || !entry.name.startsWith('jecode-')) continue;
-    const output = path.join(build, entry.name, 'out');
-    if (!fs.existsSync(output)) continue;
-    for (const helper of fs.readdirSync(output, {withFileTypes: true})) {
-      if (!helper.isFile() || !helper.name.startsWith('jecode-')) continue;
-      const file = path.join(output, helper.name), bytes = fs.readFileSync(file);
-      if (isNative(bytes) && mainBytes.indexOf(bytes) >= 0) files.set(helper.name, file);
-    }
+  for (const helper of fs.readdirSync(outDir, {withFileTypes: true})) {
+    if (!helper.isFile() || !helper.name.startsWith('jecode-')) continue;
+    const file = path.join(outDir, helper.name), bytes = fs.readFileSync(file);
+    if (isNative(bytes) && mainBytes.indexOf(bytes) >= 0) files.set(helper.name, file);
   }
   return files;
 }

@@ -31,8 +31,8 @@ export function machOMinimum(bytes, file) {
   throw new Error(`${file} records no macOS deployment target.`);
 }
 
-export function auditMacos(binary, mainBytes, ceiling) {
-  const files = embeddedFiles(binary, mainBytes, isMachO);
+export function auditMacos(binary, mainBytes, outDir, ceiling) {
+  const files = embeddedFiles(outDir, mainBytes, isMachO);
   requireFiles(files, [
     'jecode-shell', 'jecode-http', 'jecode-openai_crypto',
     'jecode-process_unix', 'jecode-pty_unix', 'jecode-terminal_unix',

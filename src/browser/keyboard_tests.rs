@@ -50,7 +50,7 @@ fn press_chords_and_masks_deliver_shortcuts_without_inserting_text() {
     server.join().unwrap();
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 10);
-    for (pair, (key, code, vk, modifiers)) in calls.chunks_exact(2).zip([
+    for (pair, (key, code, vk, modifiers)) in calls.as_chunks::<2>().0.iter().zip([
         ("z", "KeyZ", 90, 2),
         ("Z", "KeyZ", 90, 10),
         ("Z", "KeyZ", 90, 12),
@@ -97,7 +97,7 @@ fn press_names_ignore_case_and_accept_common_aliases() {
     server.join().unwrap();
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 18);
-    for (pair, (key, code, vk, modifiers)) in calls.chunks_exact(2).zip([
+    for (pair, (key, code, vk, modifiers)) in calls.as_chunks::<2>().0.iter().zip([
         ("Enter", "Enter", 13, 0),
         ("a", "KeyA", 65, 2),
         ("Tab", "Tab", 9, 10),

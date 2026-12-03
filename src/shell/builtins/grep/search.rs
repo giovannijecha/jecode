@@ -56,7 +56,7 @@ impl<'a> Lines<'a> {
             let end = chunk
                 .iter()
                 .position(|byte| *byte == b'\n' || binary && *byte == 0);
-            let taken = end.map_or(chunk.len(), |end| end);
+            let taken = end.unwrap_or(chunk.len());
             line.extend_from_slice(&chunk[..taken]);
             self.reader.consume(taken + usize::from(end.is_some()));
             if end.is_some() {

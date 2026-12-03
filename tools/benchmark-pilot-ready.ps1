@@ -2,7 +2,8 @@
 param(
   [ValidateSet('Probe','Run')][string]$Action = 'Probe',
   [Parameter(Mandatory=$true)][string]$LabWorkspace,
-  [Parameter(Mandatory=$true)][ValidatePattern('^[a-z0-9][a-z0-9-]{0,59}$')][string]$RunId
+  [Parameter(Mandatory=$true)][ValidatePattern('^[a-z0-9][a-z0-9-]{0,59}$')][string]$RunId,
+  [ValidatePattern('^/[a-zA-Z0-9_./-]+$')][string]$JecodeOutDir
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,10 +24,12 @@ cat > "$probe"
 chmod 444 "$probe"
 python3 -I -B "$probe" "$@"
 '@
-$checked = Invoke-BenchmarkWsl -NativeArguments @(
+$probeArguments = @(
   '-d','JecodeBench-tb41-20261117','-u','root','--cd','/','--exec',
   '/bin/sh','-c',$bootstrap,'benchmark-readiness',$RunId,$Action.ToLowerInvariant()
-) -InputText $source
+)
+if ($JecodeOutDir) { $probeArguments += $JecodeOutDir }
+$checked = Invoke-BenchmarkWsl -NativeArguments $probeArguments -InputText $source
 
 if (-not $checked.Output) {
   throw 'Could not run the offline readiness check in the owned WSL laboratory.'

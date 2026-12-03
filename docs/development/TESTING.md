@@ -1,7 +1,7 @@
 # Development and testing
 
-Run every command on this page from the repository root. Rust 1.95.0 is pinned
-by `rust-toolchain.toml`, so `rustup` selects it automatically. The build
+Run every command on this page from the repository root. `rust-toolchain.toml`
+pins Rust and Cargo 1.100.1, so `rustup` selects them automatically. The build
 prerequisites for each platform are listed in
 [Installation](../usage/INSTALLATION.md#build-prerequisites).
 
@@ -12,8 +12,8 @@ linker must be on `PATH`. To use the GNU LLVM toolchain and its bundled linker
 instead, run this once per PowerShell session:
 
 ```powershell
-rustup toolchain install 1.95.0-x86_64-pc-windows-gnullvm --component rust-mingw --component rustfmt --component clippy
-$env:RUSTUP_TOOLCHAIN = '1.95.0-x86_64-pc-windows-gnullvm'
+rustup toolchain install 1.100.1-x86_64-pc-windows-gnullvm --component rust-mingw --component rustfmt --component clippy --no-self-update
+$env:RUSTUP_TOOLCHAIN = '1.100.1-x86_64-pc-windows-gnullvm'
 $sysroot = rustc --print sysroot
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER = "$sysroot\lib\rustlib\x86_64-pc-windows-gnullvm\bin\rust-lld.exe"
 ```
@@ -410,11 +410,11 @@ cargo test --locked --offline tools::lsp::live_tests -- --ignored --nocapture --
 ```
 
 On Unix set the same two environment variables to the selected executables.
-Use rust-analyzer compatible with the pinned Rust 1.95 toolchain. An official
+Use rust-analyzer compatible with the pinned Rust 1.100.1 toolchain. An official
 toolchain component may need its compiler library directory on the server's
 PATH; `JECODE_LSP_RUST_PATH` overrides PATH for that test server only.
 `JECODE_LSP_RUST_TOOLCHAIN` selects the test server's Cargo toolchain, default
-`1.95.0`. These variables do not configure Jecode's application defaults.
+`1.100.1`. These variables do not configure Jecode's application defaults.
 
 The Rust fixture disables sysroot source loading, build scripts and proc macros
 and uses offline Cargo checks; it does not install rust-src. Cargo diagnostics
@@ -656,9 +656,16 @@ because Cargo does not track the compiler wrapper's contents:
 
 ```sh
 eval "$(sh tools/linux-sysroot.sh target/sysroot | sed 's/^/export /')"
-CARGO_TARGET_DIR=target/floor cargo build --release --locked --offline
-node tools/npm/release.mjs stage target/floor/release/jecode target/npm-stage/linux-x64
+CARGO_TARGET_DIR=target/floor cargo build --release --locked --offline \
+  --message-format=json-render-diagnostics > target/cargo-release.jsonl
+node tools/npm/release.mjs stage target/floor/release/jecode target/npm-stage/linux-x64 \
+  target/cargo-release.jsonl
 ```
+
+Pass the JSON lines from that single build to `stage`. It matches the executable
+in Cargo's `compiler-artifact` message to the same package's `build-script-executed`
+message. The ABI audit checks the main executable and the helpers whose bytes it
+embeds from the reported `out_dir`; it does not search the build cache.
 
 Run the test suite with the same compiler wrapper and target directory.
 This exercises process cancellation with the release build's headers on
