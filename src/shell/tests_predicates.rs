@@ -99,13 +99,18 @@ fn negates_expressions_with_a_leading_bang() {
         ("! -e missing", 0),
         ("! 2 -gt 1", 1),
         ("! a = b", 0),
+        ("! !", 1),
         ("! ! word", 0),
         // A binary operator takes precedence over a leading bang.
         ("! = !", 0),
         ("! != !", 1),
+        ("! ! = !", 1),
     ] {
         assert_expression(&mut shell, expression, status);
     }
+    let negations = "! ".repeat(128);
+    assert_expression(&mut shell, &format!("{negations}-f file"), 0);
+    assert_expression(&mut shell, &format!("! {negations}-f file"), 1);
 }
 
 #[test]
@@ -114,7 +119,7 @@ fn reports_malformed_expressions_with_status_two() {
     for (expression, detail) in [
         ("-x file", "-x: unsupported operator"),
         ("a -nt b", "-nt: unsupported operator"),
-        ("! -s file", "-s: unsupported operator"),
+        ("! ! -s file", "-s: unsupported operator"),
         ("a = b -o c", "unsupported expression"),
     ] {
         for (name, command) in commands(expression) {

@@ -4,8 +4,8 @@ use super::super::Shell;
 const SUPPORTED: &str = "supported: STRING, -n STRING, -z STRING, -e PATH, -f PATH, -d PATH, \
      LEFT = RIGHT, LEFT == RIGHT, LEFT != RIGHT, LEFT -eq|-ne|-lt|-le|-gt|-ge RIGHT, ! EXPRESSION";
 
-/// Runs `test` or `[`. Status 0 is true, 1 false and 2 an error, as POSIX
-/// specifies, so a script can tell a malformed expression from a false one.
+/// Runs `test` or `[`. Status 0 is true, 1 false and 2 an error, so a script
+/// can tell a malformed expression from a false one.
 pub(super) fn test(shell: &Shell, args: &[String]) -> super::Outcome {
     let name = &args[0];
     let result = if name == "[" {
@@ -26,22 +26,28 @@ pub(super) fn test(shell: &Shell, args: &[String]) -> super::Outcome {
     })
 }
 
-fn evaluate(shell: &Shell, words: &[String]) -> Result<bool, String> {
-    match words {
-        [] => Ok(false),
-        [value] => Ok(!value.is_empty()),
-        [flag, operand] => unary(shell, flag, operand),
-        // A binary operator in the middle takes precedence over a leading `!`.
-        [left, op, right] if binary(op) => compare(left, op, right),
-        [bang, rest @ ..] if bang == "!" => evaluate(shell, rest).map(|passed| !passed),
-        [_, op, _] => Err(format!("{op}: unsupported operator; {SUPPORTED}")),
-        _ => Err(format!("unsupported expression; {SUPPORTED}")),
-    }
+fn evaluate(shell: &Shell, mut words: &[String]) -> Result<bool, String> {
+    let mut negated = false;
+    let passed = loop {
+        match words {
+            [] => break false,
+            [value] => break !value.is_empty(),
+            // A binary operator in the middle takes precedence over a leading `!`.
+            [left, op, right] if binary(op) => break compare(left, op, right)?,
+            [bang, rest @ ..] if bang == "!" => {
+                negated = !negated;
+                words = rest;
+            }
+            [flag, operand] => break unary(shell, flag, operand)?,
+            [_, op, _] => return Err(format!("{op}: unsupported operator; {SUPPORTED}")),
+            _ => return Err(format!("unsupported expression; {SUPPORTED}")),
+        }
+    };
+    Ok(passed ^ negated)
 }
 
 fn unary(shell: &Shell, flag: &str, operand: &str) -> Result<bool, String> {
     Ok(match flag {
-        "!" => operand.is_empty(),
         "-n" => !operand.is_empty(),
         "-z" => operand.is_empty(),
         "-e" => shell.path(operand).exists(),
