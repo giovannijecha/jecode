@@ -367,6 +367,16 @@ fn stopping_with_text_in_the_composer_keeps_the_draft_paused() {
     let (release, gate) = mpsc::channel();
     let fixture = HttpFixture::streaming(vec![gated(gate)]);
     let mut app = app(&home, &directory, &fixture);
+    app.state.width = 80;
+    app.state.height = 32;
+    let outcome = |app: &App| {
+        view::frame(&app.state, "fixture/model", "fixture")
+            .live
+            .iter()
+            .map(|line| line.plain())
+            .find(|row| row.starts_with("■ "))
+            .unwrap()
+    };
     start(&mut app, "active");
     submit(&mut app, "queued");
     app.input(Decoded::Text("typing".into())).unwrap();
@@ -381,6 +391,11 @@ fn stopping_with_text_in_the_composer_keeps_the_draft_paused() {
             .as_ref()
             .is_some_and(|ending| ending.text.contains("draft paused"))
     );
+    assert!(
+        outcome(&app).ends_with(" · draft paused"),
+        "{}",
+        outcome(&app)
+    );
     app.capture_input();
     let input = app.persistence.as_ref().unwrap().snapshot().input;
     assert_eq!(input.paused.unwrap().text, "queued");
@@ -389,6 +404,8 @@ fn stopping_with_text_in_the_composer_keeps_the_draft_paused() {
     key(&mut app, 38, 0);
     assert_eq!(app.state.editor.text, "queued");
     assert!(app.state.queue.is_empty());
+    // The outcome stays, without the fact the draft no longer matches.
+    assert!(!outcome(&app).contains("draft paused"), "{}", outcome(&app));
     assert_eq!(fixture.finish().len(), 1);
 }
 

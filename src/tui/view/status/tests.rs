@@ -144,7 +144,7 @@ fn a_long_label_yields_room_so_the_cause_stays_readable() {
 }
 
 #[test]
-fn turn_endings_stay_until_the_next_send_and_notices_cover_them() {
+fn turn_endings_survive_submissions_and_notices_until_replaced_or_cleared() {
     let mut state = State::default();
     state.notify(Feedback::ending(Ending::Done, "1m 04s · 4 tools · ↓ 3.2k"));
     let line = shown(&state, 80);
@@ -161,9 +161,11 @@ fn turn_endings_stay_until_the_next_send_and_notices_cover_them() {
     state.notice = None;
     assert!(shown(&state, 80).plain().contains("Done"));
     state.sent();
-    assert!(state.ending.is_none());
-    assert_eq!(shown(&state, 80).plain(), "");
+    assert_eq!(shown(&state, 80), line);
 
+    state.activity = Some(Activity::new());
+    assert!(shown(&state, 80).plain().contains("Esc interrupt"));
+    state.activity = None;
     state.notify(Feedback::ending(
         Ending::Stopped,
         "6.0s · your next message continues from here",
@@ -184,6 +186,8 @@ fn turn_endings_stay_until_the_next_send_and_notices_cover_them() {
             .starts_with("✕  Failed  2.1s · prompt restored")
     );
     assert!(line.plain().ends_with(" /settings update key"));
+    state.clear();
+    assert_eq!(shown(&state, 80).plain(), "");
 }
 
 #[test]

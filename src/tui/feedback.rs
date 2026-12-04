@@ -3,19 +3,25 @@ use std::time::{Duration, Instant};
 
 const BRIEF: Duration = Duration::from_secs(5);
 
+/// The outcome fact naming a draft the turn's end paused; shown only while
+/// that draft is still paused.
+pub(super) const DRAFT_PAUSED: &str = "draft paused";
+
 #[derive(Clone, Copy)]
 enum Lifetime {
     /// Results fade.
     Brief(Instant),
     /// Warnings stay until the next key.
     Action,
-    /// Errors and turn endings stay until the next send.
+    /// Errors stay until the next submission.
     Send,
     /// Progress runs beside the caret until its operation ends.
     Progress,
+    /// The last turn outcome stays until replaced or the conversation changes.
+    Turn,
 }
 
-/// How a turn ended, as the status row keeps it until the next send.
+/// How the last turn ended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Ending {
     Done,
@@ -60,7 +66,7 @@ impl Feedback {
         }
     }
 
-    /// `Done`, `Stopped` or `Failed` with its facts, kept until the next send.
+    /// `Done`, `Stopped` or `Failed` with its facts, separate from notices.
     pub fn ending(ending: Ending, facts: impl Into<String>) -> Self {
         let (kind, subject) = match ending {
             Ending::Done => (Kind::Notice, "Done"),
@@ -75,7 +81,7 @@ impl Feedback {
         };
         Self {
             ending: Some(ending),
-            lifetime: Lifetime::Send,
+            lifetime: Lifetime::Turn,
             ..Self::at(kind, text, Instant::now())
         }
     }
@@ -119,18 +125,15 @@ impl State {
     /// Progress and turn endings take their own slots, so neither hides a
     /// result, warning or error.
     pub fn notify(&mut self, notice: Feedback) {
-        if notice.in_progress() {
-            self.progress = Some(notice);
-        } else if notice.ending.is_some() {
-            self.ending = Some(notice);
-        } else {
-            replace(&mut self.notice, notice);
+        match notice.lifetime {
+            Lifetime::Progress => self.progress = Some(notice),
+            Lifetime::Turn => self.ending = Some(notice),
+            _ => replace(&mut self.notice, notice),
         }
     }
 
-    /// A send clears what waited for it: errors and the last turn's ending.
+    /// A submission clears settled notices, not the last turn's outcome.
     pub fn sent(&mut self) {
-        self.ending = None;
         for slot in [&mut self.notice, &mut self.copy_notice] {
             if slot.as_ref().is_some_and(|notice| !notice.in_progress()) {
                 *slot = None;
@@ -168,7 +171,7 @@ impl State {
             if slot.as_ref().is_some_and(|notice| match notice.lifetime {
                 Lifetime::Brief(_) => editing,
                 Lifetime::Action => true,
-                Lifetime::Send | Lifetime::Progress => false,
+                Lifetime::Send | Lifetime::Progress | Lifetime::Turn => false,
             }) {
                 *slot = None;
             }

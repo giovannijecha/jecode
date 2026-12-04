@@ -193,3 +193,32 @@ fn current_and_last_saved_deletions_keep_resume_open_without_an_empty_replacemen
     assert!(visible.contains("No saved conversations"));
     assert!(visible.contains(" Esc close"));
 }
+
+#[test]
+fn resuming_or_deleting_the_current_conversation_clears_the_last_turn_outcome() {
+    use super::feedback::Ending;
+    let home = Directory::new();
+    let project = Directory::new();
+    let saved = app(&home, &project);
+    seed(&saved, "Saved conversation");
+    let saved_id = saved.persistence.as_ref().unwrap().id();
+    drop(saved);
+    let mut current = app(&home, &project);
+    // A first turn stopped before any output leaves no rows, only its outcome.
+    current
+        .state
+        .notify(Feedback::ending(Ending::Stopped, "1.0s · prompt restored"));
+    assert!(current.state.items.is_empty());
+    current.resume_session(&saved_id);
+    assert_eq!(current.persistence.as_ref().unwrap().id(), saved_id);
+    assert!(current.state.ending.is_none(), "after resume");
+
+    current.state.notify(Feedback::ending(Ending::Done, "2.0s"));
+    current.open_sessions();
+    delete(&mut current, &saved_id);
+    assert_ne!(current.persistence.as_ref().unwrap().id(), saved_id);
+    assert!(
+        current.state.ending.is_none(),
+        "after deleting the current one"
+    );
+}

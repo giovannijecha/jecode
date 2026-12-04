@@ -207,6 +207,8 @@ impl App {
                 self.state.activity = None;
                 self.state.information = None;
                 self.state.clear_notice();
+                // The last outcome belonged to the conversation just left.
+                self.state.ending = None;
                 self.state
                     .queue
                     .reset(document.input.paused.as_ref().map(|draft| {

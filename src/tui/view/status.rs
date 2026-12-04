@@ -7,7 +7,7 @@ use crate::{
     json::Value,
     tui::{
         activity,
-        feedback::{Ending, Feedback},
+        feedback::{DRAFT_PAUSED, Ending, Feedback},
         line::Line,
         motion,
         state::{Item, Kind, State},
@@ -120,9 +120,19 @@ pub(super) fn row(state: &State, columns: usize, escape: bool) -> Line {
         );
     }
     if let Some(ending) = &state.ending {
-        return notice_row(ending, columns);
+        return ending_row(state, ending, columns);
     }
     Line::default()
+}
+
+/// The last turn outcome. It outlasts its paused draft once Up takes the
+/// draft back, so that fact shows only while the draft is still paused.
+fn ending_row(state: &State, ending: &Feedback, columns: usize) -> Line {
+    let (subject, mut facts) = facts(ending);
+    if state.queue.paused.is_none() {
+        facts.retain(|fact| fact.plain() != DRAFT_PAUSED);
+    }
+    outcome_row(ending, subject, facts, columns)
 }
 
 /// The result, warning or error on screen: the more severe of the two
@@ -144,8 +154,13 @@ fn rank(notice: &Feedback) -> u8 {
     }
 }
 
-/// A result `✓`, warning `▲`, error `✕`, or a turn ending.
 fn notice_row(notice: &Feedback, columns: usize) -> Line {
+    let (subject, facts) = facts(notice);
+    outcome_row(notice, subject, facts, columns)
+}
+
+/// A result `✓`, warning `▲`, error `✕`, or a turn ending.
+fn outcome_row(notice: &Feedback, subject: String, facts: Vec<Line>, columns: usize) -> Line {
     let glyph = match (notice.ending, notice.kind) {
         (Some(Ending::Done), _) => Line::new(">_", GOOD.bold()),
         (Some(Ending::Stopped), _) => Line::new("■ ", WARNING),
@@ -153,7 +168,6 @@ fn notice_row(notice: &Feedback, columns: usize) -> Line {
         (None, Kind::Warning) => Line::new("▲ ", WARNING.bold()),
         (None, _) => Line::new("✓ ", GOOD.bold()),
     };
-    let (subject, facts) = facts(notice);
     let key = notice.action.map(|(key, label)| {
         let mut line = panel::keycap(key);
         line.push(&format!(" {label}"), DIM);

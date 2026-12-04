@@ -184,8 +184,8 @@ its label in `DIM`.
 | Working | blinking `>_` | activity, shimmering | `Esc interrupt · turn time · ↑ input tokens · ↓ generated tokens` |
 | Retry | blinking `>_` in `WARNING` | `Retrying in 4s` in `WARNING` | `Esc interrupt · turn time · attempt N · reason` |
 | Done | static `>_` in `GOOD` | `Done` | `turn time · N tools · ↑ input tokens · ↓ generated tokens`, then the serving provider when reported |
-| Stopped | `■` in `WARNING` | `Stopped` | `time`, then `prompt restored` if the message came back, otherwise `your next message continues from here`; an autosave error if restoring could not be saved; `draft paused` if a draft was parked |
-| Failed | `✕` in `BAD` | `Failed` | `time`, then `prompt restored` if the message came back; an autosave error if restoring could not be saved; `draft paused` if a draft was parked; `/settings update key` after a rejected key |
+| Stopped | `■` in `WARNING` | `Stopped` | `time`, then `prompt restored` if the message came back, otherwise `your next message continues from here`; an autosave error if restoring could not be saved; `draft paused` while a draft it parked stays paused |
+| Failed | `✕` in `BAD` | `Failed` | `time`, then `prompt restored` if the message came back; an autosave error if restoring could not be saved; `draft paused` while a draft it parked stays paused; `/settings update key` after a rejected key |
 | Result | `✓` in `GOOD` | subject, such as `Copied` | detail; a setting reads `old → new` with the new value `STRONG` |
 | Warning | `▲` in `WARNING` | subject | detail and a fixing key |
 | Error | `✕` in `BAD` | subject | detail and a fixing key |
