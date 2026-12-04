@@ -104,7 +104,7 @@ pub struct State {
     pub progress: Option<Feedback>,
     /// A retry temporarily overlays maintenance without replacing its clock.
     pub recovery: Option<Feedback>,
-    /// How the last turn ended, until the next send.
+    /// How the last turn in this conversation ended, independent of notices.
     pub ending: Option<Feedback>,
     pub backend_failure: Option<(FailureReason, String)>,
     pub information: Option<Information>,

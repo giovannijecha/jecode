@@ -81,9 +81,8 @@ impl App {
             return Ok(false);
         }
         self.capture_input();
-        // Automatic dispatch keeps unread errors; only a send clears them.
+        // Automatic dispatch keeps unread errors; only a submission clears them.
         self.state.clear_notice();
-        self.state.ending = None;
         self.state.information = None;
         if !command || init {
             let input = self.agent.as_ref().unwrap().input_checkpoint();

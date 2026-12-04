@@ -455,8 +455,10 @@ public sealed partial class JecodeTestPty : IDisposable {
                 int clearCollapsed = pty.Mark(); pty.Send("\x15");
                 pty.Wait("Ask anything", clearCollapsed);
                 // Routing at normal, narrow and short sizes; focus starts on the current row.
-                pty.Send("/routing"); Thread.Sleep(150); pty.Send("\r");
-                pty.Wait("Routing · fixture/model");
+                pty.Send("/routing"); Thread.Sleep(150);
+                int routing = pty.Mark(); pty.Send("\r");
+                pty.Wait("Routing · fixture/model", routing);
+                pty.Wait(">_ Done", routing);
                 pty.Wait("no routing preferences");
                 pty.Wait("$/M after discounts");
                 // Focus moves while the panel shrinks; the draft and column header leave first.

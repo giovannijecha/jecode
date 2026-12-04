@@ -182,10 +182,13 @@ generated. The counts appear while no tool progress is shown. The composer stays
   cannot be selected there and are never queued.
 
 When the turn ends, the status row keeps `Done`, `Stopped` or `Failed` with its
-duration and facts until you send again; a failed turn also leaves its error as
-the last conversation row. If a turn stops or fails before producing any answer
-or tool card, your message and any queued message that had joined the turn return
-to the composer as one draft, with their attachments, and leave the conversation.
+duration and facts, even through local commands and their panels. Notices cover
+it while they are shown, then the outcome returns. A new turn shows its own
+status, and switching conversations clears the old outcome. A failed turn also
+leaves its error as the last conversation row. If a turn stops or fails before
+producing any answer or tool card, your message and any queued message that had
+joined the turn return to the composer as one draft, with their attachments, and
+leave the conversation.
 Once the turn has output, a message that joined it stays in the conversation. A
 queued message that had not joined returns to the composer when the composer is
 free; otherwise it waits above the status row as a `paused` draft, which is never

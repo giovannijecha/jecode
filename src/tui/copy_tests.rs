@@ -76,6 +76,54 @@ fn copy_selector_preserves_the_payload_draft_and_conversation() {
 }
 
 #[test]
+fn turn_status_survives_local_commands_and_copy_feedback() {
+    let directory = Directory::new();
+    let fixture = HttpFixture::new(vec![(
+        200,
+        crate::test_support::completion("Response to copy", vec![]),
+    )]);
+    let mut app = app(&directory, &fixture);
+    app.state.width = 80;
+    app.state.height = 32;
+    let status =
+        |app: &App| view::composer_frame(&app.state, "fixture/model", "fixture").live[0].plain();
+    app.dispatch("First request".into()).unwrap();
+    tests::finish(&mut app);
+    let done = status(&app);
+    assert!(done.starts_with(">_ Done  "), "{done}");
+
+    app.input(Decoded::Text("/settings".into())).unwrap();
+    key(&mut app, 13, 0);
+    assert!(matches!(
+        app.state.selector.as_ref().unwrap().purpose,
+        selector::Purpose::Settings
+    ));
+    assert_eq!(status(&app), done, "while Settings owns the dock");
+    key(&mut app, 27, 0);
+    assert_eq!(status(&app), done, "back at the composer");
+
+    key(&mut app, 71, 4); // Ctrl+G
+    app.input(Decoded::Text("copy".into())).unwrap();
+    key(&mut app, 13, 0);
+    assert!(app.copy_selector_open());
+    assert_eq!(status(&app), done, "while Copy owns the dock");
+    let before_copy = Instant::now();
+    key(&mut app, 13, 0);
+    tests::wait_until(&mut app, |app| app.copy_job.is_none());
+    assert!(status(&app).starts_with("✓  Copied"));
+    assert!(
+        !app.state
+            .expire_feedback(before_copy + Duration::from_secs(4))
+    );
+    assert!(
+        app.state
+            .expire_feedback(Instant::now() + Duration::from_secs(5))
+    );
+    assert_eq!(status(&app), done, "after the copy result expires");
+    assert_eq!(fixture.finish().len(), 1);
+}
+
+#[test]
 fn copy_during_work_is_immediate_and_keeps_its_snapshot_until_selection() {
     let directory = Directory::new();
     let (release, waiting) = mpsc::channel();
