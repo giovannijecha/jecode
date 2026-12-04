@@ -105,6 +105,7 @@ impl App {
                     self.edited();
                     self.state.information = None;
                     self.state.activity = None;
+                    self.state.ending = None;
                     self.state.generation = self.state.generation.wrapping_add(1);
                     self.pending_command = None;
                     self.save_error = None;

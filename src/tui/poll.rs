@@ -1,6 +1,11 @@
 #[cfg(any(windows, test))]
 use super::keys::Decoded;
-use super::{App, Feedback, Kind, activity, feedback::Ending, keys::Decoder, terminal::Input};
+use super::{
+    App, Feedback, Kind, activity,
+    feedback::{DRAFT_PAUSED, Ending},
+    keys::Decoder,
+    terminal::Input,
+};
 use crate::{attachments::Prompt, backend::FailureReason, events::Event};
 use std::time::Instant;
 
@@ -146,7 +151,7 @@ impl App {
                             None
                         },
                         self.save_error.clone().filter(|_| returned),
-                        paused.then(|| "draft paused".into()),
+                        paused.then(|| DRAFT_PAUSED.into()),
                     ];
                     self.state.status = "Turn interrupted".into();
                     let mut notice = Feedback::ending(

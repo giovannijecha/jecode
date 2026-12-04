@@ -3,6 +3,10 @@ use std::time::{Duration, Instant};
 
 const BRIEF: Duration = Duration::from_secs(5);
 
+/// The outcome fact naming a draft the turn's end paused; shown only while
+/// that draft is still paused.
+pub(super) const DRAFT_PAUSED: &str = "draft paused";
+
 #[derive(Clone, Copy)]
 enum Lifetime {
     /// Results fade.
