@@ -1,13 +1,21 @@
-//! Reads of tmp: files across one conversation's agents. A file missing from
+//! Read-only access to tmp: files across one conversation's agents. A file missing from
 //! the agent's own area is read from the agents above it or, for a main agent,
 //! from its collaborators; `tmp:<agent>:path` names one collaborator. Writes
 //! and edits stay in the agent's own area.
 
 use super::Tools;
 use crate::json::Value;
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 impl Tools {
+    /// A temporary reference or an absolute path recognized in our own area.
+    pub(super) fn temporary_alias<'a>(&self, path: &'a str) -> Option<Cow<'a, str>> {
+        path.strip_prefix("tmp:")
+            .map(Cow::Borrowed)
+            .or_else(|| self.temporary.as_ref()?.relative_path(path).map(Cow::Owned))
+    }
+
     pub(super) fn read_arguments(&self, arguments: &Value) -> Result<(PathBuf, Value), String> {
         let alias = arguments
             .get("path")

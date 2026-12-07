@@ -224,6 +224,13 @@ reference; `include_hidden` and `include_ignored` are accepted and have no
 effect, as for any explicitly named path. `list` on a reference is an error,
 and `write` and `edit` still refuse saved output.
 
+`search` also accepts `tmp:` paths such as the `text_path` returned by `web.fetch`.
+It uses the same temporary-file resolution and permissions as `read`, including
+collaborator aliases and absolute file paths recognized in the agent's own
+area. It searches only the named file, not a directory, and does not apply
+project filters. The result and each match keep the supplied path, so `read`
+can open a match directly with its `path` and `byte_offset`.
+
 ## bash and exec
 
 | Argument | Behavior |

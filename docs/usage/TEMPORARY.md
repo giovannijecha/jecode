@@ -27,11 +27,13 @@ conversation's `collaboration/` folder.
   260 characters or longer, as can happen for a collaborator's area under a long
   home path; then they keep their inherited values. Programs that ignore those
   variables still need explicit output paths.
-- A `read` of `tmp:path` that is missing from the agent's own area falls back to
-  the areas of the agents above it or, for a main agent, of its collaborators.
+- `read` and `search` on a `tmp:path` missing from the agent's own area fall
+  back to the areas of the agents above it or, for a main agent, its collaborators.
   `tmp:<agent>:path`, for example `tmp:a2:report.txt`, names one collaborator's
   file. Other agents' files are read-only; `write` and `edit` stay in the
   agent's own area.
+- `search` searches one named text file, not a temporary directory. Pass its
+  match `path` and `byte_offset` to `read` to open the match.
 - The `web` and `browser` tools save responses, crawl data, snapshots,
   screenshots, logs and unnamed browser profiles here.
 

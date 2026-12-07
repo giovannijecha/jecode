@@ -157,15 +157,11 @@ impl Tools {
         if path.starts_with("skill:") {
             return Err("Personal skills are read-only and must be read through the agent".into());
         }
-        let absolute = self
-            .temporary
-            .as_ref()
-            .and_then(|area| area.relative_path(path));
-        let Some(alias) = path.strip_prefix("tmp:").or(absolute.as_deref()) else {
+        let Some(alias) = self.temporary_alias(path) else {
             return Ok((self.root.clone(), arguments.clone()));
         };
         temporary::own(path)?;
-        let (root, path) = self.temporary()?.file(alias, create)?;
+        let (root, path) = self.temporary()?.file(&alias, create)?;
         let mut arguments = arguments.clone();
         if let Value::Object(fields) = &mut arguments {
             fields.insert("path".into(), Value::string(path.to_string_lossy()));
@@ -224,6 +220,18 @@ impl Tools {
                             cancellation,
                         )
                         .map(|value| (value, None))
+                    }
+                    "search"
+                        if arguments
+                            .get("path")
+                            .and_then(Value::as_str)
+                            .is_some_and(|path| self.temporary_alias(path).is_some()) =>
+                    {
+                        let reference = required_string(&arguments, "path")?;
+                        let (root, located) = self.read_arguments(&arguments)?;
+                        let path = files::existing_path(&root, required_string(&located, "path")?)?;
+                        discovery::search_temporary(reference, &path, &arguments, cancellation)
+                            .map(|value| (value, None))
                     }
                     "list" | "search" => discovery::execute(
                         base.unwrap_or(&self.root),
