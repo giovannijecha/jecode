@@ -201,13 +201,11 @@ impl Tools {
                     return Err("Tool arguments must be a JSON object".into());
                 }
                 parallel(&arguments)?;
+                let named = arguments.get("path").and_then(Value::as_str);
+                let temporary = matches!(name, "list" | "search")
+                    && named.is_some_and(|path| self.temporary_alias(path).is_some());
                 match name {
-                    "list" | "search"
-                        if arguments
-                            .get("path")
-                            .and_then(Value::as_str)
-                            .is_some_and(crate::output::is_reference) =>
-                    {
+                    "list" | "search" if named.is_some_and(crate::output::is_reference) => {
                         // The same resolver, ownership and permission as read.
                         let reference = required_string(&arguments, "path")?;
                         if name == "list" {
@@ -221,12 +219,9 @@ impl Tools {
                         )
                         .map(|value| (value, None))
                     }
-                    "search"
-                        if arguments
-                            .get("path")
-                            .and_then(Value::as_str)
-                            .is_some_and(|path| self.temporary_alias(path).is_some()) =>
-                    {
+                    "list" if temporary => Err("list needs a project directory; a session temporary path is not listed: use read or search on one tmp: file".into()),
+                    "search" if temporary => {
+                        // The same resolver, collaborator fallback and permission as read.
                         let reference = required_string(&arguments, "path")?;
                         let (root, located) = self.read_arguments(&arguments)?;
                         let path = files::existing_path(&root, required_string(&located, "path")?)?;

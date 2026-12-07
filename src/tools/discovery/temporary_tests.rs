@@ -216,6 +216,29 @@ fn a_temporary_reference_does_not_search_a_directory_or_accept_a_pattern() {
 }
 
 #[test]
+fn list_on_a_temporary_path_points_to_read_and_search() {
+    let fixture = Fixture::new();
+    let (_, file) = fixture
+        .tools
+        .temporary()
+        .unwrap()
+        .file("nested/probe.txt", true)
+        .unwrap();
+    fs::write(&file, "needle\n").unwrap();
+    let absolute = environment_path(file.parent().unwrap());
+    for path in ["tmp:nested", absolute.to_str().unwrap()] {
+        let listed = fixture.call("list", Value::object([("path", Value::string(path))]));
+        assert_eq!(
+            listed.get("error").and_then(Value::as_str),
+            Some(
+                "list needs a project directory; a session temporary path is not listed: use read or search on one tmp: file"
+            ),
+            "{listed:?}"
+        );
+    }
+}
+
+#[test]
 fn temporary_search_refuses_invalid_paths_and_links_as_read_does() {
     let fixture = Fixture::new();
     let outside = Directory::new();
