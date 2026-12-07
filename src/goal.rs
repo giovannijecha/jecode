@@ -63,6 +63,22 @@ impl Goal {
         ])
     }
 
+    /// What the model needs between turns. Session state is resent whenever
+    /// its text changes, so the turn count, timestamps, revision and the
+    /// model's own latest next step stay out; a stop reason or outcome stays in.
+    pub fn state(&self) -> Value {
+        let mut fields = vec![
+            ("objective", Value::string(&self.objective)),
+            ("status", Value::string(self.status.id())),
+        ];
+        if self.status != Status::Active
+            && let Some(detail) = &self.detail
+        {
+            fields.push(("detail", Value::string(detail)));
+        }
+        Value::entries(fields)
+    }
+
     pub(crate) fn parse(value: &Value) -> Result<Self, String> {
         let error = || "Invalid saved goal".to_owned();
         let count = |key| match value.get(key) {
@@ -166,4 +182,45 @@ pub enum Decision {
     Replace,
     Keep,
     Close,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_words_are_actions_unless_escaped_as_an_objective() {
+        assert_eq!(command("  "), Command::Show);
+        assert_eq!(command(" PAUSE "), Command::Pause);
+        assert_eq!(command("resume"), Command::Resume);
+        assert_eq!(command("clear"), Command::Clear);
+        assert_eq!(command("-- pause"), Command::Set("pause"));
+        assert_eq!(
+            command("Pause the rollout"),
+            Command::Set("Pause the rollout")
+        );
+    }
+
+    #[test]
+    fn model_state_omits_counters_and_the_active_next_step() {
+        let mut goal = Goal {
+            objective: "Ship it".into(),
+            status: Status::Active,
+            detail: Some("Run the tests".into()),
+            revision: 7,
+            turns: 3,
+            started: 1,
+            updated: 2,
+        };
+        assert_eq!(
+            goal.state().encode(),
+            r#"{"objective":"Ship it","status":"active"}"#
+        );
+        goal.status = Status::Blocked;
+        goal.detail = Some("Needs a token".into());
+        assert_eq!(
+            goal.state().encode(),
+            r#"{"detail":"Needs a token","objective":"Ship it","status":"blocked"}"#
+        );
+    }
 }

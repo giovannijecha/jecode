@@ -235,7 +235,7 @@ impl Agent {
         }
         self.goals.current().map_or_else(
             || "Current conversation goal: none.".into(),
-            |goal| format!("Current conversation goal: {}", goal.value().encode()),
+            |goal| format!("Current conversation goal: {}", goal.state().encode()),
         )
     }
 

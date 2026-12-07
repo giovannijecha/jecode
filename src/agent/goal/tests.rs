@@ -84,6 +84,30 @@ fn goal_runs_two_checkpointed_turns_without_new_input_or_a_synthetic_prompt() {
 }
 
 #[test]
+fn goal_turns_reuse_the_delivered_state_until_the_status_changes() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let fixture = HttpFixture::new(vec![
+        (200, report("one", "continue", "Run the parser tests")),
+        (200, report("two", "continue", "Run the writer tests")),
+        (200, report("three", "completed", "Both suites exit 0")),
+    ]);
+    let mut agent = agent(&home, &project, &fixture.endpoint);
+    agent.goals().create("Keep the codec tests green").unwrap();
+    while agent.continue_goal(&mut |_| Ok(())).unwrap() {}
+    assert_eq!(agent.goals().current().unwrap().turns, 3);
+    let requests = fixture.finish();
+    let states = requests[2]
+        .body
+        .encode()
+        .matches("Current conversation goal:")
+        .count();
+    // Turn counts, timestamps and the model's own next step stay out of the
+    // state, so later turns add no copy of the full session state.
+    assert_eq!(states, 1);
+}
+
+#[test]
 fn goal_no_report_pauses_and_an_ordinary_message_does_not_resume_it() {
     let home = Directory::new();
     let project = Directory::new();

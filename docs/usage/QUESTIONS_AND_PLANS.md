@@ -95,6 +95,9 @@ message. A normal task without that request does not start one.
 | `/goal resume` | Start work on a paused or blocked Goal. A completed Goal needs a new objective. |
 | `/goal clear` | Remove the Goal and stop its automatic continuations without deleting the conversation or interrupting the current turn. |
 
+To use `pause`, `resume` or `clear` as the objective itself, put `--` first:
+`/goal -- pause`.
+
 While the Goal is active, you can still send messages; they reach the agent
 before another automatic turn. Questions and tool approvals work as usual.
 The model may pause or ask to replace the objective, but only you can confirm a
