@@ -2,7 +2,7 @@ use super::Agent;
 use crate::{
     backend::ToolCall,
     events::{Event, EventSink},
-    goal::{Decision, Observer, Status},
+    goal::{Decision, Goal, Observer, Reply, Status},
     json::{self, Value},
 };
 
@@ -75,12 +75,14 @@ impl Agent {
         let result = self.drive_requests(events);
         let cancelled = self.cancellation.requested();
         let revision = self.goal_turn.revision;
-        let paused = if cancelled {
-            self.goals.pause("Turn interrupted")
-        } else if let Some(revision) = revision
-            && (result.is_err() || !self.goal_turn.reported)
+        let paused = if let Some(revision) = revision
+            && (cancelled || result.is_err() || !self.goal_turn.reported)
         {
-            let reason = if result.is_err() {
+            // Stop only the revision owned by this turn. The user may
+            // have explicitly resumed or changed the goal meanwhile.
+            let reason = if cancelled {
+                "Turn interrupted"
+            } else if result.is_err() {
                 "Turn failed"
             } else {
                 "No next step requested"
@@ -123,6 +125,7 @@ impl Agent {
             .get("reason")
             .and_then(Value::as_str)
             .filter(|text| !text.trim().is_empty());
+        let mut applied = None;
         let outcome = match args.get("action").and_then(Value::as_str) {
             Some("create") => {
                 let goal = self.goals.create_for(objective()?, Some(revision))?;
@@ -146,18 +149,19 @@ impl Agent {
                 };
                 if let Err(error) = events.emit(Event::GoalProposal { proposal }) {
                     let _ = self.goals.answer(&self.redact(&call.id), Decision::Close);
-                    self.goals.wait(&self.cancellation);
+                    let _ = self.goals.wait(&self.cancellation);
                     return Err(error);
                 }
                 match self.goals.wait(&self.cancellation) {
-                    Decision::Replace => {
+                    Reply::Replaced(goal) => {
                         if self.goal_turn.revision == Some(revision) {
-                            self.goal_turn.revision = self.goals.current().map(|g| g.revision);
+                            self.goal_turn.revision = Some(goal.revision);
                         }
+                        applied = Some(goal);
                         "replaced"
                     }
-                    Decision::Keep => "declined",
-                    Decision::Close => "closed",
+                    Reply::Declined => "declined",
+                    Reply::Closed => "closed",
                 }
             }
             Some(action @ ("continue" | "completed" | "blocked" | "pause")) => {
@@ -189,10 +193,10 @@ impl Agent {
             ("outcome", Value::string(outcome)),
             (
                 "goal",
-                self.goals
-                    .current()
+                applied
+                    .or_else(|| self.goals.current())
                     .as_ref()
-                    .map_or(Value::Null, crate::goal::Goal::value),
+                    .map_or(Value::Null, Goal::value),
             ),
         ]))
     }

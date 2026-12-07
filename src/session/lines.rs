@@ -3,7 +3,9 @@
 //! for one; otherwise keep the ordinary synchronous stdin path.
 
 use crate::input::read_line;
-use std::io::{self, BufRead, Cursor, Read, StdinLock};
+use std::collections::{VecDeque, hash_map::RandomState};
+use std::hash::BuildHasher;
+use std::io::{self, BufRead, Cursor, Read, StdinLock, Write};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::task::Poll;
 
@@ -13,15 +15,90 @@ pub(super) trait ChatInput: BufRead + Sized {
     }
 
     fn ready_line(&mut self) -> Result<Poll<Option<String>>, String> {
-        Ok(Poll::Pending)
+        Ok(self
+            .queued_line()
+            .map_or(Poll::Pending, |line| Poll::Ready(Some(line))))
     }
 
-    fn keep_ready_line(&mut self) -> Result<(), String> {
-        Ok(())
+    /// Present for the rest of the chat once a read-ahead started. Extra
+    /// cooked lines can still be buffered after the reader has returned.
+    fn chat_queue(&mut self) -> Option<&mut VecDeque<String>> {
+        None
+    }
+
+    fn queued_line(&mut self) -> Option<String> {
+        self.chat_queue().and_then(VecDeque::pop_front)
     }
 
     fn next_line(&mut self) -> Result<Option<String>, String> {
-        read_line(self)
+        match self.queued_line() {
+            Some(line) => Ok(Some(line)),
+            None => read_line(self),
+        }
+    }
+}
+
+/// A cooked reader cannot tell when a line was submitted relative to a
+/// dialog's arrival. Its fresh prefix gives the dialog a place in the stream:
+/// lines before the marked reply are chat, and lines after it arrived later.
+pub(super) enum Reply {
+    Direct,
+    Prefixed(String),
+    Fresh,
+}
+
+impl Reply {
+    pub(super) fn new(input: &mut impl ChatInput) -> Self {
+        if input.chat_queue().is_some() {
+            let nonce = RandomState::new().hash_one(0_u8) & 0xffff_ffff_ffff;
+            Self::Prefixed(format!("{nonce:012x}"))
+        } else {
+            Self::Direct
+        }
+    }
+
+    pub(super) fn read(
+        &mut self,
+        input: &mut impl ChatInput,
+        output: &mut impl Write,
+        prompt: &str,
+    ) -> Line {
+        loop {
+            if let Self::Prefixed(prefix) = self {
+                writeln!(
+                    output,
+                    "Reply with {prefix} <reply>. Other lines are queued for chat."
+                )
+                .map_err(|error| error.to_string())?;
+            }
+            write!(output, "{prompt}")
+                .and_then(|()| output.flush())
+                .map_err(|error| error.to_string())?;
+            let line = read_line(input)?;
+            if matches!(self, Self::Direct) {
+                return Ok(line);
+            }
+            let Some(line) = line.filter(|line| line.ends_with('\n')) else {
+                return Ok(None);
+            };
+            let Self::Prefixed(prefix) = self else {
+                return Ok(Some(line));
+            };
+            if let Some(reply) = line
+                .strip_prefix(prefix.as_str())
+                .and_then(|rest| rest.strip_prefix(' '))
+            {
+                if !reply.trim().is_empty() {
+                    *self = Self::Fresh;
+                }
+                return Ok(Some(reply.to_owned()));
+            }
+            input
+                .chat_queue()
+                .expect("read-ahead queue")
+                .push_back(line);
+            writeln!(output, "Queued for chat.").map_err(|error| error.to_string())?;
+        }
     }
 }
 
@@ -33,7 +110,7 @@ pub(super) struct Terminal {
     stdin: Option<StdinLock<'static>>,
     reading: Option<Receiver<Line>>,
     eof: bool,
-    deferred: Option<String>,
+    queued: Option<VecDeque<String>>,
     buffer: Cursor<Vec<u8>>,
 }
 
@@ -63,7 +140,10 @@ impl Terminal {
 
 impl ChatInput for Terminal {
     fn prefetch(&mut self) -> Result<(), String> {
-        if self.reading.is_none() && self.deferred.is_none() && !self.eof {
+        if self.reading.is_none()
+            && self.queued.as_ref().is_none_or(VecDeque::is_empty)
+            && !self.eof
+        {
             // Pass ownership of the next cooked line to one reader. A read
             // already in progress may remain blocked only until CLI exit.
             self.stdin = None;
@@ -76,32 +156,20 @@ impl ChatInput for Terminal {
                 })
                 .map_err(|error| format!("Could not start plain input: {error}"))?;
             self.reading = Some(receive);
+            self.queued.get_or_insert_with(VecDeque::new);
         }
         Ok(())
     }
 
     fn ready_line(&mut self) -> Result<Poll<Option<String>>, String> {
-        match self.deferred.take() {
+        match self.queued_line() {
             Some(line) => Ok(Poll::Ready(Some(line))),
             None => self.ready(),
         }
     }
 
-    fn keep_ready_line(&mut self) -> Result<(), String> {
-        // A submitted chat line isn't a reply to a question shown afterward.
-        if self.deferred.is_none()
-            && let Poll::Ready(Some(line)) = self.ready()?
-        {
-            self.deferred = Some(line);
-        }
-        Ok(())
-    }
-
-    fn next_line(&mut self) -> Line {
-        match self.deferred.take() {
-            Some(line) => Ok(Some(line)),
-            None => read_line(self),
-        }
+    fn chat_queue(&mut self) -> Option<&mut VecDeque<String>> {
+        self.queued.as_mut()
     }
 }
 

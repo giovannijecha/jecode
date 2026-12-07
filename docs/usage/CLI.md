@@ -373,8 +373,16 @@ Differences from the TUI:
   enter. Its outcome is saved by then, or when you leave the conversation.
 - There is no `/ask`; questions are asked inline.
 - While a Goal runs, submit `/goal pause` to stop it between turns. Plain chat
-  can collect one line while work runs and checks it before starting another
-  automatic turn. It cannot interrupt a running turn or act on an unsubmitted
-  line. During a replacement
-  confirmation, type `1` to replace, `2` to keep, or `/cancel` to close. An empty
-  line or closed input does not confirm replacement.
+  can collect one line while work runs and checks submitted input before
+  starting another automatic turn. It cannot interrupt a running turn or act
+  on an unsubmitted line.
+- Once plain chat has read ahead for a Goal, permission requests, questions and
+  Goal replacements show a fresh reply prefix. Type the displayed prefix, a
+  space, and your reply, then press Enter. For example, if the displayed prefix
+  is `7e4c4fa62b11`, enter `7e4c4fa62b11 1` to choose option 1. Until the first
+  prefixed reply, other submitted lines are queued for chat in order, not used
+  as replies. Subsequent lines in the same dialog need no prefix. This stays in
+  effect for new dialogs even after the Goal stops; plain chat without read-ahead
+  does not add prefixes.
+- In a Goal replacement, choose `1` to replace, `2` to keep, or `/cancel` to
+  close. An empty line or closed input does not confirm replacement.

@@ -8,6 +8,8 @@ use crate::{
     tui::{Decoded, selector::Purpose, terminal::Key, tests, text, theme, view},
 };
 
+mod timing;
+
 fn app(directory: &Directory, endpoint: &str) -> App {
     let config = tests::config(directory);
     let mut agent = Agent::new(
@@ -39,6 +41,17 @@ fn submit(app: &mut App, text: &str) {
     assert!(app.state.editor.prompt().is_empty());
     type_text(app, text);
     press(app, 13, 0);
+}
+
+fn render(app: &mut App) -> String {
+    app.renderer
+        .update(&app.state, "fixture/model", "project", Instant::now())
+}
+
+fn paint(app: &mut App) -> String {
+    let output = render(app);
+    assert!(confirmation_drawn(&mut app.state, || None).is_none());
+    output
 }
 
 fn screen(app: &App) -> String {
@@ -119,6 +132,7 @@ fn goal_replacement_has_no_default_and_escape_restores_the_original_command() {
     submit(&mut app, "/goal pause");
     let command = "/goal Verify the Linux archive  ";
     submit(&mut app, command);
+    paint(&mut app);
     press(&mut app, 13, 0);
     app.input(Decoded::Paste("1".into())).unwrap();
     assert_eq!(app.state.goal_confirmation.as_ref().unwrap().focus, None);
@@ -135,12 +149,14 @@ fn goal_replacement_has_no_default_and_escape_restores_the_original_command() {
     assert_eq!(app.state.editor.text, command);
     assert_eq!(app.state.editor.cursor, command.len());
     press(&mut app, 13, 0);
+    paint(&mut app);
     type_text(&mut app, "2");
     assert_eq!(
         app.goal_observer.current().unwrap().objective,
         "Verify the Windows archive"
     );
     submit(&mut app, command);
+    paint(&mut app);
     press(&mut app, 40, 0);
     assert_eq!(app.state.goal_confirmation.as_ref().unwrap().focus, Some(0));
     assert!(screen(&app).contains("Enter choose"));
@@ -186,6 +202,7 @@ fn goal_proposal_arrival_protects_typing_and_escape_returns_closed_in_the_same_t
             && visible.contains("CI also runs Linux"),
         "{visible}"
     );
+    paint(&mut app);
     app.state.goal_confirmation.as_mut().unwrap().guard =
         Guard::arrive(Some(Instant::now()), Instant::now());
     type_text(&mut app, "1");
@@ -255,6 +272,7 @@ fn goal_resume_during_ask_does_not_replace_its_worker_or_waiting_status() {
     submit(&mut app, "/goal resume");
     assert!(screen(&app).contains("Goal is complete"));
     submit(&mut app, "/goal Verify both archives");
+    paint(&mut app);
     type_text(&mut app, "1");
     let goal = app.goal_observer.current().unwrap();
     assert_eq!(goal.status, Status::Paused);
@@ -300,12 +318,6 @@ fn escape_pauses_only_a_stopped_turn_while_clear_leaves_it_running() {
         let directory = Directory::new();
         let mut app = app(&directory, &fixture.endpoint);
         submit(&mut app, "/goal Verify outputs");
-        press(&mut app, 27, 0);
-        assert_eq!(
-            app.goal_observer.current().unwrap().status,
-            Status::Active,
-            "idle Esc is a no-op"
-        );
         submit(&mut app, "Start this ordinary turn first");
         tests::wait_until(&mut app, |app| {
             app.state

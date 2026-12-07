@@ -346,7 +346,7 @@ pub(crate) fn launch(
     let mut drawn_clock = None;
     loop {
         app.terminal.as_mut().unwrap().check()?;
-        dirty |= app.poll()?;
+        dirty |= app.poll_with_goal(false)?;
         if app.exit_requested {
             return Ok(());
         }
@@ -392,6 +392,13 @@ pub(crate) fn launch(
             }
             dirty = true;
         }
+        // An Escape prefix is also buffered input until the probe or decoder
+        // settles it. Check the channel again after the bounded pass, too.
+        if !background.holding_input() && decoder.wait().is_none() {
+            dirty |= app.schedule_goal_after_input(&mut pending, |app| {
+                app.terminal.as_ref().unwrap().input.try_recv().ok()
+            });
+        }
         if dirty {
             app.capture_input();
         }
@@ -404,7 +411,19 @@ pub(crate) fn launch(
                 .text(&app.archive.directory.to_string_lossy());
             app.renderer.draw(&app.state, &model, &directory)?;
             drawn_clock = Some(motion::clock(&app.state));
+            if let Some(event) = goals::confirmation_drawn(&mut app.state, || {
+                pending
+                    .take()
+                    .or_else(|| app.terminal.as_ref().unwrap().input.try_recv().ok())
+            }) {
+                pending = Some(event);
+                dirty = true;
+                continue;
+            }
             dirty = false;
+        }
+        if pending.is_some() {
+            continue;
         }
         match app.terminal.as_ref().unwrap().input.recv_timeout({
             let now = Instant::now();

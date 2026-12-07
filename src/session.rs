@@ -136,9 +136,6 @@ fn chat_inner(
         if agent.has_pending_question() {
             process_resume = resume_question(agent, input, output, status)?;
         }
-        if agent.has_open_collaboration_report() {
-            run_plain(agent, Work::Collaboration, input, output, status)?;
-        }
     } else {
         persistence::hint(agent, output)?;
         if agent.can_continue_goal() {
@@ -153,42 +150,44 @@ fn chat_inner(
         if agent.has_pending_question() {
             process_resume = resume_question(agent, input, output, status)?;
         }
-        if agent.has_open_collaboration_report() {
-            run_plain(agent, Work::Collaboration, input, output, status)?;
-        }
-        // Reading the next line blocks, so a process that ends while it waits
-        // continues here, after that line or an empty one.
-        // A failed continuation is reported and waits for the next message.
-        if process_resume && !agent.can_continue_goal() && agent.can_continue_processes() {
-            let result = run_plain(agent, Work::Processes, input, output, status)
-                .and_then(|()| agent.save_session());
-            if let Err(error) = result {
-                process_resume = false;
-                writeln!(status, "{}", agent.redact(&error)).map_err(|error| error.to_string())?;
+        let next = match input.ready_line()? {
+            // Submitted input wins. A Goal turn can also deliver waiting
+            // collaborator reports and process outcomes in the same request.
+            Poll::Ready(line) => line,
+            Poll::Pending if agent.can_continue_goal() => {
+                let result = run_plain(agent, Work::Goal, input, output, status)
+                    .and_then(|()| agent.save_session());
+                if let Err(error) = result {
+                    process_resume = false;
+                    writeln!(status, "{}", agent.redact(&error))
+                        .map_err(|error| error.to_string())?;
+                    agent.goals().pause("Turn failed")?;
+                }
+                continue;
             }
-        }
-        let next = if agent.can_continue_goal() {
-            // A submitted message or stop takes priority over another Goal
-            // turn. No line ready is not a request to wait for input.
-            match input.ready_line()? {
-                Poll::Ready(line) => line,
-                Poll::Pending => {
-                    let result = run_plain(agent, Work::Goal, input, output, status)
+            Poll::Pending => {
+                if agent.has_open_collaboration_report() {
+                    run_plain(agent, Work::Collaboration, input, output, status)?;
+                }
+                // Reading the next line blocks, so a process that ends while
+                // it waits continues here, after that line or an empty one.
+                if process_resume && !agent.can_continue_goal() && agent.can_continue_processes() {
+                    let result = run_plain(agent, Work::Processes, input, output, status)
                         .and_then(|()| agent.save_session());
                     if let Err(error) = result {
                         process_resume = false;
                         writeln!(status, "{}", agent.redact(&error))
                             .map_err(|error| error.to_string())?;
-                        agent.goals().pause("Turn failed")?;
                     }
+                }
+                if agent.can_continue_goal() {
                     continue;
                 }
+                write!(output, "\n> ")
+                    .and_then(|_| output.flush())
+                    .map_err(|error| error.to_string())?;
+                input.next_line()?
             }
-        } else {
-            write!(output, "\n> ")
-                .and_then(|_| output.flush())
-                .map_err(|error| error.to_string())?;
-            input.next_line()?
         };
         let Some(raw_line) = next else {
             return agent.finish_session();
@@ -420,7 +419,6 @@ fn run_plain(
     let mut console = Console::new(output, status);
     let mut sink = |event: Event| -> Result<(), String> {
         if let Event::UserQuestion { request } = &event {
-            input.keep_ready_line()?;
             return ask::answer(
                 &questions,
                 request,
@@ -430,7 +428,6 @@ fn run_plain(
             );
         }
         if let Event::PermissionRequest { request, waiting } = &event {
-            input.keep_ready_line()?;
             return permission::decide(
                 &permissions,
                 &redactor,
@@ -441,7 +438,6 @@ fn run_plain(
             );
         }
         if let Event::GoalProposal { proposal } = &event {
-            input.keep_ready_line()?;
             return goal::answer(&goals, proposal, &redactor, input, console.output());
         }
         if matches!(&event, Event::ToolFinished { name, .. } if name == "goal") && active_goal() {

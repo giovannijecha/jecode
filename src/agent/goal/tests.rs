@@ -85,26 +85,31 @@ fn goal_runs_two_checkpointed_turns_without_new_input_or_a_synthetic_prompt() {
 
 #[test]
 fn goal_turns_reuse_the_delivered_state_until_the_status_changes() {
-    let home = Directory::new();
-    let project = Directory::new();
-    let fixture = HttpFixture::new(vec![
-        (200, report("one", "continue", "Run the parser tests")),
-        (200, report("two", "continue", "Run the writer tests")),
-        (200, report("three", "completed", "Both suites exit 0")),
-    ]);
-    let mut agent = agent(&home, &project, &fixture.endpoint);
-    agent.goals().create("Keep the codec tests green").unwrap();
-    while agent.continue_goal(&mut |_| Ok(())).unwrap() {}
-    assert_eq!(agent.goals().current().unwrap().turns, 3);
-    let requests = fixture.finish();
-    let states = requests[2]
-        .body
-        .encode()
-        .matches("Current conversation goal:")
-        .count();
-    // Turn counts, timestamps and the model's own next step stay out of the
-    // state, so later turns add no copy of the full session state.
-    assert_eq!(states, 1);
+    for objective in [
+        "Keep the codec tests green",
+        "Document the heading ‘Processes that finished, each shown once:’",
+    ] {
+        let home = Directory::new();
+        let project = Directory::new();
+        let fixture = HttpFixture::new(vec![
+            (200, report("one", "continue", "Run the parser tests")),
+            (200, report("two", "continue", "Run the writer tests")),
+            (200, report("three", "completed", "Both suites exit 0")),
+        ]);
+        let mut agent = agent(&home, &project, &fixture.endpoint);
+        agent.goals().create(objective).unwrap();
+        while agent.continue_goal(&mut |_| Ok(())).unwrap() {}
+        assert_eq!(agent.goals().current().unwrap().turns, 3);
+        let requests = fixture.finish();
+        let states = requests[2]
+            .body
+            .encode()
+            .matches("Current conversation goal:")
+            .count();
+        // Neither progress counters nor a heading quoted inside the goal
+        // should add another copy of the full session state.
+        assert_eq!(states, 1, "{objective}");
+    }
 }
 
 #[test]
@@ -159,6 +164,51 @@ fn goal_stop_wins_over_a_continue_receipt_and_does_not_issue_another_request() {
     assert!(!agent.can_continue_collaboration());
     assert!(!agent.can_continue_processes());
     assert_eq!(fixture.finish().len(), 1);
+}
+
+#[test]
+fn cancelled_goal_turn_does_not_pause_an_explicitly_resumed_revision() {
+    for proposal in [false, true] {
+        let home = Directory::new();
+        let project = Directory::new();
+        let first = if proposal {
+            objective("replace", "propose", "A replacement goal")
+        } else {
+            report("next", "continue", "Work remains")
+        };
+        let fixture = HttpFixture::new(vec![
+            (200, first),
+            (200, report("done", "completed", "Verified after resume")),
+        ]);
+        let mut agent = agent(&home, &project, &fixture.endpoint);
+        let goals = agent.goals();
+        goals.create("An original goal").unwrap();
+        goals.set_available(true);
+        let token = agent.cancellation();
+        let mut resumed = None;
+        let stopped = agent.continue_goal(&mut |event| {
+            match event {
+                Event::GoalProposal { proposal } => {
+                    goals.answer(&proposal.id, Decision::Replace)?;
+                }
+                Event::ToolFinished { .. } if !proposal => {}
+                _ => return Ok(()),
+            }
+            // The foreground may pause and resume before the worker collects
+            // its stop or its already recorded proposal reply.
+            assert!(goals.pause("By you")?);
+            token.cancel();
+            resumed = Some(goals.resume()?);
+            Ok(())
+        });
+        assert!(stopped.is_err());
+        assert_eq!(goals.current(), resumed);
+        assert!(agent.can_continue_goal());
+        token.reset();
+        assert!(agent.continue_goal(&mut |_| Ok(())).unwrap());
+        assert_eq!(goals.current().unwrap().status, Status::Completed);
+        assert_eq!(fixture.finish().len(), 2);
+    }
 }
 
 #[test]

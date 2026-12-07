@@ -1,5 +1,5 @@
 use super::{
-    App, Decoded, Feedback, Kind, Worker,
+    App, Decoded, Feedback, Kind,
     selector::{Choice, Purpose},
     terminal::Key,
 };
@@ -220,7 +220,7 @@ impl App {
                 self.close_selector();
             } else if self.state.history.cancel(&mut self.state.editor) {
                 self.edited();
-            } else if self.worker.is_some() {
+            } else if self.worker.is_some() || self.goal_observer.ready() {
                 self.stop();
             } else if !self.state.editor.text.is_empty() {
                 self.state.editor.take();
@@ -236,7 +236,7 @@ impl App {
                 self.state.suggestions.dismiss();
             } else if self.state.history.cancel(&mut self.state.editor) {
                 self.edited();
-            } else if self.worker.is_some() {
+            } else if self.worker.is_some() || self.goal_observer.ready() {
                 self.stop_turn(Some("stopped with Esc"));
             }
             return Ok(false);
@@ -456,21 +456,30 @@ impl App {
     }
 
     pub(super) fn stop_turn(&mut self, goal_reason: Option<&str>) {
-        if self.worker.as_ref().is_none_or(Worker::finished)
-            || self
+        let cancel = self
+            .worker
+            .as_ref()
+            .is_some_and(|worker| !worker.finished())
+            && !self
                 .state
                 .activity
                 .as_ref()
-                .is_some_and(|activity| activity.stopping)
-        {
-            return;
+                .is_some_and(|activity| activity.stopping);
+        if cancel {
+            self.collaboration_auto_resume = false;
+            self.collaboration_return_pending = false;
+            self.process_auto_resume = false;
+            self.state.clear_notice();
         }
-        self.collaboration_auto_resume = false;
-        self.collaboration_return_pending = false;
-        self.process_auto_resume = false;
-        self.state.clear_notice();
-        if let Some(reason) = goal_reason {
-            self.pause_goal_for_stop(reason);
+        // A Goal can already be ready for another turn even when no worker
+        // needs cancelling. Stop it without marking the finished turn stopped.
+        if let Some(reason) = goal_reason
+            && (cancel || self.goal_observer.ready())
+        {
+            self.pause_goal_for_stop(reason, !cancel);
+        }
+        if !cancel {
+            return;
         }
         self.worker.as_ref().unwrap().cancel();
         if let Some(activity) = &mut self.state.activity {

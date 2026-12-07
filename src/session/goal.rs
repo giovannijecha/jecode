@@ -1,17 +1,17 @@
 //! Goal inspection and confirmations for the line-based chat.
 
+use super::lines::{ChatInput, Reply};
 use crate::{
     agent::Agent,
     goal::{self, Command, Decision, Goal, Observer, Proposal, Status},
-    input::read_line,
     redact::Redactor,
 };
-use std::io::{BufRead, Write};
+use std::io::Write;
 
 pub(super) fn command(
     agent: &Agent,
     arguments: &str,
-    input: &mut impl BufRead,
+    input: &mut impl ChatInput,
     output: &mut impl Write,
 ) -> Result<(), String> {
     let goals = agent.goals();
@@ -93,7 +93,7 @@ pub(super) fn answer(
     goals: &Observer,
     proposal: &Proposal,
     redactor: &Redactor,
-    input: &mut impl BufRead,
+    input: &mut impl ChatInput,
     output: &mut impl Write,
 ) -> Result<(), String> {
     let decision = confirm(
@@ -113,7 +113,7 @@ fn confirm(
     proposed: &str,
     model_reason: Option<Option<&str>>,
     redactor: &Redactor,
-    input: &mut impl BufRead,
+    input: &mut impl ChatInput,
     output: &mut impl Write,
 ) -> Result<Decision, String> {
     writeln!(
@@ -141,11 +141,12 @@ fn confirm(
         "  1 Replace · {effect}\n  2 Keep current · Nothing changes"
     )
     .map_err(|error| error.to_string())?;
+    let mut reply = Reply::new(input);
     loop {
-        write!(output, "Choose 1 or 2 (/cancel closes): ")
-            .and_then(|()| output.flush())
-            .map_err(|error| error.to_string())?;
-        let Some(line) = read_line(input)?.filter(|line| line.ends_with('\n')) else {
+        let Some(line) = reply
+            .read(input, output, "Choose 1 or 2 (/cancel closes): ")?
+            .filter(|line| line.ends_with('\n'))
+        else {
             return Ok(Decision::Close);
         };
         match line.trim() {

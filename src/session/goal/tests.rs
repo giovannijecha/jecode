@@ -1,4 +1,5 @@
 use super::*;
+use crate::session::lines::Blocking;
 use std::io::Cursor;
 
 #[test]
@@ -29,7 +30,7 @@ fn comparison_has_no_default_and_only_a_submitted_choice_can_replace() {
                 "Verify the new export",
                 Some(Some("Reason with \x1b control")),
                 &redactor,
-                &mut Cursor::new(input),
+                &mut Blocking(&mut Cursor::new(input)),
                 &mut output
             )
             .unwrap(),

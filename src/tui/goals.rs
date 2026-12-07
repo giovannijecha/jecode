@@ -1,7 +1,10 @@
 //! The UI observes the conversation's Goal even while its agent runs a turn.
 //! Only the composer and the confirmation write to it; inspection is read-only.
 
-use super::{App, Feedback, Kind, Worker, activity::Activity, arrival::Guard, line::Line};
+use super::{
+    App, Feedback, Kind, State, Worker, activity::Activity, arrival::Guard, line::Line,
+    terminal::Input,
+};
 use crate::goal::{Command, Decision, Goal, Status, command};
 use std::time::Instant;
 
@@ -19,6 +22,7 @@ pub(in crate::tui) struct Confirmation {
     pub focus: Option<usize>,
     pub scroll: Option<usize>,
     guard: Option<Guard>,
+    accepting_input: bool,
 }
 
 enum Origin {
@@ -38,12 +42,39 @@ impl Confirmation {
             focus: None,
             scroll: None,
             guard: None,
+            accepting_input: false,
         }
     }
 
     pub fn is_model(&self) -> bool {
         matches!(self.origin, Origin::Model(_))
     }
+}
+
+/// Commit the input owner only after its frame was written and the terminal
+/// queue has drained. A bounded input pass can leave older keys in the queue.
+pub(super) fn confirmation_drawn(
+    state: &mut State,
+    read_ahead: impl FnOnce() -> Option<Input>,
+) -> Option<Input> {
+    let shown = state.goal_confirmation.as_mut()?;
+    if state.width < 2
+        || state.height < 2
+        || state.quitting.is_some()
+        || state.permission.is_some()
+        || state.processes.is_some()
+        || state.agents_panel.is_some()
+        || state.ask_panel.is_some()
+    {
+        shown.accepting_input = false;
+        return None;
+    }
+    if shown.accepting_input {
+        return None;
+    }
+    let pending = read_ahead();
+    shown.accepting_input = pending.is_none();
+    pending
 }
 
 impl App {
@@ -177,9 +208,13 @@ impl App {
     }
 
     /// An actual stop is different from dismissing a proposal or closing a sheet.
-    pub(super) fn pause_goal_for_stop(&mut self, reason: &str) {
-        if let Err(error) = self.goal_observer.pause(reason) {
-            self.goal_notice(Kind::Error, error);
+    pub(super) fn pause_goal_for_stop(&mut self, reason: &str, announce: bool) {
+        match self.goal_observer.pause(reason) {
+            Ok(true) if announce => {
+                self.goal_notice(Kind::Notice, "Goal paused · /goal resume continues");
+            }
+            Ok(_) => {}
+            Err(error) => self.goal_notice(Kind::Error, error),
         }
         self.refresh_goal();
     }
@@ -196,7 +231,11 @@ impl App {
     }
 
     fn decide_goal(&mut self, decision: Decision) {
-        let Some(shown) = self.state.goal_confirmation.take() else {
+        let Some(shown) = self
+            .state
+            .goal_confirmation
+            .take_if(|shown| decision == Decision::Close || shown.accepting_input)
+        else {
             return;
         };
         let launch_status = shown.status;

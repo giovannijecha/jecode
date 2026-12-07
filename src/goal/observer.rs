@@ -1,6 +1,6 @@
 //! One live control channel shared by the foreground and its worker.
 
-use super::{Decision, Goal, Proposal, Status, objective};
+use super::{Decision, Goal, Proposal, Reply, Status, objective};
 use crate::{
     cancel::Cancellation,
     redact::Redactor,
@@ -24,7 +24,7 @@ struct State {
     suppress_events: bool,
     available: bool,
     pending: Option<Proposal>,
-    answer: Option<Decision>,
+    answer: Option<Reply>,
 }
 
 impl State {
@@ -191,7 +191,7 @@ impl Observer {
         state.save(None, false)?;
         state.suppress_events = true;
         if state.pending.is_some() && state.answer.is_none() {
-            state.answer = Some(Decision::Close);
+            state.answer = Some(Reply::Closed);
             self.0.1.notify_all();
         }
         Ok(true)
@@ -245,10 +245,15 @@ impl Observer {
         else {
             return Err("This goal proposal is no longer waiting".into());
         };
-        if decision == Decision::Replace {
-            state.replace(proposal.current.revision, &proposal.objective, false)?;
-        }
-        state.answer = Some(decision);
+        state.answer = Some(match decision {
+            Decision::Replace => Reply::Replaced(state.replace(
+                proposal.current.revision,
+                &proposal.objective,
+                false,
+            )?),
+            Decision::Keep => Reply::Declined,
+            Decision::Close => Reply::Closed,
+        });
         self.0.1.notify_all();
         Ok(())
     }
@@ -286,14 +291,14 @@ impl Observer {
         Ok(Some(proposal))
     }
 
-    pub(crate) fn wait(&self, token: &Cancellation) -> Decision {
+    pub(crate) fn wait(&self, token: &Cancellation) -> Reply {
         let mut state = self.0.0.lock().unwrap();
         let decision = loop {
             if let Some(decision) = state.answer.take() {
                 break decision;
             }
             if !state.available || state.pending.is_none() || token.requested() {
-                break Decision::Close;
+                break Reply::Closed;
             }
             state = self
                 .0

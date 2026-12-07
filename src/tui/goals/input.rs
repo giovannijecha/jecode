@@ -67,8 +67,12 @@ impl App {
         let plain = !key.ctrl() && !key.alt() && !key.shift();
         if (plain || key.code == 9 && key.shift() && !key.ctrl() && !key.alt())
             && arrival::navigation(key.code)
+            && let Some(shown) = self
+                .state
+                .goal_confirmation
+                .as_mut()
+                .filter(|shown| shown.accepting_input)
         {
-            let shown = self.state.goal_confirmation.as_mut().unwrap();
             shown.guard = None;
             if matches!(key.code, 9 | 38 | 40) {
                 let back = key.code == 38 || key.shift();

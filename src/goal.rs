@@ -184,6 +184,12 @@ pub enum Decision {
     Close,
 }
 
+pub(crate) enum Reply {
+    Replaced(Goal),
+    Declined,
+    Closed,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
