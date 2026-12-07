@@ -86,6 +86,7 @@ impl Area {
         self.file(alias, false).ok()
     }
 
+    /// An absolute path in this area, with an empty result for the root itself.
     pub fn relative_path(&self, value: &str) -> Option<String> {
         let path = environment_path(Path::new(value));
         let base = environment_path(&self.path);
@@ -103,7 +104,11 @@ impl Area {
             let base = base.to_string_lossy();
             let prefix = path.get(..base.len())?;
             if prefix.eq_ignore_ascii_case(&base) {
-                return path[base.len()..].strip_prefix('/').map(str::to_string);
+                let suffix = &path[base.len()..];
+                if suffix.is_empty() {
+                    return Some(String::new());
+                }
+                return suffix.strip_prefix('/').map(str::to_string);
             }
             None
         }
