@@ -1,9 +1,11 @@
 //! The status row: one row above the dock's owner for every turn state and notice, as
 //! text. The two-cell glyph, one space, the label, `dim` facts joined by ` · ` and
 //! dropped from the right, then an optional key ending two cells from the edge, which
-//! drops after the facts. The glyph carries the state, so a failure reads by its colour.
+//! drops after the facts. The Goal tag is the last right-hand item, and yields
+//! to the action key. The glyph carries the state, so a failure reads by its colour.
 use super::panel;
 use crate::{
+    goal::Status,
     json::Value,
     tui::{
         activity,
@@ -12,7 +14,7 @@ use crate::{
         motion,
         state::{Item, Kind, State},
         text,
-        theme::{ACCENT, BAD, BODY, DIM, GOOD, STRONG, WARNING},
+        theme::{ACCENT, BAD, BODY, DIM, GOOD, MUTED, STRONG, WARNING},
     },
 };
 use std::time::Instant;
@@ -28,23 +30,32 @@ const GLYPH_CHROME: usize = 3;
 /// panel or a draft edit holds it.
 pub(super) fn row(state: &State, columns: usize, escape: bool) -> Line {
     let frame = motion::frame();
-    if let Some(notice) = shown_notice(state) {
-        return notice_row(notice, columns);
-    }
+    let goal_tag = state.goal.as_ref().map(|goal| goal_tag(goal.status));
+    let tag = goal_tag.as_ref();
     let stopping = state
         .activity
         .as_ref()
         .is_some_and(|activity| activity.stopping);
-    if state.permission.is_some() && !stopping {
-        return waiting("Waiting for permission", columns, None);
+    let model_confirmation = !stopping
+        && state
+            .goal_confirmation
+            .as_ref()
+            .is_some_and(|shown| shown.is_model());
+    let approval = state.permission.is_some() && !stopping;
+    let question = state.question.is_some() && !stopping;
+    if !model_confirmation && let Some(notice) = shown_notice(state, approval || question) {
+        return notice_row(notice, columns, tag.filter(|_| !notice.about_goal));
     }
-    if state.question.is_some() && !stopping {
-        let hint = state.ask_panel.is_none().then(|| {
+    if approval {
+        return waiting("Waiting for permission", columns, None, tag);
+    }
+    if question || model_confirmation {
+        let hint = (question && state.ask_panel.is_none() && !model_confirmation).then(|| {
             let mut hint = panel::keycap("/ask");
             hint.push(" answer", DIM);
             hint
         });
-        return waiting("Waiting for you", columns, hint);
+        return waiting("Waiting for you", columns, hint, tag);
     }
     let running = state
         .activity
@@ -76,6 +87,7 @@ pub(super) fn row(state: &State, columns: usize, escape: bool) -> Line {
             label,
             facts,
             None,
+            tag,
             columns,
         );
     }
@@ -106,6 +118,7 @@ pub(super) fn row(state: &State, columns: usize, escape: bool) -> Line {
             motion::shimmer(&label, frame, false),
             facts,
             None,
+            tag,
             columns,
         );
     }
@@ -116,30 +129,46 @@ pub(super) fn row(state: &State, columns: usize, escape: bool) -> Line {
             motion::shimmer(&subject, frame, false),
             rest,
             None,
+            tag,
             columns,
         );
     }
     if let Some(ending) = &state.ending {
-        return ending_row(state, ending, columns);
+        return ending_row(state, ending, columns, tag);
     }
-    Line::default()
+    let mut row = Line::default();
+    if let Some(tag) = tag.filter(|tag| panel::cells(tag) + 2 <= columns) {
+        row = with_trailing(row, tag, columns - 2);
+    }
+    row
+}
+
+fn goal_tag(status: Status) -> Line {
+    let mut tag = Line::new("Goal ", MUTED);
+    tag.push(
+        &status.label().to_ascii_lowercase(),
+        super::goal::ink(status),
+    );
+    tag
 }
 
 /// The last turn outcome. It outlasts its paused draft once Up takes the
 /// draft back, so that fact shows only while the draft is still paused.
-fn ending_row(state: &State, ending: &Feedback, columns: usize) -> Line {
+fn ending_row(state: &State, ending: &Feedback, columns: usize, tag: Option<&Line>) -> Line {
     let (subject, mut facts) = facts(ending);
     if state.queue.paused.is_none() {
         facts.retain(|fact| fact.plain() != DRAFT_PAUSED);
     }
-    outcome_row(ending, subject, facts, columns)
+    outcome_row(ending, subject, facts, columns, tag)
 }
 
 /// The result, warning or error on screen: the more severe of the two
 /// slots, the copy slot on a tie.
-fn shown_notice(state: &State) -> Option<&Feedback> {
-    let settled = [&state.notice, &state.copy_notice]
-        .map(|slot| slot.as_ref().filter(|notice| !notice.in_progress()));
+fn shown_notice(state: &State, waiting: bool) -> Option<&Feedback> {
+    let settled = [&state.notice, &state.copy_notice].map(|slot| {
+        slot.as_ref()
+            .filter(|notice| !(notice.in_progress() || waiting && notice.about_goal))
+    });
     match (settled[0], settled[1]) {
         (Some(notice), Some(copy)) if rank(notice) > rank(copy) => Some(notice),
         (notice, copy) => copy.or(notice),
@@ -154,13 +183,19 @@ fn rank(notice: &Feedback) -> u8 {
     }
 }
 
-fn notice_row(notice: &Feedback, columns: usize) -> Line {
+fn notice_row(notice: &Feedback, columns: usize, tag: Option<&Line>) -> Line {
     let (subject, facts) = facts(notice);
-    outcome_row(notice, subject, facts, columns)
+    outcome_row(notice, subject, facts, columns, tag)
 }
 
 /// A result `✓`, warning `▲`, error `✕`, or a turn ending.
-fn outcome_row(notice: &Feedback, subject: String, facts: Vec<Line>, columns: usize) -> Line {
+fn outcome_row(
+    notice: &Feedback,
+    subject: String,
+    facts: Vec<Line>,
+    columns: usize,
+    tag: Option<&Line>,
+) -> Line {
     let glyph = match (notice.ending, notice.kind) {
         (Some(Ending::Done), _) => Line::new(">_", GOOD.bold()),
         (Some(Ending::Stopped), _) => Line::new("■ ", WARNING),
@@ -173,7 +208,7 @@ fn outcome_row(notice: &Feedback, subject: String, facts: Vec<Line>, columns: us
         line.push(&format!(" {label}"), DIM);
         line
     });
-    fitted(glyph, Line::new(&subject, STRONG), facts, key, columns)
+    fitted(glyph, Line::new(&subject, STRONG), facts, key, tag, columns)
 }
 
 /// `glyph label`; the glyph column is two cells, so labels line up across states.
@@ -185,21 +220,30 @@ fn headed(glyph: Line, label: Line) -> Line {
 
 /// A static waiting state uses the same two-cell glyph and geometry as
 /// the turn states. The optional command is an action hint, not a status fact.
-fn waiting(label: &str, columns: usize, hint: Option<Line>) -> Line {
+fn waiting(label: &str, columns: usize, hint: Option<Line>, tag: Option<&Line>) -> Line {
     fitted(
         Line::new("? ", ACCENT.bold()),
         Line::new(label, STRONG),
         Vec::new(),
         hint,
+        tag,
         columns,
     )
 }
 
-/// The label, then as many facts as fit with the key; then without it.
+/// The label, then as many facts as fit before the key and Goal tag.
+/// Facts yield first, then the tag, then the action key.
 /// A long label yields room to the first fact down to half the row, so a
 /// cause stays readable; a lone first fact is shortened rather than dropped
 /// while it can be read.
-fn fitted(glyph: Line, label: Line, facts: Vec<Line>, key: Option<Line>, columns: usize) -> Line {
+fn fitted(
+    glyph: Line,
+    label: Line,
+    facts: Vec<Line>,
+    key: Option<Line>,
+    tag: Option<&Line>,
+    columns: usize,
+) -> Line {
     let joined = |kept: &[Line]| {
         let mut line = Line::default();
         for (index, fact) in kept.iter().enumerate() {
@@ -210,13 +254,23 @@ fn fitted(glyph: Line, label: Line, facts: Vec<Line>, key: Option<Line>, columns
         }
         line
     };
-    for key in [key.as_ref(), None]
-        .into_iter()
-        .take(1 + usize::from(key.is_some()))
-    {
-        let reserved = key.map_or(0, |key| panel::cells(key) + 2);
-        let room = columns.saturating_sub(2 + reserved);
-        let label_cells = panel::cells(&label);
+    let label_cells = panel::cells(&label);
+    let key = key.as_ref();
+    let candidates = [(key, tag), (key, None), (None, tag), (None, None)];
+    for (key, tag) in candidates {
+        let key_room = key.map_or(0, |key| panel::cells(key) + 2);
+        let tag_room = tag.map_or(0, |tag| {
+            panel::cells(tag) + if key.is_some() { 3 } else { 2 }
+        });
+        let room = columns.saturating_sub(2 + key_room + tag_room);
+        let minimum = if key.is_some() && facts.is_empty() {
+            label_cells
+        } else {
+            LABEL_MIN.min(label_cells)
+        };
+        if tag.is_some() && room < GLYPH_CHROME + minimum {
+            continue;
+        }
         let wanted = facts.first().map_or(0, |first| {
             GLYPH_CHROME + label_cells + 2 + panel::cells(first)
         });
@@ -232,6 +286,9 @@ fn fitted(glyph: Line, label: Line, facts: Vec<Line>, key: Option<Line>, columns
         } else {
             headed(glyph.clone(), label.clone())
         };
+        if tag.is_some() && panel::cells(&row) > room {
+            row = headed(glyph.clone(), label.shortened(room - GLYPH_CHROME));
+        }
         let used = panel::cells(&row);
         if key.is_some() && used > room {
             continue;
@@ -248,14 +305,23 @@ fn fitted(glyph: Line, label: Line, facts: Vec<Line>, key: Option<Line>, columns
             row.push("  ", BODY);
             row = row.append(first.shortened(space));
         }
+        let right = columns.saturating_sub(2);
         if let Some(key) = key {
-            let gap = columns - 2 - panel::cells(&row) - panel::cells(key);
-            row.push(&" ".repeat(gap), BODY);
-            row = row.append(key.clone());
+            let end = right - tag.map_or(0, |tag| panel::cells(tag) + 3);
+            row = with_trailing(row, key, end);
+        }
+        if let Some(tag) = tag {
+            row = with_trailing(row, tag, right);
         }
         return row.shortened(columns);
     }
     headed(glyph, label).shortened(columns)
+}
+
+fn with_trailing(mut row: Line, trailing: &Line, end: usize) -> Line {
+    let gap = end.saturating_sub(panel::cells(&row) + panel::cells(trailing));
+    row.push(&" ".repeat(gap), BODY);
+    row.append(trailing.clone())
 }
 
 /// `Subject · fact · fact`, or `Subject: fact`: the label and its facts.
@@ -453,5 +519,7 @@ pub(super) fn style_of(line: &Line, value: &str) -> Option<crate::tui::theme::St
         .map(|span| span.style)
 }
 
+#[cfg(test)]
+mod goal_tests;
 #[cfg(test)]
 mod tests;

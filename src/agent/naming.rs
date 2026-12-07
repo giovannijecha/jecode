@@ -1,11 +1,12 @@
 //! A short session title, generated once from the first request.
 use super::{Agent, timing::RequestTiming};
+#[cfg(test)]
+use crate::events::EventSink;
 use crate::{
     attachments::Prompt,
     backend::{Backend, Update, Usage},
     cancel::Cancellation,
     effort::Effort,
-    events::EventSink,
     json::Value,
 };
 use std::{thread::JoinHandle, time::Instant};
@@ -50,6 +51,7 @@ impl Agent {
 
     /// A one-shot owns all title work until its result reaches the journal,
     /// including when the main request or its output fails.
+    #[cfg(test)]
     pub fn run_single_turn(
         &mut self,
         prompt: impl Into<Prompt>,
@@ -59,6 +61,10 @@ impl Agent {
         let result = self.run_turn(prompt, events);
         let naming = self.finish_naming();
         finish_result(result, naming)
+    }
+
+    pub fn finish_single_run(&mut self) -> Result<(), String> {
+        self.finish_naming()
     }
 
     fn finish_naming(&mut self) -> Result<(), String> {

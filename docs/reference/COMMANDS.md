@@ -28,6 +28,7 @@ and does not run. The Ctrl+G sheet never queues: commands that wait stay listed 
 | `/agents` | Inspect collaborators. See [Collaborating agents](../usage/COLLABORATION.md#watch-in-the-tui). | Now |
 | `/ask` | Return to questions the agent is waiting on. | Now |
 | `/todo` | Show the conversation's plan. See [Questions and plans](../usage/QUESTIONS_AND_PLANS.md#plans). | Now |
+| `/goal [<text> \| pause \| resume \| clear]` | Show, set or replace, pause, resume, or clear the conversation's [Goal](../usage/QUESTIONS_AND_PLANS.md#goals). | Now |
 | `/exit` | Quit after pending work completes. Alias: `/quit`. | Waits |
 
 ### Model

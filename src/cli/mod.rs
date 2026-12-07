@@ -74,8 +74,16 @@ pub enum Start {
     Init,
 }
 
+/// An explicit request to start a new Goal or continue one saved in a session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GoalStart {
+    Create(String),
+    Resume,
+}
+
 pub struct Run {
     pub start: Start,
+    pub goal: Option<GoalStart>,
     pub prompt: Option<String>,
     pub attachments: Vec<String>,
     pub plain: bool,

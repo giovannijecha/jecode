@@ -99,6 +99,7 @@ pub(super) fn permissions(path: &Path) {
         Default::default(),
         None,
         Default::default(),
+        false,
     )
     .unwrap();
     assert_eq!(
@@ -202,6 +203,7 @@ pub(super) fn direct_input(path: &Path) {
         Default::default(),
         None,
         Default::default(),
+        false,
     )
     .unwrap();
     let store = crate::sessions::Store::new(path.join("home"), path).unwrap();
@@ -253,6 +255,7 @@ pub(super) fn background(path: &Path, scenario: &str) {
             Default::default(),
             None,
             Default::default(),
+            false,
         )
         .unwrap();
         write!(io::stdout(), "\x1b[0m").unwrap();
@@ -302,6 +305,7 @@ fn startup_splash(store: Store) {
         Default::default(),
         None,
         Default::default(),
+        false,
     )
     .unwrap();
     assert_eq!(fixture.finish().len(), 1);
@@ -344,6 +348,7 @@ pub(super) fn startup(path: &Path, scenario: &str) {
             plain: scenario == "startup-plain",
             json: false,
             selection: Default::default(),
+            goal: None,
         })
         .unwrap();
     }

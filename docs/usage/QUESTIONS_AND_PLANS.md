@@ -1,8 +1,8 @@
 # Questions and plans
 
-Two tools help the main agent work with you: `ask_user` stops to ask you
-something and waits for the answer, and `todo_list` keeps a plan for the
-conversation that you can check at any time.
+The agent can ask for a decision, share its work plan, and work toward a
+[Goal](#goals) you set. These are separate: an answer settles a question, a plan
+shows the steps, and a Goal names the result to reach.
 
 ## Answer questions
 
@@ -79,6 +79,38 @@ and collaborators never ask you directly.
 The result tells the model whether you answered, dismissed, stopped the turn or
 could not be asked. An answer lists, for each question ID, the chosen option IDs
 and any text you typed.
+
+## Goals
+
+Set a result you can verify, for example `/goal Fix the CSV importer and make
+its regression tests pass`. Jecode saves one Goal in the conversation and
+starts work. You can also explicitly tell the model to start a Goal in a normal
+message. A normal task without that request does not start one.
+
+| Command | What it does |
+| --- | --- |
+| `/goal` | Read the objective, state and latest report. It does not call the model. |
+| `/goal <text>` | Start the first Goal. If one already exists, compare the current text and the proposed text before replacing it. |
+| `/goal pause` | Stop work and pause an active Goal. Esc or Ctrl+C also pauses it when they interrupt a turn. |
+| `/goal resume` | Start work on a paused or blocked Goal. A completed Goal needs a new objective. |
+| `/goal clear` | Remove the Goal and stop its automatic continuations without deleting the conversation or interrupting the current turn. |
+
+While the Goal is active, you can still send messages; they reach the agent
+before another automatic turn. Questions and tool approvals work as usual.
+The model may pause or ask to replace the objective, but only you can confirm a
+replacement, resume, or clear it. A model proposal waits for your decision in
+the same turn. Closing it keeps the current text. Confirming a replacement on a
+paused, blocked or completed Goal saves the new objective as paused.
+
+When a turn ends, the model can request another turn, report what it verified,
+or explain why it is blocked. Jecode does not run a separate evaluator. Without
+a decision to continue, it does not start a new Goal turn. `Done` is the outcome
+of a turn; `Goal complete` is the outcome reported for the objective.
+
+The Goal survives context compaction and stays attached to its own conversation.
+Reopening an active Goal leaves it paused. A regular message does not resume a
+paused Goal, and `/new` starts with none. No Goal work runs after Jecode closes.
+See [the CLI](CLI.md) for running or resuming a Goal from a shell.
 
 ## Plans
 

@@ -63,6 +63,7 @@ impl Agent {
             }
             let timing = super::timing::RequestTiming::start();
             let seen = self.collaboration.latest_return_sequence();
+            self.goal_turn.request = self.goals.revision();
             let request = self.transport_request();
             events.emit(Event::Context(
                 self.context_status()

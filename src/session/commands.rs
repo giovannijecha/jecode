@@ -11,9 +11,8 @@ pub const GROUPS: [&str; 4] = ["Conversation", "Model", "Workspace", "Jecode"];
 impl Command {
     pub fn group(&self) -> &'static str {
         match self.name {
-            "/new" | "/resume" | "/copy" | "/export" | "/agents" | "/ask" | "/todo" | "/exit" => {
-                GROUPS[0]
-            }
+            "/new" | "/resume" | "/copy" | "/export" | "/agents" | "/ask" | "/todo" | "/goal"
+            | "/exit" => GROUPS[0],
             "/model" | "/effort" | "/routing" | "/permissions" => GROUPS[1],
             "/settings" | "/mcp" | "/lsp" | "/help" => GROUPS[3],
             _ => GROUPS[2],
@@ -29,7 +28,7 @@ impl Command {
     }
 }
 
-pub const COMMANDS: [Command; 20] = [
+pub const COMMANDS: [Command; 21] = [
     Command {
         name: "/new",
         description: "Start a new conversation",
@@ -145,6 +144,12 @@ pub const COMMANDS: [Command; 20] = [
         plain_usage: Some("/todo"),
     },
     Command {
+        name: "/goal",
+        description: "Inspect, start, pause, resume or clear the conversation Goal",
+        tui_usage: "/goal [OBJECTIVE|pause|resume|clear]",
+        plain_usage: Some("/goal [OBJECTIVE|pause|resume|clear]"),
+    },
+    Command {
         name: "/exit",
         description: "Quit after pending work completes",
         tui_usage: "/exit",
@@ -164,7 +169,7 @@ pub fn help(tui: bool) -> String {
             } else {
                 command.plain_usage
             }?;
-            Some(format!("{usage:<17}{}", command.description(tui)))
+            Some(format!("{usage:<16} {}", command.description(tui)))
         })
         .collect::<Vec<_>>();
     rows.push(String::new());

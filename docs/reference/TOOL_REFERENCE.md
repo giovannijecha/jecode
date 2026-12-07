@@ -31,6 +31,7 @@ Neither changes what the call does.
 | `agent` | `action` | See [Collaborating agents](../usage/COLLABORATION.md#agent-actions). |
 | `ask_user` | `questions` | See [Questions and plans](../usage/QUESTIONS_AND_PLANS.md#question-format). |
 | `todo_list` | `action` | See [Questions and plans](../usage/QUESTIONS_AND_PLANS.md#plan-format). |
+| `goal` | `action`: `create`, `propose`, `continue`, `completed`, `blocked` or `pause`; `objective` for `create` and `propose` | `reason`. Main agent only; call directly, not in `steps`. See [Goals](../usage/QUESTIONS_AND_PLANS.md#goals). |
 | `steps` | `steps` | See [below](#steps). |
 
 ## Steps

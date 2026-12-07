@@ -177,7 +177,14 @@ impl App {
             dirty = true;
         }
         dirty |= self.poll_copy();
-        while self.idle() && self.state.selector.is_none() && self.state.information.is_none() {
+        dirty |= self.refresh_goal();
+        while self.idle()
+            && self.state.selector.is_none()
+            && self.state.information.is_none()
+            && self.state.goal_sheet.is_none()
+            && self.state.quitting.is_none()
+            && self.state.goal_confirmation.is_none()
+        {
             let Some(prompt) = self.state.queue.pop_front() else {
                 break;
             };
@@ -193,8 +200,11 @@ impl App {
         dirty |= self.refresh_question();
         dirty |= self.refresh_permission();
         dirty |= self.refresh_todo();
-        dirty |= self.start_collaboration_continuation();
-        dirty |= self.start_process_continuation();
+        if !self.exit_requested && self.state.goal_confirmation.is_none() {
+            dirty |= self.start_goal_continuation();
+            dirty |= self.start_collaboration_continuation();
+            dirty |= self.start_process_continuation();
+        }
         // Settle the command sheet's origin after every async owner has refreshed.
         self.follow_commands(false);
         Ok(dirty)
@@ -232,6 +242,8 @@ impl App {
             Event::Collaboration { event } => {
                 self.show_collaboration(event);
             }
+            // The event wakes the surface; the observer is the live source of truth.
+            Event::GoalProposal { .. } => {}
             Event::UserQuestion { request } => {
                 if self.state.question.is_none() {
                     self.make_room_for_ask();

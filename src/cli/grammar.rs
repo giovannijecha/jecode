@@ -113,6 +113,11 @@ pub static JSON: Opt = flag(
     "Structured output: one JSON document, or JSON Lines for a run",
 );
 pub static LAST: Opt = flag("last", "Resume the most recent conversation in this folder");
+pub static GOAL: Opt = valued("goal", "OBJECTIVE", "Start a Goal in a new conversation");
+pub static RESUME_GOAL: Opt = flag(
+    "resume-goal",
+    "Resume the saved Goal; requires SESSION_ID or --last",
+);
 pub static YES: Opt = flag("yes", "Confirm without an interactive prompt");
 pub static ACCOUNT: Opt = valued("account", "ACCOUNT_ID", "Remove this saved account");
 pub static CHECK: Opt = flag("check", "Only check whether a newer version is published");
@@ -140,6 +145,7 @@ pub static EXECUTABLE: Opt = valued(
 );
 
 const RUN: &[&Opt] = &[
+    &GOAL,
     &PLAIN,
     &PROVIDER,
     &MODEL,
@@ -151,6 +157,7 @@ const RUN: &[&Opt] = &[
 ];
 const RESUME: &[&Opt] = &[
     &LAST,
+    &RESUME_GOAL,
     &PLAIN,
     &PROVIDER,
     &MODEL,
@@ -192,7 +199,9 @@ pub static ROOT: Command = Command {
     summary: "A terminal coding agent",
     usage: &[
         "[OPTIONS] [--] [PROMPT]",
+        "[OPTIONS] --goal OBJECTIVE [--] [GUIDANCE]",
         "[OPTIONS] resume [--last | SESSION_ID] [--] [PROMPT]",
+        "resume (--last | SESSION_ID) --resume-goal [--] [GUIDANCE]",
         "COMMAND [ARGS] [OPTIONS]",
     ],
     options: RUN,
@@ -200,7 +209,7 @@ pub static ROOT: Command = Command {
     default: None,
     operands: (0, usize::MAX),
     prompt: true,
-    details: "Without PROMPT, Jecode opens the TUI in an interactive terminal, or runs the task\nread from piped stdin. With PROMPT it runs one task and exits; piped stdin is\nadded to the task as data. Answers go to stdout, progress to stderr.\nRun options never change saved defaults. Put -- before a prompt that starts\nwith '-' or with a command name, or quote the whole prompt.",
+    details: "Without PROMPT, Jecode opens the TUI in an interactive terminal, or runs the task\nread from piped stdin. With PROMPT it runs one task and exits; piped stdin is\nadded to the task as data. Answers go to stdout, progress to stderr.\nWith --goal OBJECTIVE, a prompt is initial guidance and piped stdin is data.\nWith neither, the Goal starts in interactive chat, or runs headless with --json.\nRun options never change saved defaults. Put -- before a prompt that starts\nwith '-' or with a command name, or quote the whole prompt.",
 };
 
 /// Every option once, for value handling before the command is known.

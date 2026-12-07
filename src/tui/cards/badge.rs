@@ -19,7 +19,7 @@ fn family(name: &str) -> Surface {
         "Read" | "List" | "Search" | "Skills" | "HTTP" | "Browse" => BADGE_READ,
         "Update" | "Save" => BADGE_EDIT,
         "Bash" | "Exec" | "Proc" => BADGE_SHELL,
-        "Agents" | "Todo" | "Ask user" | "Main" => BADGE_COORD,
+        "Agents" | "Todo" | "Goal" | "Ask user" | "Main" => BADGE_COORD,
         _ => BADGE_IDLE,
     }
 }
@@ -141,7 +141,8 @@ mod tests {
 
     const NAMES: &[&str] = &[
         "HTTP", "MCP call", "LSP call", "Read", "List", "Bash", "Save", "Search", "Update", "Proc",
-        "Browse", "Skills", "Sequence", "Agents", "Todo", "Ask user", "Work", "Exec", "Main",
+        "Browse", "Skills", "Sequence", "Agents", "Todo", "Goal", "Ask user", "Work", "Exec",
+        "Main",
     ];
 
     const STATES: [Status; 6] = [

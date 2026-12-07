@@ -7,6 +7,8 @@ permissions, and saved conversations belong to it.
 ```text
 jecode [OPTIONS] [--] [PROMPT]
 jecode [OPTIONS] resume [--last | SESSION_ID] [--] [PROMPT]
+jecode [OPTIONS] --goal OBJECTIVE [--] [GUIDANCE]
+jecode resume (--last | SESSION_ID) --resume-goal [--] [GUIDANCE]
 jecode init [OPTIONS]
 jecode setup
 jecode settings   [show | get KEY | set KEY VALUE | path]
@@ -27,8 +29,8 @@ jecode help [COMMAND]    jecode COMMAND --help    jecode --version
 
 `jecode --help` lists the commands; `jecode help COMMAND` or
 `jecode COMMAND --help` shows a command's usage, options and subcommands. Help
-never runs the command, starts setup or contacts a provider. Every command and
-option is listed in [Commands and keys](../reference/COMMANDS.md#command-line).
+never runs the command, starts setup or contacts a provider. See also
+[Commands and keys](../reference/COMMANDS.md#command-line).
 
 ## Choose an interface
 
@@ -40,6 +42,8 @@ option is listed in [Commands and keys](../reference/COMMANDS.md#command-line).
 | `jecode < task.md`, `... \| jecode` | One task read from redirected or piped stdin. |
 | `jecode resume` | A picker of this directory's saved conversations; see [Saved conversations](SESSIONS.md). |
 | `jecode resume --last "PROMPT"` | One more message in the most recent conversation, then exit. |
+| `jecode --goal "OBJECTIVE"` in an interactive terminal | Start a Goal and open the usual chat interface. |
+| `jecode --json --goal "OBJECTIVE"` | Run a Goal without interactive input, with a JSON Lines result. |
 
 The TUI needs both stdin and stdout to be a terminal. With redirected stdout,
 or with `TERM=dumb`, use `--plain` or a single prompt instead.
@@ -59,6 +63,8 @@ These apply to the TUI, plain chat, single prompts, `resume` and `init`
 | `--routing auto\|ENDPOINT` | Use automatic routing or an OpenRouter endpoint for this conversation. |
 | `--permissions LEVEL` | Start the conversation at `read`, `workspace` or `full`. See [Permissions](PERMISSIONS.md). |
 | `--attach PATH` | Attach a file to the first message. Repeat it for more files. See [Attachments](ATTACHMENTS.md). |
+| `--goal OBJECTIVE` | Start a Goal in a new conversation. A positional prompt is initial guidance, not the objective. |
+| `--resume-goal` | Resume the saved Goal; only with `resume --last` or `resume SESSION_ID`. |
 | `--json` | Print the run as JSON Lines; see [Structured output](#structured-output). |
 | `-h`, `--help` | Show help for the command. Needs no configuration. |
 | `-V`, `--version` | Print the version and build identity. Needs no configuration. |
@@ -146,7 +152,8 @@ Replace `report.pdf` and `task.md` with your own files. The pipes are POSIX
 shell syntax; in PowerShell, use `Get-Content task.md -Raw | jecode` or
 `git diff | jecode "Review this diff"`.
 
-When stdin is not a terminal, Jecode reads it before the run starts:
+When stdin is not a terminal, Jecode reads it before the run starts. Without
+`--goal` or `--resume-goal`, the rules are:
 
 | Prompt argument | Piped stdin | The message |
 | --- | --- | --- |
@@ -194,6 +201,46 @@ piped stdin, the message is sent and Jecode exits; the same stdin rules apply.
 Without them, the TUI or plain chat opens on the conversation. `jecode sessions
 list` shows the IDs.
 
+## Start or resume a Goal
+
+A Goal is the result to reach, not the model's plan for getting there. It belongs
+to one conversation. The model reports when it has reached the result, needs
+another turn, or is blocked. An answer alone does not complete the Goal.
+
+```sh
+jecode --goal "Make the export tests pass"
+jecode --json --goal "Make the export tests pass" "Start with the CSV cases"
+jecode resume --last --resume-goal
+jecode resume 1793721600123-4812-0 --resume-goal --json
+```
+
+Replace the example session ID with one from `jecode sessions list`. Without a
+positional prompt, piped stdin or `--json`, these Goal flags start work in the
+usual interactive interface. Use `--plain` for line-based chat. For a headless
+run, you do not need a prompt: the objective supplies the task. If you give a
+prompt, it becomes initial guidance. If you pipe input, it is included between
+`<stdin>` and `</stdin>` lines even without a prompt. An empty pipe is allowed.
+In interactive chat, `--attach` stages the files for your next message;
+automatic Goal turns do not send them.
+
+An active Goal is paused when you reopen its conversation. Resume it explicitly
+with `--resume-goal` or `/goal resume`. If the conversation has an unanswered
+question, answer or dismiss it in chat first. An ordinary prompt in a
+conversation with a paused or blocked Goal does not continue that Goal. A completed Goal
+cannot be resumed as-is; set a new objective and then resume it.
+
+In chat, `/goal` shows the objective, state and latest reason or outcome.
+`/goal OBJECTIVE` starts the first Goal or asks you to compare the current and
+proposed objectives. A model-proposed change also needs your confirmation.
+`/goal pause` stops further Goal turns, `/goal resume` continues a paused or
+blocked Goal, and `/goal clear` removes the Goal without deleting the chat.
+Replacing a stopped Goal keeps it paused. `/new` starts with no Goal.
+
+A headless Goal run exits `0` only when the Goal is completed and the run
+succeeds; a paused or blocked Goal exits `1`. This also applies if the model
+creates a Goal in response to your prompt. Headless runs cannot approve tools,
+answer questions or confirm a proposed replacement.
+
 ## Initialize a project
 
 `jecode init` runs the same model task as `/init`: the model inspects the
@@ -215,7 +262,12 @@ errors stay on stderr.
   (`completed` or `failed`), `session_id`, `provider`, `model`, `effort`,
   `permissions` and, on failure, `error`. A failure before the run starts, such
   as missing configuration, prints nothing on stdout. A run with `--json` needs
-  a prompt, piped stdin or `init`.
+  a prompt, piped stdin, a Goal flag or `init`.
+- When the conversation has a Goal, `result.goal` contains its saved objective,
+  status (`active`, `paused`, `blocked` or `completed`), detail and turn count.
+  The outer `result.status` still describes execution: a Goal can be `blocked`
+  with `result.status: completed` if the requests ran normally. Check the Goal
+  status or exit code to tell whether a Goal run reached its objective.
 
 Credentials never appear in either form: saved keys, account tokens and MCP or
 LSP secrets are redacted, as in the TUI.
@@ -275,7 +327,7 @@ to your profile.
 | Code | Meaning |
 | --- | --- |
 | `0` | Success. |
-| `1` | The task or command failed; the error is printed on stderr. `jecode doctor` also exits 1 when a check fails. |
+| `1` | The task or command failed, or a headless Goal run stopped before completion. The error is printed on stderr. `jecode doctor` also exits 1 when a check fails. |
 | `2` | Invalid usage, for example an unknown option, a missing argument or a needed `--yes`. Nothing ran. |
 
 ## Plain chat
@@ -306,6 +358,7 @@ commands:
 | `/process write ID TEXT`, `/process interrupt ID`, `/process resize ID COLS ROWS` | Type a line into, interrupt or resize an interactive process. |
 | `/agents [NUMBER]` | List collaborators, or show one. |
 | `/todo` | Show the current plan. |
+| `/goal [OBJECTIVE\|pause\|resume\|clear]` | Show, start, replace, pause, resume or clear the conversation Goal. |
 | `/help` | Show commands. |
 | `/exit` | Quit. |
 
@@ -319,3 +372,9 @@ Differences from the TUI:
 - A process that ends while plain chat waits for input appears at the next line you
   enter. Its outcome is saved by then, or when you leave the conversation.
 - There is no `/ask`; questions are asked inline.
+- While a Goal runs, submit `/goal pause` to stop it between turns. Plain chat
+  can collect one line while work runs and checks it before starting another
+  automatic turn. It cannot interrupt a running turn or act on an unsubmitted
+  line. During a replacement
+  confirmation, type `1` to replace, `2` to keep, or `/cancel` to close. An empty
+  line or closed input does not confirm replacement.

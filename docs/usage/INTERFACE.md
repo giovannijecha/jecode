@@ -171,7 +171,7 @@ generated. The counts appear while no tool progress is shown. The composer stays
   continues from there.
 - **Use menus.** `/settings`, `/model`, `/effort`, `/routing`, `/skills` and
   `/help` open immediately; what they change for this conversation applies from
-  the next turn. `/copy`, `/process`, `/agents`, `/ask`, `/todo`, `/permissions`,
+  the next turn. `/copy`, `/process`, `/agents`, `/ask`, `/todo`, `/goal`, `/permissions`,
   `/mcp` and `/lsp` also run immediately. Commands that start work or replace the
   conversation, such as `/init`, `/new`, `/resume`, `/export`, `/tmp`
   and `/exit`, wait until the turn completes and any open menu
@@ -193,6 +193,11 @@ Once the turn has output, a message that joined it stays in the conversation. A
 queued message that had not joined returns to the composer when the composer is
 free; otherwise it waits above the status row as a `paused` draft, which is never
 sent automatically. Up in an empty composer takes it back.
+
+An active [Goal](QUESTIONS_AND_PLANS.md#goals) leaves the composer available and
+shows its state on the same status row. `/goal` opens its details; pressing Esc
+in the sheet closes it without interrupting the turn. Esc that stops the turn
+also pauses the Goal.
 
 Permission requests and questions from the agent take over the composer area
 until you answer; see [Permissions](PERMISSIONS.md#approval-requests)

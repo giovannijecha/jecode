@@ -50,6 +50,7 @@ impl Agent {
         !self.child
             && !self.has_pending_question()
             && !self.cancellation.requested()
+            && !self.goals.suppresses_events()
             && self.collaboration.latest_return_sequence() > self.collaboration_seen
     }
 
@@ -63,6 +64,14 @@ impl Agent {
     }
 
     pub(super) fn continue_turn(&mut self, events: &mut impl EventSink) -> Result<bool, String> {
+        self.continue_with_goal(None, events)
+    }
+
+    pub(super) fn continue_with_goal(
+        &mut self,
+        revision: Option<u64>,
+        events: &mut impl EventSink,
+    ) -> Result<bool, String> {
         if self.prepared.is_some() {
             return Err("A prompt is already prepared".into());
         }
@@ -73,7 +82,7 @@ impl Agent {
         let _turn = observer.turn();
         let mut cursor = observer.events_since(0).0;
         let mut partial = String::new();
-        let mut result = self.drive_turn(&mut |event| {
+        let mut forward = |event| {
             let (next, receipts) = observer.events_since(cursor);
             cursor = next;
             for receipt in receipts {
@@ -88,7 +97,11 @@ impl Agent {
                 _ => {}
             }
             events.emit(event)
-        });
+        };
+        let mut result = match revision {
+            Some(_) => self.drive_with_goal(revision, &mut forward),
+            None => self.drive_turn(&mut forward),
+        };
         let (_, receipts) = observer.events_since(cursor);
         for receipt in receipts {
             if let Err(error) = events.emit(Event::Collaboration { event: receipt }) {

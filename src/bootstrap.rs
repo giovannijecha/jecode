@@ -1,6 +1,6 @@
 use crate::agent::Agent;
 use crate::attachments::Prompt;
-use crate::cli::{Failure, Resume, Run, Selection, Start, usage};
+use crate::cli::{Failure, GoalStart, Resume, Run, Selection, Start, usage};
 use crate::config::{self, Settings, Store};
 use crate::session::{self, SessionConfig};
 use crate::{setup, tools::Tools};
@@ -26,13 +26,18 @@ pub fn configure() -> Result<(), String> {
     Ok(())
 }
 
-/// Opens the TUI or plain chat, or runs one task: a prompt argument, piped
-/// stdin, `init` or `--json` make a single run that never waits for input.
+/// Opens the TUI or plain chat. A prompt argument, piped stdin, `init` or
+/// `--json` instead run headless: one turn, or a Goal with its continuations.
 pub fn run(run: Run) -> Result<(), Failure> {
     let store = Store::discover()?;
     let stdin_terminal = io::stdin().is_terminal();
     let single = run.prompt.is_some() || !stdin_terminal || run.start == Start::Init || run.json;
-    if run.json && run.prompt.is_none() && stdin_terminal && run.start != Start::Init {
+    if run.json
+        && run.prompt.is_none()
+        && run.goal.is_none()
+        && stdin_terminal
+        && run.start != Start::Init
+    {
         return Err(usage(
             "--json needs a PROMPT or piped stdin: it prints one run as JSON Lines",
         ));
@@ -93,9 +98,13 @@ pub fn run(run: Run) -> Result<(), Failure> {
             Start::Init => Some(crate::session::commands::INIT_PROMPT.to_owned()),
             _ => run.prompt.clone(),
         };
-        Some(input::compose(prompt, data)?)
+        if run.goal.is_some() {
+            input::compose_goal(prompt, data)
+        } else {
+            input::compose(prompt, data)?
+        }
     } else {
-        None
+        String::new()
     };
     let directory = std::env::current_dir().map_err(|error| error.to_string())?;
     let tools = Tools::new(&directory)?;
@@ -171,7 +180,7 @@ pub fn run(run: Run) -> Result<(), Failure> {
             .map(|path| crate::attachments::paths::argument(path, &directory))
             .collect::<Vec<_>>(),
     )?;
-    if let Some(message) = message {
+    if single {
         if let Some(Some(id)) = &resume {
             crate::selection::resume(&mut agent, id, &run.selection, &settings, &store)?;
         }
@@ -179,11 +188,18 @@ pub fn run(run: Run) -> Result<(), Failure> {
         return Ok(single::run(
             &mut agent,
             prompt,
+            run.goal.as_ref(),
             run.json,
             &mut output,
             &mut status,
         )?);
     }
+    // A fresh frontend gets an Agent that already owns its Goal. A resume
+    // must apply the opt-in *after* restoring that frontend's saved state.
+    if let Some(GoalStart::Create(objective)) = &run.goal {
+        agent.goals().create(objective)?;
+    }
+    let resume_goal = run.goal == Some(GoalStart::Resume);
     let mut session_config = SessionConfig { store, settings };
     if tui {
         drop(input);
@@ -196,28 +212,22 @@ pub fn run(run: Run) -> Result<(), Failure> {
             Prompt::new(String::new(), attachments),
             notice,
             run.selection,
+            resume_goal,
         )?);
     }
-    Ok(match resume {
-        Some(id) => session::chat_with_resume(
-            &mut agent,
-            &mut session_config,
-            &mut input,
-            &mut output,
-            &mut status,
-            id,
-            attachments,
-            &run.selection,
-        ),
-        None => session::chat(
-            &mut agent,
-            &mut session_config,
-            &mut input,
-            &mut output,
-            &mut status,
-            attachments,
-        ),
-    }?)
+    drop(input);
+    Ok(session::chat_terminal(
+        &mut agent,
+        &mut session_config,
+        &mut output,
+        &mut status,
+        attachments,
+        session::ChatStart {
+            resume,
+            selection: run.selection,
+            resume_goal,
+        },
+    )?)
 }
 
 pub(crate) fn account_redactor(

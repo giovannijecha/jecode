@@ -149,7 +149,12 @@ impl Queue {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.paused.is_none() && self.inbox.with(|entries| entries.len() == 0)
+        self.paused.is_none() && !self.has_queued()
+    }
+
+    /// A paused draft waits for the user, even when automatic work is resumed.
+    pub fn has_queued(&self) -> bool {
+        self.inbox.with(|entries| entries.len() > 0)
     }
 
     /// The pending draft's display text, and whether it is paused.

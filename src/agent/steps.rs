@@ -100,7 +100,7 @@ impl Agent {
                     .ok_or("Each step needs a tool name")?;
                 // Backends that namespace tools show them to the model as jecode.read.
                 let tool = tool.strip_prefix("jecode.").unwrap_or(tool);
-                if matches!(tool, "steps" | "ask_user") {
+                if matches!(tool, "steps" | "ask_user" | "goal") {
                     return Err(format!("{tool} cannot run as a step"));
                 }
                 if !self.offered(tool) {

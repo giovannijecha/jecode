@@ -83,6 +83,7 @@ Check the reported count: a command that matched no tests verified nothing. Use
 | Processes and terminals | `tools::processes` (lifecycle, yielding, completions), `agent::process_delivery_tests` (delivery and idle continuation), `session::processes`, `tui::processes`, `tools::exec`, `tools::interactive`, `process`. |
 | Collaboration | `agent::collaboration`, `collaboration::workspace`, `session::agents`, `tui::agents`. |
 | Sessions and attachments | `sessions`, `attachments`. |
+| Conversation Goals | `agent::goal`, `agent::compaction::persistence_tests`, `bootstrap::single::goal_tests`, `session::goal_tests`, `tui::goals`, and the Windows ConPTY `native_windows_goal_flow` fixture. |
 | Command line | `cli::` parses grammar, help, literal prompts and invalid input; `selection::` covers run-option precedence on new and resumed conversations; `bootstrap::` covers prompt-and-stdin composition and JSON Lines; `manage::` covers settings, providers, sessions, skills, MCP and LSP commands with isolated homes. `tests/cli.rs` runs the built executable for exit codes, stream separation and read-only commands. |
 | Installation lifecycle | `install::` covers provenance, registry metadata, gzip, tar, SHA-512, staged replacement, failure recovery and owned-file removal. |
 | TUI | State, layout and VT screen tests under `tui`, plus the native terminal fixture for your platform. |

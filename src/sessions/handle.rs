@@ -7,6 +7,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 mod autosave;
+mod goal;
 mod naming;
 mod receipts;
 mod save;
@@ -138,6 +139,7 @@ impl Handle {
             .question
             .map(|draft| draft.redacted(&redactor));
         context::validate(&document)?;
+        let goal_paused = goal::reopen(&mut document, &redactor);
         let interrupted = document.recover();
         context::validate(&document)?;
         let handle = Self::with_lease(store, document, redactor, Some(Arc::new(lease)));
@@ -157,7 +159,7 @@ impl Handle {
         Ok((
             handle,
             format!(
-                "{}{}",
+                "{}{}{}",
                 if damaged {
                     "Recovered the last valid checkpoint. "
                 } else {
@@ -169,6 +171,11 @@ impl Handle {
                     "Interrupted work recovered; ready for a new request."
                 } else {
                     "Ready for a new request."
+                },
+                if goal_paused {
+                    " Goal paused; /goal resume continues."
+                } else {
+                    ""
                 },
             ),
         ))

@@ -91,6 +91,7 @@ impl Agent {
         self.tools.stop_processes();
         self.clear_with_system(system);
         self.persistence = next;
+        self.bind_goals();
         self.sync_conversation();
         self.collaboration
             .bind(self.archive(), self.persistence.clone())?;
@@ -221,6 +222,7 @@ impl Agent {
         self.instruction_scope.reset();
         self.cancellation.reset();
         self.persistence = Some(handle);
+        self.bind_goals();
         self.sync_conversation();
         let reclaimed = self
             .collaboration
@@ -301,6 +303,7 @@ impl Agent {
         self.clear();
         self.cancellation.reset();
         self.persistence = Some(next);
+        self.bind_goals();
         self.sync_conversation();
         self.collaboration
             .bind(self.archive(), self.persistence.clone())?;

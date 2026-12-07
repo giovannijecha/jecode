@@ -49,6 +49,7 @@ fn composer_windows_smoke() {
         Default::default(),
         None,
         Default::default(),
+        false,
     )
     .unwrap();
     assert_eq!(fixture.finish().len(), 4);
@@ -159,6 +160,7 @@ fn resize_windows_smoke() {
         Default::default(),
         None,
         Default::default(),
+        false,
     )
     .unwrap();
     let requests = fixture.finish();

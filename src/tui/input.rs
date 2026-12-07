@@ -1,5 +1,5 @@
 use super::{
-    App, Decoded, Feedback, Kind,
+    App, Decoded, Feedback, Kind, Worker,
     selector::{Choice, Purpose},
     terminal::Key,
 };
@@ -64,9 +64,18 @@ impl App {
                 self.ask_text(&text, true);
                 return Ok(false);
             }
+            Decoded::Text(text) | Decoded::Paste(text)
+                if self.state.goal_confirmation.is_some() =>
+            {
+                self.goal_text(&text, pasted);
+                return Ok(false);
+            }
+            Decoded::Error if self.state.goal_confirmation.is_some() => return Ok(false),
             // A read-only sheet has nothing to type into and leaves the hidden draft alone.
             Decoded::Text(_) | Decoded::Paste(_)
-                if self.state.todo_panel.is_some() || self.state.information.is_some() =>
+                if self.state.todo_panel.is_some()
+                    || self.state.goal_sheet.is_some()
+                    || self.state.information.is_some() =>
             {
                 return Ok(false);
             }
@@ -77,6 +86,7 @@ impl App {
             Decoded::Error
                 if self.state.ask_panel.is_some()
                     || self.state.todo_panel.is_some()
+                    || self.state.goal_sheet.is_some()
                     || self.state.information.is_some() =>
             {
                 self.warn("Input exceeds 1 MiB · panel input unchanged");
@@ -184,6 +194,10 @@ impl App {
             self.ask_key(key);
             return Ok(false);
         }
+        if self.state.goal_confirmation.is_some() || self.state.goal_sheet.is_some() {
+            self.goal_key(key);
+            return Ok(false);
+        }
         if self.state.todo_panel.is_some() {
             self.todo_key(key);
             return Ok(false);
@@ -223,7 +237,7 @@ impl App {
             } else if self.state.history.cancel(&mut self.state.editor) {
                 self.edited();
             } else if self.worker.is_some() {
-                self.stop();
+                self.stop_turn(Some("stopped with Esc"));
             }
             return Ok(false);
         }
@@ -348,6 +362,11 @@ impl App {
             self.agents_scroll(amount);
         } else if self.state.ask_panel.is_some() {
             self.ask_scroll(amount);
+        } else if self.state.quitting.is_none()
+            && self.state.permission.is_none()
+            && (self.state.goal_confirmation.is_some() || self.state.goal_sheet.is_some())
+        {
+            self.goal_scroll(isize::from(amount));
         } else if self.state.todo_panel.is_some() {
             self.todo_scroll(amount);
         } else if self.state.information.is_some() {
@@ -433,17 +452,31 @@ impl App {
         ));
     }
     pub(super) fn stop(&mut self) {
-        if let Some(worker) = &self.worker {
-            self.collaboration_auto_resume = false;
-            self.collaboration_return_pending = false;
-            self.process_auto_resume = false;
-            worker.cancel();
-            if let Some(activity) = &mut self.state.activity {
-                activity.stopping = true;
-            }
-            self.state.clear_notice();
-            self.state.status = "Stopping...".into();
+        self.stop_turn(Some("stopped with Ctrl+C"));
+    }
+
+    pub(super) fn stop_turn(&mut self, goal_reason: Option<&str>) {
+        if self.worker.as_ref().is_none_or(Worker::finished)
+            || self
+                .state
+                .activity
+                .as_ref()
+                .is_some_and(|activity| activity.stopping)
+        {
+            return;
         }
+        self.collaboration_auto_resume = false;
+        self.collaboration_return_pending = false;
+        self.process_auto_resume = false;
+        self.state.clear_notice();
+        if let Some(reason) = goal_reason {
+            self.pause_goal_for_stop(reason);
+        }
+        self.worker.as_ref().unwrap().cancel();
+        if let Some(activity) = &mut self.state.activity {
+            activity.stopping = true;
+        }
+        self.state.status = "Stopping...".into();
     }
     pub(super) fn close_selector(&mut self) {
         // These sheets never touched the draft, which returns as it stood.

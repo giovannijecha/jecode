@@ -38,7 +38,6 @@ impl App {
                 }),
         );
         if self.worker.is_none() && processes.is_empty() {
-            self.stop();
             return true;
         }
         self.state.quitting = Some(processes);
@@ -52,7 +51,7 @@ impl App {
         if plain && key.code == 13 || key.ctrl() && key.code == 81 {
             self.state.quitting = None;
             if self.state.question.is_none() {
-                self.stop();
+                self.stop_turn(None);
             }
             return true;
         }

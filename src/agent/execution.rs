@@ -115,6 +115,11 @@ impl Agent {
                 result: self.ask_tool(call, events),
                 change: None,
             }
+        } else if call.name == "goal" {
+            Execution {
+                result: self.goal_tool(call, events),
+                change: None,
+            }
         } else {
             self.execute_tool_with_change(call, begun.unwrap_or_default())
         };

@@ -55,6 +55,9 @@ mod native_auth_panels;
 #[path = "native_mcp.rs"]
 mod native_mcp;
 
+#[path = "native_goal.rs"]
+mod native_goal;
+
 #[path = "native_lsp.rs"]
 mod native_lsp;
 
@@ -368,6 +371,12 @@ fn native_console_fixture() {
         println!("NATIVE_MCP_RESTORED");
         return;
     }
+    if scenario == "goal-flow" {
+        native_goal::console(&path);
+        restored(&path);
+        println!("NATIVE_GOAL_RESTORED");
+        return;
+    }
     if scenario == "process-panels" {
         native_processes::console();
         restored(&path);
@@ -435,6 +444,7 @@ fn native_console_fixture() {
             Default::default(),
             None,
             Default::default(),
+            false,
         )
         .unwrap();
         restored(&path);
@@ -525,6 +535,7 @@ fn native_console_fixture() {
         Default::default(),
         None,
         Default::default(),
+        false,
     )
     .unwrap();
     restored(&path);

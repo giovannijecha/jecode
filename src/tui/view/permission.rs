@@ -13,7 +13,7 @@ use crate::{
         line::Line,
         permission::Pending,
         text,
-        theme::{HAIRLINE, MUTED, SELECTED_SURFACE, STRONG},
+        theme::{HAIRLINE, MUTED, STRONG},
     },
 };
 
@@ -176,40 +176,13 @@ fn choices(pending: &Pending, columns: usize) -> Vec<(Line, bool)> {
         ),
         wording::DENY.to_owned(),
     ];
-    let end = columns.saturating_sub(2);
-    let column = 2
-        + CHOICES
-            .iter()
-            .map(|name| text::cells(name))
-            .max()
-            .unwrap_or(0)
-        + 2;
-    let inline = facts.iter().all(|fact| column + text::cells(fact) <= end);
-    let mut rows = Vec::new();
-    for (index, (name, fact)) in CHOICES.iter().zip(&facts).enumerate() {
-        let on = pending.focus == Some(index);
-        let mut head = panel::marker(on, false);
-        head.push(name, STRONG);
-        let lines = if inline {
-            let head = panel::fit(head, column, None);
-            vec![head.append(Line::new(fact, MUTED))]
-        } else {
-            let mut lines = vec![head];
-            for part in Line::new(fact, MUTED).wrap(end.saturating_sub(4).max(1), true) {
-                lines.push(Line::new("    ", MUTED).append(part));
-            }
-            lines
-        };
-        for line in lines {
-            let fill = on.then_some(SELECTED_SURFACE);
-            let mut line = panel::fit(line, columns, fill);
-            if let Some(fill) = fill {
-                line = panel::surfaced(line, fill);
-            }
-            rows.push((line, on));
-        }
-    }
-    rows
+    let [once, remember, deny] = &facts;
+    let [first, second, third] = CHOICES;
+    panel::choices_with_facts(
+        &[(first, once), (second, remember), (third, deny)],
+        pending.focus,
+        columns,
+    )
 }
 
 /// 1–3 choose while no row has the focus; Enter once ↑↓ placed it. `hidden`

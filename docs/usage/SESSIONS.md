@@ -102,6 +102,8 @@ If Jecode stops unexpectedly, resuming shows exactly what is known:
   retrying.
 - Calls that had not started are marked **not executed**.
 - Partially streamed text is kept as incomplete.
+- An active [Goal](QUESTIONS_AND_PLANS.md#goals) is restored as paused. Reopening
+  or sending a normal message does not resume it; use `/goal resume` when ready.
 
 A background process reported by `process_id` may still be running; check
 before assuming it finished. A forced exit can lose the latest unsaved draft
