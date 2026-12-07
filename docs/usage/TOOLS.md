@@ -87,8 +87,9 @@ and anything ignored by the project's `.gitignore` files or the repository's
 `info/exclude`. Your global Git excludes file is not read. Both can be asked to
 include hidden or ignored entries. `search` matches literal text; for regular
 expressions the model can run an installed program through `bash` or `exec`.
-`search` also reads a command's complete saved output when given its `output:`
-reference, with the same access as `read`.
+`search` also searches a single `tmp:` file, such as the `text_path` from a
+web fetch, or a command's complete saved `output:` stream. Both use the same
+access as `read`, and the match's `path` and `byte_offset` work with `read`.
 
 Recursive `list` returns shallower entries first. Its `exclude` argument accepts
 path globs such as `["node_modules", "dist/"]` and skips matching entries before

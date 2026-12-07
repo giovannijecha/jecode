@@ -157,15 +157,11 @@ impl Tools {
         if path.starts_with("skill:") {
             return Err("Personal skills are read-only and must be read through the agent".into());
         }
-        let absolute = self
-            .temporary
-            .as_ref()
-            .and_then(|area| area.relative_path(path));
-        let Some(alias) = path.strip_prefix("tmp:").or(absolute.as_deref()) else {
+        let Some(alias) = self.temporary_alias(path) else {
             return Ok((self.root.clone(), arguments.clone()));
         };
         temporary::own(path)?;
-        let (root, path) = self.temporary()?.file(alias, create)?;
+        let (root, path) = self.temporary()?.file(&alias, create)?;
         let mut arguments = arguments.clone();
         if let Value::Object(fields) = &mut arguments {
             fields.insert("path".into(), Value::string(path.to_string_lossy()));
@@ -205,13 +201,11 @@ impl Tools {
                     return Err("Tool arguments must be a JSON object".into());
                 }
                 parallel(&arguments)?;
+                let named = arguments.get("path").and_then(Value::as_str);
+                let temporary = matches!(name, "list" | "search")
+                    && named.is_some_and(|path| self.temporary_alias(path).is_some());
                 match name {
-                    "list" | "search"
-                        if arguments
-                            .get("path")
-                            .and_then(Value::as_str)
-                            .is_some_and(crate::output::is_reference) =>
-                    {
+                    "list" | "search" if named.is_some_and(crate::output::is_reference) => {
                         // The same resolver, ownership and permission as read.
                         let reference = required_string(&arguments, "path")?;
                         if name == "list" {
@@ -224,6 +218,15 @@ impl Tools {
                             cancellation,
                         )
                         .map(|value| (value, None))
+                    }
+                    "list" if temporary => Err("list needs a project directory; a session temporary path is not listed: use read or search on one tmp: file".into()),
+                    "search" if temporary => {
+                        // The same resolver, collaborator fallback and permission as read.
+                        let reference = required_string(&arguments, "path")?;
+                        let (root, located) = self.read_arguments(&arguments)?;
+                        let path = files::existing_path(&root, required_string(&located, "path")?)?;
+                        discovery::search_temporary(reference, &path, &arguments, cancellation)
+                            .map(|value| (value, None))
                     }
                     "list" | "search" => discovery::execute(
                         base.unwrap_or(&self.root),

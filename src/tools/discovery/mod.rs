@@ -10,7 +10,7 @@ pub(crate) mod walk;
 
 use page::Page;
 pub(super) use schema::definitions;
-use walk::Walk;
+use walk::{ReferenceKind, Walk};
 
 /// `search` on a saved command stream that the output store resolved.
 pub(super) fn search_output(
@@ -19,7 +19,29 @@ pub(super) fn search_output(
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
-    search::output(reference, path, arguments, cancellation)
+    search::reference(
+        reference,
+        path,
+        ReferenceKind::Output,
+        arguments,
+        cancellation,
+    )
+}
+
+/// `search` on a temporary reference resolved through `read`'s file boundary.
+pub(super) fn search_temporary(
+    reference: &str,
+    path: &Path,
+    arguments: &Value,
+    cancellation: &Cancellation,
+) -> Result<Value, String> {
+    search::reference(
+        reference,
+        path,
+        ReferenceKind::Temporary,
+        arguments,
+        cancellation,
+    )
 }
 
 pub(super) fn execute(
@@ -80,5 +102,7 @@ fn string<'a>(arguments: &'a Value, name: &str, default: &'a str) -> Result<&'a 
 mod output_tests;
 #[cfg(test)]
 mod regression_tests;
+#[cfg(test)]
+mod temporary_tests;
 #[cfg(test)]
 mod tests;

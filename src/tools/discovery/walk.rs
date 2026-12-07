@@ -55,20 +55,26 @@ struct ListedDirectory {
     depth: usize,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ReferenceKind {
+    Output,
+    Temporary,
+}
+
 pub(crate) struct Walk<'a> {
     root: &'a Path,
     cancellation: &'a Cancellation,
     pending: Vec<Pending>,
     listed_directories: Option<VecDeque<ListedDirectory>>,
-    ignore: Ignore,
+    ignore: Option<Ignore>,
     pattern: Option<Pattern>,
     /// Each glob, and whether a trailing `/` limits it to directories.
     exclusions: Vec<(Pattern, bool)>,
     include_hidden: bool,
     include_ignored: bool,
     recursive: bool,
-    /// A resolved output reference must remain one ordinary stream file.
-    output: bool,
+    /// A resolved reference must remain one ordinary file.
+    reference: Option<ReferenceKind>,
     pub scope: String,
     pub skipped: Skipped,
     pub errors: Vec<Value>,
@@ -116,13 +122,13 @@ impl<'a> Walk<'a> {
                 label: None,
             }],
             listed_directories: None,
-            ignore: Ignore::new(root),
+            ignore: Some(Ignore::new(root)),
             pattern,
             exclusions: Vec::new(),
             include_hidden: boolean(arguments, "include_hidden", false)?,
             include_ignored: boolean(arguments, "include_ignored", false)?,
             recursive,
-            output: false,
+            reference: None,
             scope,
             skipped: Skipped::default(),
             errors: Vec::new(),
@@ -131,14 +137,12 @@ impl<'a> Walk<'a> {
         })
     }
 
-    /// One saved command stream, already resolved and checked by the output
-    /// store, named by its logical `reference` in every result and error.
-    /// Hidden and ignored filters concern project paths; like any explicit
-    /// path, the stream is searched regardless. A pattern would select among
-    /// project paths, so it is refused rather than matched against a reference.
-    pub fn output(
+    /// One resolved file, named by the caller's `reference` in every result
+    /// and error. Project filters must not consult the reference's storage.
+    pub(super) fn reference(
         reference: &str,
         absolute: PathBuf,
+        kind: ReferenceKind,
         arguments: &Value,
         cancellation: &'a Cancellation,
     ) -> Result<Self, String> {
@@ -146,18 +150,17 @@ impl<'a> Walk<'a> {
             return Err("Operation cancelled".into());
         }
         if arguments.get("pattern").is_some() {
-            return Err(
-                "pattern selects project paths; it does not apply to an output reference, which is searched as one stream"
-                    .into(),
-            );
+            return Err(match kind {
+                ReferenceKind::Output => "pattern selects project paths; it does not apply to an output reference, which is searched as one stream",
+                ReferenceKind::Temporary => "pattern selects project paths; it does not apply to a temporary path, which is searched as one file",
+            }.into());
         }
         boolean(arguments, "include_hidden", false)?;
         boolean(arguments, "include_ignored", false)?;
-        let root = absolute.parent().ok_or("Invalid saved output location")?;
         Ok(Self {
             root: Path::new(""),
             cancellation,
-            ignore: Ignore::new(root),
+            ignore: None,
             pending: vec![Pending {
                 absolute,
                 depth: 0,
@@ -170,7 +173,7 @@ impl<'a> Walk<'a> {
             include_hidden: true,
             include_ignored: true,
             recursive: false,
-            output: true,
+            reference: Some(kind),
             scope: reference.into(),
             skipped: Skipped::default(),
             errors: Vec::new(),
@@ -209,9 +212,9 @@ impl<'a> Walk<'a> {
         Ok(false)
     }
 
-    /// True for one named saved stream rather than a project scope.
-    pub fn named_stream(&self) -> bool {
-        self.output
+    /// True for one resolved file reference rather than a project scope.
+    pub(super) fn named_file(&self) -> bool {
+        self.reference.is_some()
     }
 
     pub fn selected(&self, entry: &Entry) -> Result<bool, String> {
@@ -270,10 +273,21 @@ impl<'a> Walk<'a> {
             // (symbolic links, junctions and mount points) as links. Other
             // reparse points, such as cloud-file placeholders, are content.
             let linked = metadata.file_type().is_symlink();
-            if self.output && (linked || !metadata.is_file()) {
+            if let Some(kind) = self.reference
+                && (!metadata.is_file()
+                    || match kind {
+                        ReferenceKind::Output => linked,
+                        ReferenceKind::Temporary => crate::disk::linked(&metadata),
+                    })
+            {
                 self.error(
                     &path,
-                    "Saved output reference no longer names a regular file",
+                    match kind {
+                        ReferenceKind::Output => {
+                            "Saved output reference no longer names a regular file"
+                        }
+                        ReferenceKind::Temporary => "Temporary path must refer to a regular file",
+                    },
                 );
                 continue;
             }
@@ -292,7 +306,11 @@ impl<'a> Walk<'a> {
                     continue;
                 }
                 if !self.include_ignored
-                    && (name == ".git" || self.ignore.ignored_entry(&path, directory))
+                    && (name == ".git"
+                        || self
+                            .ignore
+                            .as_mut()
+                            .is_some_and(|ignore| ignore.ignored_entry(&path, directory)))
                 {
                     self.skipped.ignored += 1;
                     continue;
@@ -372,12 +390,14 @@ impl<'a> Walk<'a> {
                 Err(error) => self.error(relative, error),
             }
         }
-        self.ignore.visit(
-            if relative == "." { "" } else { relative },
-            children
-                .iter()
-                .any(|path| path.file_name().is_some_and(|name| name == ".gitignore")),
-        );
+        if let Some(ignore) = &mut self.ignore {
+            ignore.visit(
+                if relative == "." { "" } else { relative },
+                children
+                    .iter()
+                    .any(|path| path.file_name().is_some_and(|name| name == ".gitignore")),
+            );
+        }
         children.sort();
         self.pending
             .extend(children.into_iter().rev().map(|absolute| Pending {

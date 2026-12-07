@@ -75,6 +75,19 @@ fn main_agent_reads_a_file_one_collaborator_wrote_and_writes_its_own() {
     fixture.finish();
     assert_reads(&parent, "tmp:findings.md", "child findings");
     assert_reads(&parent, "tmp:a1:findings.md", "child findings");
+    for path in ["tmp:findings.md", "tmp:a1:findings.md"] {
+        let result = call(&parent, "search", &[("path", path), ("query", "findings")]);
+        let hits = result
+            .get("matches")
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("{result:?}"));
+        assert_eq!(hits.len(), 1, "{result:?}");
+        assert_eq!(hits[0].get("path").and_then(Value::as_str), Some(path));
+        assert_eq!(
+            hits[0].get("text").and_then(Value::as_str),
+            Some("child findings")
+        );
+    }
 
     // Edits and writes stay in the main agent's own area.
     let edited = parent.tools.execute(
@@ -130,6 +143,12 @@ fn a_path_several_collaborators_wrote_names_them() {
         refusal(&parent, "tmp:notes.md"),
         "tmp:notes.md is not in your temporary area but in those of agents a1, a2; read one as tmp:a1:notes.md"
     );
+    let search = call(
+        &parent,
+        "search",
+        &[("path", "tmp:notes.md"), ("query", "notes")],
+    );
+    assert_eq!(error(&search), refusal(&parent, "tmp:notes.md"));
     assert_reads(&parent, "tmp:a1:notes.md", "first notes");
     assert_reads(&parent, "tmp:a2:notes.md", "second notes");
 }

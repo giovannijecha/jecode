@@ -2,7 +2,7 @@ use super::{
     boolean,
     page::Page,
     text::{Failure, Line, Lines, Needle},
-    walk::Walk,
+    walk::{ReferenceKind, Walk},
 };
 use crate::{cancel::Cancellation, json::Value, tools::optional_number};
 use std::{collections::VecDeque, fs::File, io::BufReader, path::Path};
@@ -38,15 +38,16 @@ pub(super) fn execute(
     })
 }
 
-/// Searches one saved command stream that `read` would resolve the same way.
-pub(super) fn output(
+/// Searches one file reference that `read` would resolve the same way.
+pub(super) fn reference(
     reference: &str,
     path: &Path,
+    kind: ReferenceKind,
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
     run(arguments, cancellation, || {
-        Walk::output(reference, path.to_path_buf(), arguments, cancellation)
+        Walk::reference(reference, path.to_path_buf(), kind, arguments, cancellation)
     })
 }
 
@@ -113,9 +114,9 @@ fn run<'a>(
                     };
                     // A non-text file is outside the text scope. A late failure can
                     // leave valid earlier matches, so its unsearched tail needs a warning.
-                    // A named saved stream is the whole scope: no match would
-                    // otherwise read as absent text.
-                    if valid_lines > 0 || io_error || walk.named_stream() {
+                    // A named file is the whole scope: no match would otherwise
+                    // read as absent text.
+                    if valid_lines > 0 || io_error || walk.named_file() {
                         walk.error(&entry.relative, message);
                     }
                     break;

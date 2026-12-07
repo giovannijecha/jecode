@@ -194,11 +194,7 @@ impl Tools {
     /// Jecode's own areas: references, session history and temporary
     /// storage. Their tools check them; edits there change no project.
     pub(super) fn own_area(&self, path: &str) -> bool {
-        path.starts_with("tmp:")
-            || self
-                .temporary
-                .as_ref()
-                .is_some_and(|area| area.relative_path(path).is_some())
+        self.temporary_alias(path).is_some()
             || ["history:", "skill:"].iter().any(|p| path.starts_with(p))
             || attachment::is_reference(path)
             || crate::output::is_reference(path)
