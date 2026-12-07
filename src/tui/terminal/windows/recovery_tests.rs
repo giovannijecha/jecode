@@ -107,6 +107,7 @@ pub(super) fn guardian_loss(path: &Path) {
         Default::default(),
         None,
         Default::default(),
+        false,
     );
     assert!(resumed.is_err(), "missing conversation resumed");
     restored(path);

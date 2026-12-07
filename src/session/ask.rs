@@ -1,10 +1,10 @@
 //! The line-based `ask_user` flow: one question at a time, answered by number
 //! or in the user's own words, then sent together.
 
+use super::lines::{ChatInput, Reply};
 use crate::ask::{Answer, AnswerDraft, Draft, Observer, Question, Request};
-use crate::input::read_line;
 use crate::sessions::Handle;
-use std::io::{BufRead, Write};
+use std::io::Write;
 
 /// Ends with the answers sent, the question dismissed, or, when input
 /// closes, the question saved for resume.
@@ -12,11 +12,12 @@ pub(super) fn answer(
     questions: &Observer,
     request: &Request,
     session: &Handle,
-    input: &mut impl BufRead,
+    input: &mut impl ChatInput,
     output: &mut impl Write,
 ) -> Result<(), String> {
+    let mut reply = Reply::new(input);
     loop {
-        let sent = match collect(request, session, input, output)? {
+        let sent = match collect(request, session, &mut reply, input, output)? {
             Flow::Answered(answers) => questions.answer(&request.id, answers),
             Flow::Dismissed => questions.dismiss(&request.id),
             Flow::Closed => {
@@ -40,7 +41,8 @@ enum Flow {
 fn collect(
     request: &Request,
     session: &Handle,
-    input: &mut impl BufRead,
+    reply: &mut Reply,
+    input: &mut impl ChatInput,
     output: &mut impl Write,
 ) -> Result<Flow, String> {
     let mut draft = session
@@ -64,10 +66,7 @@ fn collect(
         }
         show(output, request, index)?;
         loop {
-            write!(output, "{}", prompt(question))
-                .and_then(|()| output.flush())
-                .map_err(|error| error.to_string())?;
-            let Some(line) = read_line(input)? else {
+            let Some(line) = reply.read(input, output, prompt(question))? else {
                 return Ok(Flow::Closed);
             };
             let line = line.trim_end_matches(['\r', '\n']);

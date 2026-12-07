@@ -1,6 +1,6 @@
 //! Piped stdin for single runs. Without a prompt argument stdin is the task;
-//! with one, stdin is attached to it as data. Input is never truncated or
-//! dropped: an oversized or non-UTF-8 stream is an error.
+//! with a prompt or Goal, stdin is data. Input is never truncated or dropped:
+//! an oversized or non-UTF-8 stream is an error.
 
 use std::io::Read;
 
@@ -24,10 +24,7 @@ pub fn read(input: &mut impl Read) -> Result<String, String> {
 /// The message for a run. `data` is piped stdin, when stdin is not a terminal.
 pub fn compose(prompt: Option<String>, data: Option<String>) -> Result<String, String> {
     match (prompt, data) {
-        (Some(prompt), Some(data)) if !data.is_empty() => {
-            let newline = if data.ends_with('\n') { "" } else { "\n" };
-            Ok(format!("{prompt}\n\n<stdin>\n{data}{newline}</stdin>"))
-        }
+        (Some(prompt), Some(data)) if !data.is_empty() => Ok(with_data(prompt, &data)),
         (Some(prompt), _) => Ok(prompt),
         (None, Some(data)) if !data.trim().is_empty() => Ok(data),
         (None, Some(_)) => {
@@ -35,6 +32,28 @@ pub fn compose(prompt: Option<String>, data: Option<String>) -> Result<String, S
         }
         (None, None) => Err("No task: supply a PROMPT or pipe a task on stdin".into()),
     }
+}
+
+/// A Goal supplies the task, so empty guidance needs no user message at all.
+pub fn compose_goal(prompt: Option<String>, data: Option<String>) -> String {
+    let prompt = prompt.unwrap_or_default();
+    match data {
+        Some(data) if !data.is_empty() => with_data(prompt, &data),
+        _ => prompt,
+    }
+}
+
+fn with_data(mut prompt: String, data: &str) -> String {
+    if !prompt.is_empty() {
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str("<stdin>\n");
+    prompt.push_str(data);
+    if !data.ends_with('\n') {
+        prompt.push('\n');
+    }
+    prompt.push_str("</stdin>");
+    prompt
 }
 
 #[cfg(test)]
@@ -67,6 +86,21 @@ mod tests {
                 .contains("empty")
         );
         assert!(compose(None, None).is_err());
+    }
+
+    #[test]
+    fn a_goal_accepts_no_guidance_and_always_treats_the_pipe_as_data() {
+        assert_eq!(compose_goal(None, None), "");
+        assert_eq!(compose_goal(None, Some(String::new())), "");
+        assert_eq!(compose_goal(Some("guidance".into()), None), "guidance");
+        assert_eq!(
+            compose_goal(None, Some("piped data".into())),
+            "<stdin>\npiped data\n</stdin>"
+        );
+        assert_eq!(
+            compose_goal(Some("guidance".into()), Some(" \n".into())),
+            "guidance\n\n<stdin>\n \n</stdin>"
+        );
     }
 
     #[test]

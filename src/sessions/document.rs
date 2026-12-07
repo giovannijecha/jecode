@@ -40,6 +40,7 @@ pub struct Document {
     pub permissions: Option<crate::permissions::Level>,
     /// The model's name for the work, generated once after the first request.
     pub title: Option<String>,
+    pub goal: Option<crate::goal::Goal>,
 }
 
 impl Document {
@@ -63,6 +64,7 @@ impl Document {
             routing: Routing::Auto,
             permissions: None,
             title: None,
+            goal: None,
         })
     }
 
@@ -86,13 +88,18 @@ impl Document {
             routing: self.routing.clone(),
             permissions: self.permissions,
             title: self.title.clone(),
+            goal: self.goal.clone(),
         }
     }
 
     pub fn meaningful(&self) -> bool {
-        self.messages
-            .iter()
-            .any(|message| message.get("role").and_then(Value::as_str) == Some("user"))
+        self.goal.is_some()
+            || self.messages.iter().any(|message| {
+                matches!(
+                    message.get("role").and_then(Value::as_str),
+                    Some("user" | "assistant")
+                )
+            })
             || self
                 .events
                 .iter()
@@ -115,6 +122,7 @@ impl Document {
             .find(|message| message.get("role").and_then(Value::as_str) == Some("user"))
             .and_then(|message| message.get("content"))
             .and_then(Value::as_str)
+            .or_else(|| self.goal.as_ref().map(|goal| goal.objective.as_str()))
             .unwrap_or(&draft);
         let title = text
             .split_whitespace()
@@ -192,6 +200,12 @@ impl Document {
             (
                 "title",
                 self.title.as_ref().map_or(Value::Null, Value::string),
+            ),
+            (
+                "goal",
+                self.goal
+                    .as_ref()
+                    .map_or(Value::Null, crate::goal::Goal::value),
             ),
         ])
     }
@@ -274,6 +288,10 @@ impl Document {
                         .ok_or("Invalid saved permission level")?,
                 ),
                 _ => return Err("Invalid saved permission level".into()),
+            },
+            goal: match value.get("goal") {
+                None | Some(Value::Null) => None,
+                Some(goal) => Some(crate::goal::Goal::parse(goal)?),
             },
             title: match required(value, "title")? {
                 Value::Null => None,

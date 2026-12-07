@@ -1,5 +1,5 @@
 use super::{
-    agents, ask, footer, information, menus,
+    agents, ask, footer, goal, information, menus,
     panel::{self, Part, Sheet},
     permission, processes, status, todo,
 };
@@ -45,6 +45,15 @@ pub(super) fn render(
         .filter(|_| {
             state.quitting.is_none() && state.processes.is_none() && state.agents_panel.is_none()
         });
+    if let Some(shown) = state
+        .goal_confirmation
+        .as_ref()
+        .filter(|_| state.quitting.is_none() && question.is_none())
+    {
+        let room = height.saturating_sub(kept_row(state, true));
+        let rows = goal::confirmation(shown, status::row(state, columns, false), columns, room);
+        return above(state, rows, None, true, columns, height);
+    }
     let sheet = sheet(state, columns).filter(|_| question.is_none());
     // Only completion keeps the composer in view.
     let hidden = question.is_some() || sheet.as_ref().is_some_and(|sheet| !sheet.draft_caret);
@@ -77,7 +86,7 @@ pub(super) fn render(
 }
 
 /// The row a hidden draft holds back from the sheet. A short window lets it go first.
-fn kept_row(state: &State, hidden: bool) -> usize {
+pub(super) fn kept_row(state: &State, hidden: bool) -> usize {
     usize::from(hidden && state.height >= 12 && !state.editor.text.is_empty())
 }
 
@@ -112,6 +121,8 @@ fn sheet(state: &State, columns: usize) -> Option<Sheet<'_>> {
         Some(agents::sheet(state, panel, columns))
     } else if let Some(panel) = &state.todo_panel {
         Some(todo::sheet(state, panel, columns))
+    } else if let Some(offset) = state.goal_sheet {
+        Some(goal::sheet(state.goal.as_ref(), offset, columns))
     } else if let Some(info) = &state.information {
         Some(information::sheet(info, columns))
     } else if let Some(selector) = &state.selector {

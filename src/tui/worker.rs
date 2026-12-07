@@ -217,6 +217,24 @@ pub struct Worker {
     cancellation: Cancellation,
 }
 impl Worker {
+    pub fn continue_goal(mut agent: Agent) -> Self {
+        let cancellation = agent.cancellation();
+        cancellation.reset();
+        let (sender, events) = event_channel();
+        let token = cancellation.clone();
+        let task = thread::spawn(move || {
+            let result = agent
+                .continue_goal(&mut |event| sender.send(event, &token))
+                .map(|_| ());
+            (agent, result)
+        });
+        Self {
+            events,
+            task: Some(task),
+            cancellation,
+        }
+    }
+
     pub fn continue_question(mut agent: Agent) -> Self {
         let cancellation = agent.cancellation();
         cancellation.reset();

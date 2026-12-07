@@ -370,8 +370,8 @@ impl App {
     }
 
     /// Runs `/copy`, `/process` or another panel command; returns false for other text.
-    fn run_immediate(&mut self, text: &str) -> bool {
-        let text = text.trim();
+    fn run_immediate(&mut self, submitted: &str) -> bool {
+        let text = submitted.trim();
         let (name, arguments) = text
             .split_once(char::is_whitespace)
             .map_or((text, ""), |(name, arguments)| (name, arguments.trim()));
@@ -391,6 +391,8 @@ impl App {
             }
         } else if name.eq_ignore_ascii_case("/permissions") {
             self.open_permissions(arguments);
+        } else if name.eq_ignore_ascii_case("/goal") {
+            self.goal_command(submitted, arguments);
         } else if name.eq_ignore_ascii_case("/todo") {
             if arguments.is_empty() {
                 self.open_todo();
@@ -424,6 +426,7 @@ pub(super) fn immediate(name: &str) -> bool {
         "/agents",
         "/ask",
         "/todo",
+        "/goal",
         "/permissions",
         "/mcp",
         "/lsp",

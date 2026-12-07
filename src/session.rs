@@ -4,6 +4,8 @@ mod attach;
 pub mod commands;
 mod copy;
 pub(crate) mod delete;
+mod goal;
+mod lines;
 mod lsp;
 mod permission;
 mod persistence;
@@ -17,10 +19,13 @@ use crate::agent::Agent;
 use crate::attachments::{Attachment, Prompt};
 use crate::console::Console;
 use crate::events::{Event, EventSink};
-use crate::input::read_line;
-use std::io::{BufRead, Write};
+use lines::ChatInput;
+#[cfg(test)]
+use std::io::BufRead;
+use std::{io::Write, task::Poll};
 
 /// A line-based chat whose first message carries `staged` attachments.
+#[cfg(test)]
 pub fn chat(
     agent: &mut Agent,
     config: &mut SessionConfig,
@@ -29,13 +34,20 @@ pub fn chat(
     status: &mut impl Write,
     staged: Vec<Attachment>,
 ) -> Result<(), String> {
-    let none = crate::cli::Selection::default();
-    chat_inner(agent, config, input, output, status, None, staged, &none)
+    chat_inner(
+        agent,
+        config,
+        &mut lines::Blocking(input),
+        output,
+        status,
+        staged,
+        ChatStart::default(),
+    )
 }
 
-/// Plain chat that opens a saved conversation first; run options apply to it.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub fn chat_with_resume(
+fn chat_with_resume(
     agent: &mut Agent,
     config: &mut SessionConfig,
     input: &mut impl BufRead,
@@ -48,25 +60,53 @@ pub fn chat_with_resume(
     chat_inner(
         agent,
         config,
-        input,
+        &mut lines::Blocking(input),
         output,
         status,
-        Some(id),
         staged,
-        selection,
+        ChatStart {
+            resume: Some(id),
+            selection: selection.clone(),
+            resume_goal: false,
+        },
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Default)]
+pub(crate) struct ChatStart {
+    pub resume: Option<Option<String>>,
+    pub selection: crate::cli::Selection,
+    pub resume_goal: bool,
+}
+
+/// The terminal frontend owns stdin. Setup has released its reader before here.
+pub(crate) fn chat_terminal(
+    agent: &mut Agent,
+    config: &mut SessionConfig,
+    output: &mut impl Write,
+    status: &mut impl Write,
+    staged: Vec<Attachment>,
+    start: ChatStart,
+) -> Result<(), String> {
+    chat_inner(
+        agent,
+        config,
+        &mut lines::Terminal::default(),
+        output,
+        status,
+        staged,
+        start,
+    )
+}
+
 fn chat_inner(
     agent: &mut Agent,
     config: &mut SessionConfig,
-    input: &mut impl BufRead,
+    input: &mut impl ChatInput,
     output: &mut impl Write,
     status: &mut impl Write,
-    resume: Option<Option<String>>,
     mut staged: Vec<Attachment>,
-    selection: &crate::cli::Selection,
+    start: ChatStart,
 ) -> Result<(), String> {
     agent.set_process_resume_on_input();
     let previous = agent.sessions();
@@ -80,24 +120,27 @@ fn chat_inner(
     writeln!(output, "Jecode - {}\nWorking directory: {}\nTools execute directly. Type a task, /help for commands, or /exit to quit.", agent.model(), std::env::current_dir().map_err(|error| error.to_string())?.display())
         .map_err(|error| error.to_string())?;
     let mut process_resume = true;
-    if let Some(id) = resume {
+    if let Some(id) = start.resume {
         persistence::resume_with_selection(
             agent,
             config,
             id.as_deref(),
-            Some(selection),
+            Some(&start.selection),
             input,
             output,
             status,
         )?;
+        if start.resume_goal {
+            goal::command(agent, "resume", input, output)?;
+        }
         if agent.has_pending_question() {
             process_resume = resume_question(agent, input, output, status)?;
         }
-        if agent.has_open_collaboration_report() {
-            run_plain(agent, Work::Collaboration, input, output, status)?;
-        }
     } else {
         persistence::hint(agent, output)?;
+        if agent.can_continue_goal() {
+            writeln!(output, "Goal started.").map_err(|error| error.to_string())?;
+        }
     }
     attach::transfer(agent, previous.as_ref(), &mut staged)?;
     if !staged.is_empty() {
@@ -107,24 +150,46 @@ fn chat_inner(
         if agent.has_pending_question() {
             process_resume = resume_question(agent, input, output, status)?;
         }
-        if agent.has_open_collaboration_report() {
-            run_plain(agent, Work::Collaboration, input, output, status)?;
-        }
-        // Reading the next line blocks, so a process that ends while it waits
-        // continues here, after that line or an empty one.
-        // A failed continuation is reported and waits for the next message.
-        if process_resume && agent.can_continue_processes() {
-            let result = run_plain(agent, Work::Processes, input, output, status)
-                .and_then(|()| agent.save_session());
-            if let Err(error) = result {
-                process_resume = false;
-                writeln!(status, "{}", agent.redact(&error)).map_err(|error| error.to_string())?;
+        let next = match input.ready_line()? {
+            // Submitted input wins. A Goal turn can also deliver waiting
+            // collaborator reports and process outcomes in the same request.
+            Poll::Ready(line) => line,
+            Poll::Pending if agent.can_continue_goal() => {
+                let result = run_plain(agent, Work::Goal, input, output, status)
+                    .and_then(|()| agent.save_session());
+                if let Err(error) = result {
+                    process_resume = false;
+                    writeln!(status, "{}", agent.redact(&error))
+                        .map_err(|error| error.to_string())?;
+                    agent.goals().pause("Turn failed")?;
+                }
+                continue;
             }
-        }
-        write!(output, "\n> ")
-            .and_then(|_| output.flush())
-            .map_err(|error| error.to_string())?;
-        let Some(raw_line) = read_line(input)? else {
+            Poll::Pending => {
+                if agent.has_open_collaboration_report() {
+                    run_plain(agent, Work::Collaboration, input, output, status)?;
+                }
+                // Reading the next line blocks, so a process that ends while
+                // it waits continues here, after that line or an empty one.
+                if process_resume && !agent.can_continue_goal() && agent.can_continue_processes() {
+                    let result = run_plain(agent, Work::Processes, input, output, status)
+                        .and_then(|()| agent.save_session());
+                    if let Err(error) = result {
+                        process_resume = false;
+                        writeln!(status, "{}", agent.redact(&error))
+                            .map_err(|error| error.to_string())?;
+                    }
+                }
+                if agent.can_continue_goal() {
+                    continue;
+                }
+                write!(output, "\n> ")
+                    .and_then(|_| output.flush())
+                    .map_err(|error| error.to_string())?;
+                input.next_line()?
+            }
+        };
+        let Some(raw_line) = next else {
             return agent.finish_session();
         };
         let line = raw_line.trim();
@@ -195,6 +260,14 @@ fn chat_inner(
             ("/process", _) => processes::print(agent, process_arguments, output),
             ("/agents", _) => agents::print(agent, arguments, output),
             ("/todo", "") => todo::print(agent, output),
+            ("/goal", _) => {
+                if matches!(crate::goal::command(arguments), crate::goal::Command::Pause)
+                    && agent.can_continue_goal()
+                {
+                    process_resume = false;
+                }
+                goal::command(agent, arguments, input, output)
+            }
             ("/tmp", _) => temporary::print(agent, arguments, output),
             ("/resume", _) => {
                 let previous = agent.sessions();
@@ -273,6 +346,7 @@ fn chat_inner(
         if let Err(error) = result {
             if runs_agent {
                 process_resume = false;
+                agent.goals().pause("Turn failed")?;
             }
             if line.starts_with('/') {
                 if direct_write {
@@ -282,6 +356,8 @@ fn chat_inner(
                         "error",
                         &[],
                     );
+                } else if name == "/goal" {
+                    agent.record_local_details("/goal", &error, "error", &[]);
                 } else {
                     agent.record_local_details(line, &error, "error", &[]);
                 }
@@ -294,7 +370,7 @@ fn chat_inner(
 /// A failed answer or continuation is reported and the chat stays open.
 fn resume_question(
     agent: &mut Agent,
-    input: &mut impl BufRead,
+    input: &mut impl ChatInput,
     output: &mut impl Write,
     status: &mut impl Write,
 ) -> Result<bool, String> {
@@ -311,6 +387,7 @@ fn resume_question(
 
 enum Work {
     Turn(Prompt),
+    Goal,
     Question,
     Collaboration,
     Processes,
@@ -319,15 +396,25 @@ enum Work {
 fn run_plain(
     agent: &mut Agent,
     work: Work,
-    input: &mut impl BufRead,
+    input: &mut impl ChatInput,
     output: &mut impl Write,
     status: &mut impl Write,
 ) -> Result<(), String> {
     let questions = agent.questions();
     let permissions = agent.permissions();
+    let goals = agent.goals();
+    let active_goal = || {
+        goals
+            .current()
+            .is_some_and(|goal| goal.status == crate::goal::Status::Active)
+    };
+    if matches!(work, Work::Turn(_) | Work::Goal) && active_goal() {
+        input.prefetch()?;
+    }
     let session = agent.sessions();
     let redactor = agent.redactor();
     questions.set_available(true);
+    goals.set_available(true);
     permissions.set_surface(crate::permissions::Surface::Inline);
     let mut console = Console::new(output, status);
     let mut sink = |event: Event| -> Result<(), String> {
@@ -350,15 +437,23 @@ fn run_plain(
                 console.output(),
             );
         }
+        if let Event::GoalProposal { proposal } = &event {
+            return goal::answer(&goals, proposal, &redactor, input, console.output());
+        }
+        if matches!(&event, Event::ToolFinished { name, .. } if name == "goal") && active_goal() {
+            input.prefetch()?;
+        }
         console.emit(event)
     };
     let result = match work {
         Work::Turn(prompt) => agent.run_turn(prompt, &mut sink),
+        Work::Goal => agent.continue_goal(&mut sink).map(|_| ()),
         Work::Question => agent.continue_question(&mut sink).map(|_| ()),
         Work::Collaboration => agent.continue_collaboration(&mut sink).map(|_| ()),
         Work::Processes => agent.continue_processes(&mut sink).map(|_| ()),
     };
     questions.set_available(false);
+    goals.set_available(false);
     permissions.set_surface(crate::permissions::Surface::None);
     result
 }
@@ -370,6 +465,8 @@ fn mcp_overview(home: &std::path::Path) -> (String, String) {
 
 #[cfg(test)]
 mod ask_tests;
+#[cfg(test)]
+mod goal_tests;
 #[cfg(test)]
 mod permission_tests;
 #[cfg(test)]

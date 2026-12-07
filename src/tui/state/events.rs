@@ -8,6 +8,21 @@ impl State {
     pub fn event(&mut self, event: Event) {
         if matches!(
             &event,
+            Event::Working
+                | Event::Reasoning
+                | Event::Streaming { .. }
+                | Event::Message { .. }
+                | Event::ToolStarted { .. }
+                | Event::Recovering { .. }
+        ) && self
+            .progress
+            .as_ref()
+            .is_some_and(|progress| progress.about_goal)
+        {
+            self.progress = None;
+        }
+        if matches!(
+            &event,
             Event::Streaming { .. }
                 | Event::Message { .. }
                 | Event::ToolStarted { .. }
@@ -80,7 +95,7 @@ impl State {
             // The application shows accepted input with its prompt history.
             Event::Accepted { .. } => {}
             // The application reads permission requests from their queue.
-            Event::PermissionRequest { .. } => {}
+            Event::PermissionRequest { .. } | Event::GoalProposal { .. } => {}
             // The application reads completions from its process observer.
             Event::ProcessFinished { .. } | Event::ProcessRootExited { .. } => {}
             Event::UserQuestion { request } => {

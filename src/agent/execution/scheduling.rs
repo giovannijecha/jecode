@@ -11,7 +11,7 @@ pub(super) enum Mode {
 pub(super) fn mode(call: &ToolCall) -> Mode {
     if matches!(
         call.name.as_str(),
-        "agent" | "todo_list" | "ask_user" | "steps"
+        "agent" | "todo_list" | "ask_user" | "goal" | "steps"
     ) {
         return Mode::Serial;
     }

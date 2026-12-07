@@ -291,6 +291,7 @@ fn native_pty_fixture() {
             Default::default(),
             None,
             Default::default(),
+            false,
         );
         assert!(resumed.is_err(), "missing conversation resumed");
         assert_mode_restored(&tty, &original);
@@ -363,6 +364,7 @@ fn native_pty_fixture() {
         Default::default(),
         None,
         Default::default(),
+        false,
     )
     .unwrap();
     assert_mode_restored(&tty, &original);
@@ -409,6 +411,7 @@ fn native_pty_fixture() {
         Default::default(),
         None,
         Default::default(),
+        false,
     )
     .unwrap();
     assert_mode_restored(&tty, &original);
@@ -442,6 +445,7 @@ fn native_pty_fixture() {
         Default::default(),
         None,
         Default::default(),
+        false,
     )
     .unwrap();
     assert_mode_restored(&tty, &original);

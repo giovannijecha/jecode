@@ -13,23 +13,28 @@ const PROCESSES: &str = "Processes that finished, each shown once:";
 /// Starts the section for roots that exited while descendants remain supervised.
 const ROOTS: &str = "Process roots that exited, each shown once:";
 
+/// Runtime headings occupy a whole line at a paragraph boundary. The same
+/// words inside an objective or other payload do not start a section.
+fn section_start(text: &str, headings: &[&str]) -> Option<usize> {
+    std::iter::once(0)
+        .chain(text.match_indices("\n\n").map(|(index, _)| index + 2))
+        .find(|&start| {
+            text[start..]
+                .lines()
+                .next()
+                .is_some_and(|line| headings.contains(&line))
+        })
+}
+
 /// A state update without the sections shown only once.
 fn lasting_state(text: &str) -> &str {
-    let end = [REPORTS, ROOTS, PROCESSES]
-        .iter()
-        .filter_map(|section| text.find(section))
-        .min()
-        .unwrap_or(text.len());
+    let end = section_start(text, &[REPORTS, ROOTS, PROCESSES]).unwrap_or(text.len());
     text[..end].trim_end()
 }
 
 /// Process news a state update carried, after the lasting state and reports.
 pub(super) fn process_section(text: &str) -> Option<&str> {
-    [ROOTS, PROCESSES]
-        .iter()
-        .filter_map(|section| text.find(section))
-        .min()
-        .map(|start| text[start..].trim_end())
+    section_start(text, &[ROOTS, PROCESSES]).map(|start| text[start..].trim_end())
 }
 
 pub(super) struct Request {

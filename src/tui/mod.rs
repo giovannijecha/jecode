@@ -15,6 +15,7 @@ mod display;
 mod drafts;
 mod editor;
 mod feedback;
+mod goals;
 mod held;
 mod information;
 mod input;
@@ -124,6 +125,7 @@ struct App {
     process_auto_resume: bool,
     collaboration_observer: crate::collaboration::Observer,
     question_observer: crate::ask::Observer,
+    goal_observer: crate::goal::Observer,
     /// The conversation's permissions, shared with the agent and its collaborators.
     permission_observer: crate::permissions::Permissions,
     todo_message_len: usize,
@@ -192,6 +194,7 @@ impl App {
             process_auto_resume: true,
             collaboration_observer: agent.collaboration(),
             question_observer: agent.questions(),
+            goal_observer: agent.goals(),
             permission_observer: agent.permissions(),
             todo_message_len: usize::MAX,
             typed: None,
@@ -245,6 +248,8 @@ impl App {
         app.watch_processes();
         app.refresh_agents();
         app.question_observer.set_available(true);
+        app.goal_observer.set_available(true);
+        app.refresh_goal();
         app.permission_observer
             .set_surface(crate::permissions::Surface::Panel);
         app.refresh_question();
@@ -296,7 +301,8 @@ pub(crate) fn close_fixture(agent: Agent, config: SessionConfig) {
 
 /// Opens the TUI; a non-empty `draft` starts the composer, as `--attach` does.
 /// Run options apply to a conversation resumed at launch; a new conversation
-/// already starts with them.
+/// already starts with them. `resume_goal` applies after restoring the session.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn launch(
     mut agent: Agent,
     config: SessionConfig,
@@ -304,6 +310,7 @@ pub(crate) fn launch(
     draft: crate::attachments::Prompt,
     notice: Option<StartupNotice>,
     selection: crate::cli::Selection,
+    resume_goal: bool,
 ) -> Result<(), String> {
     agent.enable_sessions(
         config
@@ -321,6 +328,13 @@ pub(crate) fn launch(
     }
     app.prepare_resume(resume, &selection)?;
     app.restore_staged();
+    if resume_goal {
+        // Re-arm the observer, not a second worker. Any restored Ask still
+        // owns the turn until answered; the normal poll order starts the Goal.
+        app.goal_observer.resume()?;
+        app.goal_notice(Kind::Notice, "Goal resumed");
+        app.refresh_goal();
+    }
     if let Some(notice) = notice {
         let mut feedback = Feedback::result(Kind::Warning, app.archive.redactor.text(&notice.text));
         feedback.action = Some(notice.action);
@@ -332,7 +346,7 @@ pub(crate) fn launch(
     let mut drawn_clock = None;
     loop {
         app.terminal.as_mut().unwrap().check()?;
-        dirty |= app.poll()?;
+        dirty |= app.poll_with_goal(false)?;
         if app.exit_requested {
             return Ok(());
         }
@@ -378,6 +392,13 @@ pub(crate) fn launch(
             }
             dirty = true;
         }
+        // An Escape prefix is also buffered input until the probe or decoder
+        // settles it. Check the channel again after the bounded pass, too.
+        if !background.holding_input() && decoder.wait().is_none() {
+            dirty |= app.schedule_goal_after_input(&mut pending, |app| {
+                app.terminal.as_ref().unwrap().input.try_recv().ok()
+            });
+        }
         if dirty {
             app.capture_input();
         }
@@ -390,7 +411,19 @@ pub(crate) fn launch(
                 .text(&app.archive.directory.to_string_lossy());
             app.renderer.draw(&app.state, &model, &directory)?;
             drawn_clock = Some(motion::clock(&app.state));
+            if let Some(event) = goals::confirmation_drawn(&mut app.state, || {
+                pending
+                    .take()
+                    .or_else(|| app.terminal.as_ref().unwrap().input.try_recv().ok())
+            }) {
+                pending = Some(event);
+                dirty = true;
+                continue;
+            }
             dirty = false;
+        }
+        if pending.is_some() {
+            continue;
         }
         match app.terminal.as_ref().unwrap().input.recv_timeout({
             let now = Instant::now();
@@ -437,6 +470,7 @@ pub(crate) fn launch(
 impl Drop for App {
     fn drop(&mut self) {
         // Waiting calls end unrun; resume records them as not run.
+        self.goal_observer.set_available(false);
         self.permission_observer
             .set_surface(crate::permissions::Surface::None);
         if self

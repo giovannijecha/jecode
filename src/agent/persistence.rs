@@ -46,6 +46,7 @@ impl Agent {
             self.tools.configure_attachments(store.attachments());
             self.context.reset_projection();
             self.persistence = Some(Handle::new(store, document, self.redactor.clone()));
+            self.bind_goals();
             self.sync_conversation();
             self.collaboration
                 .bind(self.archive(), self.persistence.clone())?;

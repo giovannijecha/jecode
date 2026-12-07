@@ -30,7 +30,7 @@ fn paging_inputs_have_no_schema_maximum() {
 #[test]
 fn every_tool_advertises_optional_parallel_boolean() {
     let tools = definitions().as_array().unwrap();
-    assert_eq!(tools.len(), 16);
+    assert_eq!(tools.len(), 17);
     for tool in tools {
         let name = tool.get("name").and_then(Value::as_str).unwrap();
         // A steps call always runs alone; its steps run in order.
@@ -369,6 +369,7 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
             "web",
             "browser",
             "exec",
+            "goal",
             "list",
             "search",
             "mcp",

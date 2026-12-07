@@ -36,6 +36,8 @@ pub struct Agent {
     charges: Mutex<crate::backend::Charges>,
     collaboration: crate::collaboration::Observer,
     questions: crate::ask::Observer,
+    goals: crate::goal::Observer,
+    goal_turn: goal::Turn,
     permissions: crate::permissions::Permissions,
     child: bool,
     process_resume: processes::Resume,
@@ -107,6 +109,8 @@ impl Agent {
             charges: Mutex::default(),
             collaboration,
             questions: crate::ask::Observer::default(),
+            goals: crate::goal::Observer::default(),
+            goal_turn: goal::Turn::default(),
             permissions: crate::permissions::Permissions::default(),
             child: false,
             process_resume: processes::Resume::Automatic,
@@ -274,7 +278,7 @@ impl Agent {
         self.drive_turn(events)
     }
 
-    fn drive_turn(&mut self, events: &mut impl EventSink) -> Result<(), String> {
+    fn drive_requests(&mut self, events: &mut impl EventSink) -> Result<(), String> {
         // Endpoint refresh may wait on the network. Run it here on the
         // execution worker, not while the TUI prepares the submitted prompt.
         *self.charges.lock().unwrap() = crate::backend::Charges::default();
@@ -327,12 +331,18 @@ impl Agent {
             }
             if completion.calls.is_empty() {
                 // A process that ended meanwhile is news the answer did not have.
-                if self.accept_input(events)? || self.can_continue_processes() {
+                if self.accept_input(events)?
+                    || self.can_continue_processes()
+                    || (self.goal_turn.revision.is_some() && self.can_continue_collaboration())
+                {
                     continue;
                 }
                 return Ok(());
             }
             self.execute_calls(&completion.calls, events)?;
+            if self.goal_turn.reported {
+                return Ok(());
+            }
         }
     }
 
@@ -439,6 +449,8 @@ mod compaction;
 mod continuation;
 mod environment;
 mod execution;
+mod goal;
+pub(crate) use goal::goal_summary;
 mod history;
 mod input;
 mod lifecycle;

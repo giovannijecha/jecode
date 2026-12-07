@@ -208,6 +208,7 @@ impl Agent {
             join([
                 self.permission_instructions(),
                 self.temporary_instructions(),
+                self.goal_instructions(),
                 collaboration_instructions(&records),
             ]),
             collaboration_reports(&records),
@@ -226,6 +227,16 @@ impl Agent {
             environment.0.clone(),
             Self::todo_instructions(messages, context),
         ])
+    }
+
+    fn goal_instructions(&self) -> String {
+        if self.child {
+            return String::new();
+        }
+        self.goals.current().map_or_else(
+            || "Current conversation goal: none.".into(),
+            |goal| format!("Current conversation goal: {}", goal.state().encode()),
+        )
     }
 
     fn todo_instructions(messages: &[Value], context: &crate::context::Context) -> String {

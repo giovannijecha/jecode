@@ -172,6 +172,7 @@ fn piped_one_shots_persist_a_late_native_title_before_the_result_and_process_exi
                 .iter()
                 .find(|value| value.get("type").and_then(Value::as_str) == Some("result"))
                 .unwrap();
+            assert!(result.get("goal").is_none());
             assert_eq!(
                 result.get("status").and_then(Value::as_str),
                 Some(if output_error { "failed" } else { "completed" })
@@ -239,6 +240,7 @@ fn single_process_fixture() {
     let result = run(
         &mut agent,
         Prompt::new(prompt, vec![]),
+        None,
         std::env::var("JECODE_TITLE_JSON").unwrap() == "true",
         &mut Output {
             inner: std::io::stdout().lock(),

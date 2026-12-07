@@ -23,7 +23,7 @@ pub(super) fn steps(tools: &[Value]) -> Value {
     let names = tools
         .iter()
         .filter_map(|tool| tool.get("name").and_then(Value::as_str))
-        .filter(|name| !matches!(*name, "steps" | "ask_user"))
+        .filter(|name| !matches!(*name, "steps" | "ask_user" | "goal"))
         .map(Value::string)
         .collect();
     let step = object(
@@ -61,7 +61,7 @@ pub(super) fn steps(tools: &[Value]) -> Value {
                 "A command that yields from the default wait, or a wait the user moves to the background, also leaves the rest not_run. ",
                 "The process keeps running and the wait itself is not an error. An explicit wait_ms, even 0, lets later independent steps run ",
                 "if the command simply returns a running process ID. Check its outcome before dependent work. ",
-                "ask_user and steps cannot be steps; media files need a read of their own."
+                "ask_user, goal and steps cannot be steps; media files need a read of their own."
             )),
         ),
         (
@@ -153,6 +153,39 @@ pub(super) fn todo() -> Value {
                     ),
                 ]),
             ),
+        ]),
+        &["action"],
+    )
+}
+
+pub(super) fn goal() -> Value {
+    super::tool(
+        "goal",
+        "Manage the current conversation's verifiable outcome, distinct from todo_list. Use create with objective only when the user explicitly requests starting a goal and none exists. Use propose with objective and optional reason to ask the user to confirm a replacement; never infer confirmation. For an active goal, end a turn with continue and the concrete next step in reason, completed and the verification in reason, blocked and what is missing, or pause when asked to wait. Give any user-facing prose in the same response before this last call. A decision ends the turn; continue requests the next turn without user input. Do not request continue just to wait for input. Only the user can resume or clear. Call directly, not in steps.",
+        Value::object([
+            (
+                "action",
+                Value::object([
+                    ("type", Value::string("string")),
+                    (
+                        "enum",
+                        Value::Array(
+                            [
+                                "create",
+                                "propose",
+                                "continue",
+                                "completed",
+                                "blocked",
+                                "pause",
+                            ]
+                            .map(Value::string)
+                            .into(),
+                        ),
+                    ),
+                ]),
+            ),
+            ("objective", super::string()),
+            ("reason", super::string()),
         ]),
         &["action"],
     )
@@ -254,6 +287,7 @@ mod tests {
                 .and_then(Value::as_array)
                 .expect("the model needs the supported step names");
             assert!(!names.contains(&Value::string("ask_user")));
+            assert!(!names.contains(&Value::string("goal")));
             assert!(!names.contains(&Value::string("steps")));
             assert_eq!(names.contains(&Value::string("agent")), delegation);
             assert!(names.contains(&Value::string("todo_list")));
@@ -311,6 +345,8 @@ mod tests {
         };
         assert!(names(true).contains(&"ask_user"));
         assert!(!names(false).contains(&"ask_user"));
+        assert!(names(true).contains(&"goal"));
+        assert!(!names(false).contains(&"goal"));
         assert!(names(false).contains(&"todo_list"));
     }
 }

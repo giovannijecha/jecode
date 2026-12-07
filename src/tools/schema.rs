@@ -108,6 +108,9 @@ fn build_definitions(delegation: bool, browser: bool) -> Value {
     if !browser {
         tools.retain(|tool| tool.get("name").and_then(Value::as_str) != Some("browser"));
     }
+    if delegation {
+        tools.push(work::goal());
+    }
     tools.extend(super::discovery::definitions());
     tools.push(mcp::definition());
     tools.push(lsp::definition());

@@ -1,10 +1,10 @@
 //! The line-based permission request: the call, the access and three
 //! numbered choices. Closed input denies, so nothing runs unattended.
 
+use super::lines::{ChatInput, Reply};
 use crate::agent::Agent;
-use crate::input::read_line;
 use crate::permissions::{Decision, Level, Permissions, Request, wording};
-use std::io::{BufRead, Write};
+use std::io::Write;
 
 const USAGE: &str = "Usage: /permissions [read|workspace|full|remembered|revoke N]";
 
@@ -107,7 +107,7 @@ pub(super) fn decide(
     redactor: &crate::redact::Redactor,
     request: &Request,
     waiting: usize,
-    input: &mut impl BufRead,
+    input: &mut impl ChatInput,
     output: &mut impl Write,
 ) -> Result<(), String> {
     let access = &request.access;
@@ -131,10 +131,9 @@ pub(super) fn decide(
         wording::DENY,
     )
     .map_err(|error| error.to_string())?;
+    let mut reply = Reply::new(input);
     let decision = loop {
-        write!(output, "Choose 1-3: ").map_err(|error| error.to_string())?;
-        output.flush().map_err(|error| error.to_string())?;
-        let Some(line) = read_line(input)? else {
+        let Some(line) = reply.read(input, output, "Choose 1-3: ")? else {
             writeln!(output, "Input closed: denied.").map_err(|error| error.to_string())?;
             break Decision::Deny;
         };

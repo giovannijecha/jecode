@@ -192,6 +192,49 @@ pub(super) fn marker(on: bool, deleting: bool) -> Line {
     )
 }
 
+/// Confirmation options with a fact the user agrees to. If one fact does
+/// not fit beside its name, all wrap under their names instead of truncating.
+pub(super) fn choices_with_facts(
+    options: &[(&str, &str)],
+    focus: Option<usize>,
+    columns: usize,
+) -> Vec<(Line, bool)> {
+    let end = columns.saturating_sub(2);
+    let column = 4 + options
+        .iter()
+        .map(|(name, _)| text::cells(name))
+        .max()
+        .unwrap_or(0);
+    let inline = options
+        .iter()
+        .all(|(_, fact)| column + text::cells(fact) <= end);
+    let mut rows = Vec::new();
+    for (index, (name, fact)) in options.iter().enumerate() {
+        let on = focus == Some(index);
+        let mut head = marker(on, false);
+        head.push(name, STRONG);
+        let lines = if inline {
+            vec![fit(head, column, None).append(Line::new(fact, MUTED))]
+        } else {
+            let mut lines = vec![head];
+            let depth = 4.min(columns.saturating_sub(2));
+            for part in Line::new(fact, MUTED).wrap(end.saturating_sub(depth).max(1), true) {
+                lines.push(part.indent(&" ".repeat(depth), MUTED));
+            }
+            lines
+        };
+        for line in lines {
+            let fill = on.then_some(SELECTED_SURFACE);
+            let mut line = fit(line, columns, fill);
+            if let Some(fill) = fill {
+                line = surfaced(line, fill);
+            }
+            rows.push((line, on));
+        }
+    }
+    rows
+}
+
 /// A selectable row shares one marker and an optional trailing chip. The
 /// caller supplies the body, including any fact column, without its marker.
 pub(super) fn option(body: Line, chip: Line, on: bool, deleting: bool, width: usize) -> Line {

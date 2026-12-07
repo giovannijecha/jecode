@@ -123,6 +123,9 @@ pub struct State {
     pub permission_level: crate::permissions::Level,
     /// The request in the composer's place (B12.4).
     pub permission: Option<super::permission::Pending>,
+    pub goal: Option<crate::goal::Goal>,
+    pub goal_sheet: Option<usize>,
+    pub goal_confirmation: Option<super::goals::Confirmation>,
     pub todo_plan: Option<crate::todo::Plan>,
     pub todo_panel: Option<super::todo::Panel>,
     /// Decides which todo_list calls create a plan; only those have a row.
@@ -170,6 +173,9 @@ impl Default for State {
             ask_draft: None,
             permission_level: Default::default(),
             permission: None,
+            goal: None,
+            goal_sheet: None,
+            goal_confirmation: None,
             todo_plan: None,
             todo_panel: None,
             todo_calls: Default::default(),
@@ -237,6 +243,9 @@ impl State {
         self.question = None;
         self.ask_panel = None;
         self.ask_draft = None;
+        self.goal = None;
+        self.goal_sheet = None;
+        self.goal_confirmation = None;
         self.todo_plan = None;
         self.todo_panel = None;
         self.todo_calls = Default::default();

@@ -3,6 +3,7 @@ mod ask;
 mod commands;
 mod composer;
 mod footer;
+mod goal;
 mod information;
 mod menus;
 pub(super) mod opening;
@@ -139,6 +140,8 @@ pub(super) fn panel_open(state: &State) -> bool {
         || state.ask_panel.is_some()
         || state.permission.is_some()
         || state.todo_panel.is_some()
+        || state.goal_sheet.is_some()
+        || state.goal_confirmation.is_some()
         || state.selector.is_some()
         || state.information.is_some()
         || state.suggestions.panel
@@ -147,9 +150,14 @@ pub(super) fn panel_open(state: &State) -> bool {
 pub(super) fn chrome_height(state: &State) -> usize {
     if state.height >= 12 && panel_open(state) {
         let cap = state.height * 2 / 3;
-        state.permission.as_ref().map_or(cap, |pending| {
-            cap.max(permission::floor(pending, state.width.max(1)))
-        })
+        let columns = state.width.max(1);
+        if let Some(pending) = &state.permission {
+            cap.max(permission::floor(pending, columns))
+        } else if let Some(shown) = &state.goal_confirmation {
+            cap.max(goal::floor(shown, columns) + composer::kept_row(state, true))
+        } else {
+            cap
+        }
     } else {
         state.height
     }
@@ -163,6 +171,26 @@ pub(super) fn permission_page(state: &State, back: bool) -> Option<usize> {
         chrome_height(state).min(state.height),
         back,
     )
+}
+
+pub(super) fn goal_window(state: &State) -> Option<goal::Window> {
+    Some(goal::window(
+        state.goal_confirmation.as_ref()?,
+        state.width.max(1),
+        chrome_height(state)
+            .min(state.height)
+            .saturating_sub(composer::kept_row(state, true)),
+    ))
+}
+
+pub(super) fn goal_sheet_capacity(state: &State) -> usize {
+    composer::panel_room(state)
+}
+
+pub(super) fn goal_sheet_end(state: &State) -> usize {
+    goal::inspection(state.goal.as_ref(), panel::text_width(state.width.max(1)))
+        .len()
+        .saturating_sub(composer::panel_room(state))
 }
 
 #[cfg(test)]

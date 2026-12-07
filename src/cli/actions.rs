@@ -153,6 +153,21 @@ fn run(
         .filter(|(name, _)| *name == "attach")
         .filter_map(|(_, value)| value.clone())
         .collect();
+    let goal = if flag("resume-goal") {
+        if start == Start::Resume(Resume::Pick) {
+            return Err(Usage::new(
+                "--resume-goal requires SESSION_ID or --last",
+                path,
+            ));
+        }
+        Some(GoalStart::Resume)
+    } else if let Some(objective) = value("goal") {
+        let objective =
+            crate::goal::objective(&objective).map_err(|error| Usage::new(error, path))?;
+        Some(GoalStart::Create(objective.to_owned()))
+    } else {
+        None
+    };
     if start == Start::Resume(Resume::Pick) && (flag("json") || prompt.is_some()) {
         return Err(Usage::new(
             "choosing a conversation is interactive; supply SESSION_ID or --last",
@@ -167,6 +182,7 @@ fn run(
     }
     Ok(Run {
         start,
+        goal,
         prompt,
         attachments,
         plain: flag("plain"),

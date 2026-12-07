@@ -43,6 +43,7 @@ impl Agent {
             && self.prepared.is_none()
             && !self.has_pending_question()
             && !self.cancellation.requested()
+            && !self.goals.suppresses_events()
             && (self.tools.process_completion_waiting() || self.tools.process_root_notice_waiting())
     }
 
