@@ -4,6 +4,9 @@ use crate::test_support::Directory;
 use crate::tools::{Begun, Tools};
 use std::path::Path;
 
+mod heartbeat;
+use heartbeat::{wait_for_heartbeat_after, wait_for_new_heartbeat};
+
 const FIXTURE: &str = "tools::launch::tests::launch_fixture";
 #[cfg(windows)]
 const JOB_FIXTURE: &str = "tools::launch::tests::restrictive_job_fixture";
@@ -232,14 +235,10 @@ fn finish(directory: &Path) {
 }
 
 fn wait_for_beats(directory: &Path) {
-    let started = Instant::now();
-    while beats(directory) == 0 {
-        assert!(
-            started.elapsed() < Duration::from_secs(15),
-            "fixture did not start"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    assert!(
+        wait_for_heartbeat_after(directory, 0, Duration::from_secs(15)),
+        "fixture did not start"
+    );
 }
 
 #[test]
@@ -284,8 +283,8 @@ fn a_persistent_application_survives_the_call_and_the_conversation() {
     // The conversation ends: owned processes stop, this application does not.
     drop(tools);
     assert!(
-        beating(fixture.path()),
-        "persistent application ended with the conversation"
+        wait_for_new_heartbeat(fixture.path()),
+        "persistent fixture did not make further progress after the conversation ended: {result:?}"
     );
     finish(fixture.path());
 }
@@ -492,8 +491,8 @@ fn cancellation_ends_only_the_observation_once_the_application_started() {
         Some("running")
     );
     assert!(
-        beating(fixture.path()),
-        "cancellation stopped a persistent application"
+        wait_for_new_heartbeat(fixture.path()),
+        "persistent fixture did not make further progress after observation cancellation: {result:?}"
     );
     finish(fixture.path());
 }
