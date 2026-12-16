@@ -16,7 +16,7 @@ jecode providers  [list | accounts PROVIDER | use PROVIDER ACCOUNT_ID]
 jecode providers  login PROVIDER
 jecode providers  logout PROVIDER [--account ACCOUNT_ID] [--yes]
 jecode models     [list | show ID | endpoints ID]
-jecode sessions   [list | show ID | export ID | delete ID]
+jecode sessions   [list | show ID | export ID | tmp [TARGET] | clean-tmp TARGET | delete ID]
 jecode skills     [list | show NAME]
 jecode mcp        [list | show | tools | add | login | enable | disable | remove]
 jecode lsp        [list | show | add | check | enable | disable | remove]
@@ -280,14 +280,14 @@ LSP secrets are redacted, as in the TUI.
 | `jecode settings` | Show or change saved defaults; `settings path` prints the configuration file. | `/settings` |
 | `jecode providers` | Provider status, account listing and selection, `login` and `logout`. | Settings → Providers |
 | `jecode models` | List or show a provider's models. | `/model` |
-| `jecode sessions` | List, show, export or delete this folder's conversations. | `/resume`, `/export` |
+| `jecode sessions` | Manage this folder's conversations and [temporary files](TEMPORARY.md#find-large-areas-without-resuming). | `/resume`, `/export` |
 | `jecode skills` | List or show personal skills. | `/skills` |
 | `jecode mcp` | Inspect, add, sign in, enable, disable or remove MCP connections. | `/mcp`, Settings → MCP |
 | `jecode lsp` | Inspect, add, check, enable, disable or remove language servers. | `/lsp`, Settings → LSP |
 | `jecode doctor` | Read-only diagnostics. | — |
 | `jecode update`, `jecode uninstall` | Update or remove this installation. | — |
 
-Inspection (`settings`, `providers list` and `accounts`, `sessions list` and `show`, `skills`,
+Inspection (`settings`, `providers list` and `accounts`, `sessions list`, `show` and `tmp`, `skills`,
 `mcp list` and `show`, `lsp list` and `show`, `doctor`) works without model
 credentials. It opens no conversation, changes no configuration or session
 content, asks no model, starts no language server and signs nothing in.

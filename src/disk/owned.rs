@@ -253,6 +253,15 @@ impl Removal {
         ))
     }
 
+    /// Relative files in the exact cleanup plan, excluding the retained marker.
+    pub fn content_files(&self) -> impl Iterator<Item = &Path> {
+        self.entries
+            .iter()
+            .filter(|(_, directory)| !directory)
+            .take(self.files - 1)
+            .map(|(path, _)| path.strip_prefix(&self.owner.path).unwrap())
+    }
+
     pub fn remove(self) -> Result<Removed, String> {
         self.execute(false)
     }

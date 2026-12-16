@@ -54,17 +54,37 @@ pub struct Listing {
 
 pub(super) struct Lease {
     // The lock covers the append journal.
-    _lock: File,
+    _lock: SessionLock,
     store: Store,
     id: String,
     journal: Mutex<Option<super::journal::Position>>,
 }
 
-impl Drop for Lease {
+pub(super) struct SessionLock(File);
+
+impl SessionLock {
+    pub(super) fn acquire(directory: &Path, create: bool) -> Result<Self, String> {
+        let path = directory.join(layout::LOCK);
+        reject_special(&path)?;
+        // Never replace a lock file: another process may hold or wait on it.
+        let lock = crate::disk::private_options()
+            .read(true)
+            .write(true)
+            .create(create)
+            .truncate(false)
+            .open(path)
+            .map_err(|error| format!("Could not open session lock: {error}"))?;
+        lock.try_lock()
+            .map_err(|error| format!("Session is already open or cannot be locked: {error}"))?;
+        Ok(Self(lock))
+    }
+}
+
+impl Drop for SessionLock {
     fn drop(&mut self) {
         // A concurrent Unix fork can retain a duplicate until exec closes it.
         // Unlock explicitly so releasing this lease also releases that lock.
-        let _ = self._lock.unlock();
+        let _ = self.0.unlock();
     }
 }
 
@@ -286,21 +306,8 @@ impl Store {
         crate::disk::private_directory(&self.bucket)
             .and_then(|()| crate::disk::ensure_private_directory(&directory))
             .map_err(|error| format!("Could not create session directory: {error}"))?;
-        let path = directory.join(layout::LOCK);
-        reject_special(&path)?;
-        // The lock file is never removed, even by deletion: another process
-        // may hold or wait on it, and a new file would not exclude that one.
-        let lock = crate::disk::private_options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)
-            .map_err(|error| format!("Could not open session lock: {error}"))?;
-        lock.try_lock()
-            .map_err(|error| format!("Session is already open or cannot be locked: {error}"))?;
         Ok(Lease {
-            _lock: lock,
+            _lock: SessionLock::acquire(&directory, true)?,
             store: self.clone(),
             id: id.into(),
             journal: Mutex::new(None),
@@ -394,7 +401,7 @@ impl Lease {
 
 pub(super) fn reject_special(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
-        Ok(metadata) if !metadata.is_file() || metadata.file_type().is_symlink() => {
+        Ok(metadata) if !metadata.is_file() || crate::disk::linked(&metadata) => {
             Err("Session files and locks must be regular files, not links".into())
         }
         Ok(_) => Ok(()),
@@ -420,7 +427,7 @@ mod lock_tests {
         )
         .unwrap();
         let lease = store.acquire(&doc.id).unwrap();
-        let duplicate = lease._lock.try_clone().unwrap();
+        let duplicate = lease._lock.0.try_clone().unwrap();
         assert!(store.acquire(&doc.id).is_err());
         drop(lease);
         let next = store.acquire(&doc.id).unwrap();

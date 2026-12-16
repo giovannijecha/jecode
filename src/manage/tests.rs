@@ -3,6 +3,8 @@ use crate::config::Settings;
 use crate::test_support::Directory;
 use std::fs;
 
+mod temporary;
+
 const KEY: &str = "isolated-settings-fixture-key";
 
 fn command(family: &'static str, action: &'static str, operands: &[&str]) -> Manage {

@@ -155,6 +155,8 @@ and `-h`/`--help`; `--json` prints one JSON document. See
 | `jecode sessions [list]` | `--json` | This folder's saved conversations and any left unchanged. |
 | `jecode sessions show SESSION_ID` | `--json` | Details and messages, read without opening it. |
 | `jecode sessions export SESSION_ID` | `--output PATH` (`-` for stdout) | Save the `/export` JSON document; an existing file is never replaced. |
+| `jecode sessions tmp [TARGET]` | `--json` | List this folder's [temporary areas](../usage/TEMPORARY.md#find-large-areas-without-resuming) or preview one `SESSION_ID` or `PARENT_ID/CHILD_ID`. |
+| `jecode sessions clean-tmp TARGET` | `--yes`, `--json` | Preview and clear one inactive area's contents, not the conversation. |
 | `jecode sessions delete SESSION_ID` | `--yes` | Delete as `/resume` does; an open conversation is refused. |
 | `jecode skills [list]`, `jecode skills show NAME` | `--json` | Personal skills, or one skill's `SKILL.md`. |
 | `jecode mcp [list]`, `jecode mcp show CONNECTION` | `--json` | Configured connections, without contacting them. |
@@ -196,6 +198,6 @@ Run options are `--plain`, `--provider`, `--model`, `--effort`, `--routing`, `--
 | Diagnostics, update, removal | `/help` → **Shell** lists them | — | `jecode doctor`, `update`, `uninstall` |
 
 Live conversation controls stay inside the conversation: answering a question
-(`/ask`), processes (`/process`), collaborators (`/agents`), the plan (`/todo`),
-temporary files (`/tmp`) and `/copy` need the running conversation, so the
+(`/ask`), processes (`/process`), collaborators (`/agents`), the plan (`/todo`)
+and `/copy` need the running conversation, so the
 command line does not repeat them.

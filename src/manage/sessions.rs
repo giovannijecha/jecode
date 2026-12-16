@@ -2,6 +2,8 @@
 //! opening them. Deletion takes the same lease as a writer, so an open
 //! conversation is refused; unsupported files are reported and left alone.
 
+mod temporary;
+
 use super::{Context, Report, confirm};
 use crate::cli::{Failure, Manage, usage};
 use crate::json::Value;
@@ -28,6 +30,7 @@ pub fn run_in(
     let store = Store::new(context.home.clone(), directory)?;
     match command.action {
         "list" => list(context, &store),
+        "tmp" | "clean-tmp" => temporary::run(context, &store, command),
         "show" => show(context, &store, id(&command.operands[0])?),
         "export" => export(
             context,
