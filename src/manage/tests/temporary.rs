@@ -44,6 +44,54 @@ fn sessions_tmp_lists_previews_and_clears_only_the_explicit_target() {
     empty.values.clear();
     let report = sessions::run_in(&context, &empty, project.path(), &mut Vec::new()).unwrap();
     assert!(report.text.contains("already empty"), "{}", report.text);
+    assert_eq!(report.value.get("cleaned"), Some(&Value::Bool(false)));
+    assert!(
+        report
+            .value
+            .get("impact")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .contains("already empty")
+    );
+    let preview = run("tmp", &[&id]).unwrap();
+    assert!(!preview.text.contains("clean-tmp"));
+    assert!(!preview.text.contains("Earlier tmp:"));
+}
+
+#[test]
+fn sessions_tmp_distinguishes_empty_directories_and_zero_byte_files_from_no_work() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let context = configured(&home);
+    let store = Store::new(home.path().to_owned(), project.path()).unwrap();
+    let id = session(&home, project.path(), "Build");
+    let root = store.temporary_area(&id).unwrap().ensure().unwrap();
+    let run = |action| {
+        sessions::run_in(
+            &context,
+            &command("sessions", action, &[&id]),
+            project.path(),
+            &mut Vec::new(),
+        )
+        .unwrap()
+    };
+    fs::create_dir(root.join("build")).unwrap();
+    assert!(run("tmp").text.contains("Only empty directories"));
+    assert_eq!(
+        run("clean-tmp").value.get("cleaned"),
+        Some(&Value::Bool(true))
+    );
+    assert!(!root.join("build").exists());
+    fs::write(root.join("empty"), b"").unwrap();
+    let preview = run("tmp");
+    assert!(preview.text.contains("tmp:empty"));
+    assert_eq!(preview.value.get("cleaned"), Some(&Value::Bool(false)));
+    assert_eq!(
+        run("clean-tmp").value.get("cleaned"),
+        Some(&Value::Bool(true))
+    );
+    assert!(!root.join("empty").exists());
 }
 
 #[test]

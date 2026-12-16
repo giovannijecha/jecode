@@ -90,7 +90,9 @@ different area may still supply a file with the same name.
 `clean-tmp` checks the saved session and takes its writer lock (also the parent's
 for a collaborator). Close the conversation first. It shows the impact on stderr;
 type `clean` to confirm or press Enter to cancel. Without a terminal, explicit
-`--yes` is required; an area that is already empty needs no confirmation.
+`--yes` is required. An already empty area needs no confirmation and reports
+`"cleaned": false` in JSON. Empty directories and zero-byte files still count
+as entries to remove.
 Links and special files block cleanup. Only the selected area's contents are
 removed. Its ownership record, journal, saved `output:`, attachments, other
 areas and persistent state stay unchanged. If interrupted, preview the

@@ -28,7 +28,14 @@ pub(super) fn run(context: &Context, store: &Store, command: &Manage) -> Result<
         "Files: {files}  Directories: {directories}  Size: {} ({bytes} logical bytes)",
         size(bytes)
     );
-    let impact = "Earlier tmp: references will no longer retrieve these files. History, output:, attachments and other areas stay intact.";
+    let empty = files == 0 && directories == 0;
+    let impact = if empty {
+        "The temporary area is already empty; nothing was removed."
+    } else if files == 0 {
+        "Only empty directories are affected. No tmp: files will be lost."
+    } else {
+        "Earlier tmp: references will no longer retrieve these files. History, output:, attachments and other areas stay intact."
+    };
     let mut preview = format!("Temporary files of {target}\n{counts}\n{impact}\n");
     for reference in references.iter().take(LIMIT) {
         preview.push_str(&format!("  {}\n", printable(&redactor.text(reference))));
@@ -39,11 +46,10 @@ pub(super) fn run(context: &Context, store: &Store, command: &Manage) -> Result<
             files - LIMIT
         ));
     }
-    let text = if !clean {
+    let text = if empty {
+        preview
+    } else if !clean {
         format!("{preview}Preview only. To clear this area: jecode sessions clean-tmp {target}")
-    } else if files == 0 && directories == 0 {
-        // Nothing would be removed, so there is nothing to confirm.
-        format!("Temporary area of {target} is already empty; nothing was removed")
     } else {
         // Show the exact locked plan even for --yes, leaving stdout for JSON.
         let mut status = io::stderr().lock();
@@ -65,7 +71,7 @@ pub(super) fn run(context: &Context, store: &Store, command: &Manage) -> Result<
     Ok(Report::new(
         Value::object([
             ("target", Value::string(target)),
-            ("cleaned", Value::Bool(clean)),
+            ("cleaned", Value::Bool(clean && !empty)),
             ("files", Value::number(files)),
             ("directories", Value::number(directories)),
             ("bytes", Value::number(bytes)),
