@@ -264,3 +264,114 @@ fn a_background_command_timeout_stops_the_rest() {
         .unwrap();
     assert_eq!(batch.get("is_error"), Some(&Value::Bool(true)));
 }
+
+#[test]
+fn a_screenshot_step_keeps_the_capture_without_promising_a_view() {
+    let call = ToolCall {
+        id: "chain_s1".into(),
+        name: "browser".into(),
+        arguments: r#"{"action":"screenshot"}"#.into(),
+    };
+    let capture = Value::object([
+        ("screenshot_path", Value::string("tmp:browser/shot.png")),
+        ("reference", Value::string("attachment:shot")),
+        ("view", Value::string("image")),
+        (
+            "note",
+            Value::string("The image follows in the next user message."),
+        ),
+    ]);
+    let batch = combined(&[call], &[("browser".into(), capture.clone())]);
+    assert!(!result_failed("steps", &batch), "{batch:?}");
+    let shot = entries(&batch)[0].get("result").unwrap();
+    assert_eq!(shot.get("screenshot_path"), capture.get("screenshot_path"));
+    assert_eq!(shot.get("reference"), capture.get("reference"));
+    assert!(shot.get("view").is_none());
+    assert!(shot.get("note").unwrap().as_str().unwrap().contains("read"));
+}
+
+fn browser(action: &str) -> Value {
+    step(
+        "browser",
+        Value::object([("action", Value::string(action))]),
+    )
+}
+
+fn browser_agent(project: &Directory, home: &Directory, fixture: &HttpFixture) -> Agent {
+    let mut agent = agent(project, fixture);
+    agent.enable_sessions(home.path()).unwrap();
+    agent
+        .permissions()
+        .set_level(crate::permissions::Level::Full)
+        .unwrap();
+    agent
+}
+
+#[test]
+fn a_failed_screenshot_stops_dependent_steps() {
+    let project = Directory::new();
+    let home = Directory::new();
+    let fixture = fixture(vec![browser("screenshot"), write("after.txt", "no")]);
+    let mut agent = browser_agent(&project, &home, &fixture);
+    agent
+        .run_turn("Capture without an open browser", &mut |_| Ok(()))
+        .unwrap();
+    let results = results(&agent);
+    let batch = &results[0].1;
+    assert!(result_failed("steps", batch));
+    let steps = entries(batch);
+    let failed = steps[0].get("result").unwrap();
+    let error = failed.get("error").and_then(Value::as_str).unwrap();
+    assert!(error.contains("Browser session not found"), "{error}");
+    assert_eq!(
+        steps[1].get("outcome").and_then(Value::as_str),
+        Some("not_run")
+    );
+    assert!(!project.path().join("after.txt").exists());
+}
+
+#[test]
+#[ignore = "requires an installed Chromium browser; isolated temporary profile only"]
+fn a_screenshot_between_snapshots_can_be_read_after_cleanup() {
+    let project = Directory::new();
+    let home = Directory::new();
+    let fixture = fixture(vec![
+        browser("snapshot"),
+        browser("screenshot"),
+        browser("snapshot"),
+    ]);
+    let mut agent = browser_agent(&project, &home, &fixture);
+    let opened = agent.tools.execute("browser", r#"{"action":"open"}"#);
+    assert!(opened.get("error").is_none(), "{opened:?}");
+    agent.run_turn("Capture the page", &mut |_| Ok(())).unwrap();
+    let results = results(&agent);
+    let batch = &results[0].1;
+    assert!(!result_failed("steps", batch), "{batch:?}");
+    let [first, middle, last] = entries(batch) else {
+        panic!("{batch:?}")
+    };
+    let first = first.get("result").unwrap().get("snapshot_path").unwrap();
+    let last = last.get("result").unwrap().get("snapshot_path").unwrap();
+    assert_ne!(first, last);
+    let shot = middle.get("result").unwrap();
+    let reference = shot.get("reference").unwrap();
+    let path = shot.get("screenshot_path").and_then(Value::as_str).unwrap();
+    let tmp = agent.tools.temporary().unwrap().path();
+    let captures: Vec<_> = fs::read_dir(tmp.join("browser"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|file| file.extension().is_some_and(|ext| ext == "png"))
+        .collect();
+    assert_eq!(captures, [tmp.join(path.strip_prefix("tmp:").unwrap())]);
+    let png = fs::read(&captures[0]).unwrap();
+
+    // No browser or temporary file remains to supply a second capture.
+    agent.clean_temporary().unwrap();
+    let read = agent.tools.execute(
+        "read",
+        &Value::object([("path", reference.clone())]).encode(),
+    );
+    assert_eq!(read.get("view").and_then(Value::as_str), Some("image"));
+    let saved = read.get("local_path").and_then(Value::as_str).unwrap();
+    assert_eq!(fs::read(saved).unwrap(), png);
+}

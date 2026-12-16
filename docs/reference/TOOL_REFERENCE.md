@@ -455,8 +455,11 @@ Actions: `open`, `tabs`, `navigate`, `snapshot`, `click`, `fill`, `press`, `type
   URL and whether the selector or the text was missing.
 - `scroll` takes `delta_y` and optional `x` and `y`. `evaluate` runs a
   JavaScript `expression`. `cdp` sends a raw DevTools `method` with `params`.
-- `screenshot` saves an image under `tmp:browser/` and shows it to the model on
-  the next request, with an `attachment:ID` that outlives temporary cleanup.
+- `screenshot` saves a PNG under `tmp:browser/` and returns a `reference`
+  (`attachment:ID`) that outlives temporary cleanup. A standalone call shows
+  the image on the next request. In `steps`, the result includes the
+  `screenshot_path` and `reference` instead of showing the image. Pass the
+  reference as `path` to a separate `read` to view the same PNG.
 - `logs` pages through the tab's console, exception and network events, kept
   from Jecode's first connection to the tab (newest 1,000). `filter` is
   `default`, `console`, `errors`, `network` or `all`; `limit` defaults to 50

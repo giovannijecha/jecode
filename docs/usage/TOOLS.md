@@ -181,9 +181,10 @@ search site with `browser`.
 `browser` drives an installed browser through its local DevTools interface: it
 can open pages, read their text and interactive elements, click, type, wait,
 scroll, take screenshots, run JavaScript and read console and network logs.
-Screenshots are shown to the model automatically. The browser starts headless
-by default; the model can open a visible window, for example for a sign-in you
-complete yourself.
+A standalone screenshot shows the image to the model automatically. In a
+`steps` batch, the model gets a reference and can use `read` separately to see
+the saved image. The browser starts headless by default; the model can open a
+visible window, for example for a sign-in you complete yourself.
 
 For keyboard behavior, `type` sends a sequence of key events, including Enter
 for newlines and Tab for tabs. `press` supports individual keys and shortcuts
