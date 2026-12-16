@@ -253,8 +253,9 @@ impl Policy {
     }
 
     /// Node.js resolves module and script paths by checking every component
-    /// from the drive root, and the root is the one component confinement
-    /// leaves unreadable. The Windows policy can grant listing only for a
+    /// from the drive root. Some Windows builds deny a confined process the
+    /// root's metadata unless the root is listable; others return it without
+    /// listing rights. The Windows policy can grant listing only for a
     /// whole tree, so when Node.js is installed the drives holding writable
     /// folders and the runtime become listable: names and metadata, never
     /// file contents or writes. Windows lets a listing entry replace a grant
