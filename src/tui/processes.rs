@@ -138,6 +138,7 @@ impl App {
         if !same {
             self.state.processes = None;
             self.process_cursor = 0;
+            self.process_update_due = None;
             self.watch_processes();
         }
     }

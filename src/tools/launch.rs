@@ -59,6 +59,10 @@ pub(super) fn execute(
     }
     for (name, reason) in [
         ("tty", "a persistent application has no Jecode terminal"),
+        (
+            "notify_prefix",
+            "a persistent application's output is discarded",
+        ),
         ("stdin", "a persistent application reads the null device"),
         (
             "timeout_seconds",

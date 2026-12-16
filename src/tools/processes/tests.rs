@@ -470,6 +470,7 @@ fn foreground_bash_without_wait_keeps_its_result_shape() {
 }
 
 mod lifecycle_tests;
+mod monitor_tests;
 mod observer_tests;
 mod root_tests;
 mod wait_tests;

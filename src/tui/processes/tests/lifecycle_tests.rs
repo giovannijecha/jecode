@@ -4,6 +4,8 @@
 use super::*;
 use crate::tui::state::Item;
 
+mod monitor;
+
 const GATED: &str = "printf ready; until [ -e go ]; do sleep 0.02; done; printf done";
 
 fn rows(app: &App) -> String {

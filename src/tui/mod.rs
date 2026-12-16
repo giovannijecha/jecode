@@ -120,6 +120,7 @@ struct App {
     process_observer: crate::tools::processes::Observer,
     /// The completions this interface has shown.
     process_cursor: usize,
+    process_update_due: Option<Instant>,
     /// A process that ends by itself may continue the conversation. False
     /// after a stopped or failed turn, until the user sends something.
     process_auto_resume: bool,
@@ -191,6 +192,7 @@ impl App {
             archive: agent.archive(),
             process_observer: agent.processes(),
             process_cursor: 0,
+            process_update_due: None,
             process_auto_resume: true,
             collaboration_observer: agent.collaboration(),
             question_observer: agent.questions(),
@@ -440,6 +442,9 @@ pub(crate) fn launch(
             } else {
                 delay
             };
+            let delay = app
+                .process_update_due
+                .map_or(delay, |due| delay.min(due.saturating_duration_since(now)));
             let delay = delay.min(background.wait().unwrap_or(Duration::MAX));
             let delay = delay.min(decoder.wait().unwrap_or(Duration::MAX));
             if app.copy_job.is_some() || !app.imports.is_empty() || app.references_pending() {

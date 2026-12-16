@@ -112,6 +112,7 @@ fn records_keep_event_order_at_each_boundary_and_match_reused_tool_ids() {
             Record::Collaboration { .. } => {
                 panic!("Unexpected collaboration in local-command fixture")
             }
+            Record::ProcessUpdate { .. } => panic!("Unexpected monitor update"),
             Record::ProcessFinished { .. } => {
                 panic!("Unexpected process completion in local-command fixture")
             }

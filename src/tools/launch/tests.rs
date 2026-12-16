@@ -384,6 +384,11 @@ fn arguments_that_imply_ownership_are_rejected_before_launch() {
     let tools = Tools::new(workspace.path()).unwrap();
     for (name, value, expected) in [
         ("tty", Value::Bool(true), "tty does not apply"),
+        (
+            "notify_prefix",
+            Value::string("WATCH"),
+            "notify_prefix does not apply",
+        ),
         ("stdin", Value::string("x"), "stdin does not apply"),
         (
             "timeout_seconds",

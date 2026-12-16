@@ -10,6 +10,13 @@ pub fn groupable(tool: &Tool<'_>) -> bool {
     // Inspection and observation join chapters; actions that change work
     // (such as integration) remain standalone.
     match tool.name {
+        "process"
+            if tool
+                .result
+                .is_some_and(|result| field(result, "type") == "process_update") =>
+        {
+            return false;
+        }
         "collaboration" => {
             return tool.arguments.get("lone") != Some(&crate::json::Value::Bool(true));
         }

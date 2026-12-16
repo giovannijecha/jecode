@@ -1,4 +1,4 @@
-//! Process completions in the transcript. Each is a finished `process` row
+//! Process receipts in the transcript. Each is a separate `process` row
 //! whose result is the event, so it reads and opens like any other call.
 
 use super::{Item, State};
@@ -20,10 +20,9 @@ impl State {
         }
     }
 
-    /// Places a completion at its position, as agent events are placed:
-    /// inside a turn it joins the open chapter; outside one it is a lone row
-    /// with its own Ctrl+O turn. Earlier rows and streaming prose stay as they are.
-    pub fn process_completion(&mut self, result: Value) {
+    /// Insert a receipt before any streaming prose, returning its position for
+    /// persistence. Outside a turn it gets its own Ctrl+O range.
+    pub fn process_receipt(&mut self, result: Value) -> usize {
         let streaming = matches!(self.items.last(), Some(Item::Streaming { .. }));
         let inside = self.tool_details.active;
         if !inside {
@@ -44,17 +43,17 @@ impl State {
                 .to_owned()
         };
         let id = text("process_id");
-        let prefix = if text("type") == "process_root_exited" {
-            "process-root"
-        } else {
-            "process"
+        let row_id = match text("type").as_str() {
+            "process_root_exited" => format!("process-root:{id}"),
+            "process_update" => format!("process-update:{}", text("update_id")),
+            _ => format!("process:{id}"),
         };
         let elapsed = result
             .get("elapsed_ms")
             .and_then(Value::as_usize)
             .map(|milliseconds| Duration::from_millis(milliseconds as u64));
         let item = Item::Tool {
-            id: format!("{prefix}:{id}"),
+            id: row_id,
             name: "process".into(),
             arguments: Value::object([
                 ("command", Value::string(text("command"))),
@@ -78,14 +77,7 @@ impl State {
         if !inside {
             self.finish_tool_turn();
         }
-    }
-
-    /// A root exit is a separate receipt from the tree's eventual completion.
-    pub fn process_root_exit(&mut self, mut result: Value) {
-        if let Value::Object(fields) = &mut result {
-            fields.insert("type".into(), Value::string("process_root_exited"));
-        }
-        self.process_completion(result);
+        at
     }
 }
 
@@ -129,6 +121,7 @@ mod tests {
         let mut state = state();
         let mut root = finished("process-1", 7);
         if let Value::Object(fields) = &mut root {
+            fields.insert("type".into(), Value::string("process_root_exited"));
             fields.insert("status".into(), Value::string("running"));
             fields.remove("exit_code");
             fields.insert(
@@ -144,8 +137,8 @@ mod tests {
                 Value::string("supervised descendants"),
             );
         }
-        state.process_root_exit(root);
-        state.process_completion(finished("process-1", 7));
+        state.process_receipt(root);
+        state.process_receipt(finished("process-1", 7));
         let ids: Vec<_> = state
             .items
             .iter()
@@ -163,7 +156,7 @@ mod tests {
     fn outside_a_turn_it_is_a_lone_row_named_after_its_command() {
         let mut state = state();
         state.message(Kind::User, "Build it.");
-        state.process_completion(finished("process-1", 1));
+        state.process_receipt(finished("process-1", 1));
         assert!(!state.tool_details.active);
         assert!(state.tool_details_available(), "Ctrl+O opens this row");
         let shown = rows(&state);
@@ -179,7 +172,7 @@ mod tests {
         if let Value::Object(fields) = &mut killed {
             fields.insert("exit_code".into(), Value::Null);
         }
-        state.process_completion(killed);
+        state.process_receipt(killed);
         let shown = rows(&state);
         assert!(shown.contains("Exit unknown"), "{shown}");
     }
@@ -187,7 +180,7 @@ mod tests {
     #[test]
     fn a_success_is_quiet_with_its_time() {
         let mut state = state();
-        state.process_completion(finished("process-1", 0));
+        state.process_receipt(finished("process-1", 0));
         let shown = rows(&state);
         assert!(shown.contains("Done in 2m 14s"), "{shown}");
     }
@@ -210,7 +203,7 @@ mod tests {
         state.event(Event::Streaming {
             text: "Working on it".into(),
         });
-        state.process_completion(finished("process-1", 0));
+        state.process_receipt(finished("process-1", 0));
         assert!(state.tool_details.active);
         assert!(matches!(state.items.last(), Some(Item::Streaming { .. })));
         let shown = rows(&state);

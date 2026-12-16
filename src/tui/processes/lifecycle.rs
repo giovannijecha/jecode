@@ -5,34 +5,40 @@ use crate::json::Value;
 use crate::tui::{App, Worker, activity, state::Item};
 
 impl App {
-    /// A process starting or ending wakes the loop, also when nothing else would.
+    /// Register the local consumer. The first marked line wakes even an idle UI.
     pub(in crate::tui) fn watch_processes(&self) {
-        if let Some(terminal) = &self.terminal {
-            let waker = terminal.waker();
-            self.process_observer
-                .on_change(std::sync::Arc::new(move || waker.wake()));
-        }
+        let waker = self.terminal.as_ref().map(|terminal| terminal.waker());
+        self.process_observer
+            .on_change(std::sync::Arc::new(move || {
+                if let Some(waker) = &waker {
+                    waker.wake();
+                }
+            }));
     }
 
     /// Shows completions and the footer's count. Reads the observer's own
     /// position, so it never takes anything from the model's delivery.
     pub(in crate::tui) fn poll_processes(&mut self) -> bool {
         self.sync_process_observer();
-        let (cursor, notices) = self.process_observer.notices_since(self.process_cursor);
-        self.process_cursor = cursor;
-        let mut dirty = !notices.is_empty();
-        for notice in notices {
-            let (root, value) = match notice {
-                crate::tools::processes::Notice::Root(root) => (true, root.value()),
-                crate::tools::processes::Notice::Finished(done) => (false, done.value()),
+        let seen = self.process_observer.notices_since(self.process_cursor);
+        self.process_cursor = seen.cursor;
+        self.process_update_due = seen.deadline;
+        let mut dirty = !seen.updates.is_empty() || !seen.notices.is_empty();
+        let outcomes = seen.notices.into_iter().map(|notice| {
+            use crate::tools::processes::Notice;
+            let (kind, mut value) = match notice {
+                Notice::Root(root) => ("process_root_exited", root.value()),
+                Notice::Finished(done) => ("process_finished", done.value()),
             };
-            let in_turn = self.state.tool_details.active;
-            if root {
-                self.state.process_root_exit(value.clone());
-            } else {
-                self.state.process_completion(value.clone());
+            if let Value::Object(fields) = &mut value {
+                fields.insert("type".into(), Value::string(kind));
             }
-            if let Err(error) = self.save_process_event(value, root, in_turn) {
+            value
+        });
+        for event in seen.updates.into_iter().chain(outcomes) {
+            let in_turn = self.state.tool_details.active;
+            let at = self.state.process_receipt(event.clone());
+            if let Err(error) = self.save_process_event(event, at, in_turn) {
                 self.warn(&format!("Process result could not be saved: {error}"));
             }
         }
@@ -46,37 +52,21 @@ impl App {
 
     /// Save the visible row independently of delivery to the model. The
     /// process registry keeps its separate `reported` flag until acceptance.
-    fn save_process_event(
-        &self,
-        mut event: Value,
-        root: bool,
-        in_turn: bool,
-    ) -> Result<(), String> {
-        let process_id = event
-            .get("process_id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        let (kind, prefix) = if root {
-            ("process_root_exited", "process-root")
-        } else {
-            ("process_finished", "process")
-        };
+    fn save_process_event(&self, mut event: Value, at: usize, in_turn: bool) -> Result<(), String> {
         let Value::Object(fields) = &mut event else {
-            unreachable!("a process completion is an object")
+            unreachable!("a process event is an object")
         };
-        fields.insert("type".into(), Value::string(kind));
         fields.insert("in_turn".into(), Value::Bool(in_turn));
         // A receipt can be in the live conversation before the worker's
         // checkpoint. The durable event must retain the row it followed.
-        if let Some(at) = self.state.items.iter().position(
-            |item| matches!(item, Item::Tool { id, .. } if id == &format!("{prefix}:{process_id}")),
-        ) && let Some(id) = self.state.items[..at]
+        if let Some(id) = self.state.items[..at]
             .iter()
             .rev()
             .find_map(|item| match item {
                 Item::Tool { id, .. }
-                    if !id.starts_with("process:") && !id.starts_with("process-root:") =>
+                    if !id.starts_with("process:")
+                        && !id.starts_with("process-root:")
+                        && !id.starts_with("process-update:") =>
                 {
                     Some(id)
                 }
@@ -93,10 +83,13 @@ impl App {
             handle.append_event(&self.archive, event)?;
         } else {
             let mut events = self.archive.events.lock().unwrap();
-            if !events.iter().any(|saved| {
-                saved.get("type").and_then(Value::as_str) == Some(kind)
-                    && saved.get("process_id").and_then(Value::as_str) == Some(process_id.as_str())
-            }) {
+            // Only lifecycle events can also be saved by the worker.
+            if event.get("update_id").is_some()
+                || !events.iter().any(|saved| {
+                    saved.get("type") == event.get("type")
+                        && saved.get("process_id") == event.get("process_id")
+                })
+            {
                 events.push(event);
             }
         }

@@ -72,6 +72,18 @@ fn integer(min: usize, max: Option<usize>) -> Value {
     value
 }
 
+fn notify_prefix() -> Value {
+    Value::object([
+        ("type", Value::string("string")),
+        (
+            "description",
+            Value::string(
+                "Only for a requested live monitor in the terminal UI (not tty or persistent). A 1–64 character ASCII token (letters, digits, _ or -). Flush stdout lines starting with this token, a space and a message to show grouped updates to the user, never to start a model turn.",
+            ),
+        ),
+    ])
+}
+
 fn boolean() -> Value {
     Value::object([("type", Value::string("boolean"))])
 }
@@ -291,6 +303,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
                     ]),
                 ),
                 ("output_limit_bytes", integer(1, None)),
+                ("notify_prefix", notify_prefix()),
             ]),
             &["command"],
         ),
@@ -392,6 +405,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
                 ("wait_ms", integer(0, None)),
                 ("timeout_seconds", integer(1, None)),
                 ("output_limit_bytes", integer(1, None)),
+                ("notify_prefix", notify_prefix()),
             ]),
             &["executable"],
         ),

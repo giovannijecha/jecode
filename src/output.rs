@@ -35,7 +35,10 @@ pub struct Logs {
     pub stderr_ref: String,
 }
 
+type OutputListener = Box<dyn FnMut(&[u8]) + Send>;
+
 pub struct Spool {
+    listener: Option<OutputListener>,
     file: File,
     redactor: Redactor,
     pending: Vec<u8>,
@@ -116,6 +119,7 @@ impl Store {
                 .open(directory.join(format!("{id}.{stream}")))
                 .map_err(|error| format!("Could not save tool output: {error}"))?;
             Ok::<_, String>(Spool {
+                listener: None,
                 file,
                 redactor: self.redactor.clone(),
                 pending: vec![],
@@ -198,22 +202,36 @@ impl Spool {
     #[cfg(test)]
     pub fn read_only_fixture(path: &std::path::Path) -> Self {
         Self {
+            listener: None,
             file: File::open(path).unwrap(),
             redactor: Redactor::empty(),
             pending: vec![],
         }
     }
 
+    /// Observe only bytes already masked and written, never raw capture chunks.
+    pub fn on_output(&mut self, listener: impl FnMut(&[u8]) + Send + 'static) {
+        self.listener = Some(Box::new(listener));
+    }
+
+    fn append(&mut self, redacted: &[u8]) -> std::io::Result<()> {
+        self.file.write_all(redacted)?;
+        if let Some(listener) = &mut self.listener {
+            listener(redacted);
+        }
+        Ok(())
+    }
+
     pub fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
         self.pending.extend_from_slice(bytes);
         let (consumed, redacted) = self.redactor.byte_prefix(&self.pending, false);
-        self.file.write_all(&redacted)?;
+        self.append(&redacted)?;
         self.pending.drain(..consumed);
         Ok(())
     }
     pub fn finish(&mut self) -> std::io::Result<()> {
         let (_, redacted) = self.redactor.byte_prefix(&self.pending, true);
-        self.file.write_all(&redacted)?;
+        self.append(&redacted)?;
         self.pending.clear();
         self.file.sync_all()
     }

@@ -135,6 +135,21 @@ one included, because reading a line blocks; a failed turn holds it until your n
 prompt. A single prompt (`jecode "..."` or piped input) ends with its answer, and
 that stops its processes.
 
+For live change alerts in the interactive terminal, ask the model to start a
+monitor. It can set `notify_prefix: "WATCH_CHANGES"` on that `bash` or non-TTY
+`exec` launch and flush a line like `WATCH_CHANGES Card moved` to stdout for
+each change. The prefix is a token of 1–64 ASCII letters, digits, underscores or
+hyphens, followed in the output by a space and a nonempty message. Only complete
+UTF-8 lines of up to 4096 bytes including the newline qualify. Ordinary output,
+stderr and other processes do not trigger alerts.
+
+A `PROC` row shows the number of updates and the latest message. Jecode groups
+lines for 500 ms from the first match; Ctrl+O shows up to the last five messages.
+The full log stays available in `/process`, where you can also stop the monitor.
+These rows stay in the conversation but do not start a model turn or replace the
+final process result. Plain chat, single prompts and persistent launches do not
+support live alerts.
+
 The model decides what depends on what. Builds, tests, generation and exports
 need their outcome before dependent work or a claim of success; servers and
 watchers need a real readiness check, and a live process or empty output does not
