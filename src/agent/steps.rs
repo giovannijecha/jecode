@@ -225,6 +225,25 @@ fn contains_failure(result: &Value) -> bool {
         })
 }
 
+/// A screenshot still produced a file even though only a standalone tool
+/// result can request an image on the next model turn.
+fn step_result(tool: &str, mut result: Value) -> Value {
+    if tool == "browser"
+        && let Value::Object(fields) = &mut result
+        && fields.contains_key("screenshot_path")
+    {
+        fields.remove("view");
+        fields.insert(
+            "note".into(),
+            Value::string(
+                "Screenshot saved. To view it, call read outside steps with path set to reference.",
+            ),
+        );
+        return result;
+    }
+    super::read_paths::shown_alone(result)
+}
+
 fn combined(steps: &[ToolCall], results: &[(String, Value)]) -> Value {
     let entries = steps
         .iter()
@@ -232,10 +251,9 @@ fn combined(steps: &[ToolCall], results: &[(String, Value)]) -> Value {
         .map(|(index, step)| {
             let tool = ("tool", Value::string(&step.name));
             match results.get(index) {
-                Some((_, result)) => Value::object([
-                    tool,
-                    ("result", super::read_paths::shown_alone(result.clone())),
-                ]),
+                Some((_, result)) => {
+                    Value::object([tool, ("result", step_result(&step.name, result.clone()))])
+                }
                 None => Value::object([tool, ("outcome", Value::string("not_run"))]),
             }
         })

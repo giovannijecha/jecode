@@ -68,7 +68,8 @@ results remain in the active context. On
 the OpenAI and OpenRouter routes they are sent with the next request only;
 afterwards the model can read the `attachment:ID` again to see them, or read
 several together to compare. References stay valid after compaction, resume and
-temporary cleanup.
+temporary cleanup. A screenshot taken inside `steps` is not sent: the model gets
+its `attachment:ID` and reads it on its own to see it.
 
 Collaborators share the project's attachments: an `attachment:ID` passed in an
 assignment works in their workspace, and files they import are readable by the

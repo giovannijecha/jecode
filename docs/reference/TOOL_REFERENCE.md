@@ -57,10 +57,11 @@ the same effect. If a command just returns a running process ID after an
 explicit `wait_ms` (including `0`), later independent steps may run. Check the
 process outcome before doing work that depends on its success.
 
-`ask_user` and `steps` cannot be steps. Media files need a `read` of their own,
-because the model is shown them only after a single read. If Jecode closes during
-the call, its outcome is unknown and the model is told to check before repeating
-it.
+`ask_user`, `goal` and `steps` cannot be steps. Media files need a `read` of their
+own, because the model is shown them only after a single read. A browser
+`screenshot` step still saves its PNG and returns the `reference` to read. If
+Jecode closes during the call, its outcome is unknown and the model is told to
+check before repeating it.
 
 ## Scheduling
 
@@ -455,8 +456,11 @@ Actions: `open`, `tabs`, `navigate`, `snapshot`, `click`, `fill`, `press`, `type
   URL and whether the selector or the text was missing.
 - `scroll` takes `delta_y` and optional `x` and `y`. `evaluate` runs a
   JavaScript `expression`. `cdp` sends a raw DevTools `method` with `params`.
-- `screenshot` saves an image under `tmp:browser/` and shows it to the model on
-  the next request, with an `attachment:ID` that outlives temporary cleanup.
+- `screenshot` saves a PNG under `tmp:browser/` and returns a `reference`
+  (`attachment:ID`) that outlives temporary cleanup. A standalone call shows
+  the image on the next request. In `steps`, the result includes the
+  `screenshot_path` and `reference` instead of showing the image. Pass the
+  reference as `path` to a separate `read` to view the same PNG.
 - `logs` pages through the tab's console, exception and network events, kept
   from Jecode's first connection to the tab (newest 1,000). `filter` is
   `default`, `console`, `errors`, `network` or `all`; `limit` defaults to 50
