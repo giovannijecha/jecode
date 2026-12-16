@@ -21,16 +21,17 @@ pub(super) fn run(context: &Context, store: &Store, command: &Manage) -> Result<
     let (files, directories, bytes) = plan.contents()?;
     let redactor = context.redactor()?;
     const LIMIT: usize = 10;
-    let mut references: Vec<_> = plan
-        .references()
-        .take(if command.json() { files } else { LIMIT })
-        .collect();
+    // Sort before limiting, so text shows the start of the JSON list.
+    let mut references: Vec<_> = plan.references().collect();
     references.sort();
-    let counts = format!("Files: {files}  Directories: {directories}  Logical bytes: {bytes}");
+    let counts = format!(
+        "Files: {files}  Directories: {directories}  Size: {} ({bytes} logical bytes)",
+        size(bytes)
+    );
     let impact = "Earlier tmp: references will no longer retrieve these files. History, output:, attachments and other areas stay intact.";
     let mut preview = format!("Temporary files of {target}\n{counts}\n{impact}\n");
     for reference in references.iter().take(LIMIT) {
-        preview.push_str(&format!("  {}\n", redactor.text(reference).escape_debug()));
+        preview.push_str(&format!("  {}\n", printable(&redactor.text(reference))));
     }
     if files > LIMIT {
         preview.push_str(&format!(
@@ -38,7 +39,12 @@ pub(super) fn run(context: &Context, store: &Store, command: &Manage) -> Result<
             files - LIMIT
         ));
     }
-    let text = if clean {
+    let text = if !clean {
+        format!("{preview}Preview only. To clear this area: jecode sessions clean-tmp {target}")
+    } else if files == 0 && directories == 0 {
+        // Nothing would be removed, so there is nothing to confirm.
+        format!("Temporary area of {target} is already empty; nothing was removed")
+    } else {
         // Show the exact locked plan even for --yes, leaving stdout for JSON.
         let mut status = io::stderr().lock();
         status
@@ -55,8 +61,6 @@ pub(super) fn run(context: &Context, store: &Store, command: &Manage) -> Result<
         }
         plan.clean()?;
         format!("Cleared temporary files of {target}\n{counts}")
-    } else {
-        format!("{preview}Preview only. To clear this area: jecode sessions clean-tmp {target}")
     };
     Ok(Report::new(
         Value::object([
@@ -74,6 +78,26 @@ pub(super) fn run(context: &Context, store: &Store, command: &Manage) -> Result<
         text,
     )
     .redact(&redactor))
+}
+
+/// Escapes terminal controls and bidirectional formatting in a displayed
+/// path. Quotes, backslashes and combining marks stay as written, so the
+/// line remains the exact `tmp:` reference.
+fn printable(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for character in text.chars() {
+        if character.is_control()
+            || matches!(
+                character,
+                '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            )
+        {
+            shown.extend(character.escape_unicode());
+        } else {
+            shown.push(character);
+        }
+    }
+    shown
 }
 
 fn list(context: &Context, store: &Store) -> Result<Report, Failure> {

@@ -81,16 +81,17 @@ jecode sessions tmp TARGET --json
 jecode sessions clean-tmp TARGET
 ```
 
-The first two commands only preview. Text shows up to ten affected `tmp:` paths;
-JSON lists all of them. These are paths in the selected area, not a search of
-the transcript. References to the removed files, including `tmp:AGENT:path`
-for a collaborator, can no longer retrieve them. A different area may still
-supply a file with the same name.
+The first two commands only preview. Text shows the first ten affected `tmp:`
+paths in name order; JSON lists all of them. These are paths in the selected
+area, not a search of the transcript. References to the removed files,
+including `tmp:AGENT:path` for a collaborator, can no longer retrieve them. A
+different area may still supply a file with the same name.
 
 `clean-tmp` checks the saved session and takes its writer lock (also the parent's
 for a collaborator). Close the conversation first. It shows the impact on stderr;
 type `clean` to confirm or press Enter to cancel. Without a terminal, explicit
-`--yes` is required. Links and special files block cleanup. Only the selected
-area's contents are removed. Its ownership record, journal, saved `output:`,
-attachments, other areas and persistent state stay unchanged. If interrupted,
-preview the remaining files again before retrying.
+`--yes` is required; an area that is already empty needs no confirmation.
+Links and special files block cleanup. Only the selected area's contents are
+removed. Its ownership record, journal, saved `output:`, attachments, other
+areas and persistent state stay unchanged. If interrupted, preview the
+remaining files again before retrying.
