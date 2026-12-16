@@ -73,3 +73,33 @@ fn monitor_batches_are_scoped_masked_and_independent_of_poll_and_exit() {
     process(&tools, "stop", &other, None);
     assert!(observer.notices_since(seen.cursor).updates.is_empty());
 }
+
+#[test]
+fn retiring_reported_processes_keeps_a_monitor_batch_until_the_interface_takes_it() {
+    let directory = Directory::new();
+    let tools = tools(&directory, Redactor::empty());
+    let observer = observer(&tools);
+    observer.on_change(Arc::new(|| {}));
+    let monitor = bash(
+        &tools,
+        "echo 'CHANGE kept'",
+        &[("notify_prefix", Value::string("CHANGE"))],
+    );
+    assert_eq!(number(&monitor, "exit_code"), 0, "{monitor:?}");
+    // The model already has every result; later launches retire old entries.
+    for _ in 0..40 {
+        assert_eq!(number(&bash(&tools, "echo done", &[]), "exit_code"), 0);
+    }
+    let seen = observer.notices_since(0);
+    assert_eq!(seen.updates.len(), 1);
+    assert_eq!(text(&seen.updates[0], "stdout"), "kept");
+    let id = text(&seen.updates[0], "process_id");
+    bash(&tools, "echo done", &[]);
+    assert!(
+        !observer
+            .processes()
+            .unwrap()
+            .iter()
+            .any(|process| process.id == id)
+    );
+}

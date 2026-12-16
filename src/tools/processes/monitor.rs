@@ -86,6 +86,15 @@ impl Registry {
     }
 }
 
+impl super::State {
+    /// A batch the interface has not taken keeps its finished process listed.
+    pub(super) fn update_pending(&self) -> bool {
+        self.updates
+            .as_ref()
+            .is_some_and(|updates| updates.0.lock().unwrap().is_some())
+    }
+}
+
 impl Entry {
     /// A fixed deadline from the first line prevents continuous output from
     /// postponing delivery. Flush before the final receipt, even on early exit.

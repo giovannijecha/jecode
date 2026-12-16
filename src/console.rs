@@ -221,6 +221,21 @@ mod tests {
     }
 
     #[test]
+    fn a_restored_monitor_batch_shows_its_count_and_latest_clean_message() {
+        let event = Value::object([
+            ("type", Value::string("process_update")),
+            ("process_id", Value::string("process-1")),
+            ("command", Value::string("watch-board")),
+            ("count", Value::number(2)),
+            ("stdout", Value::string("Card added\nCard\x1b moved")),
+        ]);
+        assert_eq!(
+            restored_process_line(&event),
+            "[restored process: 2 updates · Card  moved] watch-board · process-1"
+        );
+    }
+
+    #[test]
     fn overlapping_finishes_name_their_targets_in_completion_order() {
         let (mut output, mut status) = (Vec::new(), Vec::new());
         let mut console = Console::new(&mut output, &mut status);
