@@ -57,10 +57,11 @@ the same effect. If a command just returns a running process ID after an
 explicit `wait_ms` (including `0`), later independent steps may run. Check the
 process outcome before doing work that depends on its success.
 
-`ask_user` and `steps` cannot be steps. Media files need a `read` of their own,
-because the model is shown them only after a single read. If Jecode closes during
-the call, its outcome is unknown and the model is told to check before repeating
-it.
+`ask_user`, `goal` and `steps` cannot be steps. Media files need a `read` of their
+own, because the model is shown them only after a single read. A browser
+`screenshot` step still saves its PNG and returns the `reference` to read. If
+Jecode closes during the call, its outcome is unknown and the model is told to
+check before repeating it.
 
 ## Scheduling
 

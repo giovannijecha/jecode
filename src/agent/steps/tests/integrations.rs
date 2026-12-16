@@ -332,7 +332,7 @@ fn a_failed_screenshot_stops_dependent_steps() {
 
 #[test]
 #[ignore = "requires an installed Chromium browser; isolated temporary profile only"]
-fn a_screenshot_between_snapshots_can_be_read_after_cleanup() {
+fn a_screenshot_between_snapshots_can_be_read_after_cleanup_and_resume() {
     let project = Directory::new();
     let home = Directory::new();
     let fixture = fixture(vec![
@@ -367,11 +367,36 @@ fn a_screenshot_between_snapshots_can_be_read_after_cleanup() {
 
     // No browser or temporary file remains to supply a second capture.
     agent.clean_temporary().unwrap();
-    let read = agent.tools.execute(
-        "read",
-        &Value::object([("path", reference.clone())]).encode(),
-    );
-    assert_eq!(read.get("view").and_then(Value::as_str), Some("image"));
-    let saved = read.get("local_path").and_then(Value::as_str).unwrap();
-    assert_eq!(fs::read(saved).unwrap(), png);
+    assert!(!captures[0].exists());
+    let read_back = |agent: &Agent| {
+        let read = agent.tools.execute(
+            "read",
+            &Value::object([("path", reference.clone())]).encode(),
+        );
+        assert_eq!(read.get("view").and_then(Value::as_str), Some("image"));
+        let saved = read.get("local_path").and_then(Value::as_str).unwrap();
+        fs::read(saved).unwrap()
+    };
+    assert_eq!(read_back(&agent), png);
+
+    // Only the saved batch names the asset, so collection must keep it even
+    // when its grace period is skipped.
+    let (id, store) = {
+        let session = agent.sessions().unwrap();
+        (session.id(), session.store())
+    };
+    drop(agent);
+    let asset = reference
+        .as_str()
+        .unwrap()
+        .strip_prefix("attachment:")
+        .unwrap();
+    let released = std::collections::BTreeSet::from([asset.to_owned()]);
+    store
+        .attachments()
+        .collect(store.attachment_bucket(), &Default::default(), &released)
+        .unwrap();
+    let mut resumed = browser_agent(&project, &home, &fixture);
+    resumed.resume(&id).unwrap();
+    assert_eq!(read_back(&resumed), png);
 }
