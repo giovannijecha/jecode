@@ -36,6 +36,7 @@ mod delegated;
 mod delegated_tests;
 mod removal;
 pub use delegated::find;
+pub(crate) use delegated::recorded_project;
 pub(crate) use removal::Removal;
 
 impl Area {
@@ -212,6 +213,11 @@ impl Area {
     pub fn info(&self) -> Result<Info, String> {
         let root = self.ensure()?;
         self.inventory(&root)
+    }
+
+    /// The caller has checked the path and read its ownership record.
+    pub(crate) fn existing_inventory(&self) -> Result<Info, String> {
+        self.inventory(&self.path)
     }
 
     fn inventory(&self, root: &Path) -> Result<Info, String> {

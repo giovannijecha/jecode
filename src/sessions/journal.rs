@@ -34,6 +34,14 @@ pub(super) enum Read {
 }
 
 pub(super) fn read(path: &Path, id: &str, directory: &Path) -> Result<Read, String> {
+    read_matching(path, id, |saved| same_directory(saved, directory))
+}
+
+pub(super) fn read_matching(
+    path: &Path,
+    id: &str,
+    matches_directory: impl Fn(&Path) -> bool,
+) -> Result<Read, String> {
     reject_special(path)?;
     let mut reader = BufReader::new(
         File::open(path).map_err(|error| format!("Could not read session journal: {error}"))?,
@@ -86,7 +94,7 @@ pub(super) fn read(path: &Path, id: &str, directory: &Path) -> Result<Read, Stri
         )?;
         if next.id != id
             || checked_directory.as_ref() != Some(&next.directory)
-                && !same_directory(&next.directory, directory)
+                && !matches_directory(&next.directory)
         {
             return Err(
                 "Session identifier or working directory differs; file left unchanged".into(),

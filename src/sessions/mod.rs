@@ -7,6 +7,7 @@ pub(crate) mod layout;
 mod records;
 mod storage;
 mod summary;
+pub(crate) mod temporary;
 
 pub(crate) use delete::DeleteReport;
 pub use document::Draft;

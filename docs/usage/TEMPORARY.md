@@ -52,8 +52,7 @@ rejected. Images and PDFs read from the area are copied into
 Temporary files are never deleted automatically: they survive finished turns,
 interruptions and quitting, and resume reconnects the conversation to the same
 area without running any tool again. `/new` starts a new conversation with a new
-area and keeps the previous one. To clean an older conversation's area, resume
-it and run `/tmp clean`. Deleting a conversation from `/resume` removes its area
+area and keeps the previous one. Deleting a conversation from `/resume` removes its area
 entirely. An area alone does not make a conversation resumable.
 
 `/tmp clean` first stops browsers the conversation is using. It never touches
@@ -61,6 +60,40 @@ project files, saved conversations, complete command output or named browser
 profiles under `~/.jecode/browser/profiles/`. It runs only when the conversation
 is idle; during a turn it waits as a pending message.
 
-Cleanup rejects links and special files, and records its intent and result in
+`/tmp clean` rejects links and special files, and records its intent and result in
 the conversation. If it fails or Jecode stops during it, some files may already
 be gone: run `/tmp` and check before retrying or relying on old `tmp:` paths.
+
+## Find large areas without resuming
+
+Run `jecode sessions tmp` in the project folder (or use `jecode -C DIR sessions tmp`).
+It lists existing areas by logical size, largest first. Each collaborator has a
+separate row, not included in its parent's size. The total excludes ownership
+records, links and special files. It is not a prediction of free disk space.
+An area without a saved session can be measured but cannot be cleared here.
+
+Copy one target from the list: `SESSION_ID` for a main conversation or
+`PARENT_ID/CHILD_ID` for one collaborator. Replace `TARGET` below with that value.
+
+```text
+jecode sessions tmp TARGET
+jecode sessions tmp TARGET --json
+jecode sessions clean-tmp TARGET
+```
+
+The first two commands only preview. Text shows the first ten affected `tmp:`
+paths in name order; JSON lists all of them. These are paths in the selected
+area, not a search of the transcript. References to the removed files,
+including `tmp:AGENT:path` for a collaborator, can no longer retrieve them. A
+different area may still supply a file with the same name.
+
+`clean-tmp` checks the saved session and takes its writer lock (also the parent's
+for a collaborator). Close the conversation first. It shows the impact on stderr;
+type `clean` to confirm or press Enter to cancel. Without a terminal, explicit
+`--yes` is required. An already empty area needs no confirmation and reports
+`"cleaned": false` in JSON. Empty directories and zero-byte files still count
+as entries to remove.
+Links and special files block cleanup. Only the selected area's contents are
+removed. Its ownership record, journal, saved `output:`, attachments, other
+areas and persistent state stay unchanged. If interrupted, preview the
+remaining files again before retrying.

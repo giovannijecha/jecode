@@ -318,7 +318,7 @@ fn generated_id(value: &str) -> bool {
 /// Every folder from `home` down to `path` that exists is an ordinary
 /// directory. The owner creates them, so a replaced one is rejected before
 /// any descendant is followed for removal.
-fn inspect_owned(home: &Path, path: &Path) -> Result<(), String> {
+pub(super) fn inspect_owned(home: &Path, path: &Path) -> Result<(), String> {
     let below = path
         .strip_prefix(home)
         .map_err(|_| "Owned session path is outside its home")?;
