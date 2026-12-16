@@ -71,8 +71,8 @@ fn workspace_lists_drive_roots_only_for_installed_node() {
         assert_eq!(output.exit_code, Some(0), "{stdout}");
         stdout
     };
-    // Node.js stats the drive root while resolving every script path. Only
-    // an installed runtime lists drive roots; contents and writes stay denied.
+    // Without Node, test enumeration directly: the root's own metadata may
+    // still be visible. Node also needs that metadata to resolve script paths.
     let confined = run(false);
     for expected in [
         "ROOT:PermissionDenied",
@@ -85,6 +85,7 @@ fn workspace_lists_drive_roots_only_for_installed_node() {
     let node = run(true);
     for expected in [
         "ROOT:ok",
+        "ROOT_METADATA:ok",
         "LIST:ok",
         "READ:PermissionDenied",
         "WRITE:PermissionDenied",

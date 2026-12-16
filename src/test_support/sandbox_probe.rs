@@ -91,8 +91,15 @@ fn main() {
             };
             let root = allowed.ancestors().last().unwrap();
             let outside = private.parent().unwrap();
-            println!("ROOT:{}", outcome(std::fs::metadata(root).map(drop)));
-            println!("LIST:{}", outcome(std::fs::read_dir(outside).map(drop)));
+            // Windows can return metadata without allowing directory enumeration.
+            // Request an entry to catch errors deferred until the first read.
+            let list = |dir: &std::path::Path| std::fs::read_dir(dir)?.next().transpose().map(drop);
+            println!("ROOT:{}", outcome(list(root)));
+            println!("LIST:{}", outcome(list(outside)));
+            println!(
+                "ROOT_METADATA:{}",
+                outcome(std::fs::metadata(root).map(drop))
+            );
             println!("READ:{}", outcome(std::fs::read(&private).map(drop)));
             println!("WRITE:{}", outcome(std::fs::write(&escaped, "escaped")));
         }
