@@ -1,7 +1,7 @@
 //! Standalone native fixture for Workspace command confinement tests.
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const ROLE: &str = "JECODE_SANDBOX_PROBE_ROLE";
@@ -91,8 +91,14 @@ fn main() {
             };
             let root = allowed.ancestors().last().unwrap();
             let outside = private.parent().unwrap();
-            println!("ROOT:{}", outcome(std::fs::metadata(root).map(drop)));
-            println!("LIST:{}", outcome(std::fs::read_dir(outside).map(drop)));
+            // Metadata access does not imply listing rights, so each listing
+            // is opened and its first entry read.
+            let list = |dir: &Path| std::fs::read_dir(dir)?.next().transpose().map(drop);
+            let metadata = |path: &Path| std::fs::metadata(path).map(drop);
+            println!("ROOT_LIST:{}", outcome(list(root)));
+            println!("ROOT_METADATA:{}", outcome(metadata(root)));
+            println!("OUTSIDE_LIST:{}", outcome(list(outside)));
+            println!("PRIVATE_METADATA:{}", outcome(metadata(&private)));
             println!("READ:{}", outcome(std::fs::read(&private).map(drop)));
             println!("WRITE:{}", outcome(std::fs::write(&escaped, "escaped")));
         }
