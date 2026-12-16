@@ -56,7 +56,9 @@ pub(super) fn execute_command(
     let wait = super::processes::wait_argument(arguments)?;
     let output_limit = super::processes::output_limit(arguments)?;
     let timeout = timeout_argument(arguments)?;
-    let logs = outputs.create()?;
+    let prefix = processes.monitor_prefix(arguments)?;
+    let mut logs = outputs.create()?;
+    let updates = prefix.map(|prefix| processes.monitor_updates(prefix, &mut logs.stdout));
     let stdout_ref = logs.stdout_ref;
     let stderr_ref = logs.stderr_ref;
     let streams = streams(outputs, [&stdout_ref, &stderr_ref])?;
@@ -75,6 +77,7 @@ pub(super) fn execute_command(
         streams,
         started,
         super::processes::Adoption {
+            updates,
             timeout,
             wait: wait.unwrap_or_else(|| processes.default_wait()),
             foreground: wait.is_none(),

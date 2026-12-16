@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 mod entry;
 mod lifecycle;
+mod monitor;
 mod observer;
 mod paging;
 mod root;
@@ -53,7 +54,7 @@ struct Scope {
     entries: Mutex<Vec<Arc<Entry>>>,
     /// Numbers terminal transitions no call reported.
     sequence: AtomicUsize,
-    /// Wakes a local interface when a process starts or ends.
+    /// Wakes a local interface on lifecycle changes and opted-in updates.
     listener: Mutex<Option<lifecycle::Listener>>,
 }
 
@@ -81,6 +82,7 @@ struct Entry {
 
 #[derive(Default)]
 struct State {
+    updates: Option<monitor::Updates>,
     outcome: Option<Outcome>,
     cursors: [u64; 2],
     finished: Option<Instant>,
@@ -121,6 +123,7 @@ pub(super) struct Outcome {
 
 /// Controls the initial wait and the lifetime of one launched process.
 pub(super) struct Adoption<'a> {
+    pub updates: Option<monitor::Updates>,
     pub timeout: Option<Duration>,
     pub wait: Duration,
     /// The caller left the wait to Jecode: the wait keeps the turn's
@@ -207,6 +210,7 @@ impl Registry {
         terminal: Option<Arc<crate::pty::Control>>,
     ) -> Launched {
         let Adoption {
+            updates,
             timeout,
             wait,
             foreground,
@@ -223,6 +227,7 @@ impl Registry {
             stop: Cancellation::default(),
             // The launching call reports whatever happens from here on.
             state: Mutex::new(State {
+                updates,
                 waiters: 1,
                 ..State::default()
             }),

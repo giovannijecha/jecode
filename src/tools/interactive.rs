@@ -8,6 +8,9 @@ pub(super) fn execute(
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
+    if arguments.get("notify_prefix").is_some() {
+        return Err("notify_prefix requires a non-TTY process with separate stdout".into());
+    }
     if arguments.get("stdin").is_some() {
         return Err("Use process write for terminal input; stdin applies to non-TTY exec".into());
     }
@@ -50,6 +53,7 @@ pub(super) fn execute(
         streams,
         started,
         processes::Adoption {
+            updates: None,
             timeout,
             wait,
             foreground: false,

@@ -109,6 +109,15 @@ fn counted(count: usize, noun: &str) -> String {
 }
 
 fn outcome_summary(name: &str, result: &Value) -> String {
+    if name == "process" && result.get("type").and_then(Value::as_str) == Some("process_update") {
+        let count = result.get("count").and_then(Value::as_usize).unwrap_or(1);
+        let last = result
+            .get("stdout")
+            .and_then(Value::as_str)
+            .and_then(|s| s.lines().last())
+            .unwrap_or_default();
+        return format!("{} · {last}", counted(count, "update"));
+    }
     if name == "lsp" {
         return lsp::summary(result);
     }

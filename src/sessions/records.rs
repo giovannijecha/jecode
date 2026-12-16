@@ -13,6 +13,10 @@ pub enum Record {
     Collaboration {
         event: Value,
     },
+    /// A local monitor batch, never an outcome or input to the agent.
+    ProcessUpdate {
+        event: Value,
+    },
     /// A process's outcome reached the conversation, independently of model delivery.
     ProcessFinished {
         event: Value,
@@ -220,6 +224,9 @@ fn append_event(records: &mut Vec<Record>, event: &Value, latest_tool: Option<us
             }
         }
         Some("collaboration") => records.push(Record::Collaboration {
+            event: event.clone(),
+        }),
+        Some("process_update") => records.push(Record::ProcessUpdate {
             event: event.clone(),
         }),
         Some("process_finished") => records.push(Record::ProcessFinished {

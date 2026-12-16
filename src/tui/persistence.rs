@@ -334,7 +334,7 @@ impl App {
                             let mut remaining = Vec::new();
                             for (after, event) in waiting_processes.drain(..) {
                                 if after == id {
-                                    self.state.process_completion(event);
+                                    self.state.process_receipt(event);
                                 } else {
                                     remaining.push((after, event));
                                 }
@@ -360,7 +360,9 @@ impl App {
                                 },
                             });
                         }
-                        Record::ProcessFinished { event } | Record::ProcessRootExited { event } => {
+                        Record::ProcessUpdate { event }
+                        | Record::ProcessFinished { event }
+                        | Record::ProcessRootExited { event } => {
                             let event = self.archive.redactor.value(&event);
                             if event.get("in_turn") == Some(&crate::json::Value::Bool(false)) {
                                 self.state.finish_tool_turn();
@@ -374,7 +376,7 @@ impl App {
                             {
                                 waiting_processes.push((after.to_owned(), event));
                             } else {
-                                self.state.process_completion(event);
+                                self.state.process_receipt(event);
                             }
                         }
                         Record::Collaboration { event } => {
@@ -395,7 +397,7 @@ impl App {
                     }
                 }
                 for (_, event) in waiting_processes {
-                    self.state.process_completion(event);
+                    self.state.process_receipt(event);
                 }
                 resume_collaboration(&mut self.state, &mut running, turn_recorded);
                 self.state.close_tools();

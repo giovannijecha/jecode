@@ -28,6 +28,16 @@ pub(super) fn line(tool: &Tool<'_>, status: Status, change: Option<&Change>) -> 
     if let Some(error) = result.get("error").and_then(Value::as_str) {
         return outcome::diagnostic(&short_error(error), status);
     }
+    if tool.name == "process" && field(result, "type") == "process_update" {
+        let count = result.get("count").and_then(Value::as_usize).unwrap_or(1);
+        let mut line = Line::new(&text::counted(count, "update"), DIM);
+        if !tool.presentation.expanded
+            && let Some(last) = streams::entries(result, false).last()
+        {
+            line.push(&format!(" · {}", last.text), DIM);
+        }
+        return line;
+    }
     if let Some(launch) = persistent(tool, result) {
         return launch;
     }

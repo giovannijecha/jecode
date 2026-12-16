@@ -284,6 +284,7 @@ impl Entry {
             && state.reported
             && (state.root_notice.is_none() || state.root_reported)
             && state.waiters == 0
+            && !state.update_pending()
     }
 
     /// Applies `change`, then numbers a terminal transition that no waiting

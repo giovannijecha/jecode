@@ -86,6 +86,7 @@ pub(super) fn console() {
                     "2 processes"
                 },
             );
+            paint(columns, monitor(columns), "2 updates · Card moved");
             paint(columns, finished(columns, "exited", Some(1)), "Exit 1");
             paint(columns, finished(columns, "exited", None), "Exit unknown");
             paint(columns, finished(columns, "exited", Some(0)), "Done");
@@ -274,6 +275,19 @@ fn combined_footer(columns: usize) -> State {
     state
 }
 
+fn monitor(columns: usize) -> State {
+    let mut state = footer(columns);
+    state.process_receipt(Value::object([
+        ("type", Value::string("process_update")),
+        ("process_id", Value::string("process-1")),
+        ("update_id", Value::string("batch-1")),
+        ("command", Value::string("watch-board")),
+        ("count", Value::number(2)),
+        ("stdout", Value::string("Card added\nCard moved")),
+    ]));
+    state
+}
+
 fn finished(columns: usize, status: &'static str, exit_code: Option<i32>) -> State {
     let mut state = State {
         width: columns,
@@ -281,7 +295,7 @@ fn finished(columns: usize, status: &'static str, exit_code: Option<i32>) -> Sta
         ..State::default()
     };
     state.message(Kind::User, "Build it.");
-    state.process_completion(
+    state.process_receipt(
         Completion {
             sequence: 1,
             id: "process-1".into(),

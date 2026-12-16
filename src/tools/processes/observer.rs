@@ -138,17 +138,33 @@ pub struct Page {
     pub length: u64,
 }
 
+/// The local UI drains monitor batches, independently of the model's notices.
+#[derive(Default)]
+pub struct Observation {
+    pub cursor: usize,
+    pub notices: Vec<Notice>,
+    pub updates: Vec<crate::json::Value>,
+    pub deadline: Option<Instant>,
+}
+
 impl Observer {
-    /// One atomic snapshot prevents one kind of news from passing an earlier
-    /// update of the other kind between separate scans.
-    pub fn notices_since(&self, cursor: usize) -> (usize, Vec<Notice>) {
+    /// Take updates and lifecycle notices under the same lock so an exit can
+    /// never overtake the last batch from its process.
+    pub fn notices_since(&self, cursor: usize) -> Observation {
+        let mut seen = Observation {
+            cursor,
+            ..Observation::default()
+        };
         let Some(scope) = self.scope.upgrade() else {
-            return (cursor, Vec::new());
+            return seen;
         };
         let entries = scope.entries.lock().unwrap();
-        let mut notices = Vec::new();
+        let notices = &mut seen.notices;
         for entry in entries.iter() {
             let state = entry.state.lock().unwrap();
+            if let Some(update) = entry.take_update(&state, &mut seen.deadline, &self.redactor) {
+                seen.updates.push(update);
+            }
             if let Some((sequence, root)) = &state.root_notice
                 && *sequence > cursor
             {
@@ -163,8 +179,8 @@ impl Observer {
             }
         }
         notices.sort_by_key(Notice::sequence);
-        let next = notices.last().map_or(cursor, Notice::sequence);
-        (next, notices)
+        seen.cursor = notices.last().map_or(cursor, Notice::sequence);
+        seen
     }
 
     fn terminal(&self, id: &str) -> Result<std::sync::Arc<crate::pty::Control>, String> {
@@ -264,7 +280,7 @@ impl Observer {
         (next, notices)
     }
 
-    /// Calls `listener` when a process of this conversation starts or ends.
+    /// Wake the local UI on process changes or a new monitor batch.
     pub fn on_change(&self, listener: Arc<dyn Fn() + Send + Sync>) {
         if let Some(scope) = self.scope.upgrade() {
             scope.set_listener(listener);
