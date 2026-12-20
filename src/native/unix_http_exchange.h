@@ -221,13 +221,13 @@ static int perform(const struct exchange *exchange) {
         set_socket_limits(channel, operation_limit_ms);
         int empty = 1, reusable = 0;
         int sent = send_request(channel, exchange, &target);
-        if (sent && read_head(channel, &head, line, 65536, &empty)) {
-            result = copy_response(channel, exchange, &head, line, 65536, &reusable);
-            if (result && reusable) keep_channel(channel);
-            else close_channel(channel);
-            break;
-        }
-        close_channel(channel);
+        int received_head = sent && read_head(channel, &head, line, 65536, &empty);
+        if (received_head) result = copy_response(channel, exchange, &head, line, 65536, &reusable);
+        // A socket timeout tells us more than the parser's incomplete head or body.
+        if (channel->read_error) fail('T', channel->read_error);
+        if (result && reusable) keep_channel(channel);
+        else close_channel(channel);
+        if (received_head) break;
         // A failed receive does not prove that the server did not process a
         // request, so only safe methods may be repeated on a new connection.
         if (!(reused && empty && attempt < STALE_RETRIES && safe_to_repeat(exchange->method))) break;

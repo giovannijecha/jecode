@@ -20,6 +20,7 @@ struct channel {
     char *key;
     unsigned char pending[16384];
     size_t start, end;
+    const char *read_error;
     time_t kept_at;
 };
 
@@ -43,8 +44,10 @@ static int wait_readable(struct channel *channel) {
     struct pollfd ready[2] = { { channel->socket, POLLIN, 0 }, { STDIN_FILENO, 0, 0 } };
     int polled;
     do polled = poll(ready, 2, operation_limit_ms); while (polled < 0 && errno == EINTR);
-    if (polled == 0) return fail('T', "Native HTTP request timed out");
-    if (polled < 0) return fail('T', "Native HTTP wait failed");
+    if (polled <= 0) {
+        channel->read_error = polled == 0 ? "Native HTTP request timed out" : "Native HTTP wait failed";
+        return 0;
+    }
     if (ready[1].revents & (POLLHUP | POLLERR | POLLNVAL)) _exit(0);
     return 1;
 }

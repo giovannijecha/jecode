@@ -219,6 +219,8 @@ fn single_response(response: Vec<u8>, stall: bool) -> Value {
         },
         1,
     );
+    let error = result.get("error").and_then(Value::as_str).unwrap();
+    assert_eq!(error.contains("timed out"), stall, "{error}");
     if stall {
         assert!(
             elapsed_ms(&result) >= 900 && elapsed < Duration::from_secs(2),
