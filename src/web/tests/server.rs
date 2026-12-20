@@ -58,7 +58,7 @@ impl Server {
     }
 }
 
-fn read_request(stream: &mut TcpStream) -> Option<String> {
+pub(super) fn read_request(stream: &mut TcpStream) -> Option<String> {
     stream
         .set_read_timeout(Some(Duration::from_millis(100)))
         .ok()?;

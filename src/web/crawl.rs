@@ -122,6 +122,7 @@ pub(super) fn execute(
             &format!("web/crawls/{}/pages", state.id),
             cancellation,
         )
+        .map_err(|failure| failure.message)
         .and_then(|response| describe_page(area, &url, &response, true, cancellation));
         if cancellation.requested() {
             cancelled = true;

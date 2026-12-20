@@ -416,6 +416,15 @@ process running.
 
 - Requests use GET, or POST when `body` is given without `method`. HEAD saves
   only the response headers. `headers` values are strings.
+- `timeout_seconds` is a total budget per request (default 30 seconds),
+  including redirects and the response body. Receiving data does not restart
+  the clock.
+- On timeout or connection failure, `fetch` and `download` return `error`,
+  `elapsed_ms`, `timeout_seconds` and `phase`: `before_headers` (no complete
+  response headers), `before_body` (headers but no body bytes) or `body`.
+  `bytes_received` counts the body bytes of the interrupted response only, not
+  of earlier redirects. `expected_bytes` is its `Content-Length`, or `null` if
+  unknown. No partial file is kept.
 - `max_bytes` fails the request when the response is larger; without it there is
   no size limit.
 - Redirects: POST becomes GET after 301, 302 or 303; 307 and 308 keep the method

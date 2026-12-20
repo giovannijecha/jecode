@@ -111,6 +111,37 @@ fn an_invalid_request_header_is_terminal() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("header is invalid"));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_native_read_timeout_is_not_reported_as_a_truncated_response() {
+    // Let the adapter's own timer fire well before the pool deadline.
+    let server = Server::start(|listener, stop| {
+        let stream = server::accept(&listener, &stop).unwrap();
+        let mut reader = BufReader::new(stream);
+        assert!(read_request(&mut reader));
+        reader
+            .get_mut()
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\na")
+            .unwrap();
+        let _ = stop.wait(Duration::from_secs(5));
+    });
+    let input = wire_request(&Request {
+        url: &server.endpoint,
+        method: "GET",
+        headers: &[],
+        body: None,
+        timeout: Some(Duration::from_millis(500)),
+        idle: None,
+        output_limit: 0,
+    });
+    let output = Pool::new()
+        .run(input, limits(), &Cancellation::default(), &mut |_| Ok(()))
+        .unwrap();
+    server.finish();
+    assert!(retryable(&output));
+    assert_eq!(output.stderr, b"Native HTTP request timed out");
+}
+
 #[test]
 fn consecutive_requests_share_one_adapter_and_one_connection() {
     let server = Server::start(|listener, stop| {

@@ -42,14 +42,17 @@ pub fn execute(
                     .ok_or("url is required")?,
             )?;
             let options = Options::from(arguments)?;
-            let response = transport::fetch(
+            let response = match transport::fetch(
                 area,
                 &url,
                 &options,
                 std::slice::from_ref(&url),
                 "web/fetches",
                 cancellation,
-            )?;
+            ) {
+                Ok(response) => response,
+                Err(failure) => return describe_failure(failure, options.timeout_seconds),
+            };
             describe(
                 area,
                 &url,
@@ -61,6 +64,24 @@ pub fn execute(
         "crawl" => crawl::execute(area, arguments, cancellation),
         _ => Err("action must be fetch, download, or crawl".into()),
     }
+}
+
+fn describe_failure(failure: transport::Failure, timeout_seconds: usize) -> Result<Value, String> {
+    let Some(progress) = failure.progress else {
+        return Err(failure.message);
+    };
+    // The top-level error field still marks the tool call as failed.
+    Ok(Value::object([
+        ("error", Value::string(failure.message)),
+        ("phase", Value::string(progress.phase)),
+        ("elapsed_ms", Value::number(progress.elapsed_ms)),
+        ("timeout_seconds", Value::number(timeout_seconds)),
+        ("bytes_received", Value::number(progress.bytes_received)),
+        (
+            "expected_bytes",
+            progress.expected_bytes.map_or(Value::Null, Value::number),
+        ),
+    ]))
 }
 
 struct Description {

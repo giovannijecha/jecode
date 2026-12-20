@@ -110,6 +110,58 @@ pub(super) struct Response {
     pub path: PathBuf,
 }
 
+pub(super) struct Failure {
+    pub message: String,
+    pub progress: Option<Progress>,
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            progress: None,
+        }
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(message: &str) -> Self {
+        message.to_string().into()
+    }
+}
+
+// Bytes count for the interrupted response only; the clock spans all redirects.
+pub(super) struct Progress {
+    pub phase: &'static str,
+    pub elapsed_ms: u128,
+    pub bytes_received: u64,
+    pub expected_bytes: Option<u64>,
+}
+
+fn interrupted(
+    reason: &str,
+    started: Instant,
+    decoder: &crate::http::Decoder,
+    bytes_received: u64,
+) -> Failure {
+    let phase = match (decoder.status, bytes_received) {
+        (None, _) => "before_headers",
+        (Some(_), 0) => "before_body",
+        _ => "body",
+    };
+    Failure {
+        message: format!("HTTP transfer failed: {reason}"),
+        progress: Some(Progress {
+            phase,
+            elapsed_ms: started.elapsed().as_millis(),
+            bytes_received,
+            expected_bytes: decoder
+                .header("content-length")
+                .and_then(|length| length.parse().ok()),
+        }),
+    }
+}
+
 pub(super) fn fetch(
     area: &Area,
     url: &Url,
@@ -117,7 +169,7 @@ pub(super) fn fetch(
     header_origins: &[Url],
     prefix: &str,
     cancellation: &Cancellation,
-) -> Result<Response, String> {
+) -> Result<Response, Failure> {
     if cancellation.requested() {
         return Err("Operation cancelled".into());
     }
@@ -156,16 +208,11 @@ fn run(
     options: &Options,
     header_origins: &[Url],
     cancellation: &Cancellation,
-) -> Result<(u16, Url, Option<String>), String> {
+) -> Result<(u16, Url, Option<String>), Failure> {
     let started = Instant::now();
-    let timeout = Duration::from_secs(options.timeout_seconds as u64);
     let mut current = url.clone();
     let mut options = options.clone();
     for redirects in 0..=50 {
-        let remaining = timeout
-            .checked_sub(started.elapsed())
-            .filter(|remaining| !remaining.is_zero())
-            .ok_or("HTTP transfer failed: timed out")?;
         let send_headers = header_origins
             .iter()
             .any(|origin| origin.same_origin(&current));
@@ -174,7 +221,7 @@ fn run(
             &current,
             &options,
             send_headers,
-            remaining,
+            started,
             cancellation,
         )?;
         let Some(next) = redirect.filter(|_| matches!(status, 301 | 302 | 303 | 307 | 308)) else {
@@ -212,13 +259,19 @@ fn run_once(
     url: &Url,
     options: &Options,
     send_headers: bool,
-    timeout: Duration,
+    started: Instant,
     cancellation: &Cancellation,
-) -> Result<Hop, String> {
+) -> Result<Hop, Failure> {
+    let mut decoder = crate::http::Decoder::default();
+    let mut size = 0u64;
+    // One budget spans every redirect, so a later hop gets what is left.
+    let timeout =
+        Duration::from_secs(options.timeout_seconds as u64).saturating_sub(started.elapsed());
+    if timeout.is_zero() {
+        return Err(interrupted("timed out", started, &decoder, size));
+    }
     let mut file =
         fs::File::create(path).map_err(|error| format!("Could not open download: {error}"))?;
-    let mut decoder = crate::http::Decoder::default();
-    let mut size = 0usize;
     let headers = if send_headers {
         options
             .headers
@@ -242,8 +295,8 @@ fn run_once(
         cancellation,
         &mut |bytes| {
             decoder.feed(bytes, &mut |part| {
-                size = size.saturating_add(part.len());
-                if options.max_bytes.is_some_and(|limit| size > limit) {
+                size = size.saturating_add(part.len() as u64);
+                if options.max_bytes.is_some_and(|limit| size > limit as u64) {
                     return Err("Response exceeds max_bytes".into());
                 }
                 file.write_all(part)
@@ -255,14 +308,14 @@ fn run_once(
         return Err("Operation cancelled".into());
     }
     if output.timed_out {
-        return Err("HTTP transfer failed: timed out".into());
+        return Err(interrupted("timed out", started, &decoder, size));
     }
     if output.exit_code != Some(0) {
         let detail = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("HTTP transfer failed: {}", detail.trim()));
+        return Err(interrupted(detail.trim(), started, &decoder, size));
     }
     if let Some(error) = output.input_error {
-        return Err(error);
+        return Err(error.into());
     }
     let status = decoder.status.ok_or("Could not read HTTP status")?;
     let mime = decoder.header("content-type").map(str::to_string);
