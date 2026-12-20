@@ -58,7 +58,7 @@ fn blocked_temporary_file_keeps_current_or_saved_session_until_retry() {
             assert_eq!(fs::read_to_string(&foreign).unwrap(), "unowned");
             let notice = current.state.notice.as_ref().unwrap();
             assert!(matches!(notice.kind, Kind::Error));
-            assert!(notice.text.contains("after 0 entries"));
+            assert!(notice.text.contains("after removing 0 entries"));
             assert!(!notice.text.contains(&*home.path().to_string_lossy()));
             let picker = rendered(&current);
             assert!(picker.contains("Tab details"), "{picker}");

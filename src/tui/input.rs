@@ -396,24 +396,12 @@ impl App {
             }
             return Ok(false);
         }
+        if key.code == 9 && !key.ctrl() && !key.alt() && !key.shift() && self.deletion_details() {
+            return Ok(false);
+        }
         let menu = self.state.selector.as_mut().unwrap();
         match key.code {
             38 | 40 => menu.move_selection(key.code == 38),
-            9 if !key.shift() && !key.alt() && !key.ctrl() && menu.delete_target().is_none() => {
-                if let Purpose::Sessions {
-                    failure: Some((id, reason)),
-                    ..
-                } = &menu.purpose
-                {
-                    self.state.information = Some(super::information::Information::new(
-                        "Deletion details".into(),
-                        vec![
-                            ("Session".into(), id.clone()),
-                            ("Error".into(), reason.clone()),
-                        ],
-                    ));
-                }
-            }
             13 if !key.shift() && !key.alt() && !key.ctrl() => {
                 if matches!(menu.purpose, Purpose::Mcp(super::mcp::Panel::Field(_))) {
                     self.save_mcp_field();

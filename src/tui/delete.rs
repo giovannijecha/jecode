@@ -1,6 +1,7 @@
 use super::{
     App, Feedback, Kind,
     drafts::History,
+    information::Information,
     selector::{Purpose, Selector},
 };
 use crate::{agent::Agent, sessions::DeleteReport};
@@ -155,6 +156,32 @@ impl App {
         self.capture_input();
         self.persist_input(true);
         Ok(true)
+    }
+
+    /// Tab in `/resume` opens the last failed deletion, unless a pending
+    /// confirmation owns the keys. Returns whether the sheet opened.
+    pub(super) fn deletion_details(&mut self) -> bool {
+        let Some(menu) = &self.state.selector else {
+            return false;
+        };
+        let Purpose::Sessions {
+            failure: Some((id, error)),
+            ..
+        } = &menu.purpose
+        else {
+            return false;
+        };
+        if menu.delete_target().is_some() {
+            return false;
+        }
+        self.state.information = Some(Information::new(
+            "Deletion details".into(),
+            vec![
+                ("Session".into(), id.clone()),
+                ("Error".into(), error.clone()),
+            ],
+        ));
+        true
     }
 
     fn refresh_sessions(&mut self, failure: Option<(String, String)>) {

@@ -220,6 +220,17 @@ impl Directory {
         }))
     }
 
+    /// `path` relative to the folder holding this area (the session), so an
+    /// error never reveals the user's home. Debug quoting escapes control
+    /// characters a filename could use to drive the terminal.
+    fn display(&self, path: &Path) -> String {
+        let base = self.path.parent().unwrap_or(&self.path);
+        let relative = path.strip_prefix(base).unwrap_or(path).to_string_lossy();
+        #[cfg(windows)]
+        let relative = relative.replace('\\', "/");
+        format!("{relative:?}")
+    }
+
     fn restore_marker(&self) -> Result<(), String> {
         self.require_ancestors(&self.path)?;
         self.write_marker()?;
@@ -315,16 +326,11 @@ impl Removal {
                 Ok(())
             })();
             result.map_err(|error| {
-                // Name the entry relative to the session, not the user's home.
-                // Quote it so a filename cannot inject terminal controls.
-                let session = owner.path.parent().expect("owned area has a parent");
-                let relative = path.strip_prefix(session).unwrap().to_string_lossy();
-                #[cfg(windows)]
-                let relative = relative.replace('\\', "/");
                 let kind = if *directory { "directory" } else { "file" };
                 format!(
-                    "{} {kind} removal failed at {relative:?} after {removed} entries: {error}",
-                    owner.marker.label
+                    "{} {kind} removal failed at {} after removing {removed} entries: {error}",
+                    owner.marker.label,
+                    owner.display(path)
                 )
             })?;
         }

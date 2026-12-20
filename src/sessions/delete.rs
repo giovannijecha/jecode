@@ -134,8 +134,9 @@ impl Removal {
         self.remove_with_live(&BTreeSet::new())
     }
 
-    /// Clean temporary files before outputs so a blocked temporary file
-    /// leaves saved results available. The journal always goes last.
+    /// Retains collaborator records first. Temporary files go before outputs,
+    /// so a blocked temporary file leaves saved results available; sidecars
+    /// follow and the journal goes last, keeping the conversation retryable.
     pub(crate) fn remove_with_live(
         self,
         live_attachments: &BTreeSet<String>,
