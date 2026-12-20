@@ -1,9 +1,10 @@
 use super::{
-    area,
+    area, execute,
     http::{Reply, site},
-    run,
+    run, server,
 };
-use crate::json::Value;
+use crate::{cancel::Cancellation, json::Value};
+use std::{fs, io::Write, time::Duration};
 
 #[test]
 fn head_finishes_without_reading_the_advertised_body() {
@@ -150,4 +151,85 @@ fn empty_post_and_custom_method_reach_the_server() {
             .collect::<Vec<_>>(),
         ["POST", "PATCH", "GET"]
     );
+}
+
+fn interrupted_download(response: Vec<u8>, stall: bool) -> Value {
+    use crate::test_support::server::{Server, accept};
+    let server = Server::start(move |listener, stop| {
+        let mut stream = accept(&listener, &stop).unwrap();
+        server::read_request(&mut stream).unwrap();
+        stream.write_all(&response).unwrap();
+        if stall {
+            let _ = stop.wait(Duration::from_secs(5));
+        }
+    });
+    let (_home, _project, area) = area();
+    let arguments = Value::object([
+        ("action", Value::string("download")),
+        (
+            "url",
+            Value::string(format!("{}/file?signature=private-query", server.endpoint)),
+        ),
+        (
+            "headers",
+            Value::object([("Authorization", Value::string("Bearer private-header"))]),
+        ),
+        ("timeout_seconds", Value::number(1)),
+    ]);
+    let started = std::time::Instant::now();
+    let result = execute(&area, &arguments, &Cancellation::default()).unwrap();
+    let elapsed = started.elapsed();
+    server.finish();
+    let error = result.get("error").and_then(Value::as_str).unwrap();
+    assert!(error.starts_with("HTTP transfer failed:"), "{error}");
+    assert_eq!(result.get("timeout_seconds"), Some(&Value::number(1)));
+    let ms = result.get("elapsed_ms").and_then(Value::as_usize).unwrap();
+    assert!(ms as u128 <= elapsed.as_millis());
+    if stall {
+        assert!(
+            ms >= 900 && elapsed < Duration::from_secs(2),
+            "{elapsed:?}: {result:?}"
+        );
+    }
+    let encoded = result.encode();
+    assert!(!encoded.contains("private-") && !encoded.contains("127.0.0.1"));
+    assert!(result.get("path").is_none());
+    assert_eq!(
+        fs::read_dir(area.path().join("web/fetches"))
+            .unwrap()
+            .count(),
+        0
+    );
+    result
+}
+
+#[test]
+fn download_timeout_before_headers_has_no_body_length() {
+    let result = interrupted_download(Vec::new(), true);
+    assert_eq!(result.get("phase"), Some(&Value::string("before_headers")));
+    assert_eq!(result.get("bytes_received"), Some(&Value::number(0)));
+    assert_eq!(result.get("expected_bytes"), Some(&Value::Null));
+}
+
+#[test]
+fn download_timeout_and_disconnect_report_partial_body() {
+    for stall in [true, false] {
+        let mut response = b"HTTP/1.1 200 OK\r\nContent-Length: 4096\r\nSet-Cookie: private-cookie\r\nConnection: close\r\n\r\n".to_vec();
+        response.extend_from_slice(&[b'x'; 1024]);
+        let result = interrupted_download(response, stall);
+        assert_eq!(result.get("phase"), Some(&Value::string("body")));
+        assert_eq!(result.get("bytes_received"), Some(&Value::number(1024)));
+        assert_eq!(result.get("expected_bytes"), Some(&Value::number(4096)));
+    }
+}
+
+#[test]
+fn download_timeout_after_headers_distinguishes_an_unknown_length() {
+    let result = interrupted_download(
+        b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_vec(),
+        true,
+    );
+    assert_eq!(result.get("phase"), Some(&Value::string("before_body")));
+    assert_eq!(result.get("bytes_received"), Some(&Value::number(0)));
+    assert_eq!(result.get("expected_bytes"), Some(&Value::Null));
 }
