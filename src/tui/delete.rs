@@ -62,7 +62,9 @@ impl App {
             *working = true;
         }
         self.state.status = "Deleting".into();
-        self.state.clear_notice();
+        // Confirmation submits a new attempt. A sticky error from the last
+        // attempt must not outrank a successful retry.
+        self.state.sent();
         self.state.changed();
         Ok(())
     }
@@ -84,6 +86,7 @@ impl App {
         self.archive = agent.archive();
         self.agent = Some(agent);
         self.refresh_context();
+        let mut failure = None;
         match result {
             Ok((report, current)) => {
                 if current {
@@ -138,16 +141,15 @@ impl App {
                 }
             }
             Err(error) => {
+                let error = self.archive.redactor.text(&error);
                 if wait {
-                    eprintln!("{}", self.archive.redactor.text(&error));
+                    eprintln!("{error}");
                 }
-                self.state.notify(Feedback::result(
-                    Kind::Error,
-                    self.archive.redactor.text(&error),
-                ));
+                self.state.notify(Feedback::result(Kind::Error, &error));
+                failure = Some((job.id, error));
             }
         }
-        self.refresh_sessions();
+        self.refresh_sessions(failure);
         self.state.status = "Ready".into();
         self.state.changed();
         self.capture_input();
@@ -155,7 +157,7 @@ impl App {
         Ok(true)
     }
 
-    fn refresh_sessions(&mut self) {
+    fn refresh_sessions(&mut self, failure: Option<(String, String)>) {
         let Some(previous) = self.state.selector.take() else {
             return;
         };
@@ -166,9 +168,14 @@ impl App {
         let current = self.persistence.as_ref().unwrap().id();
         let mut menu = Selector::sessions(&self.saved_sessions, &current);
         if let Purpose::Sessions { launch, .. } = &previous.purpose
-            && let Purpose::Sessions { launch: next, .. } = &mut menu.purpose
+            && let Purpose::Sessions {
+                launch: next,
+                failure: last,
+                ..
+            } = &mut menu.purpose
         {
             *next = launch.clone();
+            *last = failure;
         }
         menu.searchable |= previous.searchable;
         menu.editor = previous.editor;

@@ -315,8 +315,15 @@ impl Removal {
                 Ok(())
             })();
             result.map_err(|error| {
+                // Name the entry relative to the session, not the user's home.
+                // Quote it so a filename cannot inject terminal controls.
+                let session = owner.path.parent().expect("owned area has a parent");
+                let relative = path.strip_prefix(session).unwrap().to_string_lossy();
+                #[cfg(windows)]
+                let relative = relative.replace('\\', "/");
+                let kind = if *directory { "directory" } else { "file" };
                 format!(
-                    "{} deletion is incomplete after {removed} entries: {error}",
+                    "{} {kind} removal failed at {relative:?} after {removed} entries: {error}",
                     owner.marker.label
                 )
             })?;
