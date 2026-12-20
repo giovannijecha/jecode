@@ -206,3 +206,17 @@ fn long_output_resumes_without_splitting_or_replaying_characters() {
         );
     }
 }
+
+#[test]
+fn utf16_line_seek_reports_a_truncated_final_code_unit() {
+    let root = Directory::new();
+    let (tools, path, _) = fixture(&root, b"a\0\n", &[]);
+    let page = read(&tools, &path, "utf-16le", r#", "offset":2"#);
+    assert_eq!(
+        page.get("error"),
+        Some(&Value::string(
+            "Incomplete UTF-16LE code unit in saved output"
+        )),
+        "{page:?}"
+    );
+}

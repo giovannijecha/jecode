@@ -3,6 +3,8 @@
 use std::borrow::Cow;
 use std::io::{self, BufRead};
 
+const INCOMPLETE_UNIT: &str = "Incomplete UTF-16LE code unit in saved output";
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Encoding {
     Utf8,
@@ -26,7 +28,13 @@ impl Encoding {
             any = true;
             if n % 2 == 1 {
                 let mut high = [0];
-                reader.read_exact(&mut high)?;
+                reader.read_exact(&mut high).map_err(|error| {
+                    if error.kind() == io::ErrorKind::UnexpectedEof {
+                        io::Error::new(io::ErrorKind::InvalidData, INCOMPLETE_UNIT)
+                    } else {
+                        error
+                    }
+                })?;
                 if high == [0] {
                     return Ok(true);
                 }
@@ -46,7 +54,7 @@ impl Encoding {
             Self::Utf16Le => {
                 let (units, rest) = bytes.as_chunks::<2>();
                 if !rest.is_empty() {
-                    return Err("Incomplete UTF-16LE code unit in saved output".into());
+                    return Err(INCOMPLETE_UNIT.into());
                 }
                 // Leave a split surrogate pair for the next byte page.
                 let units = match units.split_last() {
