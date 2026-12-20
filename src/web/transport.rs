@@ -130,7 +130,7 @@ impl From<&str> for Failure {
     }
 }
 
-// Only the current response contributes bytes. The clock spans all redirects.
+// Bytes count for the interrupted response only; the clock spans all redirects.
 pub(super) struct Progress {
     pub phase: &'static str,
     pub elapsed_ms: u128,
@@ -262,10 +262,16 @@ fn run_once(
     started: Instant,
     cancellation: &Cancellation,
 ) -> Result<Hop, Failure> {
-    let mut file =
-        fs::File::create(path).map_err(|error| format!("Could not open download: {error}"))?;
     let mut decoder = crate::http::Decoder::default();
     let mut size = 0u64;
+    // One budget spans every redirect, so a later hop gets what is left.
+    let timeout =
+        Duration::from_secs(options.timeout_seconds as u64).saturating_sub(started.elapsed());
+    if timeout.is_zero() {
+        return Err(interrupted("timed out", started, &decoder, size));
+    }
+    let mut file =
+        fs::File::create(path).map_err(|error| format!("Could not open download: {error}"))?;
     let headers = if send_headers {
         options
             .headers
@@ -275,11 +281,6 @@ fn run_once(
     } else {
         Vec::new()
     };
-    let timeout =
-        Duration::from_secs(options.timeout_seconds as u64).saturating_sub(started.elapsed());
-    if timeout.is_zero() {
-        return Err(interrupted("timed out", started, &decoder, size));
-    }
     let output = crate::http::run(
         crate::http::Request {
             url: &url.value,

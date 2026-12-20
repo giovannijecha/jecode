@@ -195,6 +195,10 @@ fn a_failed_connection_reports_its_reason() {
     let error = result.get("error").and_then(Value::as_str).unwrap();
     let reason = error.strip_prefix("HTTP transfer failed:").unwrap_or(error);
     assert!(!reason.trim().is_empty(), "{error}");
+    assert_eq!(result.get("phase"), Some(&Value::string("before_headers")));
+    assert_eq!(result.get("bytes_received"), Some(&Value::number(0)));
+    assert_eq!(result.get("expected_bytes"), Some(&Value::Null));
+    assert_eq!(result.get("timeout_seconds"), Some(&Value::number(30)));
     server.finish();
 }
 

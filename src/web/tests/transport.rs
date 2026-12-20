@@ -3,8 +3,12 @@ use super::{
     http::{Reply, site},
     run, server,
 };
-use crate::{cancel::Cancellation, json::Value};
-use std::{fs, io::Write, time::Duration};
+use crate::{
+    cancel::Cancellation,
+    json::Value,
+    test_support::server::{Server, accept},
+};
+use std::{fs, io::Write, net::TcpListener, time::Duration};
 
 #[test]
 fn head_finishes_without_reading_the_advertised_body() {
@@ -153,16 +157,14 @@ fn empty_post_and_custom_method_reach_the_server() {
     );
 }
 
-fn interrupted_download(response: Vec<u8>, stall: bool) -> Value {
-    use crate::test_support::server::{Server, accept};
-    let server = Server::start(move |listener, stop| {
-        let mut stream = accept(&listener, &stop).unwrap();
-        server::read_request(&mut stream).unwrap();
-        stream.write_all(&response).unwrap();
-        if stall {
-            let _ = stop.wait(Duration::from_secs(5));
-        }
-    });
+/// Downloads from `serve` and checks what every interrupted transfer reports:
+/// no secrets, no saved path and no partial file. Returns the result and the
+/// wall time of the call.
+fn interrupted_download(
+    serve: impl FnOnce(TcpListener, Cancellation) + Send + 'static,
+    timeout_seconds: usize,
+) -> (Value, Duration) {
+    let server = Server::start(serve);
     let (_home, _project, area) = area();
     let arguments = Value::object([
         ("action", Value::string("download")),
@@ -174,7 +176,7 @@ fn interrupted_download(response: Vec<u8>, stall: bool) -> Value {
             "headers",
             Value::object([("Authorization", Value::string("Bearer private-header"))]),
         ),
-        ("timeout_seconds", Value::number(1)),
+        ("timeout_seconds", Value::number(timeout_seconds)),
     ]);
     let started = std::time::Instant::now();
     let result = execute(&area, &arguments, &Cancellation::default()).unwrap();
@@ -182,15 +184,11 @@ fn interrupted_download(response: Vec<u8>, stall: bool) -> Value {
     server.finish();
     let error = result.get("error").and_then(Value::as_str).unwrap();
     assert!(error.starts_with("HTTP transfer failed:"), "{error}");
-    assert_eq!(result.get("timeout_seconds"), Some(&Value::number(1)));
-    let ms = result.get("elapsed_ms").and_then(Value::as_usize).unwrap();
-    assert!(ms as u128 <= elapsed.as_millis());
-    if stall {
-        assert!(
-            ms >= 900 && elapsed < Duration::from_secs(2),
-            "{elapsed:?}: {result:?}"
-        );
-    }
+    assert_eq!(
+        result.get("timeout_seconds"),
+        Some(&Value::number(timeout_seconds))
+    );
+    assert!(elapsed_ms(&result) as u128 <= elapsed.as_millis());
     let encoded = result.encode();
     assert!(!encoded.contains("private-") && !encoded.contains("127.0.0.1"));
     assert!(result.get("path").is_none());
@@ -200,12 +198,39 @@ fn interrupted_download(response: Vec<u8>, stall: bool) -> Value {
             .count(),
         0
     );
+    (result, elapsed)
+}
+
+fn elapsed_ms(result: &Value) -> usize {
+    result.get("elapsed_ms").and_then(Value::as_usize).unwrap()
+}
+
+/// One response written at once, then a stall until the client gives up or an
+/// immediate disconnect.
+fn single_response(response: Vec<u8>, stall: bool) -> Value {
+    let (result, elapsed) = interrupted_download(
+        move |listener, stop| {
+            let mut stream = accept(&listener, &stop).unwrap();
+            server::read_request(&mut stream).unwrap();
+            stream.write_all(&response).unwrap();
+            if stall {
+                let _ = stop.wait(Duration::from_secs(5));
+            }
+        },
+        1,
+    );
+    if stall {
+        assert!(
+            elapsed_ms(&result) >= 900 && elapsed < Duration::from_secs(2),
+            "{elapsed:?}: {result:?}"
+        );
+    }
     result
 }
 
 #[test]
 fn download_timeout_before_headers_has_no_body_length() {
-    let result = interrupted_download(Vec::new(), true);
+    let result = single_response(Vec::new(), true);
     assert_eq!(result.get("phase"), Some(&Value::string("before_headers")));
     assert_eq!(result.get("bytes_received"), Some(&Value::number(0)));
     assert_eq!(result.get("expected_bytes"), Some(&Value::Null));
@@ -216,7 +241,7 @@ fn download_timeout_and_disconnect_report_partial_body() {
     for stall in [true, false] {
         let mut response = b"HTTP/1.1 200 OK\r\nContent-Length: 4096\r\nSet-Cookie: private-cookie\r\nConnection: close\r\n\r\n".to_vec();
         response.extend_from_slice(&[b'x'; 1024]);
-        let result = interrupted_download(response, stall);
+        let result = single_response(response, stall);
         assert_eq!(result.get("phase"), Some(&Value::string("body")));
         assert_eq!(result.get("bytes_received"), Some(&Value::number(1024)));
         assert_eq!(result.get("expected_bytes"), Some(&Value::number(4096)));
@@ -225,11 +250,41 @@ fn download_timeout_and_disconnect_report_partial_body() {
 
 #[test]
 fn download_timeout_after_headers_distinguishes_an_unknown_length() {
-    let result = interrupted_download(
+    let result = single_response(
         b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_vec(),
         true,
     );
     assert_eq!(result.get("phase"), Some(&Value::string("before_body")));
     assert_eq!(result.get("bytes_received"), Some(&Value::number(0)));
     assert_eq!(result.get("expected_bytes"), Some(&Value::Null));
+}
+
+#[test]
+fn an_interrupted_redirect_reports_its_last_response_within_one_budget() {
+    let (result, _) = interrupted_download(
+        |listener, stop| {
+            let mut first = accept(&listener, &stop).unwrap();
+            server::read_request(&mut first).unwrap();
+            let _ = stop.wait(Duration::from_secs(1));
+            first
+                .write_all(b"HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 64\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            first.write_all(&[b'r'; 64]).unwrap();
+            drop(first);
+            let mut second = accept(&listener, &stop).unwrap();
+            server::read_request(&mut second).unwrap();
+            second
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nabc")
+                .unwrap();
+            let _ = stop.wait(Duration::from_secs(5));
+        },
+        2,
+    );
+    // The redirect's own 64 body bytes are not part of the failed response.
+    assert_eq!(result.get("phase"), Some(&Value::string("body")));
+    assert_eq!(result.get("bytes_received"), Some(&Value::number(3)));
+    assert_eq!(result.get("expected_bytes"), Some(&Value::number(10)));
+    // A fresh budget per hop would stop near 3 s instead of 2 s.
+    let ms = elapsed_ms(&result);
+    assert!((1_900..2_800).contains(&ms), "{result:?}");
 }
