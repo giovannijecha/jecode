@@ -1,3 +1,4 @@
+use super::encoding::Encoding;
 use crate::{
     cancel::Cancellation,
     json::Value,
@@ -12,6 +13,30 @@ pub(crate) fn read_page(
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
+    read_file(path, arguments, cancellation, Encoding::Utf8)
+}
+
+pub(crate) fn read_output_page(
+    path: &Path,
+    arguments: &Value,
+    cancellation: &Cancellation,
+) -> Result<Value, String> {
+    let encoding = match arguments.get("encoding") {
+        None => Encoding::Utf8,
+        Some(Value::String(s)) if s == "utf-8" => Encoding::Utf8,
+        Some(Value::String(s)) if s == "utf-16le" => Encoding::Utf16Le,
+        Some(Value::String(s)) if s == "windows-1252" => Encoding::Windows1252,
+        _ => return Err("encoding must be utf-8, utf-16le or windows-1252".into()),
+    };
+    read_file(path, arguments, cancellation, encoding)
+}
+
+fn read_file(
+    path: &Path,
+    arguments: &Value,
+    cancellation: &Cancellation,
+    encoding: Encoding,
+) -> Result<Value, String> {
     let file = File::open(path).map_err(|error| format!("Could not open file: {error}"))?;
     let metadata = file.metadata().map_err(|error| error.to_string())?;
     if !metadata.is_file() {
@@ -20,6 +45,7 @@ pub(crate) fn read_page(
     read_source(
         BufReader::new(file),
         metadata.len(),
+        encoding,
         arguments,
         cancellation,
     )
@@ -30,9 +56,13 @@ pub(crate) fn read_text_page(
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
+    if arguments.get("encoding").is_some() {
+        return Err("encoding requires a single output: reference".into());
+    }
     read_source(
         BufReader::new(Cursor::new(text.as_bytes())),
         text.len() as u64,
+        Encoding::Utf8,
         arguments,
         cancellation,
     )
@@ -41,6 +71,7 @@ pub(crate) fn read_text_page(
 fn read_source(
     mut reader: impl BufRead + Seek,
     length: u64,
+    encoding: Encoding,
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
@@ -54,6 +85,9 @@ fn read_source(
         if byte_offset > length {
             return Err("byte_offset exceeds the saved file length".into());
         }
+        if encoding == Encoding::Utf16Le && !byte_offset.is_multiple_of(2) {
+            return Err("UTF-16LE byte_offset must be even".into());
+        }
         reader
             .seek(SeekFrom::Start(byte_offset))
             .map_err(|error| error.to_string())?;
@@ -62,10 +96,9 @@ fn read_source(
             if cancellation.requested() {
                 return Err("Operation cancelled".into());
             }
-            if reader
-                .skip_until(b'\n')
+            if !encoding
+                .skip_line(&mut reader)
                 .map_err(|error| error.to_string())?
-                == 0
             {
                 return Err("Offset exceeds the file's lines".into());
             }
@@ -78,21 +111,24 @@ fn read_source(
         .stream_position()
         .map_err(|error| error.to_string())?;
     let mut bytes = Vec::new();
+    let window = if encoding == Encoding::Utf8 {
+        OUTPUT_LIMIT + 3
+    } else {
+        OUTPUT_LIMIT
+    };
     reader
-        .take((OUTPUT_LIMIT + 3) as u64)
+        .take(window as u64)
         .read_to_end(&mut bytes)
         .map_err(|error| format!("Could not read file: {error}"))?;
-    let valid = match std::str::from_utf8(&bytes) {
-        Ok(text) => text.len(),
-        Err(error) if error.error_len().is_none() && start + (bytes.len() as u64) < length => {
-            error.valid_up_to()
-        }
-        Err(_) => return Err("File page is not UTF-8 text".into()),
+    let decoded = encoding.decode(&bytes, start + (bytes.len() as u64) < length)?;
+    let (text, bom) = if encoding == Encoding::Utf16Le
+        && start == 0
+        && let Some(text) = decoded.strip_prefix('\u{feff}')
+    {
+        (text, 2)
+    } else {
+        (decoded.as_ref(), 0)
     };
-    let text = std::str::from_utf8(&bytes[..valid]).unwrap();
-    if text.contains('\0') {
-        return Err("File contains binary data".into());
-    }
     let mut output = String::new();
     let mut consumed = 0;
     let mut shown = 0;
@@ -119,9 +155,11 @@ fn read_source(
             break;
         }
     }
-    let next_byte = start + consumed as u64;
+    let displayed = &text[..consumed];
+    let saved = bom + encoding.saved_len(displayed);
+    let next_byte = start + saved as u64;
     let more = next_byte < length;
-    let partial_line = more && consumed > 0 && bytes[consumed - 1] != b'\n';
+    let partial_line = more && !displayed.is_empty() && !displayed.ends_with('\n');
     Ok(Value::object([
         ("content", Value::string(output)),
         (
@@ -141,7 +179,7 @@ fn read_source(
             },
         ),
         ("byte_offset", Value::number(start)),
-        ("bytes_returned", Value::number(consumed)),
+        ("bytes_returned", Value::number(saved)),
         ("lines_returned", Value::number(shown)),
         ("output_limit_bytes", Value::number(OUTPUT_LIMIT)),
         (

@@ -33,6 +33,9 @@ impl Agent {
         if arguments.get("path").is_some() {
             return failure("Use path or paths, not both");
         }
+        if arguments.get("encoding").is_some() {
+            return failure("encoding requires a single output: reference");
+        }
         if paths.is_empty() {
             return failure("paths must contain at least one path");
         }

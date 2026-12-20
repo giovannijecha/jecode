@@ -5,14 +5,17 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+mod encoding;
 mod locking;
 mod mismatch;
+#[cfg(test)]
+mod output_tests;
 mod page;
 #[cfg(test)]
 mod parent_tests;
 mod streaming;
-pub(super) use page::read_page;
 pub(crate) use page::read_text_page;
+pub(super) use page::{read_output_page, read_page};
 
 #[cfg(test)]
 pub(super) fn read(

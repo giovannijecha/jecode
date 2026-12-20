@@ -231,6 +231,12 @@ impl Entry {
                     ));
                 }
             };
+            if chunk.encoding_hint {
+                fields.insert(
+                    "encoding_hint".into(),
+                    Value::string(crate::tools::shell::ENCODING_HINT),
+                );
+            }
             cursors[index] = chunk.next;
             fields.insert(name.into(), Value::string(chunk.text));
             fields.insert(format!("{name}_offset"), Value::number(chunk.offset));

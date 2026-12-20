@@ -1,5 +1,6 @@
 //! Bounded model output windows over complete saved process streams.
 use crate::json::Value;
+use crate::tools::shell::preview_text;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -43,6 +44,7 @@ pub(super) fn read_output(
 
 pub(super) struct Chunk {
     pub(super) text: String,
+    pub(super) encoding_hint: bool,
     pub(super) offset: u64,
     pub(super) next: u64,
     pub(super) length: u64,
@@ -81,8 +83,10 @@ pub(super) fn read_after(
         // its replacement now, even when its fragment exceeds a tiny budget.
         end = bytes.len();
     }
+    let mut encoding_hint = false;
     Ok(Chunk {
-        text: String::from_utf8_lossy(&bytes[..end]).into_owned(),
+        text: preview_text(&bytes[..end], &mut encoding_hint).into_owned(),
+        encoding_hint,
         offset: from,
         next: from + end as u64,
         length,
@@ -109,8 +113,10 @@ fn read_tail(path: &Path, from: u64, finished: bool, limit: usize) -> std::io::R
         complete_prefix(&bytes)
     };
     let start = start.min(end);
+    let mut encoding_hint = false;
     Ok(Chunk {
-        text: String::from_utf8_lossy(&bytes[start..end]).into_owned(),
+        text: preview_text(&bytes[start..end], &mut encoding_hint).into_owned(),
+        encoding_hint,
         offset: context + start as u64,
         next: context + end as u64,
         length,
@@ -136,6 +142,24 @@ pub(super) fn complete_prefix(bytes: &[u8]) -> usize {
 mod tests {
     use super::*;
     use crate::test_support::Directory;
+
+    #[test]
+    fn non_utf8_preview_hints_do_not_move_process_cursors() {
+        let directory = Directory::new();
+        let path = directory.path().join("stream");
+        for (bytes, hint) in [
+            (&b"x\0"[..], true),
+            (b"\xe9\n", true),
+            ("�".as_bytes(), false),
+        ] {
+            std::fs::write(&path, bytes).unwrap();
+            for mode in [OutputMode::Next, OutputMode::Tail] {
+                let page = read_output(&path, 0, true, 10, mode).unwrap();
+                assert_eq!(page.encoding_hint, hint);
+                assert_eq!((page.offset, page.next), (0, bytes.len() as u64));
+            }
+        }
+    }
 
     #[test]
     fn tiny_tail_keeps_a_complete_character_and_never_replays_a_cursor() {
