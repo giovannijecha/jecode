@@ -115,10 +115,19 @@ fn finished(
             ("stderr_file", Value::string(stderr_ref)),
         ]);
     }
+    let mut encoding_hint = false;
     let previews = (|| {
         Ok::<_, String>((
-            preview(&outputs.resolve(&stdout_ref)?, output_limit)?,
-            preview(&outputs.resolve(&stderr_ref)?, output_limit)?,
+            preview(
+                &outputs.resolve(&stdout_ref)?,
+                output_limit,
+                &mut encoding_hint,
+            )?,
+            preview(
+                &outputs.resolve(&stderr_ref)?,
+                output_limit,
+                &mut encoding_hint,
+            )?,
         ))
     })();
     let ((stdout, stdout_truncated), (stderr, stderr_truncated)) = match previews {
@@ -145,6 +154,9 @@ fn finished(
         ("stderr_file", Value::string(stderr_ref)),
     ]);
     if let Value::Object(fields) = &mut result {
+        if encoding_hint {
+            fields.insert("encoding_hint".into(), Value::string(ENCODING_HINT));
+        }
         if let Some(error) = &outcome.error {
             fields.insert("outcome".into(), Value::string("unknown"));
             fields.insert("error".into(), Value::string(error));
@@ -185,15 +197,23 @@ pub(super) fn streams(
     Ok([make(references[0])?, make(references[1])?])
 }
 
+pub(super) const ENCODING_HINT: &str = "Preview contains NUL or invalid UTF-8. For Windows text, read the output: reference with encoding utf-16le or windows-1252.";
+
+pub(super) fn preview_text<'a>(bytes: &'a [u8], hint: &mut bool) -> std::borrow::Cow<'a, str> {
+    let text = String::from_utf8_lossy(bytes);
+    *hint |= matches!(text, std::borrow::Cow::Owned(_)) || bytes.contains(&0);
+    text
+}
+
 /// Reads only the model preview from the completed, redacted output file.
-fn preview(path: &Path, limit: usize) -> Result<(String, bool), String> {
+fn preview(path: &Path, limit: usize, hint: &mut bool) -> Result<(String, bool), String> {
     let mut file = File::open(path).map_err(|error| error.to_string())?;
     let length = file.metadata().map_err(|error| error.to_string())?.len();
     if length <= limit as u64 {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)
             .map_err(|error| error.to_string())?;
-        return Ok((String::from_utf8_lossy(&bytes).into_owned(), false));
+        return Ok((preview_text(&bytes, hint).into_owned(), false));
     }
     let head_length = limit.div_ceil(2);
     let tail_length = limit / 2;
@@ -215,8 +235,8 @@ fn preview(path: &Path, limit: usize) -> Result<(String, bool), String> {
     Ok((
         format!(
             "{}\n[... {omitted} saved bytes omitted; read the output file for the complete stream ...]\n{}",
-            String::from_utf8_lossy(&head[..head_end]),
-            String::from_utf8_lossy(&tail[tail_start..])
+            preview_text(&head[..head_end], hint),
+            preview_text(&tail[tail_start..], hint)
         ),
         true,
     ))

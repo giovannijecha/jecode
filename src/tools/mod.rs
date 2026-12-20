@@ -240,6 +240,9 @@ impl Tools {
                     .map(|value| (value, None)),
                     "read" => {
                         let path = required_string(&arguments, "path")?;
+                        if arguments.get("encoding").is_some() && !crate::output::is_reference(path) {
+                            return Err("encoding requires a single output: reference".into());
+                        }
                         if attachment::is_reference(path) {
                             attachment::read(
                                 self.attachments.as_ref(),
@@ -249,7 +252,7 @@ impl Tools {
                             )
                             .map(|value| (value, None))
                         } else if crate::output::is_reference(path) {
-                            files::read_page(&self.outputs.resolve(path)?, &arguments, cancellation)
+                            files::read_output_page(&self.outputs.resolve(path)?, &arguments, cancellation)
                                 .map(|value| (value, None))
                         } else {
                             let (root, arguments) = self.read_arguments(&arguments)?;

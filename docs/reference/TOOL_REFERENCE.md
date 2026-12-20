@@ -89,6 +89,7 @@ are marked `not executed`. Nothing is replayed.
 | `offset` | 1 | First line, 1-based. |
 | `limit` | 200 | Lines per page; a larger value returns 2,000. |
 | `byte_offset` | — | Zero-based byte position; overrides `offset` and returns unnumbered text with a byte range. |
+| `encoding` | `utf-8` | Only for a single `output:` path. Also accepts `utf-16le` and `windows-1252`. |
 
 Each page is also capped at 64 KiB. Continue with `next_offset`; for a line
 split by the byte cap, pass `next_byte_offset` as `byte_offset`. `total_lines`
@@ -140,6 +141,29 @@ invalid UTF-8 fail.
 History pages survive compaction and resume, exclude provider-specific
 reasoning, and mask known credentials. Input you took back into the composer is
 excluded. Only `tmp:relative/path` can be written; the others are read-only.
+
+### Windows command output
+
+Command previews and process windows assume UTF-8. If they contain NULs or
+invalid UTF-8, `encoding_hint` points to `read`. Use the exact `stdout_file` or
+`stderr_file` reference and the producer's encoding, for example:
+
+```json
+{"path":"output:SESSION_ID:OUTPUT_ID:stdout","encoding":"utf-16le","limit":1}
+{"path":"output:SESSION_ID:OUTPUT_ID:stderr","encoding":"windows-1252","offset":2}
+```
+
+Repeat `encoding` on every page. `byte_offset`, `bytes_returned` and
+`next_byte_offset` count saved bytes, not the UTF-8 text returned to the model.
+A UTF-16LE byte position must be even and not split a surrogate pair. A leading
+UTF-16LE BOM is optional and counts as two saved bytes but is not displayed.
+Line numbering and CRLF endings are preserved. Both the source range and the
+rendered page are bounded to 64 KiB.
+
+No encoding is inferred. Malformed UTF-16LE, undefined Windows-1252 bytes and
+binary controls such as NUL in decoded text produce errors. Not all binary data
+is distinguishable from text. Decoding never rewrites the stream or moves a
+process cursor. Project files and `search` still require UTF-8.
 
 ## write and edit
 
