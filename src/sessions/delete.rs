@@ -1,4 +1,4 @@
-use super::{Document, Store, layout, same_directory, valid_id};
+use super::{Document, Store, generated_id, layout, same_directory, valid_id};
 use crate::tools::launch::tracking;
 use crate::{json::Value, output, scratch};
 use std::collections::BTreeSet;
@@ -112,7 +112,14 @@ impl Store {
                 // inspected by their own removals below.
                 layout::LOCK | layout::OUTPUTS | layout::TEMPORARY | layout::COLLABORATION => {}
                 _ if tracking::is_record(&name) => {
-                    launches.extend(tracking::live(&path)?);
+                    match tracking::for_deletion(&path)? {
+                        tracking::Record::Live(launch) => launches.push(launch),
+                        tracking::Record::Ended => (),
+                        tracking::Record::Foreign => {
+                            kept.push(path);
+                            continue;
+                        }
+                    }
                     ancillary.push(path);
                 }
                 _ if sidecar(&name) => {
@@ -187,6 +194,19 @@ impl Removal {
         for path in self.ancillary.into_iter().chain(self.durable) {
             inspect_owned(&self.home, &self.session).map_err(incomplete)?;
             inspect_file(&path).map_err(incomplete)?;
+            if path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(tracking::is_record)
+                && !matches!(
+                    tracking::for_deletion(&path).map_err(incomplete)?,
+                    tracking::Record::Ended
+                )
+            {
+                return Err(incomplete(
+                    "A persistent launch record changed during deletion",
+                ));
+            }
             fs::remove_file(&path).map_err(|error| {
                 let name = path.file_name().unwrap();
                 incomplete(format!("Could not remove {name:?}: {error}"))
@@ -333,15 +353,6 @@ fn sidecar(name: &str) -> bool {
         name.strip_prefix(prefix.to_string_lossy().as_ref())
             .is_some_and(generated_id)
     })
-}
-
-fn generated_id(value: &str) -> bool {
-    let mut parts = value.split('-');
-    (0..3).all(|_| {
-        parts
-            .next()
-            .is_some_and(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
-    }) && parts.next().is_none()
 }
 
 /// Every folder from `home` down to `path` that exists is an ordinary

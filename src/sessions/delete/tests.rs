@@ -319,6 +319,53 @@ fn linked_bucket_is_rejected_before_writing_to_its_target() {
 }
 
 #[test]
+fn launch_lookalikes_are_not_owned_by_the_session() {
+    let (_home, _project, store, document) = fixture();
+    let lease = store.acquire(&document.id).unwrap();
+    lease.save(&document).unwrap();
+    drop(lease);
+    let dir = store.session_directory(&document.id);
+    let files =
+        ["persistent-123", "persistent-1-2-3", "persistent-4-5-6"].map(|name| dir.join(name));
+    let contents = [
+        "unrelated",
+        "private notes",
+        "jecode.launch.v1 999-9-9 persistent-4-5-6\napp",
+    ];
+    for (path, data) in files.iter().zip(contents) {
+        fs::write(path, data).unwrap();
+    }
+    let report = store.delete(&document.id).unwrap();
+    for (path, data) in files.iter().zip(contents) {
+        assert!(report.kept.contains(path), "removed {path:?}");
+        assert_eq!(fs::read_to_string(path).unwrap(), data);
+    }
+    assert!(!store.journal_path(&document.id).exists());
+}
+
+#[test]
+fn oversized_ended_launch_does_not_block_deletion() {
+    let (_home, _project, store, document) = fixture();
+    let lease = store.acquire(&document.id).unwrap();
+    lease.save(&document).unwrap();
+    drop(lease);
+    let dir = store.session_directory(&document.id);
+    let path = dir.join("persistent-1-2-3");
+    fs::write(
+        &path,
+        format!(
+            "jecode.launch.v1 {} persistent-1-2-3\n{}",
+            document.id,
+            "x".repeat(2048)
+        ),
+    )
+    .unwrap();
+    assert!(tracking::running(Some(&dir)).unwrap().is_empty());
+    store.delete(&document.id).unwrap();
+    assert!(!path.exists() && !store.journal_path(&document.id).exists());
+}
+
+#[test]
 fn ended_launch_records_are_removed_even_when_damaged() {
     let (_home, _project, store, document) = fixture();
     let lease = store.acquire(&document.id).unwrap();

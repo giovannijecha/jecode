@@ -61,10 +61,10 @@ pub(crate) fn record(temporary: &Path, program: &std::ffi::OsStr) -> Result<Path
 }
 
 /// Opens a record for reading and appending a stop request. It must be an
-/// ordinary file of record size, never a link to something else.
+/// ordinary file, never a link to something else.
 fn open(path: &Path) -> Result<File, String> {
     let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-    if !metadata.is_file() || disk::linked(&metadata) || metadata.len() > 1024 {
+    if !metadata.is_file() || disk::linked(&metadata) {
         return Err("Invalid persistent launch record".into());
     }
     fs::OpenOptions::new()
@@ -94,13 +94,37 @@ pub(crate) fn live(path: &Path) -> Result<Option<Launch>, String> {
     Launch::parse(path, file).map(Some)
 }
 
+pub(crate) enum Record {
+    Live(Launch),
+    Ended,
+    Foreign,
+}
+
+/// A matching filename alone does not establish ownership. For an inactive
+/// record, read only the identity, not a possibly damaged application name.
+/// A crash between create_new and the first write can leave an empty record.
+pub(crate) fn for_deletion(path: &Path) -> Result<Record, String> {
+    let mut file = open(path)?;
+    if held(&file)? {
+        return Launch::parse(path, file).map(Record::Live);
+    }
+    let expected = identity(path)?;
+    let mut prefix = Vec::new();
+    (&mut file)
+        .take(expected.len() as u64)
+        .read_to_end(&mut prefix)
+        .map_err(|e| e.to_string())?;
+    if prefix.is_empty() || prefix == expected.as_bytes() {
+        Ok(Record::Ended)
+    } else {
+        Ok(Record::Foreign)
+    }
+}
+
 /// Removes the record of a launch that never got a guardian. A record still
 /// held belongs to a running guardian and stays.
 pub(crate) fn discard(path: &Path) {
-    if let Ok(file) = open(path)
-        && let Ok(false) = held(&file)
-    {
-        drop(file);
+    if let Ok(Record::Ended) = for_deletion(path) {
         let _ = fs::remove_file(path);
     }
 }
@@ -117,6 +141,9 @@ impl Launch {
             .take(1025)
             .read_to_string(&mut data)
             .map_err(|e| e.to_string())?;
+        if data.len() > 1024 {
+            return Err("Invalid persistent launch record".into());
+        }
         let name = data
             .strip_prefix(&header)
             .ok_or("Persistent launch belongs to another session")?;
@@ -209,7 +236,7 @@ impl Launch {
 
 pub(crate) fn is_record(name: &str) -> bool {
     name.strip_prefix(PREFIX)
-        .is_some_and(crate::sessions::valid_id)
+        .is_some_and(|id| id.len() <= 80 && crate::sessions::generated_id(id))
 }
 
 fn inspect(session: &Path) -> Result<(), String> {

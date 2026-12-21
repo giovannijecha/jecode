@@ -46,6 +46,16 @@ pub(crate) fn identifier() -> String {
     )
 }
 
+/// The three numeric components written by `identifier`, not just a safe path component.
+pub(crate) fn generated_id(value: &str) -> bool {
+    let mut parts = value.split('-');
+    (0..3).all(|_| {
+        parts
+            .next()
+            .is_some_and(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+    }) && parts.next().is_none()
+}
+
 pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 80 && id.bytes().all(|b| b.is_ascii_digit() || b == b'-')
 }
