@@ -59,6 +59,24 @@ fn diff_headers_stay_neutral_only_outside_hunks() {
 }
 
 #[test]
+fn consecutive_unified_diffs_keep_the_next_file_headers_neutral() {
+    let rows = render(
+        "```diff\n--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@ query\n context\n--- old note\n\\ No newline at end of file\n+++ new note\n--- a/r\n+++ b/r\n@@ -0,0 +1 @@\n+++ inserted\n--- a/s\n+++ b/s\n```",
+        40,
+    );
+    let changes: Vec<_> = rows
+        .iter()
+        .filter(|row| {
+            row.spans
+                .iter()
+                .any(|span| matches!(span.style, GOOD | BAD))
+        })
+        .map(Line::plain)
+        .collect();
+    assert_eq!(changes, [" --- old note", " +++ new note", " +++ inserted"]);
+}
+
+#[test]
 fn code_cards_wrap_at_tokens_under_the_indentation_without_a_row_cap() {
     let source = "```js\n    const targets = document.querySelectorAll('.intro > p, .stats > div, .contact-form, footer');\n```";
     let rows: Vec<_> = render(source, 40).iter().map(Line::plain).collect();

@@ -1,10 +1,9 @@
 use super::{
     line::Line,
-    theme::{
-        BAD, CODE_NUMBER, CODE_STRING, CODE_SURFACE, CODE_TEXT, GOOD, KEYWORD, MUTED, STRONG, Style,
-    },
+    theme::{CODE_NUMBER, CODE_STRING, CODE_SURFACE, CODE_TEXT, KEYWORD, MUTED, STRONG, Style},
 };
 
+mod diff;
 mod literals;
 mod markdown;
 mod markup;
@@ -19,7 +18,7 @@ enum Syntax {
     Code(&'static Profile),
     Markup,
     Markdown,
-    Diff,
+    Diff(diff::Hunk),
 }
 
 #[derive(Clone, Copy)]
@@ -38,8 +37,6 @@ pub struct Highlighter {
     syntax: Option<Syntax>,
     mode: Mode,
     markup: markup::Markup,
-    /// Inside a diff hunk, `---` and `+++` lines are changes, not file headers.
-    hunk: bool,
 }
 
 impl Highlighter {
@@ -57,7 +54,7 @@ impl Highlighter {
         let name = name.as_str();
         let listed = |names: &str| names.split(' ').any(|listed| listed == name);
         let syntax = if fenced && matches!(name, "diff" | "patch") {
-            Some(Syntax::Diff)
+            Some(Syntax::Diff(diff::Hunk::default()))
         } else if listed(profiles::MARKUP) {
             Some(Syntax::Markup)
         } else if listed(profiles::MARKDOWN) {
@@ -72,7 +69,6 @@ impl Highlighter {
             syntax,
             mode: Mode::Plain,
             markup: markup::Markup::default(),
-            hunk: false,
         }
     }
 
@@ -96,7 +92,7 @@ impl Highlighter {
             None => return Line::new(value, CODE_TEXT).on(CODE_SURFACE),
             Some(Syntax::Markup) => return self.markup.line(value),
             Some(Syntax::Markdown) => return markdown::line(value),
-            Some(Syntax::Diff) => return self.diff_line(value),
+            Some(Syntax::Diff(ref mut hunk)) => return hunk.line(value),
             Some(Syntax::Code(profile)) => profile,
         };
         let mut line = Line::default().on(CODE_SURFACE);
@@ -300,24 +296,6 @@ impl Highlighter {
             return (length, if keyword { KEYWORD } else { CODE_TEXT });
         }
         (first.len_utf8(), CODE_TEXT)
-    }
-
-    /// A leading `+` or `-` in `good` or `bad`; the rest stays code text.
-    fn diff_line(&mut self, value: &str) -> Line {
-        if value.starts_with("@@") {
-            self.hunk = true;
-        } else if value.starts_with("diff ") {
-            self.hunk = false;
-        }
-        let header = !self.hunk && (value.starts_with("+++ ") || value.starts_with("--- "));
-        let style = match value.as_bytes().first() {
-            Some(b'+') if !header => GOOD,
-            Some(b'-') if !header => BAD,
-            _ => return Line::new(value, CODE_TEXT).on(CODE_SURFACE),
-        };
-        let mut line = Line::new(&value[..1], style).on(CODE_SURFACE);
-        line.push(&value[1..], CODE_TEXT);
-        line
     }
 }
 

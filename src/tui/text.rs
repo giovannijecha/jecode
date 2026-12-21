@@ -11,12 +11,13 @@ pub fn width(character: char) -> usize {
         | 0x1dc0..=0x1dff
         | 0x200d
         | 0x20d0..=0x20ff
+        | 0x3099..=0x309a
         | 0xfe00..=0xfe0f
         | 0xfe20..=0xfe2f
         | 0x1f3fb..=0x1f3ff => 0,
         // A lone regional indicator still draws as a wide letter.
         0x1f1e6..=0x1f1ff => 2,
-        code if wide::contains(code) => 2,
+        code if code >= 0x1100 && wide::contains(code) => 2,
         _ => 1,
     }
 }
@@ -86,7 +87,9 @@ impl<'a> Iterator for Glyphs<'a> {
             if extend(next) {
                 self.offset += next.len_utf8();
                 match next {
-                    '\u{fe0e}' if emoji => cells = 1,
+                    // The Windows console keeps wide bases wide even in text style.
+                    '\u{fe0e}' if emoji && !cfg!(windows) => cells = 1,
+                    '\u{1f3fb}'..='\u{1f3ff}' if emoji => cells = 2,
                     '\u{fe0f}' if emoji || matches!(first, '0'..='9' | '#' | '*') => {
                         cells = 2;
                         emoji = true;
@@ -210,7 +213,12 @@ mod tests {
             ("✓", 1),
             ("✔", 1),
             ("✔\u{fe0f}", 2),
-            ("✅\u{fe0e}", 1),
+            ("✅\u{fe0e}", if cfg!(windows) { 2 } else { 1 }),
+            ("か\u{3099}", 2),
+            ("は\u{309a}", 2),
+            ("✌", 1),
+            ("✌🏻", 2),
+            ("🕵🏾", 2),
             // Default emoji presentation outside the pictograph blocks.
             ("⏳", 2),
             ("⭐", 2),

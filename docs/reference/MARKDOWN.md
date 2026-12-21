@@ -33,9 +33,9 @@ file extension chooses the language; others stay plain. Highlighting is for
 reading, not validation. The same highlighting applies to code in tool cards.
 
 In a `diff` or `patch` fence, leading `+` and `-` signs use the addition and
-removal colors. File headers (`+++ path` and `--- path`) stay neutral; after an
-`@@` hunk header, such lines are changes and use the colors too. The rest of the
-text and the code background stay unchanged.
+removal colors. File headers (`+++ path` and `--- path`) stay neutral, even
+between consecutive patches. Inside an `@@` hunk, lines with those same prefixes
+are changes. The rest of the text and the code background stay unchanged.
 
 Long code lines wrap instead of being cut: after spaces and separators such as
 `,`, `;` or `{`, and within a word only when it is longer than the row.
