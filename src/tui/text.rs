@@ -1,5 +1,9 @@
-// Approximate terminal cell widths for common combining marks, CJK and emoji.
-// The original message remains untouched in the conversation archive.
+mod wide;
+
+// Terminal cell widths: common combining marks take none, East Asian wide
+// characters and default-presentation emoji such as ✅ take two, and text
+// symbols such as ✓ take one. The original message remains untouched in the
+// conversation archive.
 pub fn width(character: char) -> usize {
     match character as u32 {
         0x0300..=0x036f
@@ -10,18 +14,9 @@ pub fn width(character: char) -> usize {
         | 0xfe00..=0xfe0f
         | 0xfe20..=0xfe2f
         | 0x1f3fb..=0x1f3ff => 0,
-        // Status marks with default emoji presentation, unlike ✓ and ✔.
-        0x2705 | 0x274c | 0x274e => 2,
-        0x1100..=0x115f
-        | 0x2329..=0x232a
-        | 0x2e80..=0xa4cf
-        | 0xac00..=0xd7a3
-        | 0xf900..=0xfaff
-        | 0xfe10..=0xfe6f
-        | 0xff01..=0xff60
-        | 0x1f1e6..=0x1f1ff
-        | 0x1f300..=0x1faff
-        | 0x20000..=0x3ffff => 2,
+        // A lone regional indicator still draws as a wide letter.
+        0x1f1e6..=0x1f1ff => 2,
+        code if wide::contains(code) => 2,
         _ => 1,
     }
 }
@@ -45,9 +40,28 @@ pub(super) fn extend(character: char) -> bool {
 }
 
 pub(super) fn emoji_base(character: char) -> bool {
+    // Blocks holding Unicode emoji, including text-presentation ones such as ▶
+    // and ℹ that a following U+FE0F draws in two cells.
     matches!(
         character as u32,
-        0x00a9 | 0x00ae | 0x2122 | 0x2300..=0x23ff | 0x2600..=0x27bf | 0x1f000..=0x1faff
+        0x00a9
+            | 0x00ae
+            | 0x203c
+            | 0x2049
+            | 0x2122
+            | 0x2139
+            | 0x2194..=0x21aa
+            | 0x2300..=0x23ff
+            | 0x24c2
+            | 0x25aa..=0x25fe
+            | 0x2600..=0x27bf
+            | 0x2934..=0x2935
+            | 0x2b05..=0x2b55
+            | 0x3030
+            | 0x303d
+            | 0x3297
+            | 0x3299
+            | 0x1f000..=0x1faff
     )
 }
 
@@ -197,6 +211,23 @@ mod tests {
             ("✔", 1),
             ("✔\u{fe0f}", 2),
             ("✅\u{fe0e}", 1),
+            // Default emoji presentation outside the pictograph blocks.
+            ("⏳", 2),
+            ("⭐", 2),
+            ("⬜", 2),
+            ("❗", 2),
+            ("⚡", 2),
+            ("🆗", 2),
+            // Text presentation inside them, unless a selector widens it.
+            ("🛠", 1),
+            ("🖥", 1),
+            ("🛠\u{fe0f}", 2),
+            ("⚠", 1),
+            ("▶", 1),
+            ("▶\u{fe0f}", 2),
+            ("ℹ\u{fe0f}", 2),
+            ("⬆\u{fe0f}", 2),
+            ("\u{4dc0}", 1),
             ("\u{2764}\u{fe0f}", 2),
             ("1\u{fe0f}\u{20e3}", 2),
             ("\u{1f1ee}\u{1f1f9}", 2),

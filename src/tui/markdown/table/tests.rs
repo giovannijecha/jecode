@@ -54,8 +54,7 @@ fn clean_columns_use_visual_widths_and_preserve_inline_styles() {
 
 #[test]
 fn status_emoji_leave_the_right_border_on_the_same_column() {
-    let source =
-        "| Job | Status |\n|---|---|\n| A | ✅ |\n| B | ✅ Confirmed |\n| C | 🟡 Running |";
+    let source = "| Job | Status |\n|---|---|\n| A | ✅ |\n| B | ✅ Confirmed |\n| C | 🟡 Running |\n| D | ⏳ Pending |\n| E | 🛠 Tools |";
     assert_eq!(
         rendered(source, 80),
         [
@@ -67,6 +66,10 @@ fn status_emoji_leave_the_right_border_on_the_same_column() {
             "│ B   │ ✅ Confirmed │",
             "├─────┼──────────────┤",
             "│ C   │ 🟡 Running   │",
+            "├─────┼──────────────┤",
+            "│ D   │ ⏳ Pending   │",
+            "├─────┼──────────────┤",
+            "│ E   │ 🛠 Tools      │",
             "└─────┴──────────────┘",
         ]
     );

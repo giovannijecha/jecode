@@ -64,5 +64,7 @@ This is a practical subset, not a complete CommonMark or GitHub Flavored
 Markdown renderer. Deeply nested blocks, reference links, images, HTML, entities
 and math are shown as their source text. Terminal control characters are
 removed from the display. Combining marks, wide CJK characters and emoji
-sequences wrap correctly, but their exact width and the look of italics and
-strikethrough depend on your terminal and font.
+sequences wrap correctly. Cell widths follow Unicode 15.1, so `✅` and `⏳` take
+two cells and `✓` one; a terminal on another Unicode version may draw a few
+symbols at a different width, and the look of italics and strikethrough depends
+on your terminal and font.
