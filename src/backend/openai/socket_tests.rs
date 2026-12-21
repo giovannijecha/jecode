@@ -6,6 +6,7 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
 
+mod files;
 mod fixture;
 mod inactivity;
 use fixture::{Peer, header, reply};

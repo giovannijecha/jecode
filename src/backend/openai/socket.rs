@@ -1,6 +1,6 @@
 //! The Responses WebSocket: one connection per conversation on its own adapter
-//! process. Every request carries the full history, so nothing depends on
-//! connection state, and HTTP stays the fallback. Dated transport measurements
+//! process. Every request carries the full history, so a connection can be
+//! replaced between requests. HTTP stays the fallback. Dated transport measurements
 //! are recorded in `docs/reports/PERFORMANCE_RESULTS.md`.
 
 use super::stream::Stream;
@@ -40,6 +40,9 @@ struct Connection {
     opened: Instant,
     /// The upgrade authenticates once, with this token.
     token: String,
+    /// A socket started without a file can reject a later `input_file` as
+    /// unsupported `input`. Starting with a file supports both kinds of request.
+    sent_file: bool,
 }
 
 enum Round {
@@ -58,7 +61,7 @@ pub(super) fn exchange(
     channel: &Mutex<Channel>,
     api: &Api,
     conversation: Option<&str>,
-    mut request: Value,
+    request: Value,
     stream: &mut Stream,
     emit: &mut dyn FnMut(Update) -> Result<(), String>,
 ) -> Result<bool, Failure> {
@@ -75,7 +78,8 @@ pub(super) fn exchange(
     {
         return Ok(false);
     }
-    let message = Arc::new(message(&mut request));
+    let needs_file = super::wire::has_input_file(&request);
+    let message = Arc::new(message(request));
     let silence_limit = SILENCE_LIMIT;
     #[cfg(test)]
     let silence_limit = channel.fixture_silence_limit.unwrap_or(silence_limit);
@@ -93,7 +97,7 @@ pub(super) fn exchange(
                 return Err(failure);
             }
         };
-        let Some(connection) = channel.ready(api, conversation, token) else {
+        let Some(connection) = channel.ready(api, conversation, token, needs_file) else {
             if api.cancellation.requested() {
                 return Err(Failure::from("Operation cancelled"));
             }
@@ -101,7 +105,11 @@ pub(super) fn exchange(
         };
         emit(Update::Transport("socket")).map_err(Failure::from)?;
         match connection.round(&message, &api.cancellation, stream, emit, silence_limit) {
-            Round::Ended => return Ok(true),
+            Round::Ended => {
+                // The transport observer can stop a request before it is sent.
+                connection.sent_file |= needs_file;
+                return Ok(true);
+            }
             Round::Stale => {
                 channel.discard();
                 *stream = Stream::default();
@@ -122,12 +130,13 @@ pub(super) fn exchange(
 
 /// The adapter's framing around a `response.create` event. `stream` is a
 /// transport field the WebSocket does not use.
-fn message(request: &mut Value) -> Vec<u8> {
-    if let Value::Object(fields) = request {
+fn message(mut request: Value) -> Vec<u8> {
+    if let Value::Object(fields) = &mut request {
         fields.remove("stream");
         fields.insert("type".into(), Value::string("response.create"));
     }
     let event = request.encode();
+    drop(request); // Release inline attachments before allocating the frame.
     let mut framed = format!("{}\n", event.len()).into_bytes();
     framed.extend_from_slice(event.as_bytes());
     framed
@@ -139,12 +148,18 @@ impl Channel {
         self.paused_until = None;
     }
 
-    fn ready(&mut self, api: &Api, conversation: &str, token: String) -> Option<&mut Connection> {
-        if self
-            .connection
-            .as_mut()
-            .is_some_and(|connection| connection.token == token && connection.usable())
-        {
+    fn ready(
+        &mut self,
+        api: &Api,
+        conversation: &str,
+        token: String,
+        needs_file: bool,
+    ) -> Option<&mut Connection> {
+        if self.connection.as_mut().is_some_and(|connection| {
+            connection.token == token
+                && (!needs_file || connection.sent_file)
+                && connection.usable()
+        }) {
             return self.connection.as_mut();
         }
         self.discard();
@@ -194,6 +209,7 @@ impl Connection {
                             adapter,
                             opened,
                             token,
+                            sent_file: false,
                         })
                     } else {
                         adapter.stop();
