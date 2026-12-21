@@ -42,7 +42,7 @@ struct Connection {
     token: String,
     /// A socket started without a file can reject a later `input_file` as
     /// unsupported `input`. Starting with a file supports both kinds of request.
-    opened_with_file: bool,
+    sent_file: bool,
 }
 
 enum Round {
@@ -61,7 +61,7 @@ pub(super) fn exchange(
     channel: &Mutex<Channel>,
     api: &Api,
     conversation: Option<&str>,
-    mut request: Value,
+    request: Value,
     stream: &mut Stream,
     emit: &mut dyn FnMut(Update) -> Result<(), String>,
 ) -> Result<bool, Failure> {
@@ -79,7 +79,7 @@ pub(super) fn exchange(
         return Ok(false);
     }
     let needs_file = super::wire::has_input_file(&request);
-    let message = Arc::new(message(&mut request));
+    let message = Arc::new(message(request));
     let silence_limit = SILENCE_LIMIT;
     #[cfg(test)]
     let silence_limit = channel.fixture_silence_limit.unwrap_or(silence_limit);
@@ -105,7 +105,11 @@ pub(super) fn exchange(
         };
         emit(Update::Transport("socket")).map_err(Failure::from)?;
         match connection.round(&message, &api.cancellation, stream, emit, silence_limit) {
-            Round::Ended => return Ok(true),
+            Round::Ended => {
+                // The transport observer can stop a request before it is sent.
+                connection.sent_file |= needs_file;
+                return Ok(true);
+            }
             Round::Stale => {
                 channel.discard();
                 *stream = Stream::default();
@@ -126,12 +130,13 @@ pub(super) fn exchange(
 
 /// The adapter's framing around a `response.create` event. `stream` is a
 /// transport field the WebSocket does not use.
-fn message(request: &mut Value) -> Vec<u8> {
-    if let Value::Object(fields) = request {
+fn message(mut request: Value) -> Vec<u8> {
+    if let Value::Object(fields) = &mut request {
         fields.remove("stream");
         fields.insert("type".into(), Value::string("response.create"));
     }
     let event = request.encode();
+    drop(request); // Release inline attachments before allocating the frame.
     let mut framed = format!("{}\n", event.len()).into_bytes();
     framed.extend_from_slice(event.as_bytes());
     framed
@@ -152,13 +157,13 @@ impl Channel {
     ) -> Option<&mut Connection> {
         if self.connection.as_mut().is_some_and(|connection| {
             connection.token == token
-                && (!needs_file || connection.opened_with_file)
+                && (!needs_file || connection.sent_file)
                 && connection.usable()
         }) {
             return self.connection.as_mut();
         }
         self.discard();
-        self.connection = Connection::open(api, conversation, token, needs_file);
+        self.connection = Connection::open(api, conversation, token);
         self.connection.as_mut()
     }
 
@@ -175,7 +180,7 @@ impl Channel {
 }
 
 impl Connection {
-    fn open(api: &Api, conversation: &str, token: String, opened_with_file: bool) -> Option<Self> {
+    fn open(api: &Api, conversation: &str, token: String) -> Option<Self> {
         let authorization = format!("Bearer {token}");
         let mut headers = vec![
             ("Authorization", authorization.as_str()),
@@ -204,7 +209,7 @@ impl Connection {
                             adapter,
                             opened,
                             token,
-                            opened_with_file,
+                            sent_file: false,
                         })
                     } else {
                         adapter.stop();
