@@ -3,6 +3,7 @@ use super::{
     theme::{CODE_NUMBER, CODE_STRING, CODE_SURFACE, CODE_TEXT, KEYWORD, MUTED, STRONG, Style},
 };
 
+mod diff;
 mod literals;
 mod markdown;
 mod markup;
@@ -17,6 +18,7 @@ enum Syntax {
     Code(&'static Profile),
     Markup,
     Markdown,
+    Diff(diff::Hunk),
 }
 
 #[derive(Clone, Copy)]
@@ -38,8 +40,12 @@ pub struct Highlighter {
 }
 
 impl Highlighter {
-    /// A fenced-code label or a file extension, in any case.
+    /// A fenced-code label, in any case.
     pub fn new(label: &str) -> Self {
+        Self::from_label(label, true)
+    }
+
+    fn from_label(label: &str, fenced: bool) -> Self {
         let name = label
             .split_whitespace()
             .next()
@@ -47,7 +53,9 @@ impl Highlighter {
             .to_ascii_lowercase();
         let name = name.as_str();
         let listed = |names: &str| names.split(' ').any(|listed| listed == name);
-        let syntax = if listed(profiles::MARKUP) {
+        let syntax = if fenced && matches!(name, "diff" | "patch") {
+            Some(Syntax::Diff(diff::Hunk::default()))
+        } else if listed(profiles::MARKUP) {
             Some(Syntax::Markup)
         } else if listed(profiles::MARKDOWN) {
             Some(Syntax::Markdown)
@@ -65,11 +73,12 @@ impl Highlighter {
     }
 
     pub fn for_path(path: &str) -> Self {
-        Self::new(
+        Self::from_label(
             std::path::Path::new(path)
                 .extension()
                 .and_then(|extension| extension.to_str())
                 .unwrap_or(""),
+            false,
         )
     }
 
@@ -83,6 +92,7 @@ impl Highlighter {
             None => return Line::new(value, CODE_TEXT).on(CODE_SURFACE),
             Some(Syntax::Markup) => return self.markup.line(value),
             Some(Syntax::Markdown) => return markdown::line(value),
+            Some(Syntax::Diff(ref mut hunk)) => return hunk.line(value),
             Some(Syntax::Code(profile)) => profile,
         };
         let mut line = Line::default().on(CODE_SURFACE);

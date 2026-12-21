@@ -32,6 +32,11 @@ PHP, batch files, Markdown and XML, HTML and SVG. The fence's language label or 
 file extension chooses the language; others stay plain. Highlighting is for
 reading, not validation. The same highlighting applies to code in tool cards.
 
+In a `diff` or `patch` fence, leading `+` and `-` signs use the addition and
+removal colors. File headers (`+++ path` and `--- path`) stay neutral, even
+between consecutive patches. Inside an `@@` hunk, lines with those same prefixes
+are changes. The rest of the text and the code background stay unchanged.
+
 Long code lines wrap instead of being cut: after spaces and separators such as
 `,`, `;` or `{`, and within a word only when it is longer than the row.
 Continuation rows are indented under the line's own indentation. `/copy`
@@ -60,5 +65,7 @@ This is a practical subset, not a complete CommonMark or GitHub Flavored
 Markdown renderer. Deeply nested blocks, reference links, images, HTML, entities
 and math are shown as their source text. Terminal control characters are
 removed from the display. Combining marks, wide CJK characters and emoji
-sequences wrap correctly, but their exact width and the look of italics and
-strikethrough depend on your terminal and font.
+sequences wrap correctly. Cell widths follow Unicode 15.1, so `✅` and `⏳` take
+two cells and `✓` one; a terminal on another Unicode version may draw a few
+symbols at a different width, and the look of italics and strikethrough depends
+on your terminal and font.
