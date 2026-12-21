@@ -412,9 +412,10 @@ kept. Without a foreground process group, an interrupt is a no-op.
 
 The bridges are built during the Cargo build: with the system .NET compiler on
 Windows, and with `cc` on Linux and macOS (override with `CC`; cross builds need
-`CC_<target>` or `TARGET_CC`, except between macOS architectures, which use
-`cc -arch`). Debug builds treat C compiler warnings as errors. Linux cleans up
-interactive job-control groups through `/proc`; macOS uses `/bin/ps`.
+`CC_<target>` or `TARGET_CC`, except when targeting Apple silicon from a macOS
+host, where the default is `cc -arch arm64`). Debug builds treat C compiler
+warnings as errors. Linux cleans up interactive job-control groups through
+`/proc`; macOS uses `/bin/ps`.
 
 ## Provider transport
 

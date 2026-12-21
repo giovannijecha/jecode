@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const scratch = path.join(root, '.tmp');
 const windows = process.platform === 'win32';
+const macos = process.platform === 'darwin';
 const publicDocs = {
   'PUBLIC.md': '# Public guide\n\n[Details](usage/DETAILS.md)\n',
   'usage/DETAILS.md': '# Details\n\n[Public guide](../PUBLIC.md)\n',
@@ -27,7 +28,7 @@ function fixture(t) {
     fs.writeFileSync(path.join(bin, 'cargo.cmd'), '@echo off\r\nexit /b 0\r\n');
     fs.writeFileSync(path.join(bin, 'rustc.cmd'), '@echo off\r\necho host: x86_64-pc-windows-gnullvm\r\n');
   } else {
-    for (const [name, output] of [['cargo', ''], ['rustc', 'host: x86_64-unknown-linux-gnu']]) {
+    for (const [name, output] of [['cargo', ''], ['rustc', macos ? 'host: aarch64-apple-darwin' : 'host: x86_64-unknown-linux-gnu']]) {
       fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nprintf '%s\\n' '${output}'\n`, {mode: 0o755});
     }
   }
@@ -56,8 +57,8 @@ function fixture(t) {
   const release = path.join(directory, 'target/release');
   fs.mkdirSync(release, {recursive: true});
   fs.writeFileSync(path.join(release, windows ? 'jecode.exe' : 'jecode'), 'fixture binary');
-  const platform = windows ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux';
-  return {directory, outside, bin, script, manifest, packageRoot: path.join(directory, `target/package/jecode-${platform}-x86_64`)};
+  const target = windows ? 'windows-x86_64' : macos ? 'macos-aarch64' : 'linux-x86_64';
+  return {directory, outside, bin, script, manifest, packageRoot: path.join(directory, `target/package/jecode-${target}`)};
 }
 
 function run({directory, outside, bin, script}) {

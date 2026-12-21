@@ -7,7 +7,12 @@ if [ "$#" -gt 1 ]; then
 fi
 
 case $(uname -s) in
-    Linux | Darwin) ;;
+    Linux) ;;
+    Darwin)
+        if [ "$(uname -m)" != arm64 ]; then
+            printf 'Jecode requires macOS on Apple silicon. Run the installer from a native ARM64 shell.\n' >&2
+            exit 1
+        fi ;;
     *) printf 'INSTALL.sh supports Linux and macOS. Use INSTALL.ps1 on Windows.\n' >&2; exit 1 ;;
 esac
 

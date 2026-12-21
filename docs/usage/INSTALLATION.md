@@ -6,7 +6,9 @@ Install Jecode with npm, or build a standalone executable from source.
 
 ### Running Jecode
 
-Windows x64, Linux x64 and macOS on Apple silicon or Intel are supported.
+Jecode supports Windows x64, Linux x64 and macOS on Apple silicon.
+For npm on macOS, use native ARM64 Node.js. `node -p process.arch` should
+print `arm64`.
 See [Platform support](PLATFORMS.md#supported-versions) for minimum OS versions,
 required system libraries and feature-specific requirements.
 
@@ -15,7 +17,7 @@ named by `JECODE_BROWSER`; see [Tools](TOOLS.md#web-and-browser). Commands that
 the agent runs for your project, such as `cargo` or `npm`, need that project's
 own toolchain. Jecode never installs or downloads programs to enable its tools.
 
-All four native targets are built and tested in CI, including terminal fixtures.
+All three native targets are built and tested in CI, including terminal fixtures.
 Windows and Linux have recorded live-provider use; manual interactive use on a
 Mac remains unverified. See [Platform support](PLATFORMS.md).
 Where the system cannot confine commands, they require the Full
@@ -190,12 +192,6 @@ sh target/package/jecode-linux-x86_64/INSTALL.sh
 sh target/package/jecode-macos-aarch64/INSTALL.sh
 ```
 
-**macOS on Intel:**
-
-```sh
-sh target/package/jecode-macos-x86_64/INSTALL.sh
-```
-
 `PACKAGE.sh` prints the exact output directory. Both packaging scripts stop when
 that directory already exists; remove it before packaging again. The installer
 copies the executable to
@@ -269,8 +265,8 @@ unchanged. Set `JECODE_UPDATE_REGISTRY` to an npm registry mirror's URL to
 check and download from it instead of `https://registry.npmjs.org`. Use an
 `https://` mirror: the `sha512` check compares the tarball with the mirror's own
 metadata, so it cannot protect a plain `http://` connection. Releases include
-executables for Windows x64, macOS and Linux x64; a standalone installation on
-another platform reports that before downloading anything.
+executables for Windows x64, Linux x64 and macOS ARM64. A standalone
+installation on another platform reports that before downloading anything.
 
 ## Remove Jecode
 

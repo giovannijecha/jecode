@@ -67,7 +67,7 @@ those checks do not verify your change. Run the normal checks locally and report
 the results. Approving a GitHub workflow does not bypass the local runners' fork
 policy. After reviewing an external contribution, the maintainer can bring the
 approved changes onto a branch in this repository and open a linked internal pull
-request for the full four-platform CI. Once that pull request is verified and
+request for the full three-platform CI. Once that pull request is verified and
 merged, the external pull request is closed with a link to the integration.
 
 Opening a pull request grants no write or merge permission. Integration requires

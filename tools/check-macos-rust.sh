@@ -1,6 +1,6 @@
 #!/bin/sh
-# Type-checks and lints the macOS Rust from another Unix host, on Apple silicon
-# and Intel. It needs both Apple targets from rustup, and no Apple SDK: a stand-in
+# Type-checks and lints the Apple silicon Rust code from another Unix host.
+# It needs the ARM64 target from rustup, but no Apple SDK: a stand-in
 # compiler writes the empty files that build.rs embeds. The C and Objective-C
 # adapters are therefore NOT compiled and nothing runs; only macOS CI covers those.
 set -eu
@@ -18,7 +18,4 @@ EOF
 chmod +x "$stub"
 
 export CC_aarch64_apple_darwin="$stub" CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER="$stub"
-export CC_x86_64_apple_darwin="$stub" CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER="$stub"
-for target in aarch64-apple-darwin x86_64-apple-darwin; do
-    cargo clippy --locked --offline --all-targets --target "$target" -- -D warnings
-done
+cargo clippy --locked --offline --all-targets --target aarch64-apple-darwin -- -D warnings

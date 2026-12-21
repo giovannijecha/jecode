@@ -18,7 +18,7 @@ available; read the [provider caveat](docs/usage/PROVIDERS.md#claude-account).
 ## Install
 
 Install with Node.js 22 or later and npm on Windows x64, Linux x64 or macOS
-(Apple silicon or Intel). Check [Platform support](docs/usage/PLATFORMS.md)
+(Apple silicon). Check [Platform support](docs/usage/PLATFORMS.md)
 for verification status, minimum OS versions and Node.js support.
 
 **Linux and macOS**
@@ -121,7 +121,7 @@ current format and preserves files from older formats. See
 [Sessions](docs/usage/SESSIONS.md) for recovery and upgrade behavior.
 
 CI builds and exercises terminal fixtures for Windows x64, Linux x64, and
-macOS on Apple silicon and Intel. Windows and Linux have recorded live-provider
+macOS on Apple silicon. Windows and Linux have recorded live-provider
 use. Interactive use on macOS still needs verification. See
 [Platform support](docs/usage/PLATFORMS.md) for requirements and coverage.
 

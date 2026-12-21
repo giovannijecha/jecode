@@ -22,13 +22,6 @@ const targets = Object.freeze({
     identity: 'macos-aarch64',
     macosMinimum: '11.0',
   }),
-  'darwin-x64': Object.freeze({
-    platform: 'darwin',
-    arch: 'x64',
-    binary: 'jecode',
-    identity: 'macos-x86_64',
-    macosMinimum: '11.0',
-  }),
 });
 
 function targetFor(platform, arch) {

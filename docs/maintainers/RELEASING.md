@@ -1,7 +1,7 @@
 # Preparing an npm release
 
 The `@giovannijecha/jecode` npm package contains prebuilt native executables for
-Windows x64, Linux x64, and macOS on ARM64 and x64. npm installs the package
+Windows x64, Linux x64, and macOS on Apple silicon. npm installs the package
 and exposes a small Node standard-library launcher as the `jecode` command.
 The launcher selects and runs the matching executable. Installing the package needs no Rust
 toolchain, native compiler, third-party npm dependency, or install script. Node
@@ -22,8 +22,8 @@ floor the build does not meet:
   floor. The runner has glibc 2.43, so the workflows link against the Debian 10
   sysroot from `tools/linux-sysroot.sh`. Weak `std` symbols stay unversioned and
   still resolve at run time on newer glibc.
-- **macOS 11.0.** Each Mach-O file's recorded deployment target must not exceed
-  the floor. The workflows set `MACOSX_DEPLOYMENT_TARGET`. Without it, the C
+- **macOS 11.0.** Each Mach-O file must target ARM64 and its recorded
+  deployment target must not exceed the floor. The workflows set `MACOSX_DEPLOYMENT_TARGET`. Without it, the C
   helpers would take the build host's macOS version.
 - **Windows build 17763.** A PE file records no minimum build, so the stage
   checks its subsystem version and that it imports only libraries reviewed in
@@ -36,18 +36,18 @@ floor the build does not meet:
 its package version and generates `package.json`; do not edit a second version
 number. A release stage records its target, version, source revision, whether
 its source checkout was clean, its OS floor, and binary SHA-256. Complete packaging
-requires all four targets to agree with a clean checked-out source and rejects any
+requires all three targets to agree with a clean checked-out source and rejects any
 artifact staged from a dirty checkout or against another floor. The package allowlist
-contains the launcher, the four executables, and public documentation and license files.
+contains the launcher, the three executables, and public documentation and license files.
 Keep `AGENTS.md`, local configuration, credentials, and internal reports out of
 the tarball.
 
 The checked-in [CI workflow](https://github.com/giovannijecha/jecode/blob/main/.github/workflows/CI.yml) runs the Rust
 checks, launcher tests, release build, standalone update/removal, local native package, npm lifecycle
 fixture, and a native terminal check through the npm launcher on Windows x64
-and Linux x64 using the existing local runners, and on hosted macOS ARM64 and x64.
-Its required job names are `Rust (Windows)`, `Rust (Linux)`, `Rust (macOS)`, and
-`Rust (macOS Intel)`. A queued or skipped job is not a passing release check.
+and Linux x64 using the existing local runners, and on hosted macOS ARM64.
+Its required job names are `Rust (Windows)`, `Rust (Linux)`, and `Rust (macOS)`.
+A queued or skipped job is not a passing release check.
 
 ## Prepare a complete tarball
 
@@ -57,17 +57,17 @@ Its required job names are `Rust (Windows)`, `Rust (Linux)`, `Rust (macOS)`, and
    reserves them. Choose a version that has never been published.
 2. On a release branch, set the version in `Cargo.toml` and review its lockfile,
    [release notes](../../CHANGELOG.md) and user documentation together. Open a
-   pull request, wait for all four CI jobs on its final revision to pass, then
+   pull request, wait for all three CI jobs on its final revision to pass, then
    merge it to `main`. The version change must be part of that verified revision.
-3. Wait for all four CI jobs on the resulting `main` commit. Run the **Prepare npm
+3. Wait for all three CI jobs on the resulting `main` commit. Run the **Prepare npm
    release** workflow on `main` while that commit is its head; the workflow has no
    revision input and builds whatever the selected branch points to. Its
-   Windows and Linux jobs use this project's local runners; its macOS jobs use
-   GitHub's standard hosted `macos-26` ARM64 and `macos-26-intel` x64 runners. Each
+   Windows and Linux jobs use this project's local runners; its macOS job uses
+   GitHub's standard hosted `macos-26` ARM64 runner. Each
    job builds and tests the native executable, checks a local npm
    install/update/uninstall fixture and native terminal interaction through the
    launcher, then uploads a target artifact.
-4. The final hosted macOS job downloads all four artifacts, verifies their
+4. The final hosted macOS job downloads all three artifacts, verifies their
    version, revision, checkout cleanliness, OS floor and digests, assembles
    `giovannijecha-jecode-<version>.tgz`, runs the
    lifecycle fixture, and previews `npm publish <tarball> --dry-run` against
@@ -121,7 +121,7 @@ node tools/npm/release.mjs pack target/npm-stage target/npm-local --local
 node tools/npm/lifecycle.mjs target/npm-local/giovannijecha-jecode-<version>.tgz
 ```
 
-Use `win32-x64`, `linux-x64`, `darwin-arm64`, or `darwin-x64` as `<target>`. Local packaging
+Use `win32-x64`, `linux-x64`, or `darwin-arm64` as `<target>`. Local packaging
 accepts a subset of targets and permits dirty development checkouts, but marks
 its package private so it cannot be mistaken for a complete release. Complete
 packaging requires a clean current checkout and artifacts staged from clean
