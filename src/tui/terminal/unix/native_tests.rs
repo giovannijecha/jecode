@@ -167,7 +167,7 @@ fn controls_and_terminal_lifetime() {
     let manage = terminal.wait("PTY_PHASE_MANAGE");
     terminal.wait_after("Ctrl+D delete", manage);
     terminal.send(b"\x04");
-    let armed = terminal.wait_after("Delete this conversation and its files?", manage);
+    let armed = terminal.wait_after("Delete conversation and files, stop processes?", manage);
     terminal.send(b"\x03");
     let cancelled = terminal.wait_after("Ctrl+D delete", armed);
     terminal.send(b"\x04\r");

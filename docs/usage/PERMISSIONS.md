@@ -39,8 +39,8 @@ It never asks for permission to edit: switch levels instead.
 Two capabilities exist only at Full and are refused below it without a prompt:
 browser control, and [persistent application launches](../reference/TOOL_REFERENCE.md#persistent-launches)
 (`exec` with `persistent: true`). A persistent application runs without
-confinement and outside Jecode's process ownership, so it keeps running after a
-later change to Workspace or Read, after the conversation and after Jecode exits.
+confinement and keeps running after a change to Workspace or Read, a switch
+to another conversation or Jecode exit. Deleting its conversation stops it.
 
 ## Choose a level
 

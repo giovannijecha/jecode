@@ -23,6 +23,11 @@ error.
 
 ## Locks
 
+Each `persistent-<id>` file beside the journal identifies one persistent launch.
+It contains the session and launch IDs and executable name, not arguments or
+output. The supervisor holds a lock while its group runs. Stop requests are
+appended here. Deleting the conversation removes these records too.
+
 The `mcp.lock`, `lsp.lock` and `session.lock` files coordinate access by
 Jecode processes. Account updates and token refresh use `accounts/openai/.lock`
 and `accounts/anthropic/.lock`; see the

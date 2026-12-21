@@ -11,11 +11,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/file.h>
+#include <time.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #ifdef __linux__
 #include <sys/syscall.h>
-#include <time.h>
 
 /* Debian 10 headers predate this syscall on the native x86-64 ABI. */
 #if !defined(SYS_pidfd_send_signal) && defined(__x86_64__) && !defined(__ILP32__)
@@ -243,11 +244,60 @@ static int guard(const char *input, char **argv) {
     return failure == ENOENT ? 127 : 126;
 }
 
+#ifdef __linux__
+static int count_member(pid_t session, pid_t pid) {
+    (void)session;
+    (void)pid;
+    return 0;
+}
+#endif
+
+/* A guardian in a separate group keeps the private session ID reserved even
+   if the launcher exits. Only the guardian ever signals the application. */
+static int watch_launch(const char *path, int status) {
+    struct stat record;
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0 || fstat(fd, &record) < 0 || !S_ISREG(record.st_mode) ||
+        flock(fd, LOCK_EX) < 0) return -1;
+    pid_t group = getpid();
+    pid_t watcher = fork();
+    if (watcher < 0) return -1;
+    if (watcher > 0) {
+        close(fd);
+        return setpgid(watcher, watcher);
+    }
+    close(status);
+    if (setpgid(0, 0) < 0) _exit(125);
+    if (chdir("/") < 0) _exit(125);
+    for (;;) {
+        struct stat current;
+        int stop = fstat(fd, &current) < 0 || current.st_size != record.st_size || !current.st_nlink;
+        if (stop) {
+#ifdef __linux__
+            stop_owned_session(group);
+#else
+            (void)kill(-group, SIGKILL);
+#endif
+        }
+        if (stop || (kill(-group, 0) < 0 && errno == ESRCH)) {
+#ifdef __linux__
+            int active;
+            if (sweep_linux_session(group, getpid(), &active, count_member) == 0 && !active)
+#else
+            if (kill(-group, 0) < 0 && errno == ESRCH)
+#endif
+                _exit(0);
+        }
+        struct timespec delay = { 0, 100000000 };
+        nanosleep(&delay, NULL);
+    }
+}
+
 /* A persistent launch: the application leads a new session, so neither Jecode's
    process group nor its terminal reaches it, and reads and writes the null
    device. Standard output is the owner's status pipe: a failure is written to a
    close-on-exec copy, so a successful exec reaches the owner as end of file. */
-static int launch(char **argv) {
+static int launch(const char *record, char **argv) {
     char *program = resolve(argv[0]);
     struct stat metadata;
     if (!program || stat(program, &metadata) < 0 || !S_ISREG(metadata.st_mode) || access(program, X_OK) < 0) {
@@ -269,6 +319,10 @@ static int launch(char **argv) {
         }
     }
     if (null > STDERR_FILENO) close(null);
+    if (watch_launch(record, status) < 0) {
+        dprintf(status, "could not register persistent guardian: %s\n", strerror(errno));
+        return 125;
+    }
     execv(program, argv);
     dprintf(status, "%s: %s\n", program, strerror(errno));
     free(program);
@@ -280,7 +334,7 @@ int main(int argc, char **argv) {
         return printf("%lu\n", (unsigned long)geteuid()) < 0 ? 1 : 0;
     }
     if (argc >= 4 && !strcmp(argv[1], "guard")) return guard(argv[2], &argv[3]);
-    if (argc >= 3 && !strcmp(argv[1], "launch")) return launch(&argv[2]);
+    if (argc >= 4 && !strcmp(argv[1], "launch")) return launch(argv[2], &argv[3]);
     if (argc == 3 && !strcmp(argv[1], "fifo")) return mkfifo(argv[2], 0600) < 0 ? 1 : 0;
     if (argc == 3 && !strcmp(argv[1], "kill-group")) {
         char *end;

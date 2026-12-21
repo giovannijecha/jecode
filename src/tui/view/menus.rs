@@ -202,7 +202,7 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
         Purpose::Sessions { working: true, .. } => vec![key("Ctrl+Q", "quit after cleanup")],
         Purpose::Sessions { .. } if deleting => {
             return panel::confirm(
-                "Delete this conversation and its files?",
+                "Delete conversation and files, stop processes?",
                 &[key("Enter", "delete"), key("Esc", "cancel")],
                 width,
             );

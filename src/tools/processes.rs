@@ -9,7 +9,7 @@
 
 #[cfg(test)]
 use super::OUTPUT_LIMIT;
-use super::required_string;
+use super::{launch::tracking, required_string};
 use crate::cancel::Cancellation;
 use crate::json::Value;
 use crate::process::Started;
@@ -51,6 +51,7 @@ pub(super) struct Registry {
 
 #[derive(Default)]
 struct Scope {
+    session: Mutex<Option<PathBuf>>,
     entries: Mutex<Vec<Arc<Entry>>>,
     /// Numbers terminal transitions no call reported.
     sequence: AtomicUsize,
@@ -159,6 +160,10 @@ impl Registry {
     }
 
     /// A local handle that never extends the conversation's processes.
+    pub(super) fn bind_session(&self, directory: &std::path::Path) {
+        *self.scope().session.lock().unwrap() = Some(directory.to_owned());
+    }
+
     pub(super) fn observer(&self, redactor: crate::redact::Redactor) -> Observer {
         Observer::new(Arc::downgrade(&self.scope.lock().unwrap()), redactor)
     }
@@ -307,12 +312,16 @@ impl Registry {
     ) -> Result<Value, String> {
         let action = required_string(arguments, "action")?;
         if action == "list" {
-            return Ok(self.list(redactor));
+            return Ok(self.list(redactor, &self.scope().launches()?));
         }
         if !matches!(action, "poll" | "stop" | "write" | "resize" | "interrupt") {
             return Err("action must be list, poll, stop, write, resize or interrupt".into());
         }
         let id = required_string(arguments, "process_id")?;
+        if tracking::is_record(id) {
+            let mut launch = tracking::lookup(self.scope().session.lock().unwrap().as_deref(), id)?;
+            return launch.control(action, redactor);
+        }
         let output_limit = output_limit(arguments)?;
         let output_mode = OutputMode::parse(arguments)?;
         // Checked before acting: a rejected call must not have delivered input.
@@ -372,7 +381,7 @@ impl Registry {
         entry.report(end, output_limit, output_mode)
     }
 
-    fn list(&self, redactor: &crate::redact::Redactor) -> Value {
+    fn list(&self, redactor: &crate::redact::Redactor, launches: &[tracking::Launch]) -> Value {
         let scope = self.scope();
         let entries = scope.entries.lock().unwrap();
         Value::object([(
@@ -400,6 +409,7 @@ impl Registry {
                         }
                         Value::Object(fields)
                     })
+                    .chain(launches.iter().map(|launch| launch.status(redactor)))
                     .collect(),
             ),
         )])

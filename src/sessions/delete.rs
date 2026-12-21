@@ -1,4 +1,5 @@
 use super::{Document, Store, layout, same_directory, valid_id};
+use crate::tools::launch::tracking;
 use crate::{json::Value, output, scratch};
 use std::collections::BTreeSet;
 use std::fs;
@@ -25,6 +26,7 @@ pub(crate) struct Removal {
     session: PathBuf,
     attachment_bucket: PathBuf,
     ancillary: Vec<PathBuf>,
+    launches: Vec<tracking::Launch>,
     durable: Option<PathBuf>,
     output: output::Removal,
     scratch: Option<scratch::Removal>,
@@ -56,7 +58,25 @@ impl Store {
         }
         let _lease = self.acquire(id)?;
         let (document, _) = self.load(id)?;
-        self.removal(&document)?.remove()
+        self.delete_locked(&document, || {}, &BTreeSet::new())
+    }
+
+    /// All callers hold the exclusive lease. Preflight before signalling any
+    /// persistent guardian, then inventory again after the last writer exits.
+    pub(super) fn delete_locked(
+        &self,
+        document: &Document,
+        stop_runtime: impl FnOnce(),
+        live: &BTreeSet<String>,
+    ) -> Result<DeleteReport, String> {
+        let mut plan = self.removal(document)?;
+        stop_runtime();
+        if !plan.launches.is_empty() {
+            tracking::stop_all(&mut plan.launches)?;
+            drop(plan);
+            plan = self.removal(document)?;
+        }
+        plan.remove_with_live(live)
     }
 
     /// Called by the active handle while its existing lease and Live mutex are
@@ -77,6 +97,7 @@ impl Store {
             Err(error) => return Err(format!("Could not inspect session directory: {error}")),
         };
         let mut ancillary = Vec::new();
+        let mut launches = Vec::new();
         let mut durable = None;
         let mut kept = Vec::new();
         for entry in entries {
@@ -90,6 +111,10 @@ impl Store {
                 // The lock stays for other lockers; the owned folders are
                 // inspected by their own removals below.
                 layout::LOCK | layout::OUTPUTS | layout::TEMPORARY | layout::COLLABORATION => {}
+                _ if tracking::is_record(&name) => {
+                    launches.push(tracking::Launch::open(&path)?);
+                    ancillary.push(path);
+                }
                 _ if sidecar(&name) => {
                     inspect_file(&path)?;
                     ancillary.push(path);
@@ -120,6 +145,7 @@ impl Store {
             attachment_bucket: self.attachment_bucket().to_path_buf(),
             released,
             ancillary,
+            launches,
             durable,
             output,
             scratch,
@@ -130,6 +156,7 @@ impl Store {
 }
 
 impl Removal {
+    #[cfg(test)]
     pub(crate) fn remove(self) -> Result<DeleteReport, String> {
         self.remove_with_live(&BTreeSet::new())
     }
@@ -147,6 +174,7 @@ impl Removal {
             collaboration.save()?;
             report.retained_collaboration = Some(collaboration.directory.clone());
         }
+        drop(self.launches);
         if let Some(scratch) = self.scratch {
             let (files, directories) = scratch.remove().map_err(incomplete)?;
             report.files += files;
@@ -319,7 +347,7 @@ fn generated_id(value: &str) -> bool {
 /// Every folder from `home` down to `path` that exists is an ordinary
 /// directory. The owner creates them, so a replaced one is rejected before
 /// any descendant is followed for removal.
-pub(super) fn inspect_owned(home: &Path, path: &Path) -> Result<(), String> {
+pub(crate) fn inspect_owned(home: &Path, path: &Path) -> Result<(), String> {
     let below = path
         .strip_prefix(home)
         .map_err(|_| "Owned session path is outside its home")?;

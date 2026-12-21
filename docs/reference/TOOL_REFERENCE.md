@@ -327,14 +327,20 @@ true` is the explicit exception for an application such as a desktop program:
 
 | | Behavior |
 | --- | --- |
-| Authorization | Only the Full level. Below it the call is refused without a prompt and nothing runs, because the application leaves Workspace confinement and Jecode's process ownership. |
+| Authorization | Only the Full level. Below it the call is refused without a prompt and nothing runs, because the application runs outside Workspace confinement. |
 | Launch | Windows starts the program detached from Jecode's console, in its own process group and outside the host's job. If the host refuses an independent launch, nothing is started and the call reports the error. Unix starts it in a new session through the owned guardian helper. |
-| Result | `launch: "persistent"`, `pid`, `observed_ms` and `application`: `running` when the program was still running at the end of the observation, or `exited` with `exit_code` when it ended first. A launcher that hands off to another instance and exits reports `exited`. |
+| Result | `launch: "persistent"`, `process_id`, `pid`, `observed_ms` and `application`: `running` when the program was still running at the end of the observation, or `exited` with `exit_code` when it ended first. A launcher that hands off to another instance and exits reports `exited`. |
 | Observation | Up to `wait_ms`, default 2,000 ms, at most 60,000 ms; it ends as soon as the program exits. |
 | Output | stdin, stdout and stderr are the null device; nothing is saved. Use the application's own logs. |
-| Ownership | None after the observation. No `process_id`, timeout, `process stop` or cancellation applies, and the program keeps running after the conversation changes and after Jecode exits. Jecode does not track a later exit. |
+| Ownership | The saved session owns the launch. Switching conversations or quitting Jecode does not stop it. Use `process list`, `poll` (status only) or `stop` after resume. Deleting the session stops its launches before removing files. |
 | Cancellation | Before the launch, nothing runs. During the observation it only ends the wait (`wait_cancelled: true`); the program keeps running. |
 | Refused arguments | `tty`, `stdin`, `timeout_seconds` and `output_limit_bytes`, which describe an owned process. |
+
+The process ID identifies the supervised group, not just its original program.
+A launcher can report `exited` while its descendants still appear in the list.
+Windows uses a private Job Object. Unix uses a private process group (Linux also
+checks the private session); programs that detach into a different session or
+hand off to an existing application can run outside that boundary.
 
 Windows checks the launch adapter and the suspended application for Job Object
 membership before allowing application code to run. A lost native confirmation

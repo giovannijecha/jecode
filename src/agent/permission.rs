@@ -216,7 +216,7 @@ fn unavailable(reason: &str) -> Value {
     ])
 }
 
-/// A persistent launch leaves confinement and process ownership, so only
+/// A persistent launch leaves confinement and survives Jecode exit, so only
 /// Full authorizes it; below Full it is refused without asking.
 fn persistent_refused(call: &ToolCall, level: Level) -> bool {
     call.name == "exec"

@@ -5,7 +5,7 @@
 //! The handle is weak: it neither extends processes nor survives the
 //! conversation that owned them.
 
-use super::{Completion, Entry, Registry, RootNotice, Scope, complete_prefix};
+use super::{Completion, Entry, Registry, RootNotice, Scope, complete_prefix, tracking};
 use crate::redact::Redactor;
 use crate::tools::OUTPUT_LIMIT;
 use std::fs::File;
@@ -147,6 +147,12 @@ pub struct Observation {
     pub deadline: Option<Instant>,
 }
 
+impl Scope {
+    pub(super) fn launches(&self) -> Result<Vec<tracking::Launch>, String> {
+        tracking::running(self.session.lock().unwrap().as_deref())
+    }
+}
+
 impl Observer {
     /// Take updates and lifecycle notices under the same lock so an exit can
     /// never overtake the last batch from its process.
@@ -238,6 +244,10 @@ impl Observer {
         let scope = self.scope.upgrade()?;
         let entries = scope.entries.lock().unwrap();
         let mut processes: Vec<_> = entries.iter().map(|entry| self.process(entry)).collect();
+        drop(entries);
+        if let Ok(launches) = scope.launches() {
+            processes.extend(launches.iter().map(|launch| launch.process(&self.redactor)));
+        }
         processes.sort_by_key(|process| (!process.active(), std::cmp::Reverse(process.finished)));
         Some(processes)
     }
@@ -318,6 +328,15 @@ impl Observer {
     /// A finished process returns its final state unchanged.
     pub fn request_stop(&self, id: &str) -> Result<Process, String> {
         let scope = self.scope.upgrade().ok_or(ENDED)?;
+        if tracking::is_record(id) {
+            let mut launch = scope
+                .launches()?
+                .into_iter()
+                .find(|launch| launch.id == id)
+                .ok_or("Persistent process is no longer running")?;
+            launch.stop()?;
+            return Ok(launch.process(&self.redactor));
+        }
         let entry = scope
             .entries
             .lock()
@@ -336,6 +355,12 @@ impl Observer {
 
     /// Reads `window` of stream 0 (stdout) or 1 (stderr).
     pub fn read(&self, id: &str, stream: usize, window: Window) -> Result<Page, String> {
+        if tracking::is_record(id) {
+            return Ok(Page {
+                text: "Persistent processes do not save output.".into(),
+                ..Page::default()
+            });
+        }
         let name = STREAMS.get(stream).ok_or("Unknown process stream")?;
         let scope = self.scope.upgrade().ok_or(ENDED)?;
         // Holding the list lets cleanup wait for this bounded read; once

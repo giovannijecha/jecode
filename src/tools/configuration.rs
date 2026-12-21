@@ -59,7 +59,7 @@ impl Tools {
         self.attachments.as_ref()
     }
 
-    /// Stops the persistent processes of the conversation that is ending.
+    /// Stops runtime processes, not the saved session’s persistent launches.
     pub fn stop_processes(&self) {
         self.processes.stop_all();
         self.stop_browsers();
@@ -130,6 +130,7 @@ impl Tools {
     }
 
     pub fn configure_temporary(&mut self, area: crate::scratch::Area) {
+        self.processes.bind_session(area.path().parent().unwrap());
         self.temporary = Some(area);
     }
 

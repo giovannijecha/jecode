@@ -447,9 +447,9 @@ impl Handle {
         if live.lease.is_none() {
             live.lease = Some(Arc::new(live.store.acquire(&live.document.id)?));
         }
-        let removal = live.store.removal(&live.document)?;
-        before_remove();
-        let report = removal.remove_with_live(live_attachments)?;
+        let report = live
+            .store
+            .delete_locked(&live.document, before_remove, live_attachments)?;
         // Every clone must stop saving before releasing the exclusive lease.
         live.deleted = true;
         live.dirty = None;

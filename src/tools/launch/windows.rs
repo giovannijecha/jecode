@@ -26,6 +26,7 @@ enum Event {
 
 pub(super) fn launch(
     command: &Command,
+    record: &std::path::Path,
     observation: Duration,
     cancellation: &Cancellation,
     started: Instant,
@@ -57,7 +58,7 @@ pub(super) fn launch(
     let (sender, receiver) = mpsc::channel();
     let output = child.stdout.take().unwrap();
     std::thread::spawn(move || receive(output, sender));
-    let data = encode(command, observation);
+    let data = encode(command, observation, record);
     // A helper that correctly refuses before reading the command can close
     // stdin immediately. Its reported refusal still decides this result.
     let write = child.stdin.take().unwrap().write_all(&data);
@@ -87,11 +88,9 @@ pub(super) fn launch(
             ));
         }
     };
-    let result = observe(pid, &receiver, observation, cancellation, started);
-    // Only the observer is ours to stop; the application is independent.
-    let _ = child.kill();
-    let _ = child.wait();
-    Ok(result)
+    // The adapter now guards the private job independently of this runtime.
+    drop(child);
+    Ok(observe(pid, &receiver, observation, cancellation, started))
 }
 
 fn observe(
@@ -153,7 +152,7 @@ fn unknown(pid: u32, elapsed: Duration, error: String) -> Value {
     ])
 }
 
-fn encode(command: &Command, observation: Duration) -> Vec<u8> {
+fn encode(command: &Command, observation: Duration, record: &std::path::Path) -> Vec<u8> {
     let mut data = Vec::new();
     write_string(&mut data, command.get_program());
     data.extend_from_slice(&(command.get_args().len() as u32).to_le_bytes());
@@ -161,6 +160,7 @@ fn encode(command: &Command, observation: Duration) -> Vec<u8> {
         write_string(&mut data, argument);
     }
     data.extend_from_slice(&(observation.as_millis() as i32).to_le_bytes());
+    write_string(&mut data, record.as_os_str());
     data
 }
 

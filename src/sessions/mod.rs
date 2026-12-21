@@ -9,7 +9,7 @@ mod storage;
 mod summary;
 pub(crate) mod temporary;
 
-pub(crate) use delete::DeleteReport;
+pub(crate) use delete::{DeleteReport, inspect_owned};
 pub use document::Draft;
 pub use document::{Document, Input, Pending};
 pub use handle::{Handle, Stage};

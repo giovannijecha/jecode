@@ -245,7 +245,7 @@ performance.
 ## Persistent application launch fixtures
 
 The normal suite tests persistent launch refusals and ordinary managed-process
-cleanup. The Windows successful-launch, early-exit, cancellation and nested-job
+cleanup. The Windows successful-launch, early-exit, cancellation, stop, session deletion and nested-job
 integration fixtures require a host that permits independent process creation.
 They are opt-in because a harness or CI launcher can correctly forbid breakaway
 from its own Job Object. Run them from a permitting Windows host:
