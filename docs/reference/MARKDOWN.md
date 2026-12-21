@@ -32,9 +32,10 @@ PHP, batch files, Markdown and XML, HTML and SVG. The fence's language label or 
 file extension chooses the language; others stay plain. Highlighting is for
 reading, not validation. The same highlighting applies to code in tool cards.
 
-In a `diff` fence, leading `+` and `-` signs use the addition and removal colors.
-File headers (`+++ path` and `--- path`) stay neutral. The rest of the text and
-the code background stay unchanged.
+In a `diff` or `patch` fence, leading `+` and `-` signs use the addition and
+removal colors. File headers (`+++ path` and `--- path`) stay neutral; after an
+`@@` hunk header, such lines are changes and use the colors too. The rest of the
+text and the code background stay unchanged.
 
 Long code lines wrap instead of being cut: after spaces and separators such as
 `,`, `;` or `{`, and within a word only when it is longer than the row.

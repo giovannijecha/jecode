@@ -44,6 +44,21 @@ fn diff_markers_are_scoped_to_source_line_starts_in_diff_fences() {
 }
 
 #[test]
+fn diff_headers_stay_neutral_only_outside_hunks() {
+    let rows = render(
+        "```patch\ndiff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1 +1 @@\n--- old note\n+++ new note\ndiff --git a/r b/r\n--- a/r\n+++ b/r\n```",
+        40,
+    );
+    let markers: Vec<_> = rows
+        .iter()
+        .flat_map(|row| &row.spans)
+        .filter(|span| matches!(span.style, GOOD | BAD))
+        .map(|span| (span.text.as_str(), span.style))
+        .collect();
+    assert_eq!(markers, [("-", BAD), ("+", GOOD)]);
+}
+
+#[test]
 fn code_cards_wrap_at_tokens_under_the_indentation_without_a_row_cap() {
     let source = "```js\n    const targets = document.querySelectorAll('.intro > p, .stats > div, .contact-form, footer');\n```";
     let rows: Vec<_> = render(source, 40).iter().map(Line::plain).collect();
