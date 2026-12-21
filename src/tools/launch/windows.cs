@@ -110,6 +110,20 @@ public static partial class JecodeLaunch {
         return TerminateProcess(process, 1) && WaitForSingleObject(process, 5000) == WaitObject0;
     }
 
+    // A closed status pipe means the owner ended, not that the launch should.
+    static void Report(BinaryWriter output, byte kind, uint pid, string detail) {
+        try { Message(output, kind, pid, detail); } catch (IOException) { }
+    }
+
+    // A reader checking the record takes a brief whole-file shared lock.
+    static void LockRecord(FileStream record) {
+        for (int attempt = 0; ; attempt++) {
+            try { record.Lock(4096, 1); return; }
+            catch (IOException) { if (attempt >= 50) throw; }
+            System.Threading.Thread.Sleep(20);
+        }
+    }
+
     public static int Main(string[] args) {
         if (args.Length == 3 && args[0] == "--nested-test")
             return NestedFixture(args[1], args[2]);
@@ -162,7 +176,7 @@ public static partial class JecodeLaunch {
             if (file == new IntPtr(-1)) throw new IOException("Could not open launch record: " + Error());
             record = new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(file, true), FileAccess.ReadWrite);
             // Lock beyond the data: readers can inspect the record and append a stop.
-            record.Lock(4096, 1);
+            LockRecord(record);
             length = record.Length;
             job = CreateJobObject(IntPtr.Zero, null);
             if (job == IntPtr.Zero) throw new IOException("Could not create persistent job: " + Error());
@@ -229,13 +243,13 @@ public static partial class JecodeLaunch {
             return 0;
         } catch (Exception error) {
             if (process.Process != IntPtr.Zero && !resumed && StopSuspended(process.Process)) {
-                Message(output, 0, 0, error.Message + "; nothing was launched");
+                Report(output, 0, 0, error.Message + "; nothing was launched");
             } else if (announced) {
-                Message(output, 4, 0, error.Message);
+                Report(output, 4, 0, error.Message);
             } else if (process.Process != IntPtr.Zero) {
-                Message(output, 5, process.ProcessId, error.Message + "; launch outcome is unknown");
+                Report(output, 5, process.ProcessId, error.Message + "; launch outcome is unknown");
             } else {
-                Message(output, 0, 0, error.Message + "; nothing was launched");
+                Report(output, 0, 0, error.Message + "; nothing was launched");
             }
             return 1;
         } finally {

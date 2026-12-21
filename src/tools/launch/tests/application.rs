@@ -37,6 +37,14 @@ fn launch_fixture() {
             .unwrap()
     });
     let directory = std::path::PathBuf::from(directory);
+    // The guardian must not be one of the application's own children.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("JECODE_LAUNCH_CHILDREN").is_some() {
+        let pid = std::process::id();
+        let children = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+            .unwrap_or_else(|error| format!("unreadable: {error}"));
+        std::fs::write(directory.join("children"), children).unwrap();
+    }
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(30) && !directory.join("stop").exists() {
         use std::io::Write;
@@ -48,4 +56,28 @@ fn launch_fixture() {
         beat.write_all(b"x").unwrap();
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// A program that reaps every child before it exits would otherwise wait on a
+/// guardian that itself waits for the program's group to end.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_guardian_is_not_a_child_of_the_application() {
+    let workspace = Directory::new();
+    let fixture = Directory::new();
+    let tools = session_tools(&workspace);
+    let mut args = arguments(fixture.path(), &[]);
+    if let Value::Object(fields) = &mut args
+        && let Some(Value::Object(env)) = fields.get_mut("env")
+    {
+        env.insert("JECODE_LAUNCH_CHILDREN".into(), Value::string("1"));
+    }
+    let result = exec(&tools, Some(Level::Full), &args, &Cancellation::default());
+    wait_for_beats(fixture.path());
+    let children = std::fs::read_to_string(fixture.path().join("children")).unwrap();
+    finish(fixture.path());
+    assert!(
+        children.trim().is_empty(),
+        "children {children:?}: {result:?}"
+    );
 }

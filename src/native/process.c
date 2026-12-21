@@ -15,6 +15,7 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #ifdef __linux__
 #include <sys/syscall.h>
 
@@ -245,6 +246,7 @@ static int guard(const char *input, char **argv) {
 }
 
 #ifdef __linux__
+/* Counts session members for the sweep without signalling them. */
 static int count_member(pid_t session, pid_t pid) {
     (void)session;
     (void)pid;
@@ -252,26 +254,13 @@ static int count_member(pid_t session, pid_t pid) {
 }
 #endif
 
-/* A guardian in a separate group keeps the private session ID reserved even
-   if the launcher exits. Only the guardian ever signals the application. */
-static int watch_launch(const char *path, int status) {
-    struct stat record;
-    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-    if (fd < 0 || fstat(fd, &record) < 0 || !S_ISREG(record.st_mode) ||
-        flock(fd, LOCK_EX) < 0) return -1;
-    pid_t group = getpid();
-    pid_t watcher = fork();
-    if (watcher < 0) return -1;
-    if (watcher > 0) {
-        close(fd);
-        return setpgid(watcher, watcher);
-    }
-    close(status);
+/* Runs in the watcher until the launch group is gone. */
+static void watch(int fd, const struct stat *record, pid_t group) {
     if (setpgid(0, 0) < 0) _exit(125);
     if (chdir("/") < 0) _exit(125);
     for (;;) {
         struct stat current;
-        int stop = fstat(fd, &current) < 0 || current.st_size != record.st_size || !current.st_nlink;
+        int stop = fstat(fd, &current) < 0 || current.st_size != record->st_size || !current.st_nlink;
         if (stop) {
 #ifdef __linux__
             stop_owned_session(group);
@@ -291,6 +280,51 @@ static int watch_launch(const char *path, int status) {
         struct timespec delay = { 0, 100000000 };
         nanosleep(&delay, NULL);
     }
+}
+
+/* A watcher in a separate group keeps the private session ID reserved even
+   if the launcher exits, and holds the record's lock until the group is gone.
+   Only the watcher ever signals the application. It is forked twice so it is
+   never the application's child: a program that reaps every child before it
+   exits must not wait on its own guardian. */
+static int watch_launch(const char *path, int status) {
+    struct stat record;
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return -1;
+    int failure = 0;
+    if (fstat(fd, &record) < 0) failure = errno;
+    else if (!S_ISREG(record.st_mode)) failure = EINVAL;
+    else if (flock(fd, LOCK_EX) < 0) failure = errno;
+    if (failure) {
+        close(fd);
+        errno = failure;
+        return -1;
+    }
+    pid_t group = getpid();
+    pid_t middle = fork();
+    if (middle < 0) {
+        int cause = errno;
+        close(fd);
+        errno = cause;
+        return -1;
+    }
+    if (middle == 0) {
+        close(status);
+        pid_t watcher = fork();
+        if (watcher < 0) _exit(125);
+        if (watcher == 0) watch(fd, &record, group);
+        _exit(setpgid(watcher, watcher) < 0 ? 125 : 0);
+    }
+    close(fd);
+    int result;
+    while (waitpid(middle, &result, 0) < 0) {
+        if (errno != EINTR) return -1;
+    }
+    if (!WIFEXITED(result) || WEXITSTATUS(result) != 0) {
+        errno = ECHILD;
+        return -1;
+    }
+    return 0;
 }
 
 /* A persistent launch: the application leads a new session, so neither Jecode's

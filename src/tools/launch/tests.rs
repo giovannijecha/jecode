@@ -7,6 +7,8 @@ use std::path::Path;
 mod application;
 mod deletion;
 mod heartbeat;
+#[cfg(windows)]
+mod owner_exit;
 use heartbeat::{wait_for_heartbeat_after, wait_for_new_heartbeat};
 
 const FIXTURE: &str = "tools::launch::tests::application::launch_fixture";
@@ -149,8 +151,13 @@ fn an_outer_job_that_forbids_breakaway_refuses_the_app_before_it_runs() {
 }
 
 fn session_tools(workspace: &Directory) -> Tools {
-    let mut tools = Tools::new(workspace.path()).unwrap();
-    let store = crate::sessions::Store::new(workspace.path().to_owned(), workspace.path()).unwrap();
+    tools_at(workspace.path())
+}
+
+/// Tools bound to one fixed session whose home is `workspace` itself.
+fn tools_at(workspace: &Path) -> Tools {
+    let mut tools = Tools::new(workspace).unwrap();
+    let store = crate::sessions::Store::new(workspace.to_owned(), workspace).unwrap();
     tools.configure_temporary(store.temporary_area("123-45-6").unwrap());
     tools
 }
