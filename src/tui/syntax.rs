@@ -1,6 +1,8 @@
 use super::{
     line::Line,
-    theme::{CODE_NUMBER, CODE_STRING, CODE_SURFACE, CODE_TEXT, KEYWORD, MUTED, STRONG, Style},
+    theme::{
+        BAD, CODE_NUMBER, CODE_STRING, CODE_SURFACE, CODE_TEXT, GOOD, KEYWORD, MUTED, STRONG, Style,
+    },
 };
 
 mod literals;
@@ -17,6 +19,7 @@ enum Syntax {
     Code(&'static Profile),
     Markup,
     Markdown,
+    Diff,
 }
 
 #[derive(Clone, Copy)]
@@ -38,8 +41,12 @@ pub struct Highlighter {
 }
 
 impl Highlighter {
-    /// A fenced-code label or a file extension, in any case.
+    /// A fenced-code label, in any case.
     pub fn new(label: &str) -> Self {
+        Self::from_label(label, true)
+    }
+
+    fn from_label(label: &str, fenced: bool) -> Self {
         let name = label
             .split_whitespace()
             .next()
@@ -47,7 +54,9 @@ impl Highlighter {
             .to_ascii_lowercase();
         let name = name.as_str();
         let listed = |names: &str| names.split(' ').any(|listed| listed == name);
-        let syntax = if listed(profiles::MARKUP) {
+        let syntax = if fenced && name == "diff" {
+            Some(Syntax::Diff)
+        } else if listed(profiles::MARKUP) {
             Some(Syntax::Markup)
         } else if listed(profiles::MARKDOWN) {
             Some(Syntax::Markdown)
@@ -65,11 +74,12 @@ impl Highlighter {
     }
 
     pub fn for_path(path: &str) -> Self {
-        Self::new(
+        Self::from_label(
             std::path::Path::new(path)
                 .extension()
                 .and_then(|extension| extension.to_str())
                 .unwrap_or(""),
+            false,
         )
     }
 
@@ -83,6 +93,7 @@ impl Highlighter {
             None => return Line::new(value, CODE_TEXT).on(CODE_SURFACE),
             Some(Syntax::Markup) => return self.markup.line(value),
             Some(Syntax::Markdown) => return markdown::line(value),
+            Some(Syntax::Diff) => return diff_line(value),
             Some(Syntax::Code(profile)) => profile,
         };
         let mut line = Line::default().on(CODE_SURFACE);
@@ -287,6 +298,17 @@ impl Highlighter {
         }
         (first.len_utf8(), CODE_TEXT)
     }
+}
+
+fn diff_line(value: &str) -> Line {
+    let style = match value.as_bytes().first() {
+        Some(b'+') if !value.starts_with("+++ ") => GOOD,
+        Some(b'-') if !value.starts_with("--- ") => BAD,
+        _ => return Line::new(value, CODE_TEXT).on(CODE_SURFACE),
+    };
+    let mut line = Line::new(&value[..1], style).on(CODE_SURFACE);
+    line.push(&value[1..], CODE_TEXT);
+    line
 }
 
 fn word(character: char) -> bool {

@@ -1,5 +1,48 @@
 use super::*;
 
+use crate::tui::theme::BAD;
+
+#[test]
+fn diff_fences_color_only_the_marker_and_preserve_unicode() {
+    let rows = render("```diff\n- Â©\n+ ©\n```", 40);
+    assert_eq!(
+        rows.iter().map(Line::plain).collect::<Vec<_>>(),
+        [" diff", " - Â©", " + ©", ""]
+    );
+    assert!(rows.iter().all(|row| row.background == Some(CODE_SURFACE)));
+    for (row, sign, style) in [(&rows[1], "-", BAD), (&rows[2], "+", GOOD)] {
+        assert!(
+            row.spans
+                .iter()
+                .any(|span| span.text == sign && span.style == style)
+        );
+        assert!(
+            row.spans
+                .iter()
+                .filter(|span| span.text != sign)
+                .all(|span| span.style == CODE_TEXT)
+        );
+    }
+}
+
+#[test]
+fn diff_markers_are_scoped_to_source_line_starts_in_diff_fences() {
+    let rows = render(
+        "~~~DiFf extra\n--- a/file\n+++ b/file\n + context\n+123456789-6789\n~~~",
+        12,
+    );
+    let markers: Vec<_> = rows
+        .iter()
+        .flat_map(|row| &row.spans)
+        .filter(|span| matches!(span.style, GOOD | BAD))
+        .map(|span| span.text.as_str())
+        .collect();
+    assert_eq!(markers, ["+"]);
+    let plain = Line::new("- text", CODE_TEXT).on(CODE_SURFACE);
+    assert_eq!(Highlighter::new("text").line("- text"), plain);
+    assert_eq!(Highlighter::for_path("file.diff").line("- text"), plain);
+}
+
 #[test]
 fn code_cards_wrap_at_tokens_under_the_indentation_without_a_row_cap() {
     let source = "```js\n    const targets = document.querySelectorAll('.intro > p, .stats > div, .contact-form, footer');\n```";
