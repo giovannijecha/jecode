@@ -80,12 +80,14 @@ pub(super) fn confirm(
     if value.trim() != "delete" {
         return Ok(None);
     }
-    let (report, current) = agent.delete_session_selection(
-        id,
-        &config.settings.backend_id,
-        config.settings.model.clone(),
-        config.settings.effort,
-    )?;
+    let (report, current) = agent
+        .delete_session_selection(
+            id,
+            &config.settings.backend_id,
+            config.settings.model.clone(),
+            config.settings.effort,
+        )
+        .map_err(|error| agent.redact(&error))?;
     let text = message(&session.title, &report, current);
     agent.record_local_details(&format!("/resume · delete {id}"), &text, "notice", &[]);
     writeln!(output, "{}", agent.redact(&text)).map_err(|e| e.to_string())?;

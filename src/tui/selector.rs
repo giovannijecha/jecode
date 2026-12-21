@@ -133,6 +133,8 @@ pub enum Purpose {
         current: Option<usize>,
         delete: Option<usize>,
         working: bool,
+        /// Session ID and redacted reason for the last failed deletion in this picker.
+        failure: Option<(String, String)>,
     },
     Copy,
     /// This conversation's level; `default` is for new conversations.
@@ -273,6 +275,7 @@ impl Selector {
                 current: sessions.iter().position(|session| session.id == current),
                 delete: None,
                 working: false,
+                failure: None,
             },
             options,
         );

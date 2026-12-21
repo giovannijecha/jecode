@@ -234,12 +234,18 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
         Purpose::Sessions { .. } | Purpose::Remembered { .. } if menu.options.is_empty() => {
             close.to_vec()
         }
-        Purpose::Sessions { .. } => vec![
-            key("↑↓", "move").optional(),
-            key("Enter", "resume"),
-            key("Ctrl+D", "delete"),
-            close[0],
-        ],
+        Purpose::Sessions { failure, .. } => {
+            let mut keys = vec![
+                key("↑↓", "move").optional(),
+                key("Enter", "resume"),
+                key("Ctrl+D", "delete"),
+            ];
+            if failure.is_some() {
+                keys.push(key("Tab", "details"));
+            }
+            keys.push(close[0]);
+            keys
+        }
         Purpose::Remembered { .. } => vec![
             key("↑↓", "move").optional(),
             key("Ctrl+D", "revoke"),

@@ -316,6 +316,26 @@ fn sessions_list_show_export_and_delete_without_opening_a_conversation() {
         crate::sessions::Store::new(directory.path().to_path_buf(), project.path()).unwrap();
     let kept = store.session_directory(&id).join(KEY);
     fs::write(&kept, "unowned fixture").unwrap();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = store.temporary_area(&id).unwrap().ensure().unwrap();
+        let _lock = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .share_mode(0x1 | 0x2)
+            .open(tmp.join(format!("{KEY}.txt")))
+            .unwrap();
+        let (blocked, output) = run(command("sessions", "delete", &[&id]));
+        let (usage, error) = failure(blocked);
+        assert!(!usage && output.is_empty());
+        assert!(
+            error.contains("tmp/") && error.contains("os error 32"),
+            "{error}"
+        );
+        assert!(!error.contains(KEY));
+        assert!(store.read(&id).is_ok());
+    }
     let (deleted, _) = run(command("sessions", "delete", &[&id]));
     let deleted = printed(&deleted.unwrap());
     assert!(deleted.contains("Deleted"));

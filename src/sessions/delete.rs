@@ -134,9 +134,9 @@ impl Removal {
         self.remove_with_live(&BTreeSet::new())
     }
 
-    /// Retains collaborator records first, then removes outputs, the
-    /// temporary area and sidecars; the journal goes last, so a failure
-    /// leaves the conversation available for a later attempt.
+    /// Retains collaborator records first. Temporary files go before outputs,
+    /// so a blocked temporary file leaves saved results available; sidecars
+    /// follow and the journal goes last, keeping the conversation retryable.
     pub(crate) fn remove_with_live(
         self,
         live_attachments: &BTreeSet<String>,
@@ -147,20 +147,21 @@ impl Removal {
             collaboration.save()?;
             report.retained_collaboration = Some(collaboration.directory.clone());
         }
-        let output = self.output.remove().map_err(incomplete)?;
-        report.files += output.files;
-        report.directories += output.directories;
-
         if let Some(scratch) = self.scratch {
             let (files, directories) = scratch.remove().map_err(incomplete)?;
             report.files += files;
             report.directories += directories;
         }
+        let output = self.output.remove().map_err(incomplete)?;
+        report.files += output.files;
+        report.directories += output.directories;
+
         for path in self.ancillary.into_iter().chain(self.durable) {
             inspect_owned(&self.home, &self.session).map_err(incomplete)?;
             inspect_file(&path).map_err(incomplete)?;
             fs::remove_file(&path).map_err(|error| {
-                incomplete(format!("Could not remove {}: {error}", path.display()))
+                let name = path.file_name().unwrap();
+                incomplete(format!("Could not remove {name:?}: {error}"))
             })?;
             report.files += 1;
         }
@@ -284,7 +285,7 @@ fn contains_file(directory: &Path) -> Result<bool, String> {
 
 fn incomplete(message: impl AsRef<str>) -> String {
     format!(
-        "Session deletion is incomplete; some owned files may have been removed: {}",
+        "Session deletion is incomplete: {}. Some owned files may already be gone.",
         message.as_ref()
     )
 }

@@ -268,7 +268,7 @@ fn delete(context: &Context, store: &Store, id: &str, yes: bool) -> Result<Repor
     )? {
         return Err("Cancelled; the conversation was kept".into());
     }
-    let report = store.delete(id)?;
+    let report = store.delete(id).map_err(|error| redactor.text(&error))?;
     let text = crate::session::delete::message(&title, &report, false);
     Ok(Report::new(
         Value::object([

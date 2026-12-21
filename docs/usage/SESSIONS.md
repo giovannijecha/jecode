@@ -149,8 +149,14 @@ another Jecode process may hold or wait on that lock; they are not a
 conversation.
 
 Deleting the current conversation opens a new one with your defaults and keeps
-your unsent input. If deletion fails partway, some files may already be gone;
-read the error and retry from `/resume`.
+your unsent input. If deletion stops partway, the history stays in `/resume`,
+but some files may already be gone. Press Tab in the picker to read the full
+error for the last attempt. Scroll with the arrow keys and press Esc to return.
+
+On Windows, an open file can block deletion (`os error 32`). Close the file
+named in the error, then press Ctrl+D and Enter again. Paths such as
+`tmp/logs/check.txt` are relative to the conversation's folder. If a temporary
+file blocks deletion, Jecode keeps the saved command output for that conversation.
 
 Conversations have no automatic expiry.
 

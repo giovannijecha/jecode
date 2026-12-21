@@ -396,6 +396,9 @@ impl App {
             }
             return Ok(false);
         }
+        if key.code == 9 && !key.ctrl() && !key.alt() && !key.shift() && self.deletion_details() {
+            return Ok(false);
+        }
         let menu = self.state.selector.as_mut().unwrap();
         match key.code {
             38 | 40 => menu.move_selection(key.code == 38),
