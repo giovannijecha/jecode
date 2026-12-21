@@ -59,7 +59,7 @@ impl Tools {
         self.attachments.as_ref()
     }
 
-    /// Stops runtime processes, not the saved session’s persistent launches.
+    /// Stops runtime processes, not the saved session's persistent launches.
     pub fn stop_processes(&self) {
         self.processes.stop_all();
         self.stop_browsers();

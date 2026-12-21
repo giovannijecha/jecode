@@ -319,6 +319,24 @@ fn linked_bucket_is_rejected_before_writing_to_its_target() {
 }
 
 #[test]
+fn ended_launch_records_are_removed_even_when_damaged() {
+    let (_home, _project, store, document) = fixture();
+    let lease = store.acquire(&document.id).unwrap();
+    lease.save(&document).unwrap();
+    drop(lease);
+    // A crash between creating and writing a record leaves it empty. No
+    // guardian holds it, so it must not block deletion forever.
+    let record = store
+        .session_directory(&document.id)
+        .join("persistent-1-2-3");
+    fs::write(&record, "").unwrap();
+    let report = store.delete(&document.id).unwrap();
+    assert!(report.kept.is_empty());
+    assert!(!record.exists());
+    assert!(!store.journal_path(&document.id).exists());
+}
+
+#[test]
 fn known_sidecars_are_removed_with_the_journal() {
     let (_home, _project, store, document) = fixture();
     let lease = store.acquire(&document.id).unwrap();

@@ -83,6 +83,11 @@ impl Process {
         matches!(self.status, "running" | "stopping")
     }
 
+    /// A persistent launch, which survives quitting and permission changes.
+    pub fn persistent(&self) -> bool {
+        tracking::is_record(&self.id)
+    }
+
     /// How long it ran, or has been running.
     pub fn elapsed(&self) -> Duration {
         self.finished
@@ -329,11 +334,10 @@ impl Observer {
     pub fn request_stop(&self, id: &str) -> Result<Process, String> {
         let scope = self.scope.upgrade().ok_or(ENDED)?;
         if tracking::is_record(id) {
-            let mut launch = scope
-                .launches()?
-                .into_iter()
-                .find(|launch| launch.id == id)
-                .ok_or("Persistent process is no longer running")?;
+            let mut launch = tracking::lookup(scope.session.lock().unwrap().as_deref(), id)?;
+            if !launch.active()? {
+                return Err("Persistent process is no longer running".into());
+            }
             launch.stop()?;
             return Ok(launch.process(&self.redactor));
         }

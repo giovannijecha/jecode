@@ -1,7 +1,11 @@
 //! Persistent application launches: `exec` with `persistent: true`.
 //!
-//! A detached guardian survives the runtime and owns the process group until
-//! it exits, an explicit stop, or deletion of the launching session.
+//! An ordinary command belongs to the conversation's runtime and ends with it.
+//! A persistent launch is the explicit exception for an application the user
+//! wants to keep, such as a desktop app. A detached native guardian owns its
+//! process group, outside Jecode's command boundary and with null streams. It
+//! survives the runtime until the group exits, an explicit stop, or deletion
+//! of the launching session; see `tracking` for the session's record.
 
 pub(crate) mod tracking;
 
@@ -57,7 +61,7 @@ pub(super) fn execute(
         ("stdin", "a persistent application reads the null device"),
         (
             "timeout_seconds",
-            "Jecode does not own a persistent application",
+            "a persistent application runs until it is stopped or its session is deleted",
         ),
         (
             "output_limit_bytes",
@@ -81,7 +85,9 @@ pub(super) fn execute(
         temporary.ok_or("A persistent launch needs session storage; nothing was launched")?,
         command.get_program(),
     )?;
-    let mut result = observe_launch(command, &record, observation, cancellation)?;
+    // A refused launch has no guardian; its record would only linger.
+    let mut result = observe_launch(command, &record, observation, cancellation)
+        .inspect_err(|_| tracking::discard(&record))?;
     if let Value::Object(fields) = &mut result {
         fields.insert(
             "process_id".into(),

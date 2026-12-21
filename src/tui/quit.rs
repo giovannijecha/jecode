@@ -2,14 +2,15 @@ use super::{App, terminal::Key};
 
 impl App {
     /// Ctrl+Q quits at once when idle; a running turn, background process or
-    /// working collaborator asks first. Returns whether to quit.
+    /// working collaborator asks first. Persistent launches keep running, so
+    /// they never ask. Returns whether to quit.
     pub(super) fn quit(&mut self) -> bool {
         let mut processes: Vec<_> = self
             .process_observer
             .processes()
             .unwrap_or_default()
             .into_iter()
-            .filter(|process| process.active())
+            .filter(|process| process.active() && !process.persistent())
             .map(|process| {
                 let command = process.command.lines().next().unwrap_or_default();
                 (

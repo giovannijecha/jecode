@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 const STOP: &str = "\nstop";
 const PREFIX: &str = "persistent-";
 
+/// A live view of one launch record, holding it open for status and stop.
 pub(crate) struct Launch {
     pub id: String,
     command: String,
@@ -59,18 +60,58 @@ pub(crate) fn record(temporary: &Path, program: &std::ffi::OsStr) -> Result<Path
     Ok(path)
 }
 
+/// Opens a record for reading and appending a stop request. It must be an
+/// ordinary file of record size, never a link to something else.
+fn open(path: &Path) -> Result<File, String> {
+    let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if !metadata.is_file() || disk::linked(&metadata) || metadata.len() > 1024 {
+        return Err("Invalid persistent launch record".into());
+    }
+    fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .open(path)
+        .map_err(|e| e.to_string())
+}
+
+/// Whether a guardian still holds the record, which it does until its whole
+/// group has exited.
+fn held(file: &File) -> Result<bool, String> {
+    match file.try_lock_shared() {
+        Ok(()) => file.unlock().map(|()| false).map_err(|e| e.to_string()),
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Err(TryLockError::Error(e)) => Err(format!("Could not check persistent launch: {e}")),
+    }
+}
+
+/// The launch while its guardian runs. An ended launch's record is only a
+/// file, so it is not parsed: a damaged one cannot block listing or deletion.
+pub(crate) fn live(path: &Path) -> Result<Option<Launch>, String> {
+    let file = open(path)?;
+    if !held(&file)? {
+        return Ok(None);
+    }
+    Launch::parse(path, file).map(Some)
+}
+
+/// Removes the record of a launch that never got a guardian. A record still
+/// held belongs to a running guardian and stays.
+pub(crate) fn discard(path: &Path) {
+    if let Ok(file) = open(path)
+        && let Ok(false) = held(&file)
+    {
+        drop(file);
+        let _ = fs::remove_file(path);
+    }
+}
+
 impl Launch {
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
+        Self::parse(path, open(path)?)
+    }
+
+    fn parse(path: &Path, mut file: File) -> Result<Self, String> {
         let header = identity(path)?;
-        let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-        if !metadata.is_file() || disk::linked(&metadata) || metadata.len() > 1024 {
-            return Err("Invalid persistent launch record".into());
-        }
-        let mut file = fs::OpenOptions::new()
-            .read(true)
-            .append(true)
-            .open(path)
-            .map_err(|e| e.to_string())?;
         let mut data = String::new();
         (&mut file)
             .take(1025)
@@ -104,15 +145,7 @@ impl Launch {
     }
 
     pub fn active(&self) -> Result<bool, String> {
-        match self.file.try_lock_shared() {
-            Ok(()) => self
-                .file
-                .unlock()
-                .map(|()| false)
-                .map_err(|e| e.to_string()),
-            Err(TryLockError::WouldBlock) => Ok(true),
-            Err(TryLockError::Error(e)) => Err(format!("Could not check persistent launch: {e}")),
-        }
+        held(&self.file)
     }
 
     pub fn stop(&mut self) -> Result<(), String> {
@@ -212,11 +245,10 @@ pub(crate) fn running(session: Option<&Path>) -> Result<Vec<Launch>, String> {
     let mut launches = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
-        if is_record(&entry.file_name().to_string_lossy()) {
-            let launch = Launch::open(&entry.path())?;
-            if launch.active()? {
-                launches.push(launch);
-            }
+        if is_record(&entry.file_name().to_string_lossy())
+            && let Some(launch) = live(&entry.path())?
+        {
+            launches.push(launch);
         }
     }
     launches.sort_by(|a, b| a.id.cmp(&b.id));
@@ -241,3 +273,6 @@ pub(crate) fn stop_all(launches: &mut [Launch]) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

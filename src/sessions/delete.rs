@@ -62,7 +62,7 @@ impl Store {
     }
 
     /// All callers hold the exclusive lease. Preflight before signalling any
-    /// persistent guardian, then inventory again after the last writer exits.
+    /// running persistent guardian, then inventory again once they all exit.
     pub(super) fn delete_locked(
         &self,
         document: &Document,
@@ -112,7 +112,7 @@ impl Store {
                 // inspected by their own removals below.
                 layout::LOCK | layout::OUTPUTS | layout::TEMPORARY | layout::COLLABORATION => {}
                 _ if tracking::is_record(&name) => {
-                    launches.push(tracking::Launch::open(&path)?);
+                    launches.extend(tracking::live(&path)?);
                     ancillary.push(path);
                 }
                 _ if sidecar(&name) => {

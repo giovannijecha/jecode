@@ -159,8 +159,8 @@ your unsent input. If deletion stops partway, the history stays in `/resume`,
 but some files may already be gone. Press Tab in the picker to read the full
 error for the last attempt. Scroll with the arrow keys and press Esc to return.
 
-On Windows, a file open in another application can block deletion (`os error 32`). Close the file
-named in the error, then press Ctrl+D and Enter again. Paths such as
+On Windows, a file open in another application can block deletion (`os error 32`).
+Close the file named in the error, then press Ctrl+D and Enter again. Paths such as
 `tmp/logs/check.txt` are relative to the conversation's folder. If a temporary
 file blocks deletion, Jecode keeps the saved command output for that conversation.
 

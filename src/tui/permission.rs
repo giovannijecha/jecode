@@ -275,8 +275,12 @@ impl App {
             ));
             return;
         }
+        // Persistent launches always run unconfined, whatever the level was.
         let processes = self.process_observer.processes().map_or(0, |processes| {
-            processes.iter().filter(|process| process.active()).count()
+            processes
+                .iter()
+                .filter(|process| process.active() && !process.persistent())
+                .count()
         });
         let fact = match processes {
             0 if self.held.is_some() => "from the next call".into(),

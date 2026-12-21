@@ -159,11 +159,12 @@ impl Registry {
         Arc::clone(&self.scope.lock().unwrap())
     }
 
-    /// A local handle that never extends the conversation's processes.
+    /// The saved session whose persistent launches this scope lists and controls.
     pub(super) fn bind_session(&self, directory: &std::path::Path) {
         *self.scope().session.lock().unwrap() = Some(directory.to_owned());
     }
 
+    /// A local handle that never extends the conversation's processes.
     pub(super) fn observer(&self, redactor: crate::redact::Redactor) -> Observer {
         Observer::new(Arc::downgrade(&self.scope.lock().unwrap()), redactor)
     }
