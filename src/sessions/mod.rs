@@ -9,7 +9,7 @@ mod storage;
 mod summary;
 pub(crate) mod temporary;
 
-pub(crate) use delete::DeleteReport;
+pub(crate) use delete::{DeleteReport, inspect_owned};
 pub use document::Draft;
 pub use document::{Document, Input, Pending};
 pub use handle::{Handle, Stage};
@@ -44,6 +44,16 @@ pub(crate) fn identifier() -> String {
         std::process::id(),
         NEXT_ID.fetch_add(1, Ordering::Relaxed)
     )
+}
+
+/// The three numeric components written by `identifier`, not just a safe path component.
+pub(crate) fn generated_id(value: &str) -> bool {
+    let mut parts = value.split('-');
+    (0..3).all(|_| {
+        parts
+            .next()
+            .is_some_and(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+    }) && parts.next().is_none()
 }
 
 pub(crate) fn valid_id(id: &str) -> bool {

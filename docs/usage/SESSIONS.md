@@ -133,6 +133,12 @@ then Enter to confirm; Esc or Ctrl+C cancels. The picker stays open. In
 confirm. From a terminal, `jecode sessions delete SESSION_ID` asks for the same
 confirmation; add `--yes` when there is no terminal.
 
+The same confirmation stops persistent applications started by that conversation,
+even after restarting Jecode. Save work in those applications first: stopping a
+process can discard unsaved changes. Jecode waits for its supervisors to release
+their files before removal. It never stops an unrelated program just because it
+has a file open.
+
 Deleting removes the conversation's saved history, recovery copies, complete
 command output and [temporary files](TEMPORARY.md). Attachments are removed when
 no other saved conversation uses them. Project files and
@@ -153,8 +159,8 @@ your unsent input. If deletion stops partway, the history stays in `/resume`,
 but some files may already be gone. Press Tab in the picker to read the full
 error for the last attempt. Scroll with the arrow keys and press Esc to return.
 
-On Windows, an open file can block deletion (`os error 32`). Close the file
-named in the error, then press Ctrl+D and Enter again. Paths such as
+On Windows, a file open in another application can block deletion (`os error 32`).
+Close the file named in the error, then press Ctrl+D and Enter again. Paths such as
 `tmp/logs/check.txt` are relative to the conversation's folder. If a temporary
 file blocks deletion, Jecode keeps the saved command output for that conversation.
 

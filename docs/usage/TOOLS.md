@@ -153,8 +153,8 @@ support live alerts.
 The model decides what depends on what. Builds, tests, generation and exports
 need their outcome before dependent work or a claim of success; servers and
 watchers need a real readiness check, and a live process or empty output does not
-establish one. Processes last until they finish, are stopped, or the conversation
-is closed, switched or deleted, and are never restarted.
+establish one. Ordinary processes last until they finish, are stopped, or the
+conversation is closed, switched or deleted, and are never restarted.
 
 On Windows, the supervised boundary includes the command and all its descendants
 in its Job Object. On Unix, it follows the process group and retained command output;
@@ -169,10 +169,11 @@ timeout, stop or conversation cleanup.
 To open an application you want to keep, such as a desktop program, the model can
 use `exec` with `persistent: true`. That needs the Full permission level. The
 result says whether the application was still running after a short observation
-or had already exited. From then on Jecode does not own it: it keeps running when
-the conversation ends or Jecode exits, has no timeout, cannot be stopped from
-`/process`, and its output is not saved. If Windows prevents an independent launch,
-Jecode reports the error without starting the application. See
+or had already exited. It survives conversation changes and Jecode exit, with no
+timeout or saved output. Resume the conversation and use `/process` to see or
+stop its persistent launches, including descendants left behind by a launcher.
+Deleting the conversation also stops them. If Windows prevents an independent
+launch, Jecode reports the error without starting the application. See
 [Persistent launches](../reference/TOOL_REFERENCE.md#persistent-launches).
 
 To see, stop or background processes yourself, use `/process`: it lists the

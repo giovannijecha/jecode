@@ -68,6 +68,13 @@ pub(super) fn console() {
                 );
                 paint(columns, sheet(columns, root_output()), "tail.exe");
                 paint(columns, persistent_receipt(columns), "Launched · pid 4123");
+                let persistent =
+                    process("persistent-1-2-3", "Persistent · app.exe", "running", None);
+                paint(
+                    columns,
+                    sheet(columns, Panel::new(vec![persistent])),
+                    "Persistent · app.exe",
+                );
             }
             // Narrower, the aside gives way to the breadcrumb, as every sheet's does.
             if columns >= 80 {

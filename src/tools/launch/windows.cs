@@ -3,8 +3,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
-// A bounded launch observer. It never starts user code until the application
-// itself has been checked outside every enclosing Job Object.
+// A detached guardian. Check for enclosing jobs before assigning the suspended
+// application to a private job that lives until the last descendant exits.
 public static partial class JecodeLaunch {
     const uint CreateSuspended = 0x00000004;
     const uint DetachedProcess = 0x00000008;
@@ -110,16 +110,47 @@ public static partial class JecodeLaunch {
         return TerminateProcess(process, 1) && WaitForSingleObject(process, 5000) == WaitObject0;
     }
 
+    // A closed status pipe means the owner ended, not that the launch should.
+    static void Report(BinaryWriter output, byte kind, uint pid, string detail) {
+        try { Message(output, kind, pid, detail); } catch (IOException) { }
+    }
+
+    // A reader checking the record takes a brief whole-file shared lock.
+    static void LockRecord(FileStream record) {
+        for (int attempt = 0; ; attempt++) {
+            try { record.Lock(4096, 1); return; }
+            catch (IOException) { if (attempt >= 50) throw; }
+            System.Threading.Thread.Sleep(20);
+        }
+    }
+
     public static int Main(string[] args) {
         if (args.Length == 3 && args[0] == "--nested-test")
             return NestedFixture(args[1], args[2]);
         return Launch();
     }
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool TerminateJobObject(IntPtr job, uint code);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool QueryInformationJobObject(IntPtr job, int infoClass,
+        [Out] long[] info, int length, IntPtr returned);
+
+    static bool Active(IntPtr job) {
+        // JOBOBJECT_BASIC_ACCOUNTING_INFORMATION: four LARGE_INTEGERs then
+        // page faults, total processes, active processes, terminated processes.
+        var info = new long[6];
+        if (!QueryInformationJobObject(job, 1, info, 48, IntPtr.Zero))
+            throw new IOException("Could not inspect persistent job: " + Error());
+        return (uint)info[5] != 0;
+    }
+
     static int Launch() {
         var output = new BinaryWriter(Console.OpenStandardOutput());
         var process = new ProcessInformation();
-        IntPtr nul = IntPtr.Zero;
+        IntPtr nul = IntPtr.Zero, job = IntPtr.Zero;
+        FileStream record = null;
+        long length = 0;
         bool resumed = false, announced = false;
         try {
             bool inJob;
@@ -138,6 +169,21 @@ public static partial class JecodeLaunch {
             int waitMs = input.ReadInt32();
             if (waitMs < 0 || waitMs > 60000) throw new InvalidDataException("Invalid observation time");
             string executable = JecodeWindowsCommand.ResolveProgram(program);
+            string path = ReadString(input);
+            var attributes = new SecurityAttributes();
+            attributes.Length = Marshal.SizeOf(typeof(SecurityAttributes));
+            IntPtr file = CreateFile(path, GenericReadWrite, 3, ref attributes, OpenExisting, 0, IntPtr.Zero);
+            if (file == new IntPtr(-1)) throw new IOException("Could not open launch record: " + Error());
+            record = new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(file, true), FileAccess.ReadWrite);
+            // Lock beyond the data: readers can inspect the record and append a stop.
+            LockRecord(record);
+            length = record.Length;
+            job = CreateJobObject(IntPtr.Zero, null);
+            if (job == IntPtr.Zero) throw new IOException("Could not create persistent job: " + Error());
+            var limits = new ExtendedLimitInformation();
+            limits.Basic.LimitFlags = JobKillOnClose;
+            if (!SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(typeof(ExtendedLimitInformation))))
+                throw new IOException("Could not protect persistent job: " + Error());
             var security = new SecurityAttributes();
             security.Length = Marshal.SizeOf(typeof(SecurityAttributes));
             security.Inherit = true;
@@ -167,12 +213,21 @@ public static partial class JecodeLaunch {
                 }
                 return 1;
             }
+            if (!AssignProcessToJobObject(job, process.Process))
+                throw new IOException("Could not assign persistent job: " + Error());
             if (ResumeThread(process.Thread) == Infinite)
                 throw new IOException("ResumeThread failed (Windows error " + Error() + ")");
             resumed = true;
             Message(output, 1, process.ProcessId, "");
             announced = true;
-            uint wait = WaitForSingleObject(process.Process, (uint)waitMs);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            uint wait;
+            do {
+                if (record.Length != length) break;
+                wait = WaitForSingleObject(process.Process, (uint)Math.Min(100, Math.Max(0, waitMs - clock.ElapsedMilliseconds)));
+                if (wait != WaitTimeout) break;
+            } while (clock.ElapsedMilliseconds < waitMs);
+            wait = WaitForSingleObject(process.Process, 0);
             if (wait == WaitTimeout) {
                 output.Write((byte)3);
             } else if (wait == WaitObject0) {
@@ -188,16 +243,29 @@ public static partial class JecodeLaunch {
             return 0;
         } catch (Exception error) {
             if (process.Process != IntPtr.Zero && !resumed && StopSuspended(process.Process)) {
-                Message(output, 0, 0, error.Message + "; nothing was launched");
+                Report(output, 0, 0, error.Message + "; nothing was launched");
             } else if (announced) {
-                Message(output, 4, 0, error.Message);
+                Report(output, 4, 0, error.Message);
             } else if (process.Process != IntPtr.Zero) {
-                Message(output, 5, process.ProcessId, error.Message + "; launch outcome is unknown");
+                Report(output, 5, process.ProcessId, error.Message + "; launch outcome is unknown");
             } else {
-                Message(output, 0, 0, error.Message + "; nothing was launched");
+                Report(output, 0, 0, error.Message + "; nothing was launched");
             }
             return 1;
         } finally {
+            // An observation cancellation or closed status pipe is not a stop.
+            try {
+                if (resumed) {
+                    while (Active(job)) {
+                        if (record.Length != length && !TerminateJobObject(job, 1))
+                            throw new IOException("Could not stop persistent job: " + Error());
+                        System.Threading.Thread.Sleep(100);
+                    }
+                }
+            } finally {
+                if (job != IntPtr.Zero) CloseHandle(job);
+                if (record != null) record.Dispose();
+            }
             if (process.Thread != IntPtr.Zero) CloseHandle(process.Thread);
             if (process.Process != IntPtr.Zero) CloseHandle(process.Process);
             if (nul != IntPtr.Zero && nul != new IntPtr(-1)) CloseHandle(nul);

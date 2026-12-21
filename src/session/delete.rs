@@ -70,7 +70,7 @@ pub(super) fn confirm(
     output: &mut impl Write,
 ) -> Result<Option<bool>, String> {
     let id = &session.id;
-    writeln!(output, "Delete {} · {id}?\nConversation, owned tool outputs and temporary files will be removed.\nIf current, a new conversation opens and unsent input is kept.", session.title).map_err(|e| e.to_string())?;
+    writeln!(output, "Delete {} · {id}?\nConversation, owned tool outputs and temporary files will be removed. Persistent processes will stop.\nIf current, a new conversation opens and unsent input is kept.", session.title).map_err(|e| e.to_string())?;
     write!(output, "Type delete to confirm [Enter = cancel]: ")
         .and_then(|()| output.flush())
         .map_err(|e| e.to_string())?;

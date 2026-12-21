@@ -501,7 +501,7 @@ public sealed partial class JecodeTestPty : IDisposable {
                 int openSaved = pty.Mark(); pty.Send("/resume"); Thread.Sleep(150); pty.Send("\r");
                 pty.Wait("native delete request", openSaved);
                 int confirmDelete = pty.Mark(); pty.Send("\x04");
-                pty.Wait("Delete this conversation and its files?", confirmDelete);
+                pty.Wait("Delete conversation and files, stop processes?", confirmDelete);
                 int deleted = pty.Mark(); pty.Send("\r");
                 pty.Wait("No saved conversations", deleted);
                 int afterDelete = pty.Mark(); pty.Send("\x1b");

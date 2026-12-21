@@ -1,19 +1,13 @@
 //! Persistent application launches: `exec` with `persistent: true`.
 //!
-//! An ordinary command belongs to the conversation: Jecode supervises its
-//! whole process tree and ends it at its timeout, on stop, on cancellation and
-//! when the conversation ends. A persistent launch is the explicit exception
-//! for an application the user wants to keep using, such as a desktop app.
-//! The native adapter starts it outside the command boundary: on Windows
-//! detached from Jecode's console, in its own process group and outside its
-//! enclosing job (or refuses the launch); on Unix in a new session through the
-//! owned guardian helper. Its streams are the null device, so nothing it
-//! writes can block on, or die with, Jecode's pipes.
-//!
-//! The call observes the application for at most `wait_ms` and reports
-//! whether it was still running or had already exited. After that Jecode
-//! keeps no handle on it: no timeout, cancellation or `process stop` applies,
-//! and it outlives the conversation and Jecode itself.
+//! An ordinary command belongs to the conversation's runtime and ends with it.
+//! A persistent launch is the explicit exception for an application the user
+//! wants to keep, such as a desktop app. A detached native guardian owns its
+//! process group, outside Jecode's command boundary and with null streams. It
+//! survives the runtime until the group exits, an explicit stop, or deletion
+//! of the launching session; see `tracking` for the session's record.
+
+pub(crate) mod tracking;
 
 use crate::cancel::Cancellation;
 use crate::json::Value;
@@ -24,8 +18,9 @@ use std::time::{Duration, Instant};
 
 const DEFAULT_OBSERVATION: Duration = Duration::from_secs(2);
 const MAX_OBSERVATION: Duration = Duration::from_secs(60);
-const OWNERSHIP: &str = "Not owned by Jecode: no timeout, cancellation or process stop applies, and it keeps running after this call, the conversation and Jecode. Its output is discarded; use the application's own logs or windows.";
-const FULL_ONLY: &str = "Persistent launches need the Full permission level: the application runs outside Workspace confinement and outlives Jecode's process ownership. The user can choose Full with /permissions; nothing ran";
+const OWNERSHIP: &str =
+    "Survives Jecode exit. Stop with process stop or delete the session. Output is discarded.";
+const FULL_ONLY: &str = "Persistent launches need the Full permission level: the application runs outside Workspace confinement and survives Jecode exit. The user can choose Full with /permissions; nothing ran";
 
 /// Extra native facts for the launch result.
 type Notes = Vec<(&'static str, Value)>;
@@ -66,7 +61,7 @@ pub(super) fn execute(
         ("stdin", "a persistent application reads the null device"),
         (
             "timeout_seconds",
-            "Jecode does not own a persistent application",
+            "a persistent application runs until it is stopped or its session is deleted",
         ),
         (
             "output_limit_bytes",
@@ -86,15 +81,37 @@ pub(super) fn execute(
     if cancellation.requested() {
         return Err("Operation cancelled; nothing was launched".into());
     }
+    let record = tracking::record(
+        temporary.ok_or("A persistent launch needs session storage; nothing was launched")?,
+        command.get_program(),
+    )?;
+    // A refused launch has no guardian; its record would only linger.
+    let mut result = observe_launch(command, &record, observation, cancellation)
+        .inspect_err(|_| tracking::discard(&record))?;
+    if let Value::Object(fields) = &mut result {
+        fields.insert(
+            "process_id".into(),
+            Value::string(record.file_name().unwrap().to_string_lossy()),
+        );
+    }
+    Ok(result)
+}
+
+fn observe_launch(
+    command: Command,
+    record: &std::path::Path,
+    observation: Duration,
+    cancellation: &Cancellation,
+) -> Result<Value, String> {
     let started = Instant::now();
     #[cfg(windows)]
     {
-        windows::launch(&command, observation, cancellation, started)
+        windows::launch(&command, record, observation, cancellation, started)
     }
     #[cfg(unix)]
     {
         let mut command = command;
-        let (mut child, mut notes) = spawn(&mut command)?;
+        let (mut child, mut notes) = spawn(&mut command, record)?;
         let pid = child.id();
         let mut cancelled = false;
         let status = loop {
@@ -177,13 +194,14 @@ fn release(child: Child) {
 }
 
 #[cfg(unix)]
-fn spawn(command: &mut Command) -> Result<(Child, Notes), String> {
+fn spawn(command: &mut Command, record: &std::path::Path) -> Result<(Child, Notes), String> {
     use std::io::Read;
     let helper = crate::native::helper("process_unix")
         .map_err(|error| format!("{error}; nothing was launched"))?;
     let mut launcher = Command::new(helper);
     launcher
         .arg("launch")
+        .arg(record)
         .arg(command.get_program())
         .args(command.get_args())
         .stdin(Stdio::null())

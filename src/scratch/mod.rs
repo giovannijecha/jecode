@@ -74,8 +74,7 @@ impl Area {
         }
     }
 
-    #[cfg(test)]
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.path
     }
 

@@ -56,7 +56,7 @@ fn resume_marks_deletion_in_the_existing_list_and_keeps_confirmation_visible_in_
     let question = confirmation(&full).unwrap();
     assert_eq!(
         question.plain().trim_end(),
-        "  Delete this conversation and its files?   Enter delete   Esc cancel"
+        "  Delete conversation and files, stop processes?   Enter delete   Esc cancel"
     );
     assert_eq!(
         question

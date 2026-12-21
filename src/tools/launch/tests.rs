@@ -4,38 +4,18 @@ use crate::test_support::Directory;
 use crate::tools::{Begun, Tools};
 use std::path::Path;
 
+mod application;
+mod deletion;
 mod heartbeat;
+#[cfg(windows)]
+mod owner_exit;
 use heartbeat::{wait_for_heartbeat_after, wait_for_new_heartbeat};
 
-const FIXTURE: &str = "tools::launch::tests::launch_fixture";
+const FIXTURE: &str = "tools::launch::tests::application::launch_fixture";
 #[cfg(windows)]
 const JOB_FIXTURE: &str = "tools::launch::tests::restrictive_job_fixture";
 #[cfg(windows)]
 const JOB_FIXTURE_ENV: &str = "JECODE_LAUNCH_RESTRICTIVE_JOB_FIXTURE";
-
-/// A disposable application: it beats until a `stop` file appears, and never
-/// longer than 30 seconds, so a failed test still leaves nothing running.
-#[test]
-fn launch_fixture() {
-    let Some(directory) = std::env::var_os("JECODE_LAUNCH_FIXTURE") else {
-        return;
-    };
-    if std::env::var_os("JECODE_LAUNCH_EXIT").is_some() {
-        std::process::exit(9);
-    }
-    let directory = std::path::PathBuf::from(directory);
-    let started = Instant::now();
-    while started.elapsed() < Duration::from_secs(30) && !directory.join("stop").exists() {
-        use std::io::Write;
-        let mut beat = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(directory.join("heartbeat"))
-            .unwrap();
-        beat.write_all(b"x").unwrap();
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
 
 /// This test body runs only when the outer test starts it through the owned
 /// Windows supervisor, whose Job Object has no breakaway permission.
@@ -47,7 +27,7 @@ fn restrictive_job_fixture() {
     };
     let directory = std::path::PathBuf::from(directory);
     let workspace = Directory::new();
-    let tools = Tools::new(workspace.path()).unwrap();
+    let tools = session_tools(&workspace);
     let result = exec(
         &tools,
         Some(Level::Full),
@@ -170,6 +150,18 @@ fn an_outer_job_that_forbids_breakaway_refuses_the_app_before_it_runs() {
     assert_eq!(beats(fixture.path()), 0, "a refused application ran");
 }
 
+fn session_tools(workspace: &Directory) -> Tools {
+    tools_at(workspace.path())
+}
+
+/// Tools bound to one fixed session whose home is `workspace` itself.
+fn tools_at(workspace: &Path) -> Tools {
+    let mut tools = Tools::new(workspace).unwrap();
+    let store = crate::sessions::Store::new(workspace.to_owned(), workspace).unwrap();
+    tools.configure_temporary(store.temporary_area("123-45-6").unwrap());
+    tools
+}
+
 fn arguments(directory: &Path, extra: &[(&str, Value)]) -> Value {
     let mut arguments = Value::object([
         (
@@ -249,7 +241,7 @@ fn wait_for_beats(directory: &Path) {
 fn a_persistent_application_survives_the_call_and_the_conversation() {
     let workspace = Directory::new();
     let fixture = Directory::new();
-    let tools = Tools::new(workspace.path()).unwrap();
+    let tools = session_tools(&workspace);
     let result = exec(
         &tools,
         Some(Level::Full),
@@ -274,11 +266,17 @@ fn a_persistent_application_survives_the_call_and_the_conversation() {
     );
     assert!(result.get("exit_code").is_none());
     assert!(
-        result.get("process_id").is_none(),
-        "Jecode does not own it: {result:?}"
+        result
+            .get("process_id")
+            .and_then(Value::as_str)
+            .is_some_and(tracking::is_record),
+        "Missing persistent process ID: {result:?}"
     );
     let listed = tools.execute("process", r#"{"action":"list"}"#);
-    assert_eq!(listed.get("processes"), Some(&Value::Array(Vec::new())));
+    assert_eq!(
+        listed.get("processes").unwrap().as_array().unwrap().len(),
+        1
+    );
     wait_for_beats(fixture.path());
     // The conversation ends: owned processes stop, this application does not.
     drop(tools);
@@ -293,7 +291,7 @@ fn a_persistent_application_survives_the_call_and_the_conversation() {
 fn an_ordinary_launch_of_the_same_application_ends_with_the_conversation() {
     let workspace = Directory::new();
     let fixture = Directory::new();
-    let tools = Tools::new(workspace.path()).unwrap();
+    let tools = session_tools(&workspace);
     let mut ordinary = arguments(fixture.path(), &[]);
     if let Value::Object(fields) = &mut ordinary {
         fields.remove("persistent");
@@ -326,7 +324,7 @@ fn an_ordinary_launch_of_the_same_application_ends_with_the_conversation() {
 fn an_application_that_exits_while_observed_reports_its_exit_not_a_launch() {
     let workspace = Directory::new();
     let fixture = Directory::new();
-    let tools = Tools::new(workspace.path()).unwrap();
+    let tools = session_tools(&workspace);
     let mut failing = arguments(fixture.path(), &[("wait_ms", Value::number(10_000))]);
     if let Value::Object(fields) = &mut failing
         && let Some(Value::Object(env)) = fields.get_mut("env")
@@ -356,7 +354,7 @@ fn an_application_that_exits_while_observed_reports_its_exit_not_a_launch() {
 fn only_full_authorizes_a_persistent_launch_and_nothing_runs_otherwise() {
     let workspace = Directory::new();
     let fixture = Directory::new();
-    let tools = Tools::new(workspace.path()).unwrap();
+    let tools = session_tools(&workspace);
     for level in [None, Some(Level::Workspace)] {
         let result = exec(
             &tools,
@@ -381,7 +379,7 @@ fn only_full_authorizes_a_persistent_launch_and_nothing_runs_otherwise() {
 fn arguments_that_imply_ownership_are_rejected_before_launch() {
     let workspace = Directory::new();
     let fixture = Directory::new();
-    let tools = Tools::new(workspace.path()).unwrap();
+    let tools = session_tools(&workspace);
     for (name, value, expected) in [
         ("tty", Value::Bool(true), "tty does not apply"),
         (
@@ -443,7 +441,7 @@ fn arguments_that_imply_ownership_are_rejected_before_launch() {
 fn a_cancelled_request_never_starts_a_persistent_application() {
     let workspace = Directory::new();
     let fixture = Directory::new();
-    let tools = Tools::new(workspace.path()).unwrap();
+    let tools = session_tools(&workspace);
     let before = Cancellation::default();
     before.cancel();
     let refused = exec(
@@ -471,7 +469,7 @@ fn a_cancelled_request_never_starts_a_persistent_application() {
 fn cancellation_ends_only_the_observation_once_the_application_started() {
     let workspace = Directory::new();
     let fixture = Directory::new();
-    let tools = Tools::new(workspace.path()).unwrap();
+    let tools = session_tools(&workspace);
     let cancellation = Cancellation::default();
     let signal = cancellation.clone();
     let watched = fixture.path().to_path_buf();
