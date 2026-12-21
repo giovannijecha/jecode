@@ -10,6 +10,8 @@ pub fn width(character: char) -> usize {
         | 0xfe00..=0xfe0f
         | 0xfe20..=0xfe2f
         | 0x1f3fb..=0x1f3ff => 0,
+        // Status marks with default emoji presentation, unlike ✓ and ✔.
+        0x2705 | 0x274c | 0x274e => 2,
         0x1100..=0x115f
         | 0x2329..=0x232a
         | 0x2e80..=0xa4cf
@@ -188,6 +190,13 @@ mod tests {
         let cases = [
             ("e\u{301}", 1),
             ("\u{754c}", 2),
+            ("✅", 2),
+            ("❌", 2),
+            ("❎", 2),
+            ("✓", 1),
+            ("✔", 1),
+            ("✔\u{fe0f}", 2),
+            ("✅\u{fe0e}", 1),
             ("\u{2764}\u{fe0f}", 2),
             ("1\u{fe0f}\u{20e3}", 2),
             ("\u{1f1ee}\u{1f1f9}", 2),

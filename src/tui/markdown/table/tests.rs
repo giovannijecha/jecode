@@ -53,6 +53,26 @@ fn clean_columns_use_visual_widths_and_preserve_inline_styles() {
 }
 
 #[test]
+fn status_emoji_leave_the_right_border_on_the_same_column() {
+    let source =
+        "| Job | Status |\n|---|---|\n| A | ✅ |\n| B | ✅ Confirmed |\n| C | 🟡 Running |";
+    assert_eq!(
+        rendered(source, 80),
+        [
+            "┌─────┬──────────────┐",
+            "│ Job │ Status       │",
+            "├─────┼──────────────┤",
+            "│ A   │ ✅           │",
+            "├─────┼──────────────┤",
+            "│ B   │ ✅ Confirmed │",
+            "├─────┼──────────────┤",
+            "│ C   │ 🟡 Running   │",
+            "└─────┴──────────────┘",
+        ]
+    );
+}
+
+#[test]
 fn inline_code_keeps_its_surface_in_columns_and_stacked_fields() {
     use crate::tui::theme::{INLINE_CODE, INLINE_CODE_SURFACE};
 
