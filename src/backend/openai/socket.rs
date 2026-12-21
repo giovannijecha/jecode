@@ -1,6 +1,6 @@
 //! The Responses WebSocket: one connection per conversation on its own adapter
-//! process. Every request carries the full history, so nothing depends on
-//! connection state, and HTTP stays the fallback. Dated transport measurements
+//! process. Every request carries the full history, so a connection can be
+//! replaced between requests. HTTP stays the fallback. Dated transport measurements
 //! are recorded in `docs/reports/PERFORMANCE_RESULTS.md`.
 
 use super::stream::Stream;
@@ -40,6 +40,9 @@ struct Connection {
     opened: Instant,
     /// The upgrade authenticates once, with this token.
     token: String,
+    /// A socket started without a file can reject a later `input_file` as
+    /// unsupported `input`. Starting with a file supports both kinds of request.
+    opened_with_file: bool,
 }
 
 enum Round {
@@ -75,6 +78,7 @@ pub(super) fn exchange(
     {
         return Ok(false);
     }
+    let needs_file = super::wire::has_input_file(&request);
     let message = Arc::new(message(&mut request));
     let silence_limit = SILENCE_LIMIT;
     #[cfg(test)]
@@ -93,7 +97,7 @@ pub(super) fn exchange(
                 return Err(failure);
             }
         };
-        let Some(connection) = channel.ready(api, conversation, token) else {
+        let Some(connection) = channel.ready(api, conversation, token, needs_file) else {
             if api.cancellation.requested() {
                 return Err(Failure::from("Operation cancelled"));
             }
@@ -139,16 +143,22 @@ impl Channel {
         self.paused_until = None;
     }
 
-    fn ready(&mut self, api: &Api, conversation: &str, token: String) -> Option<&mut Connection> {
-        if self
-            .connection
-            .as_mut()
-            .is_some_and(|connection| connection.token == token && connection.usable())
-        {
+    fn ready(
+        &mut self,
+        api: &Api,
+        conversation: &str,
+        token: String,
+        needs_file: bool,
+    ) -> Option<&mut Connection> {
+        if self.connection.as_mut().is_some_and(|connection| {
+            connection.token == token
+                && (!needs_file || connection.opened_with_file)
+                && connection.usable()
+        }) {
             return self.connection.as_mut();
         }
         self.discard();
-        self.connection = Connection::open(api, conversation, token);
+        self.connection = Connection::open(api, conversation, token, needs_file);
         self.connection.as_mut()
     }
 
@@ -165,7 +175,7 @@ impl Channel {
 }
 
 impl Connection {
-    fn open(api: &Api, conversation: &str, token: String) -> Option<Self> {
+    fn open(api: &Api, conversation: &str, token: String, opened_with_file: bool) -> Option<Self> {
         let authorization = format!("Bearer {token}");
         let mut headers = vec![
             ("Authorization", authorization.as_str()),
@@ -194,6 +204,7 @@ impl Connection {
                             adapter,
                             opened,
                             token,
+                            opened_with_file,
                         })
                     } else {
                         adapter.stop();

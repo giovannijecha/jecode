@@ -149,6 +149,7 @@ fn pdf_inline_limit_retains_a_local_reference_above_the_boundary() {
         Some(&pool),
     )
     .unwrap();
+    assert!(has_input_file(&at_limit));
     let input = at_limit.get("input").and_then(Value::as_array).unwrap();
     let parts = input[0].get("content").and_then(Value::as_array).unwrap();
     assert_eq!(
@@ -174,6 +175,7 @@ fn pdf_inline_limit_retains_a_local_reference_above_the_boundary() {
         Some(&pool),
     )
     .unwrap();
+    assert!(!has_input_file(&above));
     let input = above.get("input").and_then(Value::as_array).unwrap();
     let parts = input[0].get("content").and_then(Value::as_array).unwrap();
     assert_eq!(parts.len(), 1);

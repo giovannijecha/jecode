@@ -129,6 +129,19 @@ pub(super) fn request_with_catalog(
     Ok(request)
 }
 
+/// Inspect the projected parts, not the transcript: expired views and local-only
+/// PDF references don't send a file.
+pub(super) fn has_input_file(request: &Value) -> bool {
+    let Some(input) = request.get("input").and_then(Value::as_array) else {
+        return false;
+    };
+    input
+        .iter()
+        .filter_map(|item| item.get("content").and_then(Value::as_array))
+        .flatten()
+        .any(|part| part.get("type").and_then(Value::as_str) == Some("input_file"))
+}
+
 fn shown(attachments: Vec<attachments::Attachment>, pool: Option<&Pool>) -> Result<Value, String> {
     let message = Value::object([
         ("role", Value::string("user")),
