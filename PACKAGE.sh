@@ -3,14 +3,19 @@ set -eu
 # Developer-only build step; end users receive the prebuilt executable.
 script_dir=$(CDPATH= cd "$(dirname "$0")" && pwd -P)
 cd "$script_dir"
-cargo build --release --locked --offline
 target_root=${CARGO_TARGET_DIR:-"$script_dir/target"}
 architecture=$(rustc -vV | sed -n 's/^host: \([^-]*\).*/\1/p')
 case $(uname -s) in
     Linux) platform=linux ;;
-    Darwin) platform=macos ;;
+    Darwin)
+        if [ "$architecture" != aarch64 ]; then
+            printf 'Packaging for macOS requires the Apple silicon Rust toolchain.\n' >&2
+            exit 2
+        fi
+        platform=macos ;;
     *) printf 'Use PACKAGE.ps1 on Windows.\n' >&2; exit 2 ;;
 esac
+cargo build --release --locked --offline
 package=$target_root/package/jecode-$platform-$architecture
 if [ -e "$package" ] || [ -L "$package" ]; then
     printf 'Package destination already exists: %s\n' "$package" >&2

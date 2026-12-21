@@ -27,7 +27,7 @@ jecode.cmd --version
 ```
 
 The package includes native executables for Windows x64, Linux x64 and macOS
-on Apple silicon or Intel. Check [system requirements](https://github.com/giovannijecha/jecode/blob/main/docs/usage/PLATFORMS.md#supported-versions)
+on Apple silicon. On macOS, use the ARM64 build of Node.js. Check [system requirements](https://github.com/giovannijecha/jecode/blob/main/docs/usage/PLATFORMS.md#supported-versions)
 for minimum OS versions, libraries and Node.js support. The launcher needs
 Node.js; a standalone build does not.
 If PowerShell finds two versions, see

@@ -34,12 +34,12 @@ function fakeChild() {
   return { child, signals };
 }
 
-test('target map matches exactly the four release artifact identities and OS floors', () => {
-  assert.deepEqual(Object.keys(targets), ['win32-x64', 'linux-x64', 'darwin-arm64', 'darwin-x64']);
+test('target map matches exactly the three release artifact identities and OS floors', () => {
+  assert.deepEqual(Object.keys(targets), ['win32-x64', 'linux-x64', 'darwin-arm64']);
   assert.equal(targets['win32-x64'].windowsBuildMinimum, 17763);
   assert.equal(targets['linux-x64'].glibcMinimum, '2.28');
   assert.equal(targets['darwin-arm64'].macosMinimum, '11.0');
-  assert.equal(targets['darwin-x64'].macosMinimum, '11.0');
+  assert.equal(targetFor('darwin', 'x64'), null);
   for (const [key, target] of Object.entries(targets)) {
     assert.deepEqual(targetFor(target.platform, target.arch), { key, ...target });
   }
@@ -48,15 +48,17 @@ test('target map matches exactly the four release artifact identities and OS flo
   assert.equal(targetFor('freebsd', 'x64'), null);
 });
 
-test('unsupported pair fails clearly without spawning', () => {
-  const { runtime, errors } = runtimeFor('linux', 'arm64');
-  const result = launch({
-    runtime,
-    spawnChild: () => assert.fail('must not spawn'),
-  });
-  assert.equal(result, null);
-  assert.equal(runtime.exitCode, 1);
-  assert.match(errors.join(''), /unsupported platform linux-arm64\. Supported: win32-x64, linux-x64, darwin-arm64, darwin-x64\./);
+test('unsupported pairs fail clearly without spawning', () => {
+  for (const [platform, arch] of [['linux', 'arm64'], ['darwin', 'x64']]) {
+    const { runtime, errors } = runtimeFor(platform, arch);
+    const result = launch({
+      runtime,
+      spawnChild: () => assert.fail('must not spawn'),
+    });
+    assert.equal(result, null);
+    assert.equal(runtime.exitCode, 1);
+    assert.ok(errors.join('').includes(`unsupported platform ${platform}-${arch}. Supported: win32-x64, linux-x64, darwin-arm64.`));
+  }
 });
 
 test('missing packaged binary fails clearly without spawning', () => {
@@ -114,7 +116,7 @@ test('Linux rejects glibc 2.27 and accepts 2.28 and 3.0', () => {
 });
 
 test('libc report is read only on supported Linux', () => {
-  for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['darwin', 'x64']]) {
+  for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64']]) {
     const { runtime } = runtimeFor(platform, arch);
     runtime.report.getReport = () => assert.fail('must not read a report');
     const { child } = fakeChild();

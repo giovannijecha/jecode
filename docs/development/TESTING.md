@@ -480,7 +480,7 @@ keys on buttons, checkboxes, modal dialogs and selections, and a `confirm` opene
 by a key and then answered or closed from another controller. A key-up dialog
 also verifies that partial-input diagnostics describe the current key's effects.
 They inspect trusted DOM events and the resulting values and focus. CI and
-release preparation run these checks on all four targets using installed Chrome
+release preparation run these checks on all three targets using installed Chrome
 or Edge. The shared `tools/ci-chrome.sh` wrapper uses the runner's outer sandbox
 because nested Chrome sandbox namespaces are disabled there; ordinary browser
 launches are unchanged.
@@ -695,8 +695,8 @@ administrator access is needed where unprivileged user namespaces are allowed.
 The local Linux CI runner disables nested namespaces, so CI runs the executable
 directly under the sysroot's `ld.so` instead.
 
-From a Linux host, `sh tools/check-macos-rust.sh` lints the macOS Rust for both
-architectures after `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+From a Linux host, `sh tools/check-macos-rust.sh` lints the macOS Rust for Apple
+silicon after `rustup target add aarch64-apple-darwin`.
 It needs no Apple SDK, and it does not compile the C or Objective-C adapters or
 run anything: only macOS CI establishes those.
 
@@ -709,12 +709,12 @@ panel fixtures on Windows, the PTY fixture and native conversations on Linux and
 native TLS check on macOS. It also builds a release executable, tests npm packaging and the
 install/update/uninstall lifecycle, and runs the opt-in native terminal fixture
 through the npm launcher. The required checks are
-`Rust (Windows)`, `Rust (Linux)`, `Rust (macOS)` and `Rust (macOS Intel)`.
+`Rust (Windows)`, `Rust (Linux)` and `Rust (macOS)`.
 
 Windows and Linux jobs run on maintainer-hosted runners with fresh checkouts and
 one-job credentials; the host rejects fork code before workflow steps run.
 These jobs queue while the maintainer's machine is offline, and a queued or
 skipped job is not a successful verification. The Linux job links against the
-glibc floor. macOS runs on GitHub's hosted `macos-26` ARM64 and `macos-26-intel`
-runners, for native terminal checks and the `darwin-arm64` and `darwin-x64` npm
-artifacts, with `MACOSX_DEPLOYMENT_TARGET=11.0`.
+glibc floor. The macOS job runs native terminal checks and builds the
+`darwin-arm64` npm artifact on GitHub's hosted `macos-26` ARM64 runner with
+`MACOSX_DEPLOYMENT_TARGET=11.0`.

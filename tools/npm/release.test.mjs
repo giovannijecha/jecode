@@ -9,9 +9,10 @@ import {checkVersions} from './linux-abi.mjs';
 import {auditMacos, machOMinimum} from './macos-abi.mjs';
 import {auditWindows, checkImage, peImage, pInvokes, reviewedPInvokes} from './windows-abi.mjs';
 
-function machO(minimum, {command = 0x32, platform = 1} = {}) {
+function machO(minimum, {command = 0x32, platform = 1, cpu = 0x0100000c} = {}) {
   const bytes = Buffer.alloc(56);
   bytes.writeUInt32LE(0xfeedfacf, 0);
+  bytes.writeUInt32LE(cpu, 4);
   bytes.writeUInt32LE(1, 16);
   bytes.writeUInt32LE(command, 32);
   bytes.writeUInt32LE(24, 36);
@@ -145,6 +146,7 @@ test('OS floors compare numerically, not as text', () => {
 
 test('macOS deployment targets are read from either load command and fail closed', () => {
   assert.equal(machOMinimum(machO('11.0'), 'fixture'), '11.0.0');
+  assert.throws(() => machOMinimum(machO('11.0', {cpu: 0x01000007}), 'fixture'), /not an ARM64 Mach-O/);
   assert.equal(machOMinimum(machO('10.12', {command: 0x24}), 'fixture'), '10.12.0');
   assert.throws(() => machOMinimum(machO('11.0', {command: 0x19}), 'fixture'), /records no macOS deployment target/);
   assert.throws(() => machOMinimum(machO('11.0', {platform: 2}), 'fixture'), /Apple platform 2/);
@@ -238,13 +240,13 @@ test('artifacts from modified source are limited to private local packages', t =
   const manifest = JSON.parse(fs.readFileSync(file));
   fs.writeFileSync(file, JSON.stringify({...manifest, sourceClean: false}));
   assert.throws(() => collect(directory), /clean checkout/);
-  assert.equal(collect(directory, {local: true}).payloads.length, 4);
+  assert.deepEqual(collect(directory, {local: true}).payloads.map(item => item.id), Object.keys(targets));
 });
 
 test('release assembly rejects an artifact staged against a different OS floor', t => {
   for (const [id, change] of [
     ['linux-x64', {glibcMinimum: '2.39'}], ['darwin-arm64', {macosMinimum: '15.0'}],
-    ['darwin-x64', {macosMinimum: undefined}], ['win32-x64', {windowsBuildMinimum: 26100}],
+    ['darwin-arm64', {macosMinimum: undefined}], ['win32-x64', {windowsBuildMinimum: 26100}],
   ]) {
     const directory = fixture(t), item = artifact(directory, id);
     fs.writeFileSync(path.join(item.folder, 'manifest.json'), JSON.stringify({...item.manifest, ...change}));

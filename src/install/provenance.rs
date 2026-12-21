@@ -38,10 +38,9 @@ pub enum Owner {
 
 /// npm's key for this platform's native executable directory.
 pub fn target() -> (&'static str, &'static str) {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("windows", _) => ("win32-x64", "jecode.exe"),
-        ("macos", "aarch64") => ("darwin-arm64", "jecode"),
-        ("macos", _) => ("darwin-x64", "jecode"),
+    match std::env::consts::OS {
+        "windows" => ("win32-x64", "jecode.exe"),
+        "macos" => ("darwin-arm64", "jecode"),
         _ => ("linux-x64", "jecode"),
     }
 }
@@ -55,7 +54,7 @@ pub fn published() -> bool {
 fn published_for(os: &str, arch: &str) -> bool {
     matches!(
         (os, arch),
-        ("windows", "x86_64") | ("macos", "aarch64" | "x86_64") | ("linux", "x86_64")
+        ("windows", "x86_64") | ("macos", "aarch64") | ("linux", "x86_64")
     )
 }
 
@@ -220,7 +219,7 @@ mod tests {
         assert!(published_for("linux", "x86_64"));
         assert!(!published_for("linux", "aarch64"));
         assert!(published_for("macos", "aarch64"));
-        assert!(published_for("macos", "x86_64"));
+        assert!(!published_for("macos", "x86_64"));
     }
 
     fn file(path: &Path, text: &str) {

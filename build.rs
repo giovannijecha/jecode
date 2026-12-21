@@ -9,6 +9,9 @@ fn main() {
     println!("cargo:rerun-if-changed=src/native");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));
     let target = env::var("CARGO_CFG_TARGET_OS").expect("Cargo target OS");
+    if target == "macos" && env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("aarch64") {
+        panic!("Jecode requires Apple silicon (ARM64) on macOS");
+    }
     let mut assets = Vec::new();
     shell(&out, &mut assets, &target);
     sandbox_probe(&out, &target);
@@ -271,11 +274,7 @@ fn c_compiler() -> Command {
         Command::new("cc")
     } else if triple.ends_with("-apple-darwin") && host.ends_with("-apple-darwin") {
         let mut command = Command::new("cc");
-        let architecture = match triple.split('-').next().unwrap_or_default() {
-            "aarch64" => "arm64",
-            other => other,
-        };
-        command.args(["-arch", architecture]);
+        command.args(["-arch", "arm64"]);
         command
     } else {
         panic!(
