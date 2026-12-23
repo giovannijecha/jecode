@@ -30,11 +30,13 @@ impl Match {
 
 pub(super) fn execute(
     root: &Path,
+    outside: bool,
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
     run(arguments, cancellation, || {
         Walk::new(root, arguments, true, true, cancellation)
+            .map(|walk| walk.with_absolute_results(outside))
     })
 }
 
@@ -137,7 +139,7 @@ fn run<'a>(
             }
             if line.match_byte.is_some() {
                 let matched = Match {
-                    path: entry.relative.clone(),
+                    path: walk.result_path(&entry.relative),
                     line,
                     before: before.iter().cloned().collect(),
                     after: Vec::new(),

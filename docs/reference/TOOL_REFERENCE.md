@@ -203,7 +203,10 @@ with the number of edits.
 
 ## list and search
 
-Paths default to `.` and results are workspace-relative with `/` separators.
+Paths default to `.` and project results are workspace-relative with `/`
+separators. In Full, a search or listing outside the project returns absolute
+paths so `read` opens the same file. Globs still match relative to the outside
+directory (or the parent of a single outside file).
 Absolute paths inside the project are accepted. In Inspect, the launch directory
 (current directory or `-C DIR`) limits local paths.
 

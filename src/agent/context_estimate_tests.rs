@@ -259,11 +259,12 @@ fn returned_messages_do_not_enter_the_unmeasured_agent_estimate() {
         ("after_message", Value::number(4)),
     ]);
     agent.context.restore_returned(&[event], messages.len());
-    let projected = agent.projected_context(&agent.context, &messages);
+    let mode = agent.modes.current();
+    let projected = agent.projected_context(&agent.context, &messages, mode);
     assert_eq!(
         projected,
         vec![
-            agent.current_system_message_for(&messages),
+            agent.current_system_message_for(&messages, mode),
             messages[1].clone(),
             messages[4].clone()
         ]

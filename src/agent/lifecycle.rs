@@ -167,57 +167,66 @@ impl Agent {
             })
             .transpose()?;
         self.stop_naming()?;
-        if unselected {
-            // Finish old title work before selecting the saved draft. A failed
-            // title or selection save must leave both conversations intact.
-            let mut archive = self.archive();
-            archive.messages =
-                std::sync::Arc::new(std::sync::Mutex::new(document.messages.clone()));
-            archive.events = std::sync::Arc::new(std::sync::Mutex::new(document.events.clone()));
-            handle.checkpoint(
-                &archive,
-                document.compatible_from,
-                &document.context,
-                &self.routing(),
-                self.has_model(),
-                crate::sessions::Stage::Selection,
-            )?;
-        }
-        let document = handle.snapshot();
+        // Stage every fallible part of restore against the target's own history.
+        // A failed resume must not replace the live session, mode or workers.
+        let mut archive = self.archive();
+        let selected = client.as_deref().unwrap_or(self.client.as_ref());
+        archive.backend = selected.id().into();
+        archive.model = selected.model().into();
+        archive.effort = selected.effort().name().into();
+        archive.redactor.include(selected.redactor());
+        archive.messages = std::sync::Arc::new(std::sync::Mutex::new(document.messages));
+        archive.events = std::sync::Arc::new(std::sync::Mutex::new(document.events));
         let temporary = handle.store().temporary_area(&document.id)?;
-        self.collaboration.stop_all();
-        self.questions.bind(self.archive(), None);
-        if let Some(client) = client {
-            self.client = client;
-        }
-        self.redactor.include(self.client.redactor());
-        self.tools.include_credentials(self.redactor.clone());
-        *self.charges.lock().unwrap() = Charges::default();
-        self.tools.stop_processes();
-        *self.messages.lock().unwrap() = document.messages;
-        self.rebuild_used_skills();
-        *self.events.lock().unwrap() = document.events;
-        self.compatible_from = document.compatible_from;
-        self.context = document.context;
+        let outputs = handle
+            .store()
+            .outputs(&document.id, archive.redactor.clone())?;
+        let restored = crate::collaboration::Observer::default();
+        let reclaimed = restored.bind(archive.clone(), Some(handle.clone()))?;
+        let mut context = document.context;
+        let mut compatible_from = document.compatible_from;
         if used_replacement {
-            self.compatible_from = self.messages.lock().unwrap().len();
-            self.context.reset_usage();
-            self.context.summary_output_tokens = 0;
-            self.events
+            compatible_from = archive.messages.lock().unwrap().len();
+            context.reset_usage();
+            context.summary_output_tokens = 0;
+            archive
+                .events
                 .lock()
                 .unwrap()
                 .push(crate::json::Value::object([
                     ("type", crate::json::Value::string("backend_changed")),
                     ("from_backend", crate::json::Value::string(saved_backend)),
                     ("from_model", crate::json::Value::optional(saved_model)),
-                    ("backend", crate::json::Value::string(self.backend_id())),
-                    ("model", crate::json::Value::string(self.model())),
-                    (
-                        "after_message",
-                        crate::json::Value::number(self.compatible_from),
-                    ),
+                    ("backend", crate::json::Value::string(selected.id())),
+                    ("model", crate::json::Value::string(selected.model())),
+                    ("after_message", crate::json::Value::number(compatible_from)),
                 ]));
         }
+        if unselected || used_replacement {
+            handle.checkpoint(
+                &archive,
+                compatible_from,
+                &context,
+                &selected.routing(),
+                selected.has_model(),
+                crate::sessions::Stage::Selection,
+            )?;
+        }
+
+        self.collaboration.stop_all();
+        self.questions.bind(self.archive(), None);
+        if let Some(client) = client {
+            self.client = client;
+        }
+        self.redactor = archive.redactor;
+        self.tools.include_credentials(self.redactor.clone());
+        *self.charges.lock().unwrap() = Charges::default();
+        self.tools.stop_processes();
+        self.messages = archive.messages;
+        self.rebuild_used_skills();
+        self.events = archive.events;
+        self.compatible_from = compatible_from;
+        self.context = context;
         let calibration = self.context.calibration;
         self.context.reset_projection();
         self.context.calibration = calibration;
@@ -229,26 +238,18 @@ impl Agent {
         self.bind_modes();
         self.bind_goals();
         self.sync_conversation();
-        let reclaimed = self
-            .collaboration
-            .bind(self.archive(), self.persistence.clone())?;
+        self.collaboration.adopt_restored(restored);
         self.questions
             .bind(self.archive(), self.persistence.clone());
         if used_replacement {
             self.register_backend(self.client.services());
-            self.checkpoint(crate::sessions::Stage::Selection)?;
         }
         self.collaboration_seen = if self.has_open_collaboration_report() {
             0
         } else {
             self.collaboration.latest_return_sequence()
         };
-        let handle = self.persistence.as_ref().unwrap();
-        self.tools.configure_output_store(
-            handle
-                .store()
-                .outputs(&handle.id(), self.redactor.clone())?,
-        );
+        self.tools.configure_output_store(outputs);
         self.tools.configure_temporary(temporary);
         Ok(match reclaimed {
             Some(note) => format!("{status} {note}"),

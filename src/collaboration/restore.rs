@@ -82,6 +82,15 @@ impl Observer {
         Ok(session.and_then(|handle| self.reclaim(&handle, &owned)))
     }
 
+    /// Keep existing UI and tool observers attached when committing a resume.
+    /// Both sides have no running workers at this point.
+    pub(crate) fn adopt_restored(&self, restored: Self) {
+        let mut state = self.0.state.lock().unwrap();
+        let mut parent = self.0.parent.lock().unwrap();
+        *state = std::mem::take(&mut *restored.0.state.lock().unwrap());
+        *parent = restored.0.parent.lock().unwrap().take();
+    }
+
     /// An isolated copy is prepared before the `created` receipt that owns it
     /// is saved, so a stop in between leaves a copy that no record names.
     /// Only this session's own storage is examined, and only under its

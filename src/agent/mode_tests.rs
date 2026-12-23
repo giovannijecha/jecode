@@ -69,6 +69,58 @@ fn inspect_is_the_unconfigured_mode_and_checks_unadvertised_calls() {
 }
 
 #[test]
+fn outside_discovery_returns_paths_that_read_the_same_file_in_full() {
+    let project = Directory::new();
+    let other = Directory::new();
+    fs::write(project.path().join("notes"), "local").unwrap();
+    fs::write(other.path().join("notes"), "external").unwrap();
+    let agent = fixture(&project);
+    for (name, rows, path) in [
+        ("list", "entries", other.path().to_path_buf()),
+        ("search", "matches", other.path().to_path_buf()),
+        ("search", "matches", other.path().join("notes")),
+    ] {
+        let mut args = Value::object([("path", Value::string(path.to_string_lossy()))]);
+        if name == "search"
+            && let Value::Object(fields) = &mut args
+        {
+            fields.insert("query".into(), Value::string("external"));
+        }
+        agent.modes().set(Mode::Inspect).unwrap();
+        refused(&run(&agent, name, args.clone()));
+        agent.modes().set(Mode::Full).unwrap();
+        let result = run(&agent, name, args);
+        let row = &result.get(rows).and_then(Value::as_array).unwrap()[0];
+        let read = run(
+            &agent,
+            "read",
+            Value::object([("path", row.get("path").unwrap().clone())]),
+        );
+        assert!(
+            read.encode().contains("external"),
+            "{name}: {result:?} => {read:?}"
+        );
+    }
+}
+
+#[test]
+fn a_mode_change_during_projection_cannot_mix_instructions_and_tools() {
+    let project = Directory::new();
+    let agent = fixture(&project);
+    let environment = agent.environment();
+    agent.modes().set(Mode::Full).unwrap();
+    let messages = agent.messages.lock().unwrap();
+    let request = agent.instructed_context(&agent.context, &environment, &messages);
+    assert!(
+        request
+            .iter()
+            .any(|message| message.encode().contains("Mode: Inspect"))
+    );
+    let tools = crate::tools::advertised_definitions(true, request.first());
+    assert!(!tools.encode().contains("\"name\":\"write\""));
+}
+
+#[test]
 fn automatic_and_declared_batches_use_the_current_mode() {
     let project = Directory::new();
     let other = Directory::new();
@@ -243,12 +295,19 @@ fn resume_restores_the_last_mode_not_the_users_new_default() {
 }
 
 #[test]
-fn a_failed_collaborator_restore_never_leaves_full_on_an_inspect_session() {
+fn failed_collaborator_restore_keeps_the_original_session_and_mode() {
+    for (current, target) in [(Mode::Inspect, Mode::Full), (Mode::Full, Mode::Inspect)] {
+        check_failed_restore(current, target);
+    }
+}
+
+fn check_failed_restore(current: Mode, target: Mode) {
     let home = Directory::new();
     let project = Directory::new();
     let mut agent = fixture(&project);
     agent.enable_sessions(home.path()).unwrap();
-    agent.prepare_turn("Inspect").unwrap();
+    agent.modes().set(target).unwrap();
+    agent.prepare_turn("Target conversation").unwrap();
     let handle = agent.sessions().unwrap();
     let id = handle.id();
     handle
@@ -271,12 +330,21 @@ fn a_failed_collaborator_restore_never_leaves_full_on_an_inspect_session() {
     drop(handle);
     drop(agent);
     let mut resumed = fixture(&project);
-    resumed.modes().set_default(Mode::Full);
+    resumed.modes().set_default(current);
     resumed.enable_sessions(home.path()).unwrap();
+    let original = resumed.sessions().unwrap().id();
     assert_eq!(
         resumed.resume(&id).unwrap_err(),
         "Invalid collaborator number"
     );
-    assert_eq!(resumed.sessions().unwrap().id(), id);
-    assert_eq!(resumed.modes().current(), Mode::Inspect);
+    assert_eq!(resumed.sessions().unwrap().id(), original);
+    assert_eq!(resumed.modes().current(), current);
+    assert!(resumed.collaboration().snapshot().is_empty());
+    assert!(
+        !resumed
+            .transport_messages()
+            .iter()
+            .any(|message| message.encode().contains("Target conversation"))
+    );
+    resumed.save_session().unwrap();
 }

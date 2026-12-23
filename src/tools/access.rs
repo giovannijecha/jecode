@@ -28,26 +28,18 @@ impl Tools {
         }
     }
 
-    /// Rebase the original path so it cannot resolve relative to a different root.
-    pub(super) fn rebase(&self, base: &Path, arguments: &Value) -> Value {
+    /// Resolve relative names from the original project, never the outside base.
+    /// The file tool checks that the target still belongs to that base.
+    pub(super) fn absolute_arguments(&self, arguments: &Value) -> Result<Value, String> {
+        let target = self.root.join(super::required_string(arguments, "path")?);
+        let path = target.to_str().ok_or("Path is not UTF-8")?;
         let mut arguments = arguments.clone();
-        let relative = arguments
-            .get("path")
-            .and_then(Value::as_str)
-            .and_then(|path| resolve(&self.root.join(path)))
-            .and_then(|resolved| {
-                let relative = resolved.strip_prefix(base).ok()?;
-                Some(if relative.as_os_str().is_empty() {
-                    ".".to_owned()
-                } else {
-                    relative.to_string_lossy().into_owned()
-                })
-            });
-        if let (Some(relative), Value::Object(fields)) = (relative, &mut arguments) {
-            fields.insert("path".into(), Value::string(relative));
+        if let Value::Object(fields) = &mut arguments {
+            fields.insert("path".into(), Value::string(path));
         }
-        arguments
+        Ok(arguments)
     }
+
     /// Jecode's own areas: references, session history and temporary
     /// storage. Their tools check them; edits there change no project.
     pub(super) fn own_area(&self, path: &str) -> bool {

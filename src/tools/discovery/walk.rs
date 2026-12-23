@@ -75,6 +75,7 @@ pub(crate) struct Walk<'a> {
     recursive: bool,
     /// A resolved reference must remain one ordinary file.
     reference: Option<ReferenceKind>,
+    absolute_results: bool,
     pub scope: String,
     pub skipped: Skipped,
     pub errors: Vec<Value>,
@@ -129,6 +130,7 @@ impl<'a> Walk<'a> {
             include_ignored: boolean(arguments, "include_ignored", false)?,
             recursive,
             reference: None,
+            absolute_results: false,
             scope,
             skipped: Skipped::default(),
             errors: Vec::new(),
@@ -174,6 +176,7 @@ impl<'a> Walk<'a> {
             include_ignored: true,
             recursive: false,
             reference: Some(kind),
+            absolute_results: false,
             scope: reference.into(),
             skipped: Skipped::default(),
             errors: Vec::new(),
@@ -212,6 +215,22 @@ impl<'a> Walk<'a> {
         Ok(false)
     }
 
+    // Keep glob and ignore matching relative to the walk root. Only the
+    // returned paths need to round-trip from the original working directory.
+    pub(super) fn with_absolute_results(mut self, outside: bool) -> Self {
+        self.absolute_results = outside;
+        self.scope = self.result_path(&self.scope);
+        self
+    }
+
+    pub(super) fn result_path(&self, relative: &str) -> String {
+        if self.absolute_results {
+            crate::disk::plain(&self.root.join(relative))
+        } else {
+            relative.to_owned()
+        }
+    }
+
     /// True for one resolved file reference rather than a project scope.
     pub(super) fn named_file(&self) -> bool {
         self.reference.is_some()
@@ -227,7 +246,7 @@ impl<'a> Walk<'a> {
     pub fn error(&mut self, path: &str, error: impl ToString) {
         self.errors_count += 1;
         let error = Value::object([
-            ("path", Value::string(path)),
+            ("path", Value::string(self.result_path(path))),
             ("error", Value::string(error.to_string())),
         ]);
         let size = error.encode().len();

@@ -142,15 +142,19 @@ impl Tools {
                     return Err("Tool arguments must be a JSON object".into());
                 }
                 parallel(&arguments)?;
-                if !mode.allows(name,&arguments) { return Ok((Mode::unavailable(name), None)); }
+                if !mode.allows(name, &arguments) {
+                    return Ok((Mode::unavailable(name), None));
+                }
                 let named = arguments.get("path").and_then(Value::as_str);
                 let outside = match name {
-                    "list"|"search" => named.and_then(|path|self.outside_base(path,true)),
-                    "read"|"write"|"edit" => named.and_then(|path|self.outside_base(path,false)),
+                    "list" | "search" => named.and_then(|path| self.outside_base(path, true)),
+                    "read" | "write" | "edit" => named.and_then(|path| self.outside_base(path, false)),
                     _ => None,
                 };
-                if mode==Mode::Inspect && outside.is_some(){ return Ok((Mode::unavailable("Access outside the project"),None)); }
-                let base=outside.as_deref();
+                if mode == Mode::Inspect && outside.is_some() {
+                    return Ok((Mode::unavailable("Access outside the project"), None));
+                }
+                let base = outside.as_deref();
                 let temporary = matches!(name, "list" | "search")
                     && named.is_some_and(|path| self.temporary_alias(path).is_some());
                 match name {
@@ -177,16 +181,17 @@ impl Tools {
                         discovery::search_temporary(reference, &path, &arguments, cancellation)
                             .map(|value| (value, None))
                     }
-                    "list" | "search" => discovery::execute(
-                        base.unwrap_or(&self.root),
-                        name,
-                        &base.map_or_else(
-                            || arguments.clone(),
-                            |base| self.rebase(base, &arguments),
-                        ),
-                        cancellation,
-                    )
-                    .map(|value| (value, None)),
+                    "list" | "search" => {
+                        let rebased;
+                        let args = if base.is_some() {
+                            rebased = self.absolute_arguments(&arguments)?;
+                            &rebased
+                        } else {
+                            &arguments
+                        };
+                        discovery::execute_at(base.unwrap_or(&self.root), base.is_some(), name, args, cancellation)
+                            .map(|value| (value, None))
+                    }
                     "read" => {
                         let path = required_string(&arguments, "path")?;
                         if arguments.get("encoding").is_some() && !crate::output::is_reference(path) {
@@ -204,10 +209,9 @@ impl Tools {
                             files::read_output_page(&self.outputs.resolve(path)?, &arguments, cancellation)
                                 .map(|value| (value, None))
                         } else {
-                            let (root, arguments) = self.read_arguments(&arguments)?;
-                            let (root, arguments) = match base {
-                                Some(base) => (base.to_path_buf(), self.rebase(base, &arguments)),
-                                None => (root, arguments),
+                            let (root, arguments) = match outside {
+                                Some(root) => (root, self.absolute_arguments(&arguments)?),
+                                None => self.read_arguments(&arguments)?,
                             };
                             attachment::read_file(
                                 self.attachments.as_ref(),
@@ -219,7 +223,7 @@ impl Tools {
                         }
                     }
                     "edit" if edit::several(&arguments) => {
-self.edit_files(&arguments, cancellation)
+                        self.edit_files(&arguments, cancellation)
                     }
                     "write" | "edit" => self.change_file(name, &arguments, base, cancellation),
                     "bash" | "exec" | "process" => {
@@ -235,7 +239,6 @@ self.edit_files(&arguments, cancellation)
                             outputs: &self.outputs,
                             temporary: temporary.as_deref(),
                             processes: &self.processes,
-
                         };
                         let result = match name {
                             "bash" => shell::execute(context, &arguments, cancellation),
@@ -250,7 +253,6 @@ self.edit_files(&arguments, cancellation)
                                     &self.root,
                                     temporary.as_deref(),
                                     &arguments,
-
                                     cancellation,
                                 ),
                                 Ok(false) => match arguments.get("tty") {

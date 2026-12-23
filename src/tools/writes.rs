@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 impl Tools {
-    /// One file through the write or edit route. `base` is the root of an
+    /// One file through the write or edit route. `base` is the root of a
     /// file outside the working folder.
     pub(super) fn change_file(
         &self,
@@ -20,10 +20,9 @@ impl Tools {
         base: Option<&Path>,
         cancellation: &Cancellation,
     ) -> Result<(Value, Option<Change>), String> {
-        let (root, arguments) = self.file_arguments(arguments, name == "write")?;
         let (root, arguments) = match base {
-            Some(base) => (base.to_path_buf(), self.rebase(base, &arguments)),
-            None => (root, arguments),
+            Some(base) => (base.to_path_buf(), self.absolute_arguments(arguments)?),
+            None => self.file_arguments(arguments, name == "write")?,
         };
         if name == "write" {
             files::write_with_change(&root, &arguments, cancellation)

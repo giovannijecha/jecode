@@ -59,7 +59,7 @@ impl Agent {
     pub(super) fn transport_request(&self) -> Request {
         let environment = self.environment();
         let original = self.messages.lock().unwrap();
-        let mut messages = self.projected_context(&self.context, &original);
+        let mut messages = self.projected_context(&self.context, &original, environment.mode);
         let overhead = self.request_overhead(&self.context, &messages[0], &original, &environment);
         let states = self.pending_states(&self.context, &environment, &original);
         append_states(&mut messages, &states);
@@ -78,8 +78,8 @@ impl Agent {
                 .into_iter()
                 .map(|text| (original.len(), text))
                 .collect(),
-            completions: environment.2,
-            root_notices: environment.3,
+            completions: environment.completions,
+            root_notices: environment.roots,
         }
     }
 
@@ -173,7 +173,7 @@ impl Agent {
     ) -> Option<String> {
         let base = self.request_environment_for(environment, messages, context);
         let mut reports = environment
-            .1
+            .reports
             .iter()
             .filter(|(marker, _)| {
                 !context
@@ -189,8 +189,8 @@ impl Agent {
         let latest = context
             .latest_state(false)
             .map(|state| lasting_state(&state.text));
-        let completions = &environment.2;
-        let root_notices = &environment.3;
+        let completions = &environment.completions;
+        let root_notices = &environment.roots;
         if reports.is_empty() && completions.is_empty() && root_notices.is_empty() {
             return (latest != Some(base.trim_end())).then_some(base);
         }
@@ -219,6 +219,7 @@ impl Agent {
         &self,
         context: &crate::context::Context,
         messages: &[Value],
+        mode: crate::mode::Mode,
     ) -> Vec<Value> {
         let mut projected = context.project(messages, self.compatible_from);
         let origin = self.identity();
@@ -227,7 +228,7 @@ impl Agent {
         }
         if let Some(system) = projected.first_mut() {
             // Send the current native prompt while retaining original history verbatim.
-            *system = self.current_system_message_for(messages);
+            *system = self.current_system_message_for(messages, mode);
         }
         projected
     }
@@ -250,7 +251,7 @@ impl Agent {
         environment: &environment::Environment,
         messages: &[Value],
     ) -> usize {
-        let system = self.current_system_message_for(messages);
+        let system = self.current_system_message_for(messages, environment.mode);
         match context.measured_input(messages, self.client.inputs()) {
             Some(tokens) => {
                 let estimate = context.estimate_growth(messages, tokens, self.client.inputs());
@@ -263,9 +264,7 @@ impl Agent {
                 })
             }
             None => {
-                let mut projected = self.projected_context(context, messages);
-                let states = self.pending_states(context, environment, messages);
-                append_states(&mut projected, &states);
+                let projected = self.instructed_context(context, environment, messages);
                 context.estimate_projected_for(&projected, self.client.inputs(), !self.child)
             }
         }
@@ -279,7 +278,7 @@ impl Agent {
         environment: &environment::Environment,
         messages: &[Value],
     ) -> Vec<Value> {
-        let mut projected = self.projected_context(context, messages);
+        let mut projected = self.projected_context(context, messages, environment.mode);
         let states = self.pending_states(context, environment, messages);
         append_states(&mut projected, &states);
         projected

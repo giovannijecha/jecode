@@ -57,14 +57,14 @@ impl Agent {
     fn fixture_capacity(&self, headroom: usize, auto_percent: u8) -> usize {
         // Keep fixture budgets relative to native prompt/tool overhead, not
         // to the conversation whose compaction the test exercises.
-        let system = self.initial_system_message();
-        let fixed = self
-            .current_system_message_for(std::slice::from_ref(&system))
-            .encode()
-            .len()
+        // The caller can already hold the conversation's history lock.
+        let initial = self.initial_system_message();
+        let environment = self.environment();
+        let system = self.current_system_message_for(&[initial], environment.mode);
+        let fixed = system.encode().len()
             + crate::tools::encoded_size_for(!self.child, Some(&system))
             + self
-                .request_environment_for(&self.environment(), &[], &self.context)
+                .request_environment_for(&environment, &[], &self.context)
                 .len();
         crate::context::Context::default()
             .estimate_bytes(fixed + headroom)
