@@ -12,7 +12,6 @@ error.
 | Path | Contents |
 | --- | --- |
 | `config.json` | Settings and saved provider API keys. |
-| `lsp.json`, `lsp.lock` | Global [language servers](../usage/LSP.md), environment values and their configuration lock. |
 | `accounts/openai/`, `accounts/anthropic/` | ChatGPT and Claude account records and tokens. |
 | `skills/` | Your [personal skills](../usage/SKILLS.md). |
 | `sessions/<project>/` | [Saved conversations](../usage/SESSIONS.md), grouped by project directory, with the project's shared [attachments](../usage/ATTACHMENTS.md) in `attachments/`. |
@@ -27,8 +26,8 @@ It contains the session and launch IDs and executable name, not arguments or
 output. The supervisor holds a lock while its group runs. Stop requests are
 appended here. Deleting the conversation removes these records too.
 
-The `lsp.lock` and `session.lock` files coordinate access by
-Jecode processes. Account updates and token refresh use `accounts/openai/.lock`
+The `session.lock` file coordinates access to a conversation across Jecode
+processes. Account updates and token refresh use `accounts/openai/.lock`
 and `accounts/anthropic/.lock`; see the
 [OpenAI](../development/OPENAI.md#sign-in-with-chatgpt) and
 [Anthropic](../development/ANTHROPIC.md#account-lifecycle) adapters. Each

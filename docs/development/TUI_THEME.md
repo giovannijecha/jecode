@@ -105,7 +105,7 @@ surface follows the theme, and its label with it.
 | `BADGE_EDIT` | `#7F3C93` | `#7F3C93` | Update, Save; the Workspace level chip. |
 | `BADGE_SHELL` | `#036387` | `#036387` | Bash, Exec, Proc; the Full level chip. |
 | `BADGE_COORD` | `#226558` | `#226558` | Agents, Todo, Ask user and Main. Collaborator numbers follow the badge. |
-| `BADGE_IDLE` | `#3A3B42` | `#D8DBE0` | Running and background badges, and the finished LSP CALL, WORK and other tools without a family (label in `STRONG`); attachment chips and the footer `AGENTS` badge. |
+| `BADGE_IDLE` | `#3A3B42` | `#D8DBE0` | Running and background badges, and finished badges for WORK and tools without a family (label in `STRONG`); attachment chips and the footer `AGENTS` badge. |
 | `BADGE_BAD` | `#7A2E3A` | `#7A2E3A` | Failed calls. |
 | `BADGE_WARN` | `#6B5222` | `#6B5222` | Stopped or timed-out calls. |
 
@@ -234,8 +234,8 @@ names and rounding odd-width padding to a cell.
 There is no separate status dot: a finished call keeps its family colour, a
 running one shimmers on `BADGE_IDLE`, a background one shows a `LIT` name on
 `BADGE_IDLE`, a failed one turns `BADGE_BAD` and a stopped one `BADGE_WARN`.
-Finished badges with a family colour use `BADGE_TEXT`; the quiet ones (LSP CALL,
-WORK and tools without a family) use `STRONG`. The names are READ,
+Finished badges with a family colour use `BADGE_TEXT`; the quiet ones
+(WORK and tools without a family) use `STRONG`. The names are READ,
 SKILLS (a `read` of a skill's `SKILL.md`), UPDATE, SAVE, BASH, EXEC, PROC, HTTP,
 BROWSE, LIST, SEARCH and AGENTS, plus SEQUENCE on a refused `steps` call. List and
 Search use the read-family surface; an optional description keeps the
@@ -252,7 +252,7 @@ the earlier operation's label.
 Badges identify the operation; the brighter assistant prose carries the narration.
 Targets, paths, descriptions, commands, results, durations and counts use regular
 `DIM` in compact and expanded cards. This also applies to Ask User answers, Todo
-plans, agent reports, LSP payloads and numbered Read source. Changed diff rows
+plans, agent reports and numbered Read source. Changed diff rows
 and captured new-file source retain their syntax colours and surfaces. Prose,
 requests, badge states and the `Ctrl+O` key hints keep their existing roles.
 
@@ -334,8 +334,8 @@ reported when the call returned; `/process` shows the live process list.
 
 ### Work chapters
 
-Two or more adjacent Read, List, Search, Bash, Exec, Process, Web, Browser,
-LSP or agent calls share a Work chapter when their normalized `work` labels
+Two or more adjacent Read, List, Search, Bash, Exec, Process, Web, Browser
+or agent calls share a Work chapter when their normalized `work` labels
 and execution turn match. Skill reads, assistant text and other tools break it;
 a single call keeps its ordinary card. A missing label displays as **Activity**.
 
@@ -366,7 +366,7 @@ footer remain. Every call opens as its ordinary full card in source order,
 with one blank row between cards. The first card carries `Ctrl+O collapse`.
 Long described Bash, Exec and Process titles wrap continuously and continue at
 column 2; complete output also wraps. Read shows complete numbered source;
-List, Search, multi-file, Ask User, Todo, agent and LSP cards retain their
+List, Search, multi-file, Ask User, Todo and agent cards retain their
 full results. Standalone cards in the same turn follow this grammar.
 
 ### Diffs
@@ -422,7 +422,8 @@ Option rows put `›` in `ACCENT` at column 0 on the selected row, which takes
 `SELECTED_SURFACE` across the whole row; `DIM` text there reads `MUTED`. Names
 are `STRONG` at column 2 with matched characters in bold `ACCENT`; a fact column
 follows at the widest name plus two, at most three fifths of the width: `MUTED`
-by default, saved values in `BODY`, LSP health in state colours. Badges and ages end on the right; the current item carries the word
+by default, saved values in `BODY`. Badges and ages end on the right; the
+current item carries the word
 `current` in `ACCENT`, and a recommended answer the word `recommended`. Group
 headings are `DIM`. A `┃` thumb in `MUTED` on a `│` track in `FAINT` takes the
 last column when the list overflows. Digits `1`–`9` choose among up to nine

@@ -55,9 +55,6 @@ mod native_auth_panels;
 #[path = "native_goal.rs"]
 mod native_goal;
 
-#[path = "native_lsp.rs"]
-mod native_lsp;
-
 #[path = "native_processes.rs"]
 mod native_processes;
 
@@ -387,12 +384,6 @@ fn native_console_fixture() {
         native_processes::console();
         restored(&path);
         println!("NATIVE_PROCESS_PANELS_RESTORED");
-        return;
-    }
-    if scenario == "lsp-panels" {
-        native_lsp::console();
-        restored(&path);
-        println!("NATIVE_LSP_RESTORED");
         return;
     }
     if scenario == "reference-sheets" {

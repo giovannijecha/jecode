@@ -6,7 +6,6 @@ mod copy;
 pub(crate) mod delete;
 mod goal;
 mod lines;
-mod lsp;
 mod permission;
 mod persistence;
 mod processes;
@@ -290,14 +289,6 @@ fn chat_inner(
                 )?;
                 agent.record_local("/new", "New conversation · saved defaults applied");
                 writeln!(output, "Conversation cleared.").map_err(|error| error.to_string())
-            }
-            ("/lsp", "") => {
-                let home = config
-                    .store
-                    .path()
-                    .parent()
-                    .ok_or("Missing configuration directory")?;
-                lsp::print(agent, home, output)
             }
             ("/settings", "") => config.configure(agent, input, output).map(|()| {
                 agent.record_local(line, "Settings closed · current conversation kept");

@@ -255,15 +255,6 @@ fn unstructured_diagnostics_and_refusal_paths_never_receive_state_ink() {
             "Not run",
             WARNING,
         ),
-        (
-            "lsp",
-            Value::object([
-                ("status", Value::string("failed")),
-                ("error", Value::string("src/private.rs: server error")),
-            ]),
-            "Failed",
-            BAD,
-        ),
     ] {
         for expanded in [false, true] {
             let rows = draw(name, &arguments, &result, 120, expanded);
@@ -272,10 +263,10 @@ fn unstructured_diagnostics_and_refusal_paths_never_receive_state_ink() {
                 expected,
                 "{name}, expanded={expanded}"
             );
-            if name == "lsp" && expanded {
+            if name == "steps" && expanded {
                 let plain = rows.iter().map(Line::plain).collect::<Vec<_>>().join("\n");
-                assert_eq!(plain.matches("src/private.rs: server error").count(), 1);
-                assert_eq!(rows.last().unwrap().plain(), "  └ Failed");
+                assert_eq!(plain.matches("src/private.rs: invalid step").count(), 1);
+                assert_eq!(rows.last().unwrap().plain(), "  └ Failed · 6.0s");
             }
             assert!(
                 rows.iter()

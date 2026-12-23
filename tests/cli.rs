@@ -153,18 +153,22 @@ fn retired_login_rejects_piped_input_without_starting_a_run() {
 }
 
 #[test]
-fn inspection_ignores_retired_connection_files() {
+fn inspection_ignores_retired_configuration_files() {
     let home = Home::new();
-    let path = home.home().join("mcp.json");
-    fs::write(&path, "{broken").unwrap();
-    for args in [&["doctor", "--json"][..], &["lsp", "list", "--json"]] {
-        let output = home.run(args, "");
-        assert!(output.status.success(), "{}", text(&output.stderr));
-        assert!(output.stderr.is_empty());
-        assert!(!text(&output.stdout).contains("\"mcp\""));
+    let files = [home.home().join("mcp.json"), home.home().join("lsp.json")];
+    for path in &files {
+        fs::write(path, "{broken").unwrap();
     }
-    assert_eq!(fs::read_to_string(path).unwrap(), "{broken");
-    assert_eq!(home.entries(), 1);
+    let output = home.run(&["doctor", "--json"], "");
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(output.stderr.is_empty());
+    for name in ["mcp", "lsp"] {
+        assert!(!text(&output.stdout).contains(&format!("\"{name}\"")));
+    }
+    for path in &files {
+        assert_eq!(fs::read_to_string(path).unwrap(), "{broken");
+    }
+    assert_eq!(home.entries(), files.len());
 }
 
 #[test]
@@ -179,7 +183,6 @@ fn read_only_commands_work_without_model_credentials() {
         vec!["sessions"],
         vec!["sessions", "tmp", "--json"],
         vec!["skills"],
-        vec!["lsp"],
         vec!["doctor"],
         vec!["completions", "powershell"],
     ] {

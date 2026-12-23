@@ -399,12 +399,6 @@ impl App {
             } else {
                 self.warn("Usage: /todo");
             }
-        } else if name.eq_ignore_ascii_case("/lsp") {
-            if arguments.is_empty() {
-                self.open_lsp(false);
-            } else {
-                self.warn("Usage: /lsp");
-            }
         } else {
             return self.copy_command(text);
         }
@@ -422,7 +416,6 @@ pub(super) fn immediate(name: &str) -> bool {
         "/todo",
         "/goal",
         "/permissions",
-        "/lsp",
     ]
     .iter()
     .any(|command| name.eq_ignore_ascii_case(command))

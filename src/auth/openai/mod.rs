@@ -8,8 +8,6 @@ mod storage;
 mod wire;
 
 pub(crate) use flow::open_browser;
-#[cfg(windows)]
-pub(crate) use native::protect;
 #[cfg(test)]
 pub(crate) use native::sha256;
 

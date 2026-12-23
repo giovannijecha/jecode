@@ -68,15 +68,8 @@ fn read_only_inspection_needs_no_configuration_and_writes_nothing() {
     let report = settings::run(&context, &command("settings", "show", &[])).unwrap();
     assert!(report.text.contains("not configured"), "{}", report.text);
     assert_eq!(report.value.get("configured"), Some(&Value::Bool(false)));
-    for (family, action) in [("providers", "list"), ("skills", "list"), ("lsp", "list")] {
-        let manage = command(family, action, &[]);
-        match family {
-            "providers" => providers::run(&context, &manage),
-            "skills" => skills::run(&context, &manage),
-            _ => lsp::run(&context, &manage),
-        }
-        .unwrap();
-    }
+    providers::run(&context, &command("providers", "list", &[])).unwrap();
+    skills::run(&context, &command("skills", "list", &[])).unwrap();
     let project = Directory::new();
     sessions::run_in(
         &context,
@@ -413,71 +406,6 @@ fn unsupported_saved_sessions_are_reported_and_left_unchanged() {
 }
 
 #[test]
-fn lsp_management_uses_the_shared_store_and_masks_credentials() {
-    let directory = Directory::new();
-    let context = Context::at(directory.path());
-    let mut add = command("lsp", "add", &["rust-analyzer"]);
-    add.values
-        .push(("executable", Some("missing-rust-analyzer-fixture".into())));
-    lsp::run(&context, &add).unwrap();
-    let servers = crate::lsp::Store::new(directory.path().to_path_buf())
-        .load()
-        .unwrap();
-    assert_eq!(servers.len(), 1);
-    assert!(servers[0].enabled && servers[0].executable == "missing-rust-analyzer-fixture");
-    let mut server = servers[0].clone();
-    server
-        .environment
-        .insert("API_TOKEN".into(), "isolated-lsp-secret-value".into());
-    crate::lsp::Store::new(directory.path().to_path_buf())
-        .save(server.clone())
-        .unwrap();
-    let shown = printed(&lsp::run(&context, &command("lsp", "show", &["rust-analyzer"])).unwrap());
-    assert!(
-        !shown.contains("isolated-lsp-secret-value") && shown.contains("API_TOKEN"),
-        "{shown}"
-    );
-    lsp::run(&context, &command("lsp", "disable", &[&server.id])).unwrap();
-    assert!(
-        !crate::lsp::Store::new(directory.path().to_path_buf())
-            .load()
-            .unwrap()[0]
-            .enabled
-    );
-    let (usage, _) = failure(lsp::run(&context, &command("lsp", "add", &["haskell"])));
-    assert!(usage);
-    lsp::run(&context, &command("lsp", "remove", &["rust-analyzer"])).unwrap();
-    assert!(
-        crate::lsp::Store::new(directory.path().to_path_buf())
-            .load()
-            .unwrap()
-            .is_empty()
-    );
-}
-
-#[test]
-fn lsp_check_failure_does_not_persist_or_return_a_configured_secret() {
-    let directory = Directory::new();
-    let context = Context::at(directory.path());
-    let mut profile = crate::lsp::Profile::draft_guided_rust();
-    let secret = "isolated-lsp-executable-secret";
-    profile.executable = secret.into();
-    profile
-        .environment
-        .insert("API_TOKEN".into(), secret.into());
-    let id = profile.id.clone();
-    crate::lsp::Store::new(directory.path().to_path_buf())
-        .save(profile)
-        .unwrap();
-    let (_, error) = failure(lsp::run(&context, &command("lsp", "check", &[&id])));
-    assert!(!error.contains(secret), "{error}");
-    let stored = fs::read_to_string(directory.path().join("lsp.json")).unwrap();
-    assert_eq!(stored.matches(secret).count(), 2, "{stored}");
-    let shown = printed(&lsp::run(&context, &command("lsp", "show", &[&id])).unwrap());
-    assert!(!shown.contains(secret), "{shown}");
-}
-
-#[test]
 fn skills_list_and_show_read_the_personal_library() {
     let directory = Directory::new();
     let context = Context::at(directory.path());
@@ -501,19 +429,4 @@ fn skills_list_and_show_read_the_personal_library() {
         &command("skills", "show", &["absent"]),
     ));
     assert!(message.contains("not in the current catalog"));
-}
-
-#[test]
-fn targets_resolve_by_exact_id_then_by_a_unique_name() {
-    let entries = || {
-        [("a1", "rust"), ("b2", "Rust"), ("c3", "go")]
-            .map(|(id, name)| (id.to_owned(), name.to_owned(), id))
-    };
-    assert_eq!(resolve(entries(), "b2", "server", "lsp").unwrap(), "b2");
-    assert_eq!(resolve(entries(), "GO", "server", "lsp").unwrap(), "c3");
-    let Err(Failure::Error(several)) = resolve(entries(), "rust", "server", "lsp") else {
-        panic!("a repeated name must not pick one entry");
-    };
-    assert!(several.contains("a1, b2"), "{several}");
-    assert!(resolve(entries(), "none", "server", "lsp").is_err());
 }

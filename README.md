@@ -107,7 +107,6 @@ jecode update
 - [Terminal interface](docs/usage/INTERFACE.md): sending, queueing, stopping and
   reading the agent's work.
 - [Permissions](docs/usage/PERMISSIONS.md): what the agent may do, and approvals.
-- [Language servers](docs/usage/LSP.md): query definitions, references and diagnostics.
 - [Project instructions](docs/usage/PROJECT_INSTRUCTIONS.md): set rules in
   `AGENTS.md` for a workspace, a project or a specific directory.
 - [Documentation index](docs/README.md): every guide and reference.

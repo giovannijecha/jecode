@@ -34,15 +34,6 @@ pub(crate) fn lock_cancellable(file: &File, cancellation: &Cancellation) -> std:
 pub struct Exclusive(File);
 
 impl Exclusive {
-    pub fn acquire(path: &Path) -> std::io::Result<Self> {
-        Self::from_file(open(path)?)
-    }
-
-    pub fn from_file(file: File) -> std::io::Result<Self> {
-        file.lock()?;
-        Ok(Self(file))
-    }
-
     pub fn from_file_cancellable(file: File, cancellation: &Cancellation) -> std::io::Result<Self> {
         lock_cancellable(&file, cancellation)?;
         Ok(Self(file))

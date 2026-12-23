@@ -307,7 +307,7 @@ fn resume_that_fails_hands_the_draft_back() {
 #[test]
 fn during_a_turn_what_can_run_runs_and_the_rest_says_when() {
     // What `submit` would run at once, and what it would queue.
-    for name in ["/copy", "/process", "/agents", "/permissions", "/lsp"] {
+    for name in ["/copy", "/process", "/agents", "/permissions"] {
         assert!(!waits(name, true, true), "{name}");
         assert!(!waits(name, true, false), "{name}");
     }

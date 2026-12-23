@@ -77,9 +77,13 @@ fn retired_command_is_not_an_implicit_prompt() {
         &["mcp"][..],
         &["--json", "mcp", "list"],
         &["-C", ".", "mcp", "login", "example"],
+        &["lsp"],
+        &["--json", "lsp", "list"],
+        &["-C", ".", "lsp", "check", "example"],
     ] {
         assert!(error(args).contains("removed"));
     }
+    assert_eq!(run(&["--", "lsp"]).prompt.as_deref(), Some("lsp"));
     assert_eq!(run(&["--", "mcp"]).prompt.as_deref(), Some("mcp"));
     assert_eq!(run(&["mcp login"]).prompt.as_deref(), Some("mcp login"));
     assert_eq!(
@@ -228,7 +232,7 @@ fn help_is_contextual_and_never_runs_the_command() {
         help(&["--model", "sessions", "help-me", "--help"]),
         Vec::<&str>::new()
     );
-    assert_eq!(help(&["help", "lsp", "add"]), ["lsp", "add"]);
+    assert_eq!(help(&["help", "skills", "show"]), ["skills", "show"]);
     assert!(error(&["help", "nonsense"]).contains("unknown command"));
     // After --, --help is prompt text.
     assert_eq!(
@@ -244,7 +248,7 @@ fn help_is_contextual_and_never_runs_the_command() {
         (vec!["providers"], "providers accounts openai|anthropic"),
         (vec!["providers", "logout"], "--account ACCOUNT_ID"),
         (vec!["providers"], "--yes"),
-        (vec!["lsp"], "--executable"),
+        (vec!["skills"], "--json"),
         (vec!["models", "endpoints"], "models endpoints MODEL"),
         (vec!["update"], "--check"),
     ] {
@@ -274,7 +278,7 @@ fn commands_reject_inapplicable_options_and_wrong_operands() {
     ]);
     assert_eq!(set.operands, ["model", "fixture/m"]);
     assert_eq!(set.value("provider"), Some("openrouter"));
-    assert!(manage(&["--json", "lsp", "list"]).json());
+    assert!(manage(&["--json", "skills", "list"]).json());
     let accounts = manage(&["providers", "accounts", "openai", "--json"]);
     assert_eq!(
         (accounts.family, accounts.action),

@@ -1,7 +1,6 @@
 use crate::json::Value;
 use std::sync::OnceLock;
 mod collaboration;
-mod lsp;
 mod web;
 mod work;
 
@@ -123,7 +122,6 @@ fn build_definitions(delegation: bool, browser: bool) -> Value {
         tools.push(work::goal());
     }
     tools.extend(super::discovery::definitions());
-    tools.push(lsp::definition());
     if delegation {
         tools.push(collaboration::definition());
     }

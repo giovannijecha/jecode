@@ -6,7 +6,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::process::CommandExt;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
@@ -18,6 +18,7 @@ const HANDSHAKE_STOPPED: &str = "Windows process supervisor stopped before the c
 const COMPLETION_MISSING: &str =
     "Windows process supervisor ended without completion status; command outcome is unknown";
 mod start;
+pub(super) use start::spawn;
 
 static NEXT_PIPE: AtomicU64 = AtomicU64::new(0);
 #[cfg(test)]
@@ -35,7 +36,6 @@ pub(super) struct Spawned {
     pub completion: Option<Report>,
     pub control: Option<File>,
     pub target_pid: u32,
-    pub stdin: Option<ChildStdin>,
     /// The root's exit while descendants remain; empty for a leaf.
     pub watch: super::root::Watch,
 }
@@ -43,21 +43,6 @@ pub(super) struct Spawned {
 enum Handshake {
     Stage(u8),
     Done(ChildStdout, Result<u32, String>),
-}
-
-pub(super) fn spawn(
-    command: &Command,
-    input: Option<Vec<u8>>,
-    cancellation: &Cancellation,
-) -> Result<Spawned, RunError> {
-    start::spawn(command, input, cancellation, false)
-}
-
-pub(super) fn spawn_duplex(
-    command: &Command,
-    cancellation: &Cancellation,
-) -> Result<Spawned, RunError> {
-    start::spawn(command, None, cancellation, true)
 }
 
 /// Starts a leaf executable directly, outside the Job Object supervisor. A
@@ -89,7 +74,6 @@ pub(super) fn spawn_leaf(command: &Command, input: Option<Vec<u8>>) -> Result<Sp
         writer,
         completion: None,
         control: None,
-        stdin: None,
         watch: super::root::Watch::default(),
     })
 }

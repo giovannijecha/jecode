@@ -209,11 +209,9 @@ impl Agent {
                 if self.cancellation.requested() {
                     return Err("Operation cancelled".into());
                 }
-                let result = observer
+                observer
                     .workspace(id()?)?
-                    .integrate(&paths, required(arguments, "expected_review_token")?)?;
-                self.tools.invalidate_analysis();
-                Ok(result)
+                    .integrate(&paths, required(arguments, "expected_review_token")?)
             }
             "close" => observer.close(id()?),
             _ => Err(format!("Unknown agent action: {action}")),
@@ -254,7 +252,6 @@ impl Agent {
         // Confinement protects the whole Jecode home, not this agent's own part of it.
         child.tools.configure_session_home(&home);
         child.skills.configure(&home);
-        let _ = child.configure_lsp(&home);
         Ok(child)
     }
 }

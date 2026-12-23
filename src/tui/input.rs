@@ -402,9 +402,7 @@ impl App {
         match key.code {
             38 | 40 => menu.move_selection(key.code == 38),
             13 if !key.shift() && !key.alt() && !key.ctrl() => {
-                if matches!(menu.purpose, Purpose::Lsp(super::lsp::Panel::Field(_))) {
-                    self.save_lsp_field();
-                } else if matches!(menu.purpose, Purpose::Key(_)) {
+                if matches!(menu.purpose, Purpose::Key(_)) {
                     self.save_key();
                 } else if matches!(menu.purpose, Purpose::AutoCompact) {
                     self.save_auto_compact();
@@ -412,8 +410,6 @@ impl App {
                     return self.run_command(index);
                 } else if let Some(choice) = menu.chosen() {
                     self.choose(choice)?;
-                } else {
-                    self.lsp_empty_enter();
                 }
             }
             _ if menu.accepts_text() => {
@@ -494,9 +490,6 @@ impl App {
             )
         }) {
             self.state.selector = None;
-            return;
-        }
-        if self.close_lsp_panel() {
             return;
         }
         if self

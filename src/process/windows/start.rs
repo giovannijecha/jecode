@@ -1,11 +1,10 @@
-//! Supervised command startup and persistent-input handoff.
+//! Supervised command startup.
 use super::*;
 
-pub(super) fn spawn(
+pub(in crate::process) fn spawn(
     command: &Command,
     input: Option<Vec<u8>>,
     cancellation: &Cancellation,
-    persistent: bool,
 ) -> Result<Spawned, RunError> {
     // The supervisor serializes argv instead of calling Command::spawn on
     // the target. Preserve the native API's rejection of embedded NULs.
@@ -43,14 +42,9 @@ pub(super) fn spawn(
     );
     let config = encode_command(command, &pipe_name);
     let mut stdin = child.stdin.take().unwrap();
-    let (input_sender, input_receiver) = mpsc::sync_channel(1);
     let writer = thread::spawn(move || {
         stdin.write_all(&config)?;
-        if persistent {
-            input_sender
-                .send(stdin)
-                .map_err(|_| io::ErrorKind::BrokenPipe)?;
-        } else if let Some(input) = input {
+        if let Some(input) = input {
             stdin.write_all(&input)?;
         }
         Ok(())
@@ -91,21 +85,6 @@ pub(super) fn spawn(
                         started,
                     ));
                 });
-                let retained_input = if persistent {
-                    match input_receiver.recv_timeout(Duration::from_secs(1)) {
-                        Ok(stdin) => Some(stdin),
-                        Err(_) => {
-                            let _ = child.kill();
-                            let _ = child.wait();
-                            let _ = writer.join();
-                            return Err(RunError::from(
-                                "Windows process input channel did not initialize".to_string(),
-                            ));
-                        }
-                    }
-                } else {
-                    None
-                };
                 return Ok(Spawned {
                     child,
                     stdout,
@@ -113,7 +92,6 @@ pub(super) fn spawn(
                     completion: Some(completion),
                     control: Some(control),
                     target_pid,
-                    stdin: retained_input,
                     watch,
                 });
             }

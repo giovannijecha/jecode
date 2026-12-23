@@ -251,10 +251,12 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Invocation
             continue;
         }
         if !literal && positionals.is_empty() {
-            // A piped login token must never become part of a model prompt.
-            if path.is_empty() && token == "mcp" {
+            // Retired commands and their piped input must not become model prompts.
+            if path.is_empty() && matches!(token.as_str(), "mcp" | "lsp") {
                 return Err(Usage::new(
-                    "'jecode mcp' was removed. Use 'jecode -- mcp' for a literal prompt.",
+                    format!(
+                        "'jecode {token}' was removed. Use 'jecode -- {token}' for a literal prompt."
+                    ),
                     &path,
                 ));
             }

@@ -45,9 +45,6 @@ impl Tools {
         self.collaborators = collaborators;
     }
     pub fn include_credentials(&mut self, redactor: crate::redact::Redactor) {
-        self.lsp_redactor.include(redactor.clone());
-        self.lsp_runtime
-            .include_credentials(self.lsp_redactor.clone());
         self.outputs.include(redactor);
     }
 
@@ -63,7 +60,6 @@ impl Tools {
     pub fn stop_processes(&self) {
         self.processes.stop_all();
         self.stop_browsers();
-        self.lsp_runtime.shutdown();
     }
 
     pub fn stop_browsers(&self) {

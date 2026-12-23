@@ -47,7 +47,6 @@ impl Selector {
                 ),
                 setting("Theme", theme.name().into(), Setting::Theme),
                 setting("Providers", String::new(), Setting::Providers),
-                setting("LSP", String::new(), Setting::Lsp),
             ],
         );
         "saved defaults".clone_into(&mut menu.context);
