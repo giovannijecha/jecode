@@ -148,7 +148,10 @@ impl Pty {
             frames: Frames::new(),
             owner: None,
             tty: None,
-            line_based: matches!(case, "startup-plain" | "startup-setup-empty"),
+            line_based: matches!(
+                case,
+                "startup-plain" | "startup-setup-empty" | "startup-setup-fresh"
+            ),
         }
     }
 

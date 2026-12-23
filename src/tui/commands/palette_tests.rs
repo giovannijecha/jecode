@@ -133,7 +133,7 @@ fn the_list_shares_its_groups_and_order_with_the_slash_menu_until_a_filter_drops
     let rows = live(&app.state);
     assert!(
         rows.iter()
-            .any(|row| row.contains(&format!("1 of {} commands", COMMANDS.len()))),
+            .any(|row| row.contains(&format!("2 of {} commands", COMMANDS.len()))),
         "{rows:#?}"
     );
     assert!(
@@ -184,11 +184,11 @@ fn a_menu_opens_over_the_draft_esc_goes_back_one_level_and_a_choice_goes_home() 
 
     // A direct menu: its choice goes straight to the composer, and Esc there is Esc.
     key(&mut app, CTRL_G, CTRL);
-    text(&mut app, "permissions");
+    text(&mut app, "mode");
     key(&mut app, ENTER, 0);
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
-        Purpose::Permissions { .. }
+        Purpose::Mode { .. }
     ));
     text(&mut app, "1");
     assert!(app.state.selector.is_none(), "{:#?}", live(&app.state));
@@ -307,7 +307,7 @@ fn resume_that_fails_hands_the_draft_back() {
 #[test]
 fn during_a_turn_what_can_run_runs_and_the_rest_says_when() {
     // What `submit` would run at once, and what it would queue.
-    for name in ["/copy", "/process", "/agents", "/permissions"] {
+    for name in ["/copy", "/process", "/agents", "/mode"] {
         assert!(!waits(name, true, true), "{name}");
         assert!(!waits(name, true, false), "{name}");
     }

@@ -1,20 +1,21 @@
 use super::*;
-use crate::{cli::Selection, permissions::Level};
+use crate::{cli::Selection, mode::Mode};
 
 fn saved(home: &Directory, directory: &Directory) -> String {
     let first = app(home, directory, "http://127.0.0.1:1/chat/completions");
+    first.modes.set(Mode::Inspect).unwrap();
     saved_exchange(&first);
     first.persistence.as_ref().unwrap().id()
 }
 
 #[test]
-fn picker_resume_applies_launch_permissions_once() {
+fn picker_resume_applies_launch_mode_once() {
     let home = Directory::new();
     let directory = Directory::new();
     let id = saved(&home, &directory);
     let mut resumed = app(&home, &directory, "http://127.0.0.1:1/chat/completions");
     let selection = Selection {
-        permissions: Some(Level::Read),
+        mode: Some(Mode::Full),
         ..Selection::default()
     };
     resumed.prepare_resume(Some(None), &selection).unwrap();
@@ -25,13 +26,14 @@ fn picker_resume_applies_launch_permissions_once() {
         .unwrap();
     resumed.choose(selector::Choice::Session(index)).unwrap();
     let agent = resumed.agent.as_ref().unwrap();
-    assert_eq!(agent.permissions().level(), Level::Read);
+    assert_eq!(agent.modes().current(), Mode::Full);
+    assert_eq!(resumed.state.mode, Mode::Full);
     assert!(resumed.worker.is_none());
 
-    resumed.dispatch("/permissions full".into()).unwrap();
+    resumed.dispatch("/mode inspect".into()).unwrap();
     assert_eq!(
-        resumed.agent.as_ref().unwrap().permissions().level(),
-        Level::Full
+        resumed.agent.as_ref().unwrap().modes().current(),
+        Mode::Inspect
     );
 }
 
@@ -79,7 +81,7 @@ fn picker_keeps_launch_options_after_deleting_another_conversation() {
     let retained = saved(&home, &directory);
     let mut resumed = app(&home, &directory, "http://127.0.0.1:1/chat/completions");
     let selection = Selection {
-        permissions: Some(Level::Read),
+        mode: Some(Mode::Full),
         ..Selection::default()
     };
     resumed.prepare_resume(Some(None), &selection).unwrap();
@@ -92,8 +94,8 @@ fn picker_keeps_launch_options_after_deleting_another_conversation() {
         .unwrap();
     resumed.choose(selector::Choice::Session(index)).unwrap();
     assert_eq!(
-        resumed.agent.as_ref().unwrap().permissions().level(),
-        Level::Read
+        resumed.agent.as_ref().unwrap().modes().current(),
+        Mode::Full
     );
 }
 
@@ -104,7 +106,7 @@ fn cancelling_the_initial_picker_discards_its_launch_options() {
     let id = saved(&home, &directory);
     let mut resumed = app(&home, &directory, "http://127.0.0.1:1/chat/completions");
     let selection = Selection {
-        permissions: Some(Level::Read),
+        mode: Some(Mode::Full),
         ..Selection::default()
     };
     resumed.prepare_resume(Some(None), &selection).unwrap();
@@ -124,7 +126,7 @@ fn cancelling_the_initial_picker_discards_its_launch_options() {
         .unwrap();
     resumed.choose(selector::Choice::Session(index)).unwrap();
     assert_eq!(
-        resumed.agent.as_ref().unwrap().permissions().level(),
-        Level::Workspace
+        resumed.agent.as_ref().unwrap().modes().current(),
+        Mode::Inspect
     );
 }

@@ -10,6 +10,35 @@ fn model(id: &str) -> Selection {
 }
 
 #[test]
+fn new_conversation_mode_overrides_apply_after_session_binding() {
+    use crate::mode::Mode::{Full, Inspect};
+    for (default, mode, expected) in [
+        (Inspect, None, Inspect),
+        (Full, None, Full),
+        (Inspect, Some(Full), Full),
+        (Full, Some(Inspect), Inspect),
+    ] {
+        let home = Directory::new();
+        let project = Directory::new();
+        let store = Store::new(home.path().to_path_buf());
+        let mut settings =
+            Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap();
+        settings.default_mode = default;
+        let selection = Selection {
+            mode,
+            ..Selection::default()
+        };
+        let (backend, _) = client(&store, &settings, &selection, false).unwrap();
+        let mut agent = Agent::with_backend(backend, Tools::new(project.path()).unwrap());
+        assert_eq!(agent.modes().current(), Inspect);
+        bind(&mut agent, home.path(), &settings, &selection).unwrap();
+        assert_eq!(agent.modes().current(), expected);
+        assert_eq!(agent.modes().default_mode(), default);
+        assert!(!store.path().exists());
+    }
+}
+
+#[test]
 fn explicit_provider_without_credentials_never_falls_back() {
     let directory = Directory::new();
     let store = Store::new(directory.path().to_path_buf());

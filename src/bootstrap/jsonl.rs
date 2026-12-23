@@ -54,10 +54,6 @@ pub fn event(event: Event) -> Option<Value> {
                 ("summary", Value::string(summary)),
             ],
         ),
-        Event::ToolNote { id, text } => object(
-            "tool_note",
-            vec![("id", Value::string(id)), ("text", Value::string(text))],
-        ),
         Event::ProcessFinished { process } => object(
             "process_finished",
             vec![
@@ -103,7 +99,6 @@ pub fn event(event: Event) -> Option<Value> {
         ),
         Event::UserQuestion { .. }
         | Event::GoalProposal { .. }
-        | Event::PermissionRequest { .. }
         | Event::Preparing
         | Event::Waiting { .. }
         | Event::Reasoning

@@ -155,7 +155,7 @@ fn explicit_provider_restores_history_when_saved_credentials_are_missing() {
     )
     .unwrap();
     document.backend = "openai-api".into();
-    document.permissions = Some(crate::permissions::Level::Read);
+    document.mode = Some(crate::mode::Mode::Inspect);
     document.messages = agent.sessions().unwrap().snapshot().messages;
     document.messages.push(crate::json::Value::object([
         ("role", crate::json::Value::string("user")),
@@ -216,7 +216,7 @@ fn explicit_provider_restores_history_when_saved_credentials_are_missing() {
     assert_eq!(agent.backend_id(), "openrouter");
     assert_eq!(agent.model(), "fixture/new");
     assert_eq!(agent.routing(), Routing::Auto);
-    assert_eq!(agent.permissions().level(), crate::permissions::Level::Read);
+    assert_eq!(agent.modes().current(), crate::mode::Mode::Inspect);
     let restored = agent.sessions().unwrap().snapshot();
     assert_eq!(restored.compatible_from, restored.messages.len());
     assert!(restored.messages.iter().any(|message| {
@@ -323,10 +323,7 @@ fn resumed_conversations_keep_their_selection_unless_a_run_option_names_it() {
     let mut first = fixture_agent(&directory, &fixture.endpoint);
     first.set_model("fixture/saved".into()).unwrap();
     first.set_effort(Effort::Low);
-    first
-        .permissions()
-        .set_level(crate::permissions::Level::Read)
-        .unwrap();
+    first.modes().set(crate::mode::Mode::Inspect).unwrap();
     first
         .run_turn(
             crate::attachments::Prompt::plain("remember this"),
@@ -352,13 +349,13 @@ fn resumed_conversations_keep_their_selection_unless_a_run_option_names_it() {
         (
             resumed.model(),
             resumed.effort(),
-            resumed.permissions().level(),
+            resumed.modes().current(),
             resumed.routing()
         ),
         (
             "fixture/saved",
             Effort::Low,
-            crate::permissions::Level::Read,
+            crate::mode::Mode::Inspect,
             Routing::Endpoint("fixture/pinned".into())
         )
     );
@@ -388,36 +385,29 @@ fn resumed_conversations_keep_their_selection_unless_a_run_option_names_it() {
 
     // Named options change this conversation only.
     let mut resumed = fixture_agent(&directory, &fixture.endpoint);
-    resumed.resume(&id).unwrap();
-    let summary = apply(
+    let summary = resume(
         &mut resumed,
+        &id,
         &Selection {
             model: Some("fixture/override".into()),
-            permissions: Some(crate::permissions::Level::Full),
+            mode: Some(crate::mode::Mode::Full),
             ..Selection::default()
         },
         &settings,
         &store,
-        None,
     )
-    .unwrap()
     .unwrap();
-    assert!(summary.contains("fixture/override") && summary.contains("Full"));
+    assert!(
+        summary.contains("fixture/override") && summary.contains("Mode set to Full · was Inspect")
+    );
     assert_eq!(
-        (
-            resumed.model(),
-            resumed.effort(),
-            resumed.permissions().level()
-        ),
-        (
-            "fixture/override",
-            Effort::Default,
-            crate::permissions::Level::Full
-        )
+        (resumed.model(), resumed.effort(), resumed.modes().current()),
+        ("fixture/override", Effort::Default, crate::mode::Mode::Full)
     );
     resumed.save_session().unwrap();
     let document = resumed.sessions().unwrap().snapshot();
     assert_eq!(document.model.as_deref(), Some("fixture/override"));
+    assert_eq!(document.current_mode(), crate::mode::Mode::Full);
     assert_eq!(std::fs::read(store.path()).unwrap(), saved_config);
     assert_eq!(fixture.finish().len(), 1);
 }

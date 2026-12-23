@@ -89,6 +89,8 @@ impl Backend for OpenRouter {
                 if let Value::Object(fields) = &mut projected {
                     fields.remove("jecode_request_state");
                     fields.remove("jecode_cache_prefix");
+                    fields.remove(crate::tools::schema::INSPECT);
+                    fields.remove(crate::tools::NO_BROWSER);
                     fields.remove(backend::retention::MARKER);
                 }
                 projected

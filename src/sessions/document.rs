@@ -36,14 +36,32 @@ pub struct Document {
     pub input: Input,
     pub context: crate::context::Context,
     pub routing: Routing,
-    /// The level the conversation started at; later changes are events.
-    pub permissions: Option<crate::permissions::Level>,
+    /// The mode the conversation started in; later changes are events.
+    pub mode: Option<crate::mode::Mode>,
     /// The model's name for the work, generated once after the first request.
     pub title: Option<String>,
     pub goal: Option<crate::goal::Goal>,
 }
 
 impl Document {
+    /// A conversation without a recorded mode must never inherit Full on resume.
+    pub fn current_mode(&self) -> crate::mode::Mode {
+        self.events
+            .iter()
+            .rev()
+            .find(|event| event.get("type").and_then(Value::as_str) == Some("mode"))
+            .map_or_else(
+                || self.mode.unwrap_or_default(),
+                |event| {
+                    event
+                        .get("mode")
+                        .and_then(Value::as_str)
+                        .and_then(crate::mode::Mode::parse)
+                        .unwrap_or_default()
+                },
+            )
+    }
+
     pub fn new(directory: PathBuf, model: String, effort: Effort) -> Result<Self, String> {
         let directory = canonical(&directory)?;
         let timestamp = now();
@@ -62,7 +80,7 @@ impl Document {
             input: Input::default(),
             context: crate::context::Context::default(),
             routing: Routing::Auto,
-            permissions: None,
+            mode: None,
             title: None,
             goal: None,
         })
@@ -86,7 +104,7 @@ impl Document {
             input: self.input.clone(),
             context: self.context.clone(),
             routing: self.routing.clone(),
-            permissions: self.permissions,
+            mode: self.mode,
             title: self.title.clone(),
             goal: self.goal.clone(),
         }
@@ -193,9 +211,9 @@ impl Document {
             ("context", self.context.value()),
             ("routing", self.routing.value()),
             (
-                "permissions",
-                self.permissions
-                    .map_or(Value::Null, |level| Value::string(level.id())),
+                "mode",
+                self.mode
+                    .map_or(Value::Null, |mode| Value::string(mode.id())),
             ),
             (
                 "title",
@@ -281,13 +299,14 @@ impl Document {
             context,
             routing: Routing::parse(required(value, "routing")?)
                 .ok_or("Invalid saved routing preference")?,
-            permissions: match required(value, "permissions")? {
-                Value::Null => None,
-                Value::String(level) => Some(
-                    crate::permissions::Level::parse(level)
-                        .ok_or("Invalid saved permission level")?,
+            mode: match value.get("mode") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(
+                    value
+                        .as_str()
+                        .and_then(crate::mode::Mode::parse)
+                        .ok_or("Invalid saved mode: expected inspect or full")?,
                 ),
-                _ => return Err("Invalid saved permission level".into()),
             },
             goal: match value.get("goal") {
                 None | Some(Value::Null) => None,

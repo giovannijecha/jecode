@@ -8,11 +8,6 @@ pub enum Event {
     GoalProposal {
         proposal: crate::goal::Proposal,
     },
-    /// Shown inline by the line-based CLI; the TUI reads the queue itself.
-    PermissionRequest {
-        request: crate::permissions::Request,
-        waiting: usize,
-    },
     Collaboration {
         event: Value,
     },
@@ -73,11 +68,6 @@ pub enum Event {
     ToolChanged {
         id: String,
         change: crate::file_change::Change,
-    },
-    /// Context for a running call, such as the permission decision.
-    ToolNote {
-        id: String,
-        text: String,
     },
     /// A process's terminal transition reached the model. The TUI reads
     /// completions from its observer, which also sees them while idle.

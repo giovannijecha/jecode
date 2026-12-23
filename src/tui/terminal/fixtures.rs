@@ -7,9 +7,9 @@ use crate::{
     backend::openrouter::OpenRouter,
     config::{Settings, Store},
     json::Value,
-    permissions::Level,
+    mode::Mode,
     session::SessionConfig,
-    test_support::{Directory, HttpFixture, completion, tool_call},
+    test_support::{HttpFixture, completion, tool_call},
     tools::Tools,
 };
 use std::{
@@ -31,65 +31,27 @@ fn isolated_config(path: &Path) -> SessionConfig {
     config
 }
 
-pub(super) fn permissions(path: &Path) {
-    let outside = Directory::new();
-    let file = outside.path().join("outside-note.txt");
-    std::fs::write(&file, "native outside fixture\n").unwrap();
-    let second = outside.path().join("outside-other.txt");
-    std::fs::write(&second, "native second outside fixture\n").unwrap();
-    std::fs::write(path.join("inside-note.txt"), "native inside fixture\n").unwrap();
-    let read = |id| {
+/// Start in the production default. The native driver chooses Full, writes
+/// once, switches back to Inspect and retries against a different path.
+pub(super) fn modes(path: &Path) {
+    let write = |id, name| {
         tool_call(
             id,
-            "read",
-            Value::object([("path", Value::string(file.to_string_lossy()))]),
+            "write",
+            Value::object([
+                ("path", Value::string(name)),
+                ("content", Value::string("native fixture")),
+            ]),
         )
     };
-    let script = (1..=40)
-        .map(|step| format!("echo native-step-{step:02}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let (executable, args) = if cfg!(windows) {
-        ("powershell.exe", strings(&[&script]))
-    } else {
-        ("/bin/sh", strings(&["-c", &script]))
-    };
-    let long = tool_call(
-        "native-long",
-        "exec",
-        Value::object([
-            ("executable", Value::string(executable)),
-            ("args", args),
-            ("cwd", Value::string(outside.path().to_string_lossy())),
-        ]),
-    );
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![read("native-read-1")])),
-        (200, completion("Native first read complete.", vec![])),
-        (
-            200,
-            completion(
-                "",
-                vec![tool_call(
-                    "native-read-2",
-                    "read",
-                    Value::object([(
-                        "paths",
-                        Value::Array(vec![
-                            Value::string("inside-note.txt"),
-                            Value::string(file.to_string_lossy()),
-                            Value::string(second.to_string_lossy()),
-                        ]),
-                    )]),
-                )],
-            ),
-        ),
-        (200, completion("Native second read complete.", vec![])),
-        (200, completion("", vec![long])),
-        (200, completion("Native long command denied.", vec![])),
+        (200, completion("", vec![write("first", "first.txt")])),
+        (200, completion("Native first call complete.", vec![])),
+        (200, completion("", vec![write("second", "second.txt")])),
+        (200, completion("Native second call complete.", vec![])),
     ]);
-    let agent = Agent::new(
-        OpenRouter::fixture(fixture.endpoint.clone()),
+    let agent = Agent::with_backend(
+        Box::new(OpenRouter::fixture(fixture.endpoint.clone())),
         Tools::new(path).unwrap(),
     );
     crate::tui::launch(
@@ -107,45 +69,21 @@ pub(super) fn permissions(path: &Path) {
             .load()
             .unwrap()
             .unwrap()
-            .default_permissions,
-        Level::Full
+            .default_mode,
+        Mode::Full
     );
+    assert_eq!(
+        std::fs::read_to_string(path.join("first.txt")).unwrap(),
+        "native fixture"
+    );
+    assert!(!path.join("second.txt").exists());
     let store = crate::sessions::Store::new(path.join("home"), path).unwrap();
     let sessions = store.list().unwrap().sessions;
     assert_eq!(sessions.len(), 1);
     let saved = store.fixture_load(&sessions[0].id).unwrap();
-    assert_eq!(
-        crate::permissions::replay(&saved.events),
-        (Some(Level::Workspace), vec![])
-    );
+    assert_eq!(saved.current_mode(), Mode::Inspect);
     assert_eq!(saved.input.draft.text, "kept draft");
-    assert!(
-        saved.events.iter().any(|event| {
-            event.get("type").and_then(Value::as_str) == Some("permission_revoke")
-        })
-    );
-    let tool_result = |id| {
-        let content = saved
-            .messages
-            .iter()
-            .find(|message| message.get("tool_call_id").and_then(Value::as_str) == Some(id))
-            .and_then(|message| message.get("content"))
-            .and_then(Value::as_str)
-            .unwrap();
-        crate::json::parse(content).unwrap()
-    };
-    assert!(
-        tool_result("native-read-1")
-            .encode()
-            .contains("native outside fixture")
-    );
-    for denied in ["native-read-2", "native-long"] {
-        assert_eq!(
-            tool_result(denied).get("outcome").and_then(Value::as_str),
-            Some("denied")
-        );
-    }
-    assert_eq!(fixture.finish().len(), 6);
+    assert_eq!(fixture.finish().len(), 4);
 }
 
 /// A program that asks for a hidden line, checks it survived intact, and asks again.
@@ -187,15 +125,12 @@ pub(super) fn direct_input(path: &Path) {
     ]);
     let mut config = isolated_config(path);
     // Interactive terminals require explicit Full authority on this host.
-    config.settings.default_permissions = Level::Full;
+    config.settings.default_mode = Mode::Full;
     config.store.save(&config.settings).unwrap();
     let agent = Agent::new(
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(path).unwrap(),
     );
-    agent
-        .permissions()
-        .set_default(config.settings.default_permissions);
     crate::tui::launch(
         agent,
         config,
@@ -244,8 +179,8 @@ pub(super) fn background(path: &Path, scenario: &str) {
         write!(io::stdout(), "\x1b[107;30m").unwrap();
         io::stdout().flush().unwrap();
         let fixture = HttpFixture::new(vec![]);
-        let agent = Agent::new(
-            OpenRouter::fixture(fixture.endpoint.clone()),
+        let agent = Agent::with_backend(
+            Box::new(OpenRouter::fixture(fixture.endpoint.clone())),
             Tools::new(path).unwrap(),
         );
         crate::tui::launch(
@@ -323,7 +258,10 @@ pub(super) fn startup(path: &Path, scenario: &str) {
             .save(&Settings::new("isolated-fixture-key".into(), "fixture/fallback".into()).unwrap())
             .unwrap();
     }
-    if !matches!(scenario, "startup-fresh" | "startup-unconfigured-prompt") {
+    if !matches!(
+        scenario,
+        "startup-fresh" | "startup-unconfigured-prompt" | "startup-setup-fresh"
+    ) {
         let mut settings =
             Settings::selected("openai", String::new(), "fixture/model".into()).unwrap();
         if matches!(scenario, "startup-fallback" | "startup-fallback-new") {
@@ -338,7 +276,7 @@ pub(super) fn startup(path: &Path, scenario: &str) {
         store.save(&settings).unwrap();
     }
     let saved = std::fs::read(store.path()).ok();
-    if scenario == "startup-setup-empty" {
+    if matches!(scenario, "startup-setup-empty" | "startup-setup-fresh") {
         crate::bootstrap::configure().unwrap();
     } else {
         crate::bootstrap::run(crate::cli::Run {
@@ -352,7 +290,10 @@ pub(super) fn startup(path: &Path, scenario: &str) {
         })
         .unwrap();
     }
-    if matches!(scenario, "startup-fresh" | "startup-unconfigured-prompt") {
+    if matches!(
+        scenario,
+        "startup-fresh" | "startup-unconfigured-prompt" | "startup-setup-fresh"
+    ) {
         assert!(!store.path().exists());
     }
     assert_eq!(std::fs::read(store.path()).ok(), saved);

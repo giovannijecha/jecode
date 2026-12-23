@@ -54,7 +54,7 @@ pub fn executable(tarball: &[u8], release: &Release) -> Result<Vec<u8>, String> 
         .ok_or_else(|| format!("The release has no {key} executable"))?;
     let expected = artifact.get("sha256").and_then(Value::as_str);
     if artifact.get("version").and_then(Value::as_str) != Some(&release.version)
-        || expected != Some(crate::permissions::identity::sha256_hex(&binary)?.as_str())
+        || expected != Some(crate::identity::sha256_hex(&binary)?.as_str())
     {
         return Err("The release executable does not match its manifest".into());
     }

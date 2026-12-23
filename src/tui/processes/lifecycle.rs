@@ -106,7 +106,6 @@ impl App {
             || self.state.selector.is_some()
             || self.state.quitting.is_some()
             || self.state.question.is_some()
-            || self.state.permission.is_some()
             || self
                 .agent
                 .as_ref()

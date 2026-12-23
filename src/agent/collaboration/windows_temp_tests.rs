@@ -48,10 +48,7 @@ fn collaborator_under_a_long_home_starts_programs_through_cmd() {
         Tools::new(project.path()).unwrap(),
     );
     parent.enable_sessions(&home).unwrap();
-    parent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    parent.modes().set(crate::mode::Mode::Full).unwrap();
     parent.agent_tool(&create()).unwrap();
     let observer = parent.collaboration();
     observer

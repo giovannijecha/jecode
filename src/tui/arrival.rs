@@ -1,4 +1,4 @@
-//! A question or permission request that arrives while the user is typing a
+//! A question that arrives while the user is typing a
 //! chat draft must not turn the rest of that typing into an answer. Until the
 //! keys pause, or an arrow or Tab moves deliberately, typed text continues the
 //! hidden draft, Enter does nothing and no digit chooses.

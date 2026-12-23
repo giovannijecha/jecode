@@ -201,7 +201,7 @@ impl App {
         dirty |= self.refresh_processes(false);
         dirty |= self.refresh_agents();
         dirty |= self.refresh_question();
-        dirty |= self.refresh_permission();
+        dirty |= self.refresh_mode();
         dirty |= self.refresh_todo();
         // When an eligible Goal is deferred, neither of the other automatic
         // paths may consume its turn before foreground input gets a chance.

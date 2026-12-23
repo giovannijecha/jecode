@@ -379,7 +379,7 @@ fn init_runs_a_model_tool_turn_for_root_project_instructions() {
     chat(
         &mut agent,
         &mut config,
-        &mut Cursor::new("/InIt\n/exit\n"),
+        &mut Cursor::new("/mode full\n/InIt\n/exit\n"),
         &mut output,
         &mut Vec::new(),
         Vec::new(),
@@ -388,7 +388,7 @@ fn init_runs_a_model_tool_turn_for_root_project_instructions() {
     assert!(
         std::fs::read_to_string(&path)
             .unwrap()
-            .contains("Keep this verified rule.")
+            .contains("Keep this verified rule.\n\n# Commands")
     );
     assert!(
         String::from_utf8(output)

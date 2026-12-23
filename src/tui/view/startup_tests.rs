@@ -187,7 +187,7 @@ fn first_run_uses_real_facts_and_keeps_the_key_row() {
             .iter()
             .any(|span| span.text == "Start here" && span.style == DIM)
     );
-    for (offset, command) in ["/model", "/permissions", "/help"].into_iter().enumerate() {
+    for (offset, command) in ["/model", "/mode", "/help"].into_iter().enumerate() {
         let row = &rows[start + 1 + offset];
         assert!(
             row.plain().trim_start().starts_with(command),
@@ -277,6 +277,8 @@ fn a_selected_model_without_local_conversations_does_not_show_setup_advice() {
     assert!(app.state.opening.needs_model);
     app.catalog_services = Some(services);
     app.apply_selection("fixture/model".into(), Effort::Default, false);
+    assert!(app.state.opening.needs_model);
+    app.input(crate::tui::Decoded::Text("1".into())).unwrap();
     assert!(app.config.settings.has_model());
     assert!(app.agent.as_ref().unwrap().has_model());
     assert!(!app.state.opening.needs_model);

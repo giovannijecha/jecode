@@ -83,7 +83,7 @@ impl Process {
         matches!(self.status, "running" | "stopping")
     }
 
-    /// A persistent launch, which survives quitting and permission changes.
+    /// A persistent launch, which survives quitting and mode changes.
     pub fn persistent(&self) -> bool {
         tracking::is_record(&self.id)
     }
@@ -255,6 +255,12 @@ impl Observer {
         }
         processes.sort_by_key(|process| (!process.active(), std::cmp::Reverse(process.finished)));
         Some(processes)
+    }
+
+    pub(crate) fn active_count(&self) -> usize {
+        self.processes().map_or(0, |processes| {
+            processes.iter().filter(|p| p.active()).count()
+        })
     }
 
     /// Processes still running after their launching call returned.

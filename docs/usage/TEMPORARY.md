@@ -18,6 +18,10 @@ conversation's `collaboration/` folder.
 
 ## How the agent uses it
 
+In [Inspect](MODES.md#inspect), the model can read and search temporary files.
+Jecode still saves data here, such as web responses. Only Full lets the model
+use `write`, `edit` or commands, even inside this area.
+
 - File tools accept `tmp:relative/path`, for example
   `{"path": "tmp:probes/check.sh", "content": "printf 'ok\\n'\n"}`. `write`
   creates missing parent directories inside the area.

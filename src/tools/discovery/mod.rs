@@ -44,26 +44,38 @@ pub(super) fn search_temporary(
     )
 }
 
-pub(super) fn execute(
+#[cfg(test)]
+fn execute(
     root: &Path,
     name: &str,
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
+    execute_at(root, false, name, arguments, cancellation)
+}
+
+pub(super) fn execute_at(
+    root: &Path,
+    outside: bool,
+    name: &str,
+    arguments: &Value,
+    cancellation: &Cancellation,
+) -> Result<Value, String> {
     if name == "search" {
-        return search::execute(root, arguments, cancellation);
+        return search::execute(root, outside, arguments, cancellation);
     }
     let recursive = boolean(arguments, "recursive", false)?;
     let mut walk = Walk::new(root, arguments, recursive, false, cancellation)?
         .with_exclusions(arguments)?
-        .shallower_first();
+        .shallower_first()
+        .with_absolute_results(outside);
     let mut page = Page::new(arguments, 200, 2000)?;
     while let Some(entry) = walk.next()? {
         if !walk.selected(&entry)? {
             continue;
         }
         let value = Value::object([
-            ("path", Value::string(&entry.relative)),
+            ("path", Value::string(walk.result_path(&entry.relative))),
             ("type", Value::string(entry.kind)),
             ("depth", Value::number(entry.depth)),
             (

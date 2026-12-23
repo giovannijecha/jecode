@@ -17,7 +17,7 @@ pub(super) static COMMANDS: [Command; 13] = [
         default: None,
         operands: (0, usize::MAX),
         prompt: true,
-        details: "Without SESSION_ID or --last, choose a conversation interactively. With PROMPT,\nor with piped stdin, send one message and exit. A saved Goal does not restart\nunless you supply --resume-goal. With that flag, PROMPT is initial guidance\nand piped stdin is data; use --json for a headless Goal run without either.\nThe conversation keeps its own provider, model, effort and permission level\nunless a run option overrides them, without changing saved defaults.",
+        details: "Without SESSION_ID or --last, choose a conversation interactively. With PROMPT,\nor with piped stdin, send one message and exit. A saved Goal does not restart\nunless you supply --resume-goal. With that flag, PROMPT is initial guidance\nand piped stdin is data; use --json for a headless Goal run without either.\nThe conversation keeps its own provider, model, effort and mode\nunless a run option overrides them, without changing saved defaults.",
     },
     Command {
         name: "init",
@@ -28,11 +28,11 @@ pub(super) static COMMANDS: [Command; 13] = [
         default: None,
         operands: (0, 0),
         prompt: false,
-        details: "Runs the same model task as /init in a new conversation, then exits.\nPermission requests are refused because nobody is there to answer them.",
+        details: "Runs the same model task as /init in a new conversation, then exits.\nWriting AGENTS.md requires Full mode. Use jecode init --mode full.",
     },
     leaf(
         "setup",
-        "Guided provider, account and model configuration",
+        "Guided provider, account, model and mode configuration",
         &["setup"],
         NONE,
         (0, 0),
@@ -84,7 +84,7 @@ pub(super) static COMMANDS: [Command; 13] = [
         default: Some("show"),
         operands: (0, 0),
         prompt: false,
-        details: "Keys: model, effort, routing, permissions, auto-compact, prompt-cache, theme.\nThe provider is shown with the model and changes with settings set model.\nSaved defaults apply to new conversations; theme, auto-compact and\nprompt-cache also apply to running ones. Credentials are never printed.",
+        details: "Keys: model, effort, routing, mode (inspect or full), auto-compact, prompt-cache, theme.\nThe provider is shown with the model and changes with settings set model.\nSaved defaults apply to new conversations; theme, auto-compact and\nprompt-cache also apply to running ones. Credentials are never printed.",
     },
     Command {
         name: "providers",

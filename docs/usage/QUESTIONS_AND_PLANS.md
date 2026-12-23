@@ -99,7 +99,8 @@ To use `pause`, `resume` or `clear` as the objective itself, put `--` first:
 `/goal -- pause`.
 
 While the Goal is active, you can still send messages; they reach the agent
-before another automatic turn. Questions and tool approvals work as usual.
+before another automatic turn. Questions work as usual. The current [mode](MODES.md)
+still limits the tools available during automatic turns.
 The model may pause or ask to replace the objective, but only you can confirm a
 replacement, resume, or clear it. A model proposal waits for your decision in
 the same turn. Closing it keeps the current text. Confirming a replacement on a

@@ -272,14 +272,11 @@ fn a_skill_read_in_steps_counts_as_delivered() {
 }
 
 #[test]
-fn a_step_the_level_refuses_stops_the_rest_without_running_them() {
+fn a_step_inspect_refuses_stops_the_rest_without_running_them() {
     let project = Directory::new();
     let fixture = fixture(vec![write("a.txt", "no"), write("b.txt", "no")]);
     let mut agent = agent(&project, &fixture);
-    agent
-        .permissions()
-        .set_level(crate::permissions::Level::Read)
-        .unwrap();
+    agent.modes().set(crate::mode::Mode::Inspect).unwrap();
     agent.run_turn("Do it", &mut |_| Ok(())).unwrap();
     let results = results(&agent);
     let steps = entries(&results[0].1);

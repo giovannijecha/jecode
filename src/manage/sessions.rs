@@ -152,11 +152,9 @@ fn show(context: &Context, store: &Store, id: &str) -> Result<Report, Failure> {
             | Record::TurnStart => {}
         }
     }
-    let level = document
-        .permissions
-        .map_or("workspace".to_owned(), |level| level.id().to_owned());
+    let mode = document.current_mode().id();
     let text = format!(
-        "{}\nID:          {}\nFolder:      {}\nProvider:    {}\nModel:       {} · effort {}\nPermissions: {level}\nUpdated:     {}\n{transcript}",
+        "{}\nID:          {}\nFolder:      {}\nProvider:    {}\nModel:       {} · effort {}\nMode:        {mode}\nUpdated:     {}\n{transcript}",
         document.title(),
         document.id,
         document.directory.display(),
@@ -182,7 +180,7 @@ fn show(context: &Context, store: &Store, id: &str) -> Result<Report, Failure> {
         ("provider", Value::string(&document.backend)),
         ("model", Value::optional(document.model.clone())),
         ("effort", Value::string(document.effort.name())),
-        ("permissions", Value::string(&level)),
+        ("mode", Value::string(mode)),
         ("created_at_unix_ms", Value::number(document.created)),
         ("updated_at_unix_ms", Value::number(document.updated)),
         ("messages", Value::Array(messages)),

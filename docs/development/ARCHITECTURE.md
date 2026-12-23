@@ -15,7 +15,7 @@ Paths are relative to `src/`.
 | Area | Modules |
 | --- | --- |
 | Entry and setup | `main.rs`, `cli/` (grammar, parser, help, completions), `bootstrap.rs`, `bootstrap/` (startup, piped input, JSON Lines), `setup/` |
-| Run selection | `selection.rs`: provider, model, effort and permission choices shared by single runs, resume, plain chat and the TUI launch |
+| Run selection | `selection.rs`: provider, model, effort and mode choices shared by single runs, resume, plain chat and the TUI launch |
 | Management commands | `manage/`: `settings`, `providers`, `models`, `sessions`, `skills` and `doctor`, over the same stores as the interfaces |
 | Installation lifecycle | `install/`: provenance, registry metadata, gzip and tar reading, SHA-512, standalone and package-manager update and removal |
 | Settings, credentials and effort | `config/`, `auth/accounts.rs`, `auth/openai/`, `auth/anthropic/`, `auth/landing.rs`, `effort.rs`, `identity.rs` |
@@ -23,7 +23,7 @@ Paths are relative to `src/`.
 | Input during a turn | `inbox.rs`, `inbox/`, `input.rs`, `agent/input.rs` |
 | Questions and plans | `ask.rs`, `ask/`, `todo.rs`, `todo/`, `agent/ask/`, `agent/todo/` |
 | Collaborators | `collaboration/`, `agent/collaboration.rs`, `agent/continuation.rs` |
-| Permissions and command confinement | `permissions.rs`, `permissions/`, `agent/permission.rs`, `sandbox.rs`, `sandbox/` |
+| Conversation mode | [Inspect and Full](../usage/MODES.md) limit the model's tool catalog and actions, including delegated work and individual steps. |
 | Tools and their output | `tools/`, `file_change.rs`, `file_change/`, `output.rs`, `output/` |
 | Command language and processes | `shell.rs`, `shell/`, `process.rs`, `process/`, `pty.rs`, `pty/` |
 | File discovery and path filtering | `tools/discovery/`, `path_filter.rs`, `path_filter/` |
@@ -83,7 +83,7 @@ multi-path `read` calls are always serial boundaries.
 `agent/steps.rs` runs one `steps` call as several tools in order. The transcript
 keeps the model's call with one combined result, because `openai_items` and
 `anthropic_blocks` replay native output verbatim. Each step goes through
-`execute_one` with its own permission check, timing, events and card; while the
+`execute_one` with its own mode check, timing, events and card; while the
 chain runs, results and file changes collect in `Agent::chain` and the session's
 pending call stays the model's own. `sessions/records.rs` rebuilds one card per
 step on resume.
@@ -167,7 +167,7 @@ keeping the first and the latest user requests within its byte budget.
 
 The built-in instructions live in `agent/PROMPT.md` and are compiled into the
 executable; with the environment they form the stable system prefix.
-Permissions, temporary paths, plans and collaboration state form request-only
+Mode, temporary paths, plans and collaboration state form request-only
 session-state messages (`context/state.rs`). Project instructions and the skill
 catalog form a separate kind, instruction snapshots, recognized by their fixed
 header; each kind is compared only with its own latest message, so a plan update
@@ -368,7 +368,6 @@ They call OS APIs directly; the Rust code uses no `unsafe` and no FFI.
 | Boundary | Implementation |
 | --- | --- |
 | Windows processes | A C# supervisor creates commands inside Win32 Job Objects and reports completion through a private named pipe once the job is empty. When the root process exits first, the same pipe first carries its exit code and the job's remaining process IDs and image names, again whenever they change. Console hosts are left out of that count, so a job holding only them reports no root exit. A separate stop channel keeps cancellation independent of blocking reads. |
-| Command confinement | Workspace commands run under an OS-enforced filesystem policy generated in `sandbox.rs` and `sandbox/`: a Process Security Environment on Windows or, on Linux, Landlock applied by the process guardian just before `exec` (`native/process_confine.h`); see [Permissions](../usage/PERMISSIONS.md#command-confinement). |
 | Unix processes | A C guardian owns a process group, watches a private owner pipe and cleans up descendants on cancellation, timeout or owner loss. Commands with supplied stdin use one extra relay process to forward the private FIFO into an anonymous pipe; reopening `/dev/stdin` then preserves data and EOF. The relay shares the command's process group and holds no owner-control or capture pipe. A separate `launch` mode starts a persistent application in a new session with null streams; it reports a failed start on a close-on-exec copy of its status pipe, so a successful `exec` reaches the owner as end of file. |
 | Interactive terminals | Windows uses ConPTY with current-user named pipes; Unix uses POSIX PTYs with private Unix-domain sockets. Input and control use separate connections. |
 | HTTPS and cryptography | Windows uses WinHTTP and .NET cryptography; Linux uses sockets with the system libssl and libcrypto. Request bodies and tokens travel to the adapter on stdin, never in arguments or files. On Windows, account cryptography and owner-only ACL changes share one helper per process, which exits after 10 idle seconds. Requests support cancellation and a 15-second I/O deadline; an interrupted request discards the helper before another can use it. The HTTP adapter stays alive between requests, one process per request in flight, so all HTTP traffic skips process startup and reuses open connections; it exits after 5 idle minutes or with Jecode, and cancellation discards it. WinHTTP manages its connections; Linux uses an owned HTTP parser and a cache of up to four connections, checked before reuse. Linux uses system OpenSSL for TLS, including certificate and hostname checks. Only GET and HEAD may be resent transparently after a reused connection fails before response headers; POST failures are returned to the caller because the server may already have applied them. OpenAI conversations use one more adapter in socket mode: WinHTTP on Windows and `native/linux_http_socket.h` on Linux. |

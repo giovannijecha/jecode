@@ -1,10 +1,9 @@
 # Tools
 
-The model works in your project by calling tools. Jecode runs each call, checks
-it against the applicable [permissions](PERMISSIONS.md) and returns
-the result to the model. This page explains what the tools do and what you see
-of them. Exact arguments and limits are in the
-[Tool reference](../reference/TOOL_REFERENCE.md).
+The conversation's [mode](MODES.md) determines which tools and actions the
+model can use. Jecode checks each call and returns its result to the model.
+See the [Tool reference](../reference/TOOL_REFERENCE.md) for exact arguments
+and limits.
 
 ## How tool calls run
 
@@ -19,13 +18,17 @@ of them. Exact arguments and limits are in the
   conversation in the original call order.
 - The model can send several tools as one [`steps`](../reference/TOOL_REFERENCE.md#steps)
   call when later ones do not need earlier results, such as an edit followed by
-  the tests. You still see one card and one permission check per step, and it
+  the tests in Full. Each step has its own mode check and card. The batch
   saves the request that would otherwise resend the conversation between them.
 - Jecode sets no limit on turn length, model requests or tool calls. A turn ends
   when the model answers without calling a tool, when you stop it, or on an
   error that needs you. See [Long-running work](LONG_WORK.md).
 
 ## Available tools
+
+This table covers Full. [Inspect](MODES.md#inspect) offers a smaller set for
+analysis: no `write`, `edit`, `bash`, `exec` or `browser`, and fewer actions for
+`agent`, `web` and `process`.
 
 | Tool | What it does |
 | --- | --- |
@@ -45,19 +48,20 @@ of them. Exact arguments and limits are in the
 | `goal` | Manage the conversation [Goal](QUESTIONS_AND_PLANS.md#goals). Main agent only. |
 | `steps` | Run several of these tools in order with [one call](../reference/TOOL_REFERENCE.md#steps). |
 
-Collaborators get every tool except `agent`, `ask_user` and `goal`.
+Within each mode, collaborators get the same tools except `agent`, `ask_user`
+and `goal`. In Inspect, the main agent can delegate shared analysis and close
+shared assignments, but cannot create isolated copies or integrate changes.
 
 ## Files
 
-`read`, `write` and `edit` work inside the working folder; paths outside it are
-refused in Read and need approval in Workspace. `write` creates a new file's
-missing parent directories. Writes and edits replace the file through a temporary
-copy, so a failed edit leaves the original intact. Text is UTF-8.
+In Inspect, local file reads, listings and searches stay under the launch
+directory. Jecode references and authorized attachments are also readable.
+A `read` call can name several files; the same limits apply to each path.
+Access to a sibling worktree outside the launch directory requires Full.
 
-One `read` call can name several files, including files in a sibling worktree.
-The call follows the same permission level as single reads. If Workspace needs
-approval, one request names all targets and no file is read before approval;
-afterward, each file keeps its own result or error.
+Only Full offers `write` and `edit`, even for `tmp:`. `write` creates missing
+parent directories. Writes and edits replace the file through a temporary
+copy, so a failed edit leaves the original intact. Text is UTF-8.
 
 `edit` applies its replacements in order to the result of the previous ones.
 Each one must match exactly once, including whitespace and line endings; a
@@ -75,7 +79,7 @@ search program. By default they skip hidden entries (names starting with `.`)
 and anything ignored by the project's `.gitignore` files or the repository's
 `info/exclude`. Your global Git excludes file is not read. Both can be asked to
 include hidden or ignored entries. `search` matches literal text; for regular
-expressions the model can run an installed program through `bash` or `exec`.
+expressions in Full the model can run a program through `bash` or `exec`.
 `search` also searches a single `tmp:` file, such as the `text_path` from a
 web fetch, or a command's complete saved `output:` stream. Both use the same
 access as `read`, and the match's `path` and `byte_offset` work with `read`.
@@ -86,39 +90,41 @@ traversal; a trailing `/` matches only directories.
 
 ## Commands
 
+Both command tools require Full and run as your operating-system user. Their
+starting directory does not limit where they can read or write.
+
 `bash` runs commands in Jecode's own command language, the same on every
 platform. It is not GNU Bash and never starts an installed shell; see
 [Command language](../reference/SHELL.md) for what it supports. `exec` runs one program with
 exact arguments and no shell parsing. Both start in the working folder and
 receive `JECODE_TMP` and `TMPDIR` pointing to the conversation's
 [temporary area](TEMPORARY.md), and `TEMP` and `TMP` too, except on Windows
-when its path is 260 characters or longer. Provider credentials are removed from their
-environment.
+when its path is 260 characters or longer. Jecode removes registered provider
+credential variables from their environment.
 
 Commands have no timeout unless the model sets one. A command that ends within
 its initial wait returns the exit code and a preview of stdout and stderr (16 KiB
 per stream by default); the complete output is saved and the model can read all
 of it.
 
-In Workspace, commands run inside an operating-system confinement; see
-[Command confinement](PERMISSIONS.md#command-confinement).
-
 ### Processes
 
-Every command is a process that you and the model can see and control while it
-runs. If it is still running after its initial wait, 10 seconds unless the model
+In Inspect, the model can only list and poll existing processes. Switching out
+of Full does not stop them. You can still control them from `/process`.
+
+If a command is still running after its initial wait, 10 seconds unless the model
 chooses another, the call returns a process ID and the command keeps running, so
 the model can get on with independent work. Reaching the wait never stops a
 command: only a timeout the model set, a stop, or the end of the conversation
-does. The model uses `process` to read output, send input to an interactive
-program, interrupt or stop it.
+does. The model can read output in both modes. Only Full lets it send input
+to an interactive program, interrupt or stop it.
 
 When a process ends, the model is told once at its next request, with the outcome
 and references to the saved output, so it does not have to keep checking. An idle
 conversation continues on its own when a process ends by itself. If you stopped
 the turn or it failed, the outcome waits for your next message, and a process you
-stopped yourself never starts a turn. Queued messages go first, and an open menu,
-question or permission prompt holds the continuation until you close or answer it.
+stopped yourself never starts a turn. Queued messages go first, and an open menu
+or question holds the continuation until you close or answer it.
 In the plain chat the conversation continues at the next line you enter, an empty
 one included, because reading a line blocks; a failed turn holds it until your next
 prompt. A single prompt (`jecode "..."` or piped input) ends with its answer, and
@@ -156,10 +162,10 @@ outcome and remaining programs too. Managed programs still end with the boundary
 timeout, stop or conversation cleanup.
 
 To open an application you want to keep, such as a desktop program, the model can
-use `exec` with `persistent: true`. That needs the Full permission level. The
-result says whether the application was still running after a short observation
-or had already exited. It survives conversation changes and Jecode exit, with no
-timeout or saved output. Resume the conversation and use `/process` to see or
+use `exec` with `persistent: true` in Full. The result says whether the application
+was still running after a short observation or had already exited. It survives
+conversation changes and Jecode exit, with no timeout or saved output.
+Resume the conversation and use `/process` to see or
 stop its persistent launches, including descendants left behind by a launcher.
 Deleting the conversation also stops them. If Windows prevents an independent
 launch, Jecode reports the error without starting the application. See
@@ -180,8 +186,9 @@ when its original process ID is no longer live. This never restarts the command.
 returns the status, a text preview and links; `download` saves a response;
 `crawl` follows links from starting pages, 20 pages per call by default and
 staying on the same site unless asked otherwise. Responses are saved in the
-temporary area. Jecode provides no search engine; the model can browse to a
-search site with `browser`.
+temporary area. In Inspect, `fetch` and `download` accept only GET or HEAD
+without a body. `crawl` always uses GET. Jecode provides no search engine;
+in Full the model can browse to a search site with `browser`.
 
 `browser` drives an installed browser through its local DevTools interface: it
 can open pages, read their text and interactive elements, click, type, wait,
@@ -204,7 +211,6 @@ such as `Ctrl+z`, `Meta+z` and `Shift+Tab`, with an optional modifier bitmask.
   that is deleted with the conversation's temporary files. A named profile is
   kept under `~/.jecode/browser/profiles/` and retains cookies and signed-in
   sessions between conversations.
-- **Permission.** Browser control requires Full.
 
 Pages, screenshots and logs the agent reads become part of the conversation and
 are sent to your model provider.

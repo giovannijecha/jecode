@@ -100,39 +100,6 @@ fn shell_supplies_process_stdout_as_file_arguments() {
 }
 
 #[test]
-fn workspace_shell_uses_the_native_boundary() {
-    let root = Directory::new();
-    let tools = Tools::new(root.path()).unwrap();
-    let arguments = Value::object([(
-        "command",
-        Value::string("mkdir -p nested; printf owned > nested/marker.txt"),
-    )])
-    .encode();
-    let begun =
-        crate::tools::Begun::default().with_permission(crate::permissions::Level::Workspace, None);
-    let result = tools
-        .execute_begun(begun, "bash", &arguments, &Cancellation::default())
-        .result;
-    // Kernels without Landlock refuse Workspace commands; `sandbox::unix_tests` says so.
-    if result
-        .get("error")
-        .and_then(Value::as_str)
-        .is_some_and(|error| error.contains("cannot be confined on this system"))
-    {
-        return;
-    }
-    assert_eq!(
-        result.get("exit_code"),
-        Some(&Value::number(0)),
-        "{result:?}"
-    );
-    assert_eq!(
-        fs::read_to_string(root.path().join("nested/marker.txt")).unwrap(),
-        "owned"
-    );
-}
-
-#[test]
 fn saved_large_output_can_be_read_in_full_and_cannot_be_modified_by_file_tools() {
     let workspace = Directory::new();
     let home = Directory::new();

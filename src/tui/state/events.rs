@@ -27,7 +27,6 @@ impl State {
                 | Event::Message { .. }
                 | Event::ToolStarted { .. }
                 | Event::ToolChanged { .. }
-                | Event::ToolNote { .. }
                 | Event::ToolFinished { .. }
                 | Event::Collaboration { .. }
                 | Event::UserQuestion { .. }
@@ -94,8 +93,7 @@ impl State {
             Event::Working => self.status = "Working…".into(),
             // The application shows accepted input with its prompt history.
             Event::Accepted { .. } => {}
-            // The application reads permission requests from their queue.
-            Event::PermissionRequest { .. } | Event::GoalProposal { .. } => {}
+            Event::GoalProposal { .. } => {}
             // The application reads completions from its process observer.
             Event::ProcessFinished { .. } | Event::ProcessRootExited { .. } => {}
             Event::UserQuestion { request } => {
@@ -173,14 +171,6 @@ impl State {
                 self.output_changed();
                 self.cache_chapter(index);
                 self.update_chapters(&[index]);
-            }
-            Event::ToolNote { id, text } => {
-                if let Some(Item::Tool { presentation, .. }) = self.items.iter_mut().rev().find(
-                    |item| matches!(item, Item::Tool { id: current, result: None, .. } if *current == id),
-                ) {
-                    presentation.note = Some(text);
-                    self.output_changed();
-                }
             }
             Event::ToolChanged { id, change } => {
                 if let Some(Item::Tool { change: captured, .. }) = self.items.iter_mut().rev().find(|item| matches!(item, Item::Tool { id: current, result: None, .. } if *current == id)) {

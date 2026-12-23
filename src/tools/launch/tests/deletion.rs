@@ -41,7 +41,7 @@ fn deleting_reopened_session_stops_descendants_and_removes_locked_files() {
     {
         env.insert("JECODE_LAUNCH_CHILD".into(), Value::string("1"));
     }
-    let result = exec(&tools, Some(Level::Full), &args, &Cancellation::default());
+    let result = exec(&tools, Mode::Full, &args, &Cancellation::default());
     assert_eq!(
         result.get("application").and_then(Value::as_str),
         Some("exited"),
@@ -85,7 +85,7 @@ fn manual_stop_is_scoped_to_the_launching_session() {
     let tools = session_tools(&workspace);
     let result = exec(
         &tools,
-        Some(Level::Full),
+        Mode::Full,
         &arguments(fixture.path(), &[]),
         &Cancellation::default(),
     );

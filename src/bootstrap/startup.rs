@@ -17,6 +17,23 @@ pub(super) fn needs_setup(store: &Store, settings: &Settings) -> bool {
             .is_err_and(|error| error.settings.is_some())
 }
 
+/// Bind the new session to its saved default before applying a run override.
+/// For resume, new_selection is empty; selection::resume applies the actual
+/// override only after the saved session is bound.
+pub(super) fn bind(
+    agent: &mut Agent,
+    home: &Path,
+    settings: &Settings,
+    new_selection: &Selection,
+) -> Result<(), String> {
+    agent.modes().set_default(settings.default_mode);
+    agent.enable_sessions(home)?;
+    if let Some(mode) = new_selection.mode {
+        agent.modes().set(mode)?;
+    }
+    Ok(())
+}
+
 /// `lenient` is true for the TUI, which reports an unavailable default
 /// provider in a notice, and for a resume, whose conversation brings its own.
 pub(super) fn client(

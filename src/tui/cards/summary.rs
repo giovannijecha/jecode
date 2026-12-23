@@ -185,12 +185,6 @@ fn running(tool: &Tool<'_>) -> Line {
         }
         line.push(&activity::duration(elapsed), DIM);
     }
-    if let Some(note) = &tool.presentation.note {
-        if !line.spans.is_empty() {
-            line.push(" · ", DIM);
-        }
-        line.push(&text::clean(note), DIM);
-    }
     line
 }
 

@@ -203,10 +203,7 @@ fn update_during_child_command_is_received_before_its_next_request() {
         Tools::new(project.path()).unwrap(),
     );
     parent.enable_sessions(home.path()).unwrap();
-    parent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    parent.modes().set(crate::mode::Mode::Full).unwrap();
     parent.agent_tool(&create()).unwrap();
     let observer = parent.collaboration();
     let started = std::time::Instant::now();

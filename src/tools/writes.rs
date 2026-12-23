@@ -7,13 +7,12 @@ use super::{Tools, edit, files};
 use crate::cancel::Cancellation;
 use crate::file_change::Change;
 use crate::json::Value;
-use crate::permissions::Kind;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 impl Tools {
-    /// One file through the write or edit route. `base` is the root of an
-    /// approved file outside the working folder.
+    /// One file through the write or edit route. `base` is the root of a
+    /// file outside the working folder.
     pub(super) fn change_file(
         &self,
         name: &str,
@@ -21,10 +20,9 @@ impl Tools {
         base: Option<&Path>,
         cancellation: &Cancellation,
     ) -> Result<(Value, Option<Change>), String> {
-        let (root, arguments) = self.file_arguments(arguments, name == "write")?;
         let (root, arguments) = match base {
-            Some(base) => (base.to_path_buf(), self.rebase(base, &arguments)),
-            None => (root, arguments),
+            Some(base) => (base.to_path_buf(), self.absolute_arguments(arguments)?),
+            None => self.file_arguments(arguments, name == "write")?,
         };
         if name == "write" {
             files::write_with_change(&root, &arguments, cancellation)
@@ -34,12 +32,9 @@ impl Tools {
     }
 
     /// Each file in call order, each with its own result.
-    /// `outside` is set when the call's approved access covered files outside
-    /// the working folder; without it such a file fails alone.
     pub(super) fn edit_files(
         &self,
         arguments: &Value,
-        outside: bool,
         cancellation: &Cancellation,
     ) -> Result<(Value, Option<Change>), String> {
         let files = edit::files(arguments)?.unwrap_or_default();
@@ -47,11 +42,7 @@ impl Tools {
         let mut results = Vec::with_capacity(files.len());
         let mut changes = Vec::new();
         for (path, entry) in files {
-            let base = outside
-                .then(|| self.file_access(Kind::Edits, path, false))
-                .flatten()
-                .filter(|access| access.outside)
-                .and_then(|access| access.base);
+            let base = self.outside_base(path, false);
             let (result, change) = self
                 .change_file("edit", entry, base.as_deref(), cancellation)
                 .unwrap_or_else(|error| (Value::object([("error", Value::string(error))]), None));

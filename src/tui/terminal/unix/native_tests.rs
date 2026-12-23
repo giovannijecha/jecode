@@ -242,9 +242,8 @@ fn native_pty_fixture() {
     );
     let mut settings =
         Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap();
-    // The fixture explicitly opts into Full for its private sleep/interruption
-    // command, so it depends on the terminal alone and not on confinement.
-    settings.default_permissions = crate::permissions::Level::Full;
+    // The sleep/interruption command requires Full.
+    settings.default_mode = crate::mode::Mode::Full;
     let config = || SessionConfig {
         store: Store::new(path.join("home")),
         settings: settings.clone(),
@@ -255,9 +254,8 @@ fn native_pty_fixture() {
             OpenRouter::fixture(fixture.endpoint.clone()),
             Tools::new(&path).unwrap(),
         );
-        agent
-            .permissions()
-            .set_default(settings.default_permissions);
+        agent.modes().set_default(settings.default_mode);
+        agent.modes().set(settings.default_mode).unwrap();
         agent
     };
     crate::tui::launch(

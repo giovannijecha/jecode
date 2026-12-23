@@ -1,6 +1,5 @@
 use super::RunError;
 use crate::cancel::Cancellation;
-use crate::sandbox::MARKER;
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -21,9 +20,6 @@ mod start;
 pub(super) use start::spawn;
 
 static NEXT_PIPE: AtomicU64 = AtomicU64::new(0);
-#[cfg(test)]
-#[path = "windows/sandbox_tests.rs"]
-mod sandbox_tests;
 
 /// The supervisor's completion report, delivered once by its reader thread.
 pub(super) type Report = mpsc::Receiver<Result<i32, String>>;
@@ -78,23 +74,7 @@ pub(super) fn spawn_leaf(command: &Command, input: Option<Vec<u8>>) -> Result<Sp
     })
 }
 
-/// The sandbox policy carried by the trusted marker. An empty marker carries
-/// no policy and is treated exactly like an absent one, so a command is
-/// prepared as confined only when the supervisor will also confine it.
-pub(crate) fn sandbox_policy(command: &Command) -> Option<&OsStr> {
-    command
-        .get_envs()
-        .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case(MARKER))
-        .and_then(|(_, value)| value)
-        .filter(|value| !value.is_empty())
-}
-
 fn configure(helper: &mut Command, command: &Command) {
-    if sandbox_policy(command).is_some() {
-        // A confined child inherits the helper's environment. Start it only
-        // with the environment selected for this command by the Rust policy.
-        helper.env_clear();
-    }
     helper
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -105,16 +85,12 @@ fn configure(helper: &mut Command, command: &Command) {
     }
     crate::auth::isolate_environment(helper);
     for (key, value) in command.get_envs() {
-        if key.to_string_lossy().eq_ignore_ascii_case(MARKER) {
-            continue;
-        }
         if let Some(value) = value {
             helper.env(key, value);
         } else {
             helper.env_remove(key);
         }
     }
-    helper.env_remove(MARKER);
 }
 
 /// Strips a `\\?\` or `\\?\UNC\` prefix, which child working directories
@@ -143,10 +119,6 @@ fn encode_command(command: &Command, pipe_name: &str) -> Vec<u8> {
     for argument in command.get_args() {
         write_string(&mut data, argument);
     }
-    write_string(
-        &mut data,
-        sandbox_policy(command).unwrap_or_else(|| OsStr::new("")),
-    );
     data
 }
 
@@ -336,10 +308,9 @@ fn stage_name(stage: u8) -> &'static str {
     match stage {
         1 => "managed entry",
         2 => "command channel",
-        3 => "sandbox preparation",
-        4 => "job and attributes",
-        5 => "native child creation",
-        6 => "child created",
+        3 => "job and attributes",
+        4 => "native child creation",
+        5 => "child created",
         _ => "before managed entry",
     }
 }

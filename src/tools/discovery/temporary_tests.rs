@@ -1,11 +1,11 @@
-//! Search uses the same temporary references and Read permissions as read.
+//! Search uses the same temporary references and Inspect scope as read.
 use crate::{
     cancel::Cancellation,
     json::Value,
-    permissions::{Level, Permissions, Verdict},
+    mode::Mode,
     scratch::{Area, environment_path},
     test_support::{Directory, link_directory, server},
-    tools::{Begun, Tools},
+    tools::Tools,
 };
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -15,7 +15,6 @@ struct Fixture {
     _project: Directory,
     _home: Directory,
     tools: Tools,
-    permissions: Permissions,
 }
 
 impl Fixture {
@@ -32,31 +31,18 @@ impl Fixture {
             )
             .unwrap(),
         );
-        let permissions = Permissions::default();
-        permissions.set_level(Level::Read).unwrap();
+
         Self {
             _project: project,
             _home: home,
             tools,
-            permissions,
         }
     }
 
     fn call(&self, name: &str, arguments: Value) -> Value {
         let arguments = arguments.encode();
-        let access = self.tools.access(name, &arguments);
-        if let Some(access) = &access {
-            assert!(matches!(self.permissions.check(access), Verdict::Allow));
-        } else {
-            assert_eq!(name, "web", "{name} must be a permitted read");
-        }
         self.tools
-            .execute_begun(
-                Begun::default().with_permission(self.permissions.level(), access),
-                name,
-                &arguments,
-                &Cancellation::default(),
-            )
+            .execute_in(Mode::Inspect, name, &arguments, &Cancellation::default())
             .result
     }
 
@@ -72,7 +58,7 @@ impl Fixture {
 }
 
 #[test]
-fn fetch_text_path_round_trips_in_read_mode() {
+fn fetch_text_path_round_trips_in_inspect() {
     const BODY: &str = "first line\r\ncaffè: needle\r\nlast line\r\n";
     let server = server::Server::start(|listener, stop| {
         let mut stream = server::accept(&listener, &stop).unwrap();
@@ -276,10 +262,8 @@ fn temporary_search_refuses_invalid_paths_and_links_as_read_does() {
         ),
         ("query", Value::string("needle")),
     ]);
-    let access = fixture.tools.access("search", &arguments.encode()).unwrap();
-    assert!(access.outside);
-    assert!(matches!(
-        fixture.permissions.check(&access),
-        Verdict::Unavailable(_)
-    ));
+    assert_eq!(
+        fixture.call("search", arguments).get("outcome"),
+        Some(&Value::string("unavailable"))
+    );
 }

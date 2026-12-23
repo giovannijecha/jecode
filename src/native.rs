@@ -105,7 +105,7 @@ fn materialize(root: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String>
     {
         return Err("Invalid owned adapter name".into());
     }
-    let identity = crate::permissions::identity::sha256_hex(bytes)?;
+    let identity = crate::identity::sha256_hex(bytes)?;
     let extension = if cfg!(windows) { ".exe" } else { "" };
     let path = root.join(format!("{name}-{identity}{extension}"));
     fs::create_dir_all(root)

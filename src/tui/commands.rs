@@ -389,8 +389,8 @@ impl App {
             } else {
                 self.warn("Usage: /ask");
             }
-        } else if name.eq_ignore_ascii_case("/permissions") {
-            self.open_permissions(arguments);
+        } else if name.eq_ignore_ascii_case("/mode") {
+            self.open_mode(arguments);
         } else if name.eq_ignore_ascii_case("/goal") {
             self.goal_command(submitted, arguments);
         } else if name.eq_ignore_ascii_case("/todo") {
@@ -409,13 +409,7 @@ impl App {
 /// Commands that run at once, even while a turn is busy.
 pub(super) fn immediate(name: &str) -> bool {
     [
-        "/copy",
-        "/process",
-        "/agents",
-        "/ask",
-        "/todo",
-        "/goal",
-        "/permissions",
+        "/copy", "/process", "/agents", "/ask", "/todo", "/goal", "/mode",
     ]
     .iter()
     .any(|command| name.eq_ignore_ascii_case(command))

@@ -14,7 +14,7 @@ From top to bottom:
   away with it.
 - **The status row.** What the agent is doing now, or how the last turn ended.
 - **The composer.** Your draft, between two horizontal borders. The lower border
-  carries the conversation's [permission level](PERMISSIONS.md) on the
+  carries the conversation's [mode](MODES.md) on the
   right and, while a draft exists, `Ctrl+G commands` on the left.
 - **The footer.** Your working directory on the left; the model, its effort and
   a context gauge on the right. Menus and panels open in place of the composer
@@ -31,7 +31,7 @@ folder**, with a `/resume` shortcut for all of them. A configured model with no
 local conversations shows **No saved conversations in this folder**. With saved
 conversations and no model, the recent list stays visible alongside the **No model**
 warning. With neither a model nor saved conversations, **Start here** suggests
-`/model`, `/permissions` and `/help`.
+`/model`, `/mode` and `/help`.
 A row of keys follows:
 `/ commands`, `Alt+V image` and `Ctrl+Q quit`. On small
 terminals the screen drops the keys, then shrinks the mark, then falls back to a
@@ -146,7 +146,7 @@ nothing.
   would end or blur the word, or one ending in `.`, is written in quotes:
   `@"docs/my notes.md"`, with `\"` and `\\` escaped inside. The model reads the
   file with its file tools when your request needs it, page by page and under
-  your [permission level](PERMISSIONS.md).
+  your current [mode](MODES.md).
 
 Unlike an [attachment](ATTACHMENTS.md), a reference takes no snapshot: the model
 sees the file as it is when it reads it. References stay as you wrote them in
@@ -172,7 +172,7 @@ generated. The counts appear while no tool progress is shown. The composer stays
 - **Use menus.** `/settings`, `/model`, `/effort`, `/routing`, `/skills` and
   `/help` open immediately; what they change for this conversation applies from
   the next turn. `/copy`, `/process`, `/agents`, `/ask`, `/todo`, `/goal`
-  and `/permissions` also run immediately. Commands that start work or replace the
+  and `/mode` also run immediately. Commands that start work or replace the
   conversation, such as `/init`, `/new`, `/resume`, `/export`, `/tmp`
   and `/exit`, wait until the turn completes and any open menu
   closes; if the turn stops or fails, they return as a draft and do not run.
@@ -199,9 +199,8 @@ shows its state on the same status row. `/goal` opens its details; pressing Esc
 in the sheet closes it without interrupting the turn. Esc that stops the turn
 also pauses the Goal.
 
-Permission requests and questions from the agent take over the composer area
-until you answer; see [Permissions](PERMISSIONS.md#approval-requests)
-and [Questions and plans](QUESTIONS_AND_PLANS.md).
+Questions from the agent open over the composer. See
+[Questions and plans](QUESTIONS_AND_PLANS.md).
 
 ## Notices
 
@@ -285,8 +284,8 @@ programs. When a process that no call is waiting for ends, another `PROC` row
 reports its final outcome at that point in the conversation.
 Completion creates no status-row notice: the current activity
 or the turn's final statistics stay visible. An idle conversation continues from
-there unless the last turn was stopped or failed, or queued messages, a menu, a
-question or a permission prompt come first. See
+there unless the last turn was stopped or failed, or queued messages, a menu or
+a question come first. See
 [Processes](TOOLS.md#processes).
 
 ## Reading and scrolling

@@ -3,8 +3,8 @@
 [![CI](https://github.com/giovannijecha/jecode/actions/workflows/CI.yml/badge.svg)](https://github.com/giovannijecha/jecode/actions/workflows/CI.yml)
 
 Jecode is a coding agent for your terminal. You describe a task; the model you
-choose reads your project, edits files, runs commands and checks
-the result, while you watch each step and control what it may change.
+choose can inspect your project and, in Full mode, edit files and run commands.
+You can follow each step and control which tools are available.
 
 It is a single native executable written in Rust, without third-party Rust
 crates. Connect an OpenRouter, OpenAI or Anthropic API key, or sign in with
@@ -48,11 +48,10 @@ removal, and [identifying which installation runs](docs/usage/INSTALLATION.md#ex
    **API keys** → **OpenRouter**, **OpenAI API** or **Anthropic API** and paste
    that provider's key. **Credentials** offers ChatGPT sign-in and the
    documented Claude compatibility route.
-3. Choose a model when the selector opens. This saves your configuration.
-4. Type your task and press Enter. The default permission level, Workspace,
-   asks for approval for file access outside the project. See
-   [Permissions](docs/usage/PERMISSIONS.md) for command confinement and platform
-   requirements.
+3. Choose a model and a default [mode](docs/usage/MODES.md) during initial
+   setup. Choose **Inspect** to explore the project. **Full** lets the model
+   edit files and run commands as your OS user, even outside the project.
+4. Type a task such as *"Explain how this project starts"* and press Enter.
 
 Instead of steps 2 and 3, you can run `jecode setup` for a guided prompt.
 
@@ -61,16 +60,15 @@ quit, and `/help` or F1 for commands and common shortcuts.
 
 ## Work in your project
 
-Start `jecode` in a project directory and type a request, such as *"The tests in
-`src/parser` fail since the last change. Find out why and fix it."* The agent
-then works through the task in the same window:
+In **Full**, try a request such as *"The tests in `src/parser` fail since the
+last change. Find out why and fix it."* The agent works in the same window:
 
 - each file it reads, search it runs and command it executes appears as a compact
   card, and edits appear as diffs;
 - you can keep typing to add instructions, which it picks up before its next
   step, or press Esc to stop it;
-- `/permissions` changes the conversation's permission level and lets you
-  review remembered approvals;
+- `/mode` shows or changes the conversation's mode; `/new` uses your saved
+  default and resume restores the conversation's own mode;
 - `/` lists commands as you type, and Ctrl+G opens them without touching your
   draft;
 - `$` picks one of your personal skills and `@` a project file, written into the
@@ -95,7 +93,7 @@ or manage Jecode from your shell; see [Command line](docs/usage/CLI.md):
 ```sh
 jecode "Explain the structure of this project"
 git diff | jecode "Review this diff"
-jecode resume --last "Now add the missing test"
+jecode resume --last --mode full "Now add the missing test"
 jecode doctor
 jecode update
 ```
@@ -106,7 +104,7 @@ jecode update
   compatibility limits.
 - [Terminal interface](docs/usage/INTERFACE.md): sending, queueing, stopping and
   reading the agent's work.
-- [Permissions](docs/usage/PERMISSIONS.md): what the agent may do, and approvals.
+- [Inspect and Full](docs/usage/MODES.md): tools, defaults and limits.
 - [Project instructions](docs/usage/PROJECT_INSTRUCTIONS.md): set rules in
   `AGENTS.md` for a workspace, a project or a specific directory.
 - [Documentation index](docs/README.md): every guide and reference.

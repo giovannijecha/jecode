@@ -34,7 +34,6 @@ jobs:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: 1
       RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
-      JECODE_REQUIRE_CONFINEMENT: '1'
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -87,7 +86,7 @@ jobs:
         run: cargo +${{ matrix.toolchain }} clippy --locked --offline --all-targets -- -D warnings
       - name: Run tests
         run: cargo +${{ matrix.toolchain }} test --locked --offline --quiet -- --test-threads=4
-      - name: Configure the confined Linux browser
+      - name: Configure Chrome for the Linux runner
         if: runner.os == 'Linux'
         shell: bash
         run: |

@@ -1,6 +1,9 @@
 //! Runtime executable identity for diagnostics. The fingerprint is not an
 //! authenticity check or a security token.
 
+mod sha256;
+pub(crate) use sha256::sha256_hex;
+
 use crate::json::Value;
 use std::fs::File;
 use std::io::{self, Read};

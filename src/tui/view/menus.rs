@@ -112,13 +112,8 @@ fn aside(menu: &Selector) -> Line {
         Purpose::Routing { entries, .. } if entries.iter().any(|entry| entry.metrics.is_some()) => {
             "30-min medians · $/M after discounts".into()
         }
-        Purpose::Permissions { default } => format!("new conversations use {}", default.name()),
-        Purpose::DefaultPermissions => "new conversations".into(),
-        Purpose::Remembered {
-            paused: Some(level),
-            ..
-        } => format!("paused at {}", level.name()),
-        Purpose::Remembered { .. } => "this conversation".into(),
+        Purpose::Mode { default } => format!("new conversations use {}", default.name()),
+        Purpose::DefaultMode | Purpose::InitialMode { .. } => "new conversations".into(),
         Purpose::Key(_) => "~/.jecode/config.json".into(),
         Purpose::AutoCompact | Purpose::Context => "this and new conversations".into(),
         Purpose::PromptCache => "Claude models".into(),
@@ -171,9 +166,7 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
                 width,
             );
         }
-        Purpose::Sessions { .. } | Purpose::Remembered { .. } if menu.options.is_empty() => {
-            close.to_vec()
-        }
+        Purpose::Sessions { .. } if menu.options.is_empty() => close.to_vec(),
         Purpose::Sessions { failure, .. } => {
             let mut keys = vec![
                 key("↑↓", "move").optional(),
@@ -186,11 +179,6 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
             keys.push(close[0]);
             keys
         }
-        Purpose::Remembered { .. } => vec![
-            key("↑↓", "move").optional(),
-            key("Ctrl+D", "revoke"),
-            close[0],
-        ],
         Purpose::Key(_) => vec![key("Enter", "validate and save"), close[0]],
         Purpose::AutoCompact => vec![key("Enter", "save"), close[0]],
         Purpose::Loading if menu.title == "Sign out" => vec![],
@@ -229,8 +217,6 @@ fn list(menu: &Selector, columns: usize, room: usize) -> Vec<(Line, Part)> {
         Some(empty)
     } else if menu.options.is_empty() && matches!(menu.purpose, Purpose::Sessions { .. }) {
         Some(("No saved conversations".into(), MUTED))
-    } else if menu.options.is_empty() && matches!(menu.purpose, Purpose::Remembered { .. }) {
-        Some(("Nothing remembered".into(), MUTED))
     } else if menu.filtered.is_empty() {
         Some(("No matching option".into(), MUTED))
     } else {
@@ -372,31 +358,10 @@ fn option(menu: &Selector, hit: &Hit, on: bool, names: usize, columns: usize) ->
     // A fact shows only with room for a few of its cells.
     if !fact.is_empty() && room >= column + 6 {
         line = panel::fit(line, column, None);
-        let fact = match &menu.purpose {
-            Purpose::Remembered { display, .. } => grant_fact(&display[hit.index], room - column),
-            _ => text::ellipsize(&fact, room - column),
-        };
+        let fact = text::ellipsize(&fact, room - column);
         highlighted(&mut line, &fact, &hit.fact, tone);
     }
     panel::option(line, right, on, deleting, end)
-}
-
-/// A path shortened from the left so the file name stays; a command whole,
-/// with its folder shortened.
-fn grant_fact(grant: &crate::permissions::Grant, room: usize) -> String {
-    let target = text::clean(&grant.target);
-    if grant.kind != crate::permissions::Kind::Runs {
-        return text::ellipsize_start(&super::footer::path(&target), room);
-    }
-    let Some(place) = &grant.place else {
-        return text::ellipsize(&target, room);
-    };
-    let rest = room.saturating_sub(text::cells(&target) + 4);
-    if rest < 4 {
-        return text::ellipsize(&target, room);
-    }
-    let place = text::ellipsize_start(&super::footer::path(place), rest);
-    format!("{target} in {place}")
 }
 
 pub(super) fn badge(badge: Option<&Badge>) -> Line {

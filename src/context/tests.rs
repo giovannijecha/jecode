@@ -327,10 +327,10 @@ fn request_states_keep_their_first_position_and_survive_saving() {
         ]),
     ];
     let mut context = Context::default();
-    context.anchor_state(2, "Permissions: Read.".into());
+    context.anchor_state(2, "Mode: Inspect.".into());
     // Unchanged state is never repeated.
-    context.anchor_state(3, "Permissions: Read.".into());
-    context.anchor_state(3, "Permissions: Full.".into());
+    context.anchor_state(3, "Mode: Inspect.".into());
+    context.anchor_state(3, "Mode: Full.".into());
     assert_eq!(context.states.len(), 2);
     let projected = context.project(&messages, 0);
     let contents = projected
@@ -338,9 +338,9 @@ fn request_states_keep_their_first_position_and_survive_saving() {
         .map(|message| message.get("content").and_then(Value::as_str).unwrap_or(""))
         .collect::<Vec<_>>();
     assert_eq!(contents[1], "Task");
-    assert!(contents[2].ends_with("Permissions: Read."));
+    assert!(contents[2].ends_with("Mode: Inspect."));
     assert_eq!(contents[3], "Working");
-    assert!(contents[4].ends_with("Permissions: Full."));
+    assert!(contents[4].ends_with("Mode: Full."));
     let restored = Context::parse(Some(&context.value())).unwrap();
     assert_eq!(restored.states, context.states);
     restored.validate(&messages).unwrap();

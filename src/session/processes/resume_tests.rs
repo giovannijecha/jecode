@@ -79,10 +79,7 @@ fn a_failed_plain_turn_holds_process_continuation_during_local_inspection() {
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(project.path()).unwrap(),
     );
-    agent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     let mut config = crate::session::SessionConfig {
         store: crate::config::Store::new(home.path().join("config.json")),
         settings: crate::config::Settings::new(
@@ -181,10 +178,7 @@ fn plain_chat_continues_at_its_next_line_and_lists_what_finished() {
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(project.path()).unwrap(),
     );
-    agent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     let mut config = crate::session::SessionConfig {
         store: crate::config::Store::new(home.path().join("config.json")),
         settings: crate::config::Settings::new(

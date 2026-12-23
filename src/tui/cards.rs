@@ -26,7 +26,7 @@ mod streams;
 mod summary;
 mod title;
 mod work;
-pub(in crate::tui) use badge::level;
+pub(in crate::tui) use badge::mode;
 pub use chapter::{
     groupable as chapter_groupable, header as chapter_header, label as chapter_label,
 };
@@ -337,12 +337,6 @@ fn title_name(tool: &str) -> &str {
         "steps" => "Sequence",
         other => other,
     }
-}
-
-/// `UPDATE` in its family colour, as a Work chapter names a tool.
-pub(in crate::tui) fn tool_title(tool: &str) -> Line {
-    let name = title_name(tool);
-    Line::new(&name.to_uppercase(), badge::ink(name).bold())
 }
 
 /// `row` with Ctrl+O ending two cells from the edge, or the key on its own row.

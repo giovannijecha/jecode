@@ -183,12 +183,7 @@ fn successful_large_file_batch_reaches_the_fallback_card() {
     let tools = crate::tools::Tools::new(fixture.path()).unwrap();
     let encoded = arguments.encode();
     let cancellation = crate::cancel::Cancellation::default();
-    let execution = tools.execute_begun(
-        crate::tools::Begun::default(),
-        "edit",
-        &encoded,
-        &cancellation,
-    );
+    let execution = tools.execute_in(crate::mode::Mode::Full, "edit", &encoded, &cancellation);
     assert_eq!(execution.result.get("error"), None);
     assert!(execution.change.is_none());
     assert!(
@@ -227,12 +222,7 @@ fn successful_large_file_batch_reaches_the_fallback_card() {
         ),
     ]);
     let encoded = single.encode();
-    let execution = tools.execute_begun(
-        crate::tools::Begun::default(),
-        "edit",
-        &encoded,
-        &cancellation,
-    );
+    let execution = tools.execute_in(crate::mode::Mode::Full, "edit", &encoded, &cancellation);
     assert_eq!(execution.result.get("error"), None);
     assert!(execution.change.is_none());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "short");

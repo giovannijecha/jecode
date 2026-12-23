@@ -155,9 +155,6 @@ pub fn run(run: Run) -> Result<(), Failure> {
     }
     agent.set_auto_compact(settings.auto_compact);
     agent.set_cache_retention(settings.cache_retention);
-    agent
-        .permissions()
-        .set_default(settings.default_permissions);
     agent.set_backend_routing_preferences(&settings.backend_id, settings.routing.clone());
     if agent.backend_id() == settings.backend_id && new_selection.routing.is_none() {
         agent.set_routing(settings.routing_for(agent.model()));
@@ -167,13 +164,8 @@ pub fn run(run: Run) -> Result<(), Failure> {
         // reports unreadable or malformed entries in the catalog.
         eprintln!("Could not create personal skills library: {error}");
     }
-    agent.enable_sessions(config_home)?;
+    startup::bind(&mut agent, config_home, &settings, &new_selection)?;
     agent.name_sessions();
-    if resume.is_none()
-        && let Some(level) = run.selection.permissions
-    {
-        agent.permissions().set_level(level)?;
-    }
     let attachments = agent.import_attachments(
         &run.attachments
             .iter()

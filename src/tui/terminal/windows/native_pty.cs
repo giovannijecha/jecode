@@ -280,6 +280,15 @@ public sealed partial class JecodeTestPty : IDisposable {
             if (scenario == "startup-plain") {
                 pty.Wait("Providers:"); pty.Send("/cancel\r");
                 pty.Wait("NATIVE_STARTUP_RESTORED"); pty.Finish(true);
+            } else if (scenario == "startup-setup-fresh") {
+                pty.Wait("Providers:"); pty.Send("1\r");
+                pty.Wait("Default mode for new conversations:");
+                pty.Wait("1. Inspect"); pty.Wait("2. Full");
+                pty.Wait("Choose a mode (1 or 2; /cancel leaves unchanged):");
+                int retry = pty.Mark(); pty.Send("\r");
+                pty.Wait("Choose a mode (1 or 2; /cancel leaves unchanged):", retry);
+                pty.Send("1\r"); pty.Wait("OpenRouter API key (hidden):");
+                pty.Send("/cancel\r"); pty.Wait("NATIVE_STARTUP_RESTORED"); pty.Finish(true);
             } else if (scenario == "startup-setup-empty") {
                 pty.Wait("Providers:"); pty.Send("1\r");
                 pty.Wait("OpenRouter API key (hidden):");
@@ -385,8 +394,8 @@ public sealed partial class JecodeTestPty : IDisposable {
                 pty.Send("\x11");
                 pty.Wait("NATIVE_BACKGROUND_DETECTED_RESTORED");
                 pty.Finish(true);
-            } else if (scenario == "permissions") {
-                pty.Permissions();
+            } else if (scenario == "modes") {
+                pty.Modes();
             } else if (scenario == "auth-panels") {
                 pty.Wait("NATIVE_AUTH_PANELS_VERIFIED");
                 pty.Finish(true);
@@ -509,7 +518,7 @@ public sealed partial class JecodeTestPty : IDisposable {
                 pty.Wait("NATIVE_GUARDIAN_RESTORED");
                 pty.Finish(true);
             }
-            if (scenario == "startup-plain" || scenario == "startup-setup-empty" || scenario.StartsWith("setup-"))
+            if (scenario == "startup-plain" || scenario.StartsWith("startup-setup-") || scenario.StartsWith("setup-"))
                 pty.EnsureNoTitle(scenario);
             else if (scenario == "title-variants")
                 pty.EnsureTitleVariants();

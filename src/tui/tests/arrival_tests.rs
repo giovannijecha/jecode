@@ -1,9 +1,8 @@
-//! A question or permission request that arrives while the draft is typed in
+//! A question that arrives while the draft is typed in
 //! leaves the rest of that typing to the draft.
 use super::*;
 use crate::{
     ask::Request,
-    permissions::{Access, Kind as AccessKind},
     tui::{keys::Decoded, terminal::Key},
 };
 
@@ -109,74 +108,4 @@ fn a_question_after_a_sent_or_idle_draft_has_no_typing_guard() {
     assert_eq!(panel.entry().row, 0, "the first choice is focused");
     key(&mut app, 13);
     assert!(app.state.question.is_none());
-}
-
-#[test]
-fn a_permission_arriving_mid_typing_decides_nothing_until_the_keys_pause() {
-    let (directory, home) = (Directory::new(), Directory::new());
-    let fixture = HttpFixture::new(vec![]);
-    let mut app = app(&directory, &home, &fixture);
-    text(&mut app, "fix bug ");
-    let access = Access {
-        kind: AccessKind::Runs,
-        target: "cargo test".into(),
-        place: None,
-        outside: true,
-        base: None,
-        identity: None,
-        members: Vec::new(),
-    };
-    app.permission_observer
-        .begin("main-call", "bash", &access)
-        .unwrap();
-    app.poll().unwrap();
-    assert!(app.state.permission.as_ref().unwrap().guard.is_some());
-    text(&mut app, "2");
-    key(&mut app, 13);
-    assert_eq!(app.state.editor.text, "fix bug 2");
-    assert!(app.permission_observer.pending().is_some());
-    assert!(app.permission_observer.grants().is_empty());
-    // Polling keeps the same request's guard.
-    app.poll().unwrap();
-    assert!(app.state.permission.as_ref().unwrap().guard.is_some());
-
-    // After the pause the shortcut decides again; letters reach nothing.
-    app.state
-        .permission
-        .as_mut()
-        .unwrap()
-        .guard
-        .as_mut()
-        .unwrap()
-        .quiet();
-    text(&mut app, "x");
-    assert_eq!(app.state.editor.text, "fix bug 2");
-    text(&mut app, "3");
-    assert!(app.permission_observer.pending().is_none());
-    assert!(app.permission_observer.grants().is_empty());
-}
-
-#[test]
-fn an_arrow_lifts_the_permission_guard_and_moves_the_focus() {
-    let (directory, home) = (Directory::new(), Directory::new());
-    let fixture = HttpFixture::new(vec![]);
-    let mut app = app(&directory, &home, &fixture);
-    text(&mut app, "typing");
-    let access = Access {
-        kind: AccessKind::Runs,
-        target: "cargo build".into(),
-        place: None,
-        outside: true,
-        base: None,
-        identity: None,
-        members: Vec::new(),
-    };
-    app.permission_observer
-        .begin("main-call", "bash", &access)
-        .unwrap();
-    app.poll().unwrap();
-    key(&mut app, 40);
-    let shown = app.state.permission.as_ref().unwrap();
-    assert!(shown.guard.is_none());
-    assert_eq!(shown.focus, Some(0));
 }

@@ -383,8 +383,6 @@ fn plain_goal_inline_dialogs_use_fresh_replies_not_pending_chat_lines() {
     use InputLine::{Marked, Raw};
     let home = Directory::new();
     let project = Directory::new();
-    let path = home.path().join("outside.txt");
-    std::fs::write(&path, "outside fixture contents").unwrap();
     let questions = crate::json::parse(
         r#"{"questions":[
         {"id":"title","title":"Title","question":"What is the title?"},
@@ -396,17 +394,6 @@ fn plain_goal_inline_dialogs_use_fresh_replies_not_pending_chat_lines() {
         (
             200,
             completion("", vec![tool_call("ask", "ask_user", questions)]),
-        ),
-        (
-            200,
-            completion(
-                "",
-                vec![tool_call(
-                    "outside",
-                    "read",
-                    Value::object([("path", Value::string(path.to_string_lossy()))]),
-                )],
-            ),
         ),
         (
             200,
@@ -432,7 +419,6 @@ fn plain_goal_inline_dialogs_use_fresh_replies_not_pending_chat_lines() {
             Raw("Fresh body\n"),
             Raw("1\n"),
             Raw("2\n"),
-            Marked("3\n"),
             Raw("1\n"),
             Marked("2\n"),
             Raw("1\n"),
@@ -463,13 +449,6 @@ fn plain_goal_inline_dialogs_use_fresh_replies_not_pending_chat_lines() {
     };
     assert!(result("ask").contains("Fresh title") && result("ask").contains("Fresh body"));
     assert!(!result("ask").contains("queued chat") && !result("ask").contains("/goal pause"));
-    assert!(
-        result("outside").to_ascii_lowercase().contains("denied"),
-        "{}",
-        result("outside")
-    );
-    assert!(!result("outside").contains("outside fixture contents"));
-    assert!(agent.permissions().grants().is_empty());
     assert!(result("proposal").contains("declined"));
     for line in ["queued chat\n", "/goal pause\n", "1\n", "2\n", "1\n"] {
         assert_eq!(input.ready_line().unwrap(), Poll::Ready(Some(line.into())));

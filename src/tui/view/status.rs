@@ -37,13 +37,9 @@ pub(super) fn row(state: &State, columns: usize, escape: bool) -> Line {
             .goal_confirmation
             .as_ref()
             .is_some_and(|shown| shown.is_model());
-    let approval = state.permission.is_some() && !stopping;
     let question = state.question.is_some() && !stopping;
-    if !model_confirmation && let Some(notice) = shown_notice(state, approval || question) {
+    if !model_confirmation && let Some(notice) = shown_notice(state, question) {
         return notice_row(notice, columns, tag.filter(|_| !notice.about_goal));
-    }
-    if approval {
-        return waiting("Waiting for permission", columns, None, tag);
     }
     if question || model_confirmation {
         let hint = (question && state.ask_panel.is_none() && !model_confirmation).then(|| {

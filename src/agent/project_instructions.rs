@@ -169,7 +169,7 @@ impl Agent {
                 .map_err(String::clone)?
             {
                 let source = if inherited {
-                    crate::permissions::plain(&directory.join(FILE_NAME))
+                    crate::disk::plain(&directory.join(FILE_NAME))
                 } else {
                     format!("{}{FILE_NAME}", "../".repeat(ancestors.len() - index))
                 };

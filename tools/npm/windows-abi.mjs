@@ -7,8 +7,7 @@ import {embeddedFiles, exceeds, requireFiles} from './common.mjs';
 const SystemLibraries = /^(?:kernel32|ntdll|ws2_32|bcryptprimitives|mscoree|api-ms-win-core-synch-l1-2-0|api-ms-win-crt-[a-z]+-l1-1-0)\.dll$/i;
 const SubsystemCeiling = '10.0';
 
-// Functions the adapters bind at run time. processmodel.dll is the one optional
-// library: it is newer than the floor and absence disables Workspace confinement.
+// Functions the adapters bind at run time.
 // GetConsoleTitleW and SetConsoleTitleW require Windows 2000; SetLastError
 // requires Windows XP, all below the Windows 10 1809 floor.
 // Additional process/job bindings reviewed against Microsoft Learn:
@@ -24,9 +23,9 @@ export const reviewedPInvokes = {
   'kernel32.dll': [
     'AssignProcessToJobObject', 'CloseHandle', 'ClosePseudoConsole', 'CreateFileW', 'CreateIoCompletionPort',
     'CreateJobObject', 'CreatePipe', 'CreateProcessW', 'CreatePseudoConsole',
-    'DeleteProcThreadAttributeList', 'DuplicateHandle', 'FreeEnvironmentStringsW', 'GetConsoleMode',
+    'DeleteProcThreadAttributeList', 'DuplicateHandle', 'GetConsoleMode',
     'GetConsoleOutputCP', 'GetConsoleScreenBufferInfo', 'GetConsoleScreenBufferInfoEx', 'GetConsoleTitleW', 'GetCurrentProcess',
-    'GetEnvironmentStringsW', 'GetExitCodeProcess', 'GetNamedPipeServerProcessId',
+    'GetExitCodeProcess', 'GetNamedPipeServerProcessId',
     'GetNumberOfConsoleInputEvents', 'GetQueuedCompletionStatus', 'GetStdHandle',
     'InitializeProcThreadAttributeList', 'IsProcessInJob', 'OpenProcess', 'QueryFullProcessImageNameW',
     'QueryInformationJobObject', 'ReadConsoleInputW',
@@ -39,10 +38,6 @@ export const reviewedPInvokes = {
     'WinHttpQueryDataAvailable', 'WinHttpQueryHeaders', 'WinHttpReadData', 'WinHttpReceiveResponse',
     'WinHttpSendRequest', 'WinHttpSetOption', 'WinHttpSetStatusCallback', 'WinHttpSetTimeouts',
     'WinHttpWebSocketCompleteUpgrade', 'WinHttpWebSocketReceive', 'WinHttpWebSocketSend',
-  ],
-  'processmodel.dll': [
-    'CloseProcessSecurityEnvironment', 'CreateProcessSecurityEnvironment',
-    'IsProcessSecurityEnvironmentVersionSupported', 'QueryProcessSecurityEnvironmentSupport',
   ],
 };
 

@@ -192,8 +192,7 @@ fn run(
             model: value("model"),
             routing,
             effort: value("effort").map(|name| Effort::parse(&name).expect("checked choice")),
-            permissions: value("permissions")
-                .map(|name| Level::parse(&name).expect("checked choice")),
+            mode: value("mode").map(|name| Mode::parse(&name).expect("checked choice")),
         },
     })
 }

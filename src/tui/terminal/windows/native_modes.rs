@@ -1,9 +1,9 @@
-//! Real Windows renderer and keyboard path for conversation permissions.
+//! Real Windows renderer and keyboard path for conversation modes.
 use super::*;
 
 #[test]
-#[ignore = "requires Windows ConPTY and PowerShell for native permission input"]
-fn native_windows_permissions() {
+#[ignore = "requires Windows ConPTY and PowerShell for native mode input"]
+fn native_windows_modes() {
     let directory = Directory::new();
     let executable = std::env::current_exe().unwrap();
     let result = native_script::pty(
@@ -12,7 +12,7 @@ fn native_windows_permissions() {
         &[
             &executable.to_string_lossy(),
             &directory.path().to_string_lossy(),
-            "permissions",
+            "modes",
         ],
         &directory,
         Duration::from_secs(60),

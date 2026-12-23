@@ -10,7 +10,7 @@ mod tests;
 
 use crate::backend::Routing;
 use crate::effort::Effort;
-use crate::permissions::Level;
+use crate::mode::Mode;
 use actions::{action, help_request};
 use grammar::{Command, Opt};
 use std::ffi::OsString;
@@ -51,7 +51,7 @@ pub struct Selection {
     pub model: Option<String>,
     pub routing: Option<Routing>,
     pub effort: Option<Effort>,
-    pub permissions: Option<Level>,
+    pub mode: Option<Mode>,
 }
 
 impl Selection {

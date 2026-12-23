@@ -101,9 +101,9 @@ surface follows the theme, and its label with it.
 
 | Badge surface | Dark | Light | Use |
 | --- | --- | --- | --- |
-| `BADGE_READ` | `#4852A0` | `#4852A0` | Read, List, Search, Skills, HTTP, Browse; the Read level chip. |
-| `BADGE_EDIT` | `#7F3C93` | `#7F3C93` | Update, Save; the Workspace level chip. |
-| `BADGE_SHELL` | `#036387` | `#036387` | Bash, Exec, Proc; the Full level chip. |
+| `BADGE_READ` | `#4852A0` | `#4852A0` | Read, List, Search, Skills, HTTP, Browse; the Inspect mode chip. |
+| `BADGE_EDIT` | `#7F3C93` | `#7F3C93` | Update, Save. |
+| `BADGE_SHELL` | `#036387` | `#036387` | Bash, Exec, Proc; the Full mode chip. |
 | `BADGE_COORD` | `#226558` | `#226558` | Agents, Todo, Ask user and Main. Collaborator numbers follow the badge. |
 | `BADGE_IDLE` | `#3A3B42` | `#D8DBE0` | Running and background badges, and finished badges for WORK and tools without a family (label in `STRONG`); attachment chips and the footer `AGENTS` badge. |
 | `BADGE_BAD` | `#7A2E3A` | `#7A2E3A` | Failed calls. |
@@ -120,7 +120,7 @@ anchored to the bottom. Markers (`›`, `●`, `✕`) sit at column 0, text star
 column 2, and right-hand facts end two cells before the edge, except the footer,
 which runs from edge to edge. One blank row
 separates conversation blocks. Tool badges take eight cells (see
-[Tool rows](#tool-rows)); attachment chips and the level chip have one cell of
+[Tool rows](#tool-rows)); attachment chips and the mode chip have one cell of
 padding.
 
 The dock holds, top to bottom: the queued row, the status row, the composer
@@ -128,7 +128,7 @@ The dock holds, top to bottom: the queued row, the status row, the composer
 composer; see [Panels](#panels). Rules are `HAIRLINE` in every state. An empty
 draft shows its placeholder in `DIM`. While a draft exists and the composer
 holds the keys, the bottom rule names `Ctrl+G commands` on the left, in `MUTED`
-and `DIM`; it leaves first when the row is narrow. The level chip sits on the
+and `DIM`; it leaves first when the row is narrow. The mode chip sits on the
 right. See [Terminal interface](../usage/INTERFACE.md).
 
 After the first prompt, the header reads `>_ jecode <version>`, with `>_`
@@ -158,7 +158,7 @@ mark in `ACCENT` with its blinking `_` in `LIT`:
   on the right, then up to three titles in `BODY` with compact ages such as
   `2h` in `MUTED`, even without a model (the dock keeps its `No model` warning);
   with neither a model nor saved conversations, `Start here` in `DIM` and three commands,
-  `/model`, `/permissions` and `/help`, in `STRONG`, each with a `MUTED` fact;
+  `/model`, `/mode` and `/help`, in `STRONG`, each with a `MUTED` fact;
 - the keys `/ commands`, `Alt+V image` and `Ctrl+Q quit`.
 
 Deleting a conversation through `/resume` updates the recent list at once.
@@ -193,7 +193,7 @@ tag's place; `Done` still reports the turn, not the Goal.
 | Result | `✓` in `GOOD` | subject, such as `Copied` | detail; a setting reads `old → new` with the new value `STRONG` |
 | Warning | `▲` in `WARNING` | subject | detail and a fixing key |
 | Error | `✕` in `BAD` | subject | detail and a fixing key |
-| Waiting | static `?` in `ACCENT` | `Waiting for you` or `Waiting for permission` | none; `/ask answer` as the key for a question whose panel is closed |
+| Waiting | static `?` in `ACCENT` | `Waiting for you` | none; `/ask answer` as the key for a question whose panel is closed |
 
 `Esc interrupt` appears only while Esc would stop the turn. The Working label
 is the running call's `description` when given, else a verb and a short
@@ -239,8 +239,7 @@ Finished badges with a family colour use `BADGE_TEXT`; the quiet ones
 SKILLS (a `read` of a skill's `SKILL.md`), UPDATE, SAVE, BASH, EXEC, PROC, HTTP,
 BROWSE, LIST, SEARCH and AGENTS, plus SEQUENCE on a refused `steps` call. List and
 Search use the read-family surface; an optional description keeps the
-concrete target on the following tree row. A permission request names the main
-agent with a centred `MAIN` badge on the coordination surface.
+concrete target on the following tree row.
 
 Successful writes to existing files show UPDATE when their retained change
 confirms the earlier file, including whole-file replacements. Captured new
@@ -410,8 +409,8 @@ composer, because there the draft is the filter.
 
 The title rides a `HAIRLINE` rule as `Parent › Title · context`: parent and
 context `MUTED`, title bold `STRONG`, an aside such as `3 of 12 models` on the
-right. Ask user has a rule titled `Question` and a permission request one titled
-`Permission`; both end in a blank row instead of a bottom rule.
+right. Ask user has a rule titled `Question` and ends in a blank row instead
+of a bottom rule.
 
 A field has its label in `MUTED`, two cells, then the value in `STRONG`. It
 holds the only caret and wraps under itself, and a secret shows as dots. When

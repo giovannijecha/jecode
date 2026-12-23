@@ -35,8 +35,7 @@ run. Individual native terminal fixtures retain `--test-threads=1`.
 
 On WSL, use a checkout on a native Linux filesystem. Parallel tests on `/mnt/c`
 have intermittently failed to open existing files; the cause is not established.
-Remove `/mnt/` entries from `PATH` before running the suite with confinement
-required, so the Linux runtime probes pick up Linux executables.
+Remove `/mnt/` entries from `PATH` so Linux probes pick up Linux executables.
 
 All four must succeed before a change is delivered. The test suite uses original
 Rust fixtures, synthetic credentials, isolated directories under `target` and
@@ -309,8 +308,7 @@ cargo test --locked --offline tui::terminal::unix::native_tests::native_linux_tu
 
 The Windows fixtures need Windows 10 or later with ConPTY. The Linux fixture
 needs the util-linux `script` tool. Do not run the private `native_pty_fixture`
-child directly. Other Windows fixtures cover permission requests
-(`native_tests::native_permissions::native_windows_permissions`) and the inks chosen
+child directly. Other Windows fixtures cover the inks chosen
 on light terminals, with no background painted (`native_tests::native_background::`). The fullscreen
 fixture also paints tool cards through the console, including multi-file edits
 and the steps of one `steps` call. Its badge matrix checks the renamed tool
@@ -336,7 +334,7 @@ The Cargo command requires the prepared `JECODE_WORK_INPUT`; it never reads
 personal provider settings or executes the captured project commands.
 
 On Linux, run the conversations from `tui::terminal::fixtures` through
-one filter: permissions, direct terminal input, startup with and without a provider,
+one filter: direct terminal input, startup with and without a provider,
 the startup screen, light inks chosen through OSC 11, and a terminal that
 only declares the 256-colour palette while speaking the keyboard protocol:
 
@@ -367,34 +365,14 @@ test suite uses it again for strict-warning and PTY contract checks. Under test 
 helper installs to `.tmp/native-tests`. Job-control cleanup uses `/proc`. Interrupt
 probes also use the system `stty` and `od`, and owner-loss tests use `ps`.
 
-## Command confinement
+## Conversation modes
 
-The normal suite launches an original Rust probe inside the Workspace
-confinement and checks permitted and denied file operations, inherited
-confinement in descendants, and rejection of interactive terminals. On Linux,
-`sandbox::unix_tests` also runs the system shell, `cc`, Git and any of
-`cargo`, `node`, `npm` and `python3` the host has. On a kernel without Landlock they
-skip with a printed reason, which the test harness hides when a test passes. CI sets
-`JECODE_REQUIRE_CONFINEMENT` so that a job on such a kernel fails instead of staying
-green with nothing checked. `sandbox::unix_escape_tests` checks that loader
-variables cannot bypass the policy.
-`native_unix_confined_commands_have_no_terminal` needs a real controlling
-terminal, so it runs with the native conversations.
-
-On Windows it also checks drive-root listing only for an installed Node.js
-runtime. PowerShell and .NET
-compatibility checks are opt-in because Windows cannot start some programs
-inside the confinement from a service session (see
-[Permissions](../usage/PERMISSIONS.md#platform-limits)). Run them from an
-interactive user session:
-
-```text
-cargo test --locked --offline agent::execution::sandbox_tests::workspace_powershell_uses_installed_rust_tools_and_git_status -- --exact --ignored --test-threads=1
-cargo test --locked --offline process::windows::sandbox_tests::workspace_native_powershell_runs_without_user_profile -- --exact --ignored --test-threads=1
-cargo test --locked --offline process::windows::sandbox_tests::workspace_native_child_and_grandchild_enforce_file_policy -- --exact --ignored --test-threads=1
-cargo test --locked --offline process::windows::sandbox_tests::workspace_native_loopback_client_and_server -- --exact --ignored --test-threads=1
-cargo test --locked --offline tools::interactive::tests::windows::workspace_sandbox_runs_native_exec_and_rejects_interactive_terminal -- --exact --ignored --test-threads=1
-```
+Use an isolated home and synthetic project files. Check the [mode rules](../usage/MODES.md)
+for both direct calls and `steps`. Include an older configuration without `mode`
+and a saved conversation without `mode` under a Full default: both must fall
+back to Inspect without an explicit override. Check that switching to Inspect
+leaves a running process available for `list` and `poll` but prevents model
+input or termination. Stop it yourself through `/process`.
 
 ## Installed-browser checks
 

@@ -183,7 +183,7 @@ fn a_call_that_never_ran_says_why_instead_of_how_it_finished() {
 
 #[test]
 fn an_emptied_file_counts_as_changed_and_a_no_op_does_not() {
-    use crate::{cancel::Cancellation, tools::Begun};
+    use crate::{cancel::Cancellation, mode::Mode};
     let root = crate::test_support::Directory::new();
     std::fs::write(root.path().join("emptied.rs"), "all\n").unwrap();
     std::fs::write(root.path().join("same.rs"), "same\n").unwrap();
@@ -203,12 +203,7 @@ fn an_emptied_file_counts_as_changed_and_a_no_op_does_not() {
     let run = |files: Vec<Value>| {
         let arguments = Value::object([("files", Value::Array(files))]).encode();
         tools
-            .execute_begun(
-                Begun::default(),
-                "edit",
-                &arguments,
-                &Cancellation::default(),
-            )
+            .execute_in(Mode::Full, "edit", &arguments, &Cancellation::default())
             .result
     };
     let result = run(vec![
@@ -230,7 +225,7 @@ fn an_emptied_file_counts_as_changed_and_a_no_op_does_not() {
 
 #[test]
 fn an_emptied_file_without_a_retained_diff_counts_as_changed() {
-    use crate::{cancel::Cancellation, tools::Begun};
+    use crate::{cancel::Cancellation, mode::Mode};
     let root = crate::test_support::Directory::new();
     let source = "line\n".repeat(20_001);
     std::fs::write(root.path().join("emptied.rs"), &source).unwrap();
@@ -255,8 +250,8 @@ fn an_emptied_file_without_a_retained_diff_counts_as_changed() {
             file("same.rs", "same", "same"),
         ]),
     )]);
-    let outcome = tools.execute_begun(
-        Begun::default(),
+    let outcome = tools.execute_in(
+        Mode::Full,
         "edit",
         &arguments.encode(),
         &Cancellation::default(),

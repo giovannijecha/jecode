@@ -418,9 +418,8 @@ impl App {
                 self.refresh_goal();
                 self.refresh_todo();
                 self.local_start(&format!("/resume {id}"));
-                // The level and grants come back with the conversation (B12.6 T7).
-                self.refresh_permission();
-                let permissions = self.permission_summary();
+                self.refresh_mode();
+                let mode = self.state.mode.name();
                 let reopened = self.state.goal.as_ref().is_some_and(|goal| {
                     goal.status == crate::goal::Status::Paused
                         && goal
@@ -430,14 +429,14 @@ impl App {
                 });
                 if reopened {
                     let notice = format!(
-                        "Resumed {title} · Goal paused · /goal resume continues · {status} · {permissions}"
+                        "Resumed {title} · Goal paused · /goal resume continues · {status} · {mode}"
                     );
                     self.local_finish_quiet(Kind::Notice, &notice, vec![]);
                     self.goal_notice(Kind::Notice, notice);
                 } else {
                     self.local_finish(
                         Kind::Notice,
-                        &format!("Resumed {title} · {status} · {permissions}"),
+                        &format!("Resumed {title} · {status} · {mode}"),
                         vec![],
                     );
                 }

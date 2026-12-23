@@ -184,16 +184,7 @@ impl Store {
             return Err(self.invalid("appearance must be an object"));
         };
         appearance.insert("theme".into(), Value::string(settings.theme.id()));
-        let permissions = root
-            .entry("permissions".into())
-            .or_insert_with(|| Value::object([]));
-        let Value::Object(permissions) = permissions else {
-            return Err(self.invalid("permissions must be an object"));
-        };
-        permissions.insert(
-            "default".into(),
-            Value::string(settings.default_permissions.id()),
-        );
+        root.insert("mode".into(), Value::string(settings.default_mode.id()));
         let encoded = format!("{}\n", document.pretty());
         if encoded.len() > CONFIG_LIMIT {
             return Err(self.invalid("Configuration exceeds 64 KiB"));

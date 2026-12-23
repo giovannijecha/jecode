@@ -20,10 +20,8 @@ use capture::{Capture, Events, capture};
 #[cfg(test)]
 pub use root::Remaining;
 pub use root::{RootExit, Watch};
-#[cfg(unix)]
-pub(crate) use unix::sandbox_policy;
 #[cfg(windows)]
-pub(crate) use windows::{CREATE_NO_WINDOW, ordinary_path, sandbox_policy};
+pub(crate) use windows::{CREATE_NO_WINDOW, ordinary_path};
 
 pub struct Output {
     pub stdout: Vec<u8>,

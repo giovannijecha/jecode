@@ -18,8 +18,8 @@ skills. It does not receive the main
 conversation. Later model changes in the main conversation do not affect
 collaborators that already exist.
 
-Collaborators have every tool the main agent has except `agent`, `ask_user`
-and `goal`. They follow the same permission level and approvals. Only the main
+Collaborators follow the conversation's [mode](MODES.md). They have every tool
+available to the main agent except `agent`, `ask_user` and `goal`. Only the main
 agent can delegate, ask you questions or manage the conversation Goal.
 Collaborators send questions to the main agent. Each has its own processes,
 browsers, temporary files and history. Within one conversation `tmp:` and
@@ -32,7 +32,9 @@ assignment, and files a collaborator imports are readable by the main agent.
 
 ## Shared or isolated workspace
 
-Every assignment chooses where it works:
+In **Inspect**, assignments are for analysis in `shared` only. The main agent
+can review and close shared assignments, but cannot create `isolated` copies
+or use `integrate`. In **Full**, it chooses between:
 
 - **`shared`** works directly in your project. It suits analysis and coordinated
   changes, but collaborators can affect the same files and external state, so
@@ -60,8 +62,8 @@ Links pointing inside the project are adjusted to point inside the copy.
 Commands that depend on omitted links, such as a package manager's linked
 `node_modules`, may need them recreated in the copy, for example by reinstalling.
 
-Isolation applies to files only. Commands and browsers in an isolated copy have
-the same network and system access as anywhere else.
+An isolated copy separates project edits for review. It does not restrict
+access to the original files, the rest of the system or the network.
 
 ## Assignment lifecycle
 
@@ -81,7 +83,7 @@ the same network and system access as anywhere else.
 4. **Review.** The main agent inspects the evidence, corrects or integrates the
    work and records its assessment. Recording a review runs no tests and does
    not integrate anything.
-5. **Close.** Closing releases the collaborator, removes its isolated copy and
+5. **Close.** Closing releases the collaborator, removes any isolated copy and
    removes it from `/agents`. A closed collaborator cannot take more work; the
    main agent creates a new assignment instead.
 
@@ -113,8 +115,8 @@ integration.
 | `stop` | `id` | Requests cancellation. |
 | `review` | `id`, `report_version`, `note` | Records the main agent's assessment of the latest report. |
 | `diff` | `id`; optional `path`, `offset`, `limit` | Isolated work shows a review token, the copy's changes and any conflicts with the project. Follow-up file diffs use the current project as their comparison. Shared: recorded changed files and paged edit history, without a review token. Use the returned path and `next_offset` for subsequent pages. Pages default to 16,384 bytes, at most 65,536. |
-| `integrate` | `id`, `paths`, `expected_review_token` | Applies selected files after rechecking for conflicts. |
-| `close` | `id` | Releases the collaborator and its isolated copy. |
+| `integrate` | `id`, `paths`, `expected_review_token` | Full only. Applies selected files after rechecking for conflicts. |
+| `close` | `id` | Releases the collaborator and, for isolated work, its copy. In Inspect, shared assignments only. |
 
 A `review` receipt sets `report.already_delivered` when the full report is
 already in the conversation's visible context. Use `inspect` to fetch the full

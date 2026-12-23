@@ -1,7 +1,7 @@
 //! `search` on saved command output, through the store `read` uses.
 use crate::cancel::Cancellation;
 use crate::json::Value;
-use crate::permissions::Kind;
+
 use crate::redact::Redactor;
 use crate::test_support::Directory;
 use crate::tools::Tools;
@@ -482,19 +482,5 @@ fn saved_output_stays_read_only_and_searchable_at_every_level() {
         std::fs::read(tools.outputs().resolve(&stdout).unwrap()).unwrap(),
         b"needle\n"
     );
-    let access = tools
-        .access(
-            "search",
-            &Value::object([
-                ("path", Value::string(&stdout)),
-                ("query", Value::string("x")),
-            ])
-            .encode(),
-        )
-        .unwrap();
-    assert_eq!(access.kind, Kind::Reads);
-    assert!(
-        !access.outside,
-        "a saved output is the conversation's own data"
-    );
+    assert!(tools.outside_base(&stdout, true).is_none());
 }

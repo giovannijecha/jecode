@@ -99,6 +99,7 @@ impl Observer {
             state.queue.push_back(id.clone());
             state.workers.push(Worker {
                 id: id.clone(),
+                processes: child.processes(),
                 child: Arc::new(Mutex::new(child)),
                 inbox,
                 cancellation,

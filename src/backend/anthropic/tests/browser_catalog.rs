@@ -66,6 +66,7 @@ fn check_requests(expected: &str) {
             api.create("claude-opus-5-5".into()).unwrap(),
             Tools::new(directory.path()).unwrap(),
         );
+        agent.modes().set_default(crate::mode::Mode::Full);
         agent.enable_sessions(home.path()).unwrap();
         agent
     };

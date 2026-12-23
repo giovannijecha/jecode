@@ -1,8 +1,9 @@
 # Command language
 
-The `bash` tool runs Jecode's own small command interpreter, identically on
-Windows and Linux. It never starts Git Bash, GNU Bash, `sh`, PowerShell
-or any other installed shell, and never hands a script to one as a fallback.
+The `bash` tool requires [Full](../usage/MODES.md#full). It runs Jecode's own
+small command interpreter, identically on Windows and Linux. It never starts
+Git Bash, GNU Bash, `sh`, PowerShell or any other installed shell, and never
+hands a script to one as a fallback.
 The tool keeps the name `bash` because models know it.
 
 Each call starts a fresh interpreter in the project directory. Changes made with

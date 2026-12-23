@@ -61,6 +61,7 @@ impl App {
         self.state.clear();
         self.question_observer = agent.questions();
         self.question_observer.set_available(true);
+        self.refresh_mode();
         self.refresh_question();
         self.refresh_goal();
         self.refresh_todo();

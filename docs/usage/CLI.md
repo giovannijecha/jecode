@@ -1,8 +1,8 @@
 # Command line
 
 Run Jecode from the project directory you want it to work in, or name that
-directory with `-C`. That directory becomes the workspace for tools and
-permissions, and saved conversations belong to it.
+directory with `-C`. That directory is the root for local file tools in
+[Inspect](MODES.md#inspect), and saved conversations belong to it.
 
 ```text
 jecode [OPTIONS] [--] [PROMPT]
@@ -49,7 +49,7 @@ or with `TERM=dumb`, use `--plain` or a single prompt instead.
 ## Run options
 
 These apply to the TUI, plain chat, single prompts, `resume` and `init`
-(`init` takes the provider, model, effort, routing, permission and JSON options).
+(`init` takes the provider, model, effort, routing, mode and JSON options).
 
 | Option | Effect |
 | --- | --- |
@@ -59,7 +59,7 @@ These apply to the TUI, plain chat, single prompts, `resume` and `init`
 | `--model ID` | Use model `ID` for the conversation. |
 | `--effort NAME` | Use this reasoning effort: `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `ultra`. |
 | `--routing auto\|ENDPOINT` | Use automatic routing or an OpenRouter endpoint for this conversation. |
-| `--permissions LEVEL` | Start the conversation at `read`, `workspace` or `full`. See [Permissions](PERMISSIONS.md). |
+| `--mode inspect\|full` | Set the [mode](MODES.md) for a new or resumed conversation. |
 | `--attach PATH` | Attach a file to the first message. Repeat it for more files. See [Attachments](ATTACHMENTS.md). |
 | `--goal OBJECTIVE` | Start a Goal in a new conversation. A positional prompt is initial guidance, not the objective. |
 | `--resume-goal` | Resume the saved Goal; only with `resume --last` or `resume SESSION_ID`. |
@@ -71,14 +71,16 @@ Run options never change saved defaults. Change those with
 [`jecode settings`](../reference/CONFIGURATION.md#change-settings) or
 `/settings`.
 
-### Provider, model, effort and permissions
+### Provider, model, effort and mode
 
 What a conversation uses is decided in this order:
 
 1. A run option you supply, for this conversation only.
 2. For `resume`, the conversation's own saved provider, model, effort, routing
-   and permission level.
-3. Your saved defaults in `config.json`.
+   and mode. A conversation without a saved mode resumes in Inspect, even
+   when your default for new conversations is Full.
+3. Your saved defaults in `config.json`. New conversations without a saved
+   default mode use Inspect, including with older configuration files.
 4. `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`, only when no `config.json` exists.
 
 More precisely:
@@ -101,7 +103,7 @@ More precisely:
   `jecode models endpoints MODEL --provider openrouter`. Other providers reject
   this option.
 - When resuming, the options change that conversation as `/model`, `/effort`
-  and `/permissions` would; the conversation records a `Run options` entry with
+  and `/mode` would; the conversation records a `Run options` entry with
   the old and new values. This also applies after choosing a conversation in
   the TUI resume picker. An invalid explicit override stops the launch rather
   than opening the conversation with its previous choices.
@@ -137,7 +139,7 @@ More precisely:
 ```sh
 jecode -- "-v flag behaves differently on Windows"
 jecode "resume the interrupted migration"
-jecode -C ../service --model provider/model-id "Review the last change"
+jecode -C ../service --mode inspect --model provider/model-id "Review the last change"
 ```
 
 ## Single prompts and pipes
@@ -179,9 +181,7 @@ A single prompt runs one complete turn, including any tool calls, then exits.
 It saves a conversation you can continue later. Because nobody is there to
 answer:
 
-- Calls that need [permission approval](PERMISSIONS.md#approval-requests) are
-  refused, and [questions](QUESTIONS_AND_PLANS.md) return to the model as
-  unavailable.
+- [Questions](QUESTIONS_AND_PLANS.md) return to the model as unavailable.
 - A pipe or `--json` run never starts setup. Without configuration or an
   explicitly selected configured provider and model, it fails
   with `Jecode is not configured. Run jecode setup in a terminal, then retry your task.`
@@ -192,7 +192,7 @@ credentials starts setup first.
 ## Continue a conversation
 
 ```sh
-jecode resume --last "Now add the missing test"
+jecode resume --last --mode full "Now add the missing test"
 jecode resume 1793721600123-4812-0 "Explain the failure"
 git log -5 | jecode resume --last "Summarize these commits"
 ```
@@ -209,8 +209,8 @@ to one conversation. The model reports when it has reached the result, needs
 another turn, or is blocked. An answer alone does not complete the Goal.
 
 ```sh
-jecode --goal "Make the export tests pass"
-jecode --json --goal "Make the export tests pass" "Start with the CSV cases"
+jecode --mode full --goal "Make the export tests pass"
+jecode --json --mode full --goal "Make the export tests pass" "Start with the CSV cases"
 jecode resume --last --resume-goal
 jecode resume 1793721600123-4812-0 --resume-goal --json
 ```
@@ -239,14 +239,14 @@ Replacing a stopped Goal keeps it paused. `/new` starts with no Goal.
 
 A headless Goal run exits `0` only when the Goal is completed and the run
 succeeds; a paused or blocked Goal exits `1`. This also applies if the model
-creates a Goal in response to your prompt. Headless runs cannot approve tools,
-answer questions or confirm a proposed replacement.
+creates a Goal in response to your prompt. Headless runs cannot answer
+questions or confirm a proposed replacement. Goals never change the mode.
 
 ## Initialize a project
 
-`jecode init` runs the same model task as `/init`: the model inspects the
-project and creates or updates the root `AGENTS.md`. It is a single run, so
-permission requests are refused; the default Workspace level allows the edit.
+`jecode init` runs the same model task as `/init` once and exits. To let the
+model create or update the root `AGENTS.md`, use `jecode init --mode full`.
+Inspect does not allow the edit.
 See [Project instructions](PROJECT_INSTRUCTIONS.md).
 
 ## Structured output
@@ -255,15 +255,17 @@ See [Project instructions](PROJECT_INSTRUCTIONS.md).
 errors stay on stderr.
 
 - Management commands (`settings`, `providers`, `models`, `sessions`, `skills`,
-  `doctor`, `update`, `uninstall`) print one JSON document.
+  `doctor`, `update`, `uninstall`) print one JSON document. `settings show`
+  reports the default `mode`; `sessions show ID` reports the conversation's
+  `mode`.
 - Runs print JSON Lines, one object per line with a `type`: `message`,
-  `tool_started`, `tool_finished`, `tool_note`, `process_finished`,
+  `tool_started`, `tool_finished`, `process_finished`,
   `collaboration`, `retrying`, `backend_failure`, `context` and `usage`. Once
   the run has started, the last line is always `result`, with `status`
   (`completed` or `failed`), `session_id`, `provider`, `model`, `effort`,
-  `permissions` and, on failure, `error`. A failure before the run starts, such
-  as missing configuration, prints nothing on stdout. A run with `--json` needs
-  a prompt, piped stdin, a Goal flag or `init`.
+  `mode` (`inspect` or `full`) and, on failure, `error`. A failure before the
+  run starts, such as missing configuration, prints nothing on stdout. A run
+  with `--json` needs a prompt, piped stdin, a Goal flag or `init`.
 - When the conversation has a Goal, `result.goal` contains its saved objective,
   status (`active`, `paused`, `blocked` or `completed`), detail and turn count.
   The outer `result.status` still describes execution: a Goal can be `blocked`
@@ -276,7 +278,7 @@ Jecode masks saved API keys and account tokens in both forms, as in the TUI.
 
 | Command | Purpose | Interactive equivalent |
 | --- | --- | --- |
-| `jecode setup` | Guided provider, account and model configuration. | `/settings` |
+| `jecode setup` | Guided provider, account, model and mode configuration. | `/settings` |
 | `jecode settings` | Show or change saved defaults; `settings path` prints the configuration file. | `/settings` |
 | `jecode providers` | Provider status, account listing and selection, `login` and `logout`. | Settings → Providers |
 | `jecode models` | List or show a provider's models. | `/model` |
@@ -341,9 +343,9 @@ commands:
 | `/new` | Start a new conversation. |
 | `/resume [ID]` | Choose, resume or delete a saved conversation (`d NUMBER` or `d ID`, then type `delete`). |
 | `/model [ID]`, `/effort [NAME]`, `/routing` | Change the model, effort or OpenRouter endpoint for this conversation. |
-| `/permissions [read\|workspace\|full]` | Show or change the permission level. `/permissions remembered` lists approvals; `/permissions revoke N` removes one. |
+| `/mode [inspect\|full]` | Show or change this conversation's [mode](MODES.md). |
 | `/settings` | Run guided setup. Other saved defaults change with `jecode settings`. |
-| `/init` | Create or update the project's `AGENTS.md`. |
+| `/init` | In Full, create or update the project's `AGENTS.md`. |
 | `/skills` | List personal skills. |
 | `/copy` | Copy part of the latest answer through a numbered menu. |
 | `/export` | Save the conversation as JSON. |
@@ -359,8 +361,7 @@ commands:
 
 Differences from the TUI:
 
-- Permission requests and questions are asked as numbered prompts. Collaborators
-  cannot ask; their requests are refused. Closing stdin denies a pending request.
+- Questions appear as numbered prompts. Only the main agent can ask them.
 - Plain chat does not watch collaborators while it waits for your input, so a
   returned collaborator does not wake the main agent; live inspection and
   automatic continuation are TUI features.
@@ -371,7 +372,7 @@ Differences from the TUI:
   can collect one line while work runs and checks submitted input before
   starting another automatic turn. It cannot interrupt a running turn or act
   on an unsubmitted line.
-- Once plain chat has read ahead for a Goal, permission requests, questions and
+- Once plain chat has read ahead for a Goal, questions and
   Goal replacements show a fresh reply prefix. Type the displayed prefix, a
   space, and your reply, then press Enter. For example, if the displayed prefix
   is `7e4c4fa62b11`, enter `7e4c4fa62b11 1` to choose option 1. Until the first

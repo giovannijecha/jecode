@@ -35,7 +35,7 @@ public sealed partial class JecodeTestPty {
         WaitFast("JECODE_COMMAND_COUNT commands", commands);
         int filtered = Mark();
         Send("mod");
-        WaitFast("1 of JECODE_COMMAND_COUNT commands", filtered);
+        WaitFast("2 of JECODE_COMMAND_COUNT commands", filtered);
         int returned = Mark();
         Send("\x1b");
         WaitFast("Ctrl+G commands", returned);

@@ -27,7 +27,7 @@ Task guides in `usage/`:
 
 | Guide | Covers |
 | --- | --- |
-| [Permissions](usage/PERMISSIONS.md) | Read, Workspace and Full; approvals; platform limits. |
+| [Inspect and Full](usage/MODES.md) | Choose a mode, set the default and check what the model can do. |
 | [Project instructions](usage/PROJECT_INSTRUCTIONS.md) | `AGENTS.md` files and `/init`. |
 | [Personal skills](usage/SKILLS.md) | Reusable procedures in `~/.jecode/skills`. |
 | [Tools](usage/TOOLS.md) | Files, search, commands, processes, web and browser. |

@@ -168,10 +168,7 @@ fn native_browser_tool_delivers_images_and_preserves_only_named_profile_state() 
     client.fixture_inputs(&["text", "image"]);
     let mut agent = Agent::new(client, Tools::new(project.path()).unwrap());
     agent.enable_sessions(home.path()).unwrap();
-    agent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     agent
         .run_turn(
             "Verify the local page and retain this dedicated login profile",

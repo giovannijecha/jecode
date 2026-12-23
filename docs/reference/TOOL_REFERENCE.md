@@ -5,6 +5,10 @@ overview, read [Tools](../usage/TOOLS.md) first. The model receives these contra
 tool schemas; this page is for understanding results, diagnosing behavior and
 writing [skills](../usage/SKILLS.md).
 
+This reference covers the full catalog. [Inspect](../usage/MODES.md#inspect)
+limits tools and actions, including inside `steps`. Collaborators use the same
+mode but never have `agent`, `ask_user` or `goal`.
+
 ## Arguments
 
 Every tool except `steps` accepts an optional boolean `parallel`. The routine tools `read`,
@@ -37,7 +41,7 @@ Neither changes what the call does.
 `steps` runs prepared tools in order with one call, so the model does not pay a
 request between calls that do not need each other's results. Each entry has
 `tool` and `arguments`, the same arguments as that tool alone, and keeps its own
-permission check and card. There is no fixed entry-count limit.
+mode check and card. There is no fixed entry-count limit.
 The schema lists the tools available as steps. `ask_user` needs its own call;
 nested `steps`, unknown tools and empty arrays are refused before anything runs.
 
@@ -70,8 +74,8 @@ or HEAD without a body.
 `parallel: true` on adjacent calls declares them independent, including writes
 and commands; they run in waves of at most four. A call without it ends the
 declared group. `parallel: false` always runs in order. `agent`, `ask_user`,
-`steps`, `todo_list`, multi-path `read`, `history:` and `skill:` reads and calls
-that need approval always run in order. Jecode never infers independence from different paths.
+`steps`, `todo_list`, multi-path `read`, `history:` and `skill:` reads always run
+in order. Jecode never infers independence from different paths.
 
 In a declared group, each result is saved as it completes and shown in the TUI;
 the model receives all results in the original order. One failure does not undo
@@ -95,13 +99,11 @@ and paging does not apply to images or PDFs.
 
 Instead of `path`, `paths` reads any number of files in one call (not both).
 Each file uses the default window and the results come back in order, each with
-its own result or error, so one missing file does not stop the others after
-authorization. Outside paths, including sibling worktree files, follow the same
-permission policy as a single read: Read refuses an outside batch, Workspace
-asks once for the named files before reading anything, and Full allows it with
-your normal user permissions. A remembered approval covers the individual
-outside targets, not other files in those folders. Images and PDFs still need
-their own `path` call to be shown. Every attempted path has a result or error.
+its own result or error. In Inspect, local files must be under the launch
+directory, just as for a single read. Jecode references below remain available,
+including authorized attachments. Reading outside paths such as files in a
+sibling worktree requires Full. Images and PDFs still need their own `path` call
+to be shown. Every attempted path has a result or error.
 Results up to 96 KiB come back inline in `files`; the rest, in call order, are
 saved to `result_file` as one JSON object per path, and `saved_files` and
 `notice` say how many and from which path on. Read `result_file` with `offset`
@@ -125,7 +127,7 @@ invalid UTF-8 fail.
 
 | Reference | Content |
 | --- | --- |
-| `tmp:relative/path` | A file in the conversation's [temporary area](../usage/TEMPORARY.md). Also accepted by `write` and `edit`. A read that finds nothing there falls back to the areas of the agents above, or for a main agent of its collaborators; if several match, the error names them. |
+| `tmp:relative/path` | A file in the conversation's [temporary area](../usage/TEMPORARY.md). Also accepted by `write` and `edit` in Full. A read that finds nothing there falls back to the areas of the agents above, or for a main agent of its collaborators; if several match, the error names them. |
 | `tmp:AGENT:relative/path` | A file in one collaborator's temporary area, for example `tmp:a2:report.txt`. Read-only. |
 | `output:SESSION_ID:OUTPUT_ID:stdout` or `:stderr` | A command's complete saved stream, including one saved by the main agent or, for a main agent, by its collaborators. |
 | `history:N` | The original message at zero-based index `N`. |
@@ -137,7 +139,7 @@ invalid UTF-8 fail.
 
 History pages survive compaction and resume, exclude provider-specific
 reasoning, and mask known credentials. Input you took back into the composer is
-excluded. Only `tmp:relative/path` can be written; the others are read-only.
+excluded. Only `tmp:relative/path` can be written, and only in Full.
 
 ### Windows command output
 
@@ -164,6 +166,8 @@ process cursor. Project files and `search` still require UTF-8.
 
 ## write and edit
 
+Both tools require Full, including for temporary files.
+
 `write` creates or replaces a complete UTF-8 file and returns `bytes_written`.
 `edit` takes `edits: [{"old_text": "...", "new_text": "..."}, ...]`, applies
 them in order and installs the result once.
@@ -173,7 +177,7 @@ To change several files in one call, send `files: [{"path": "...", "edits":
 combined with top-level `edits`; a top-level `path` beside `files`
 is ignored). Each file is applied all or nothing like a single
 `edit`; a failed file does not stop the others, and the result lists each file
-in order with its own outcome or error. The call needs one permission decision.
+in order with its own outcome or error.
 
 Successful edits report `changed`: `true` when a replacement was installed,
 `false` when none was needed. Emptying a file still reports `true` even though
@@ -199,8 +203,12 @@ with the number of edits.
 
 ## list and search
 
-Paths default to `.` and results are workspace-relative with `/` separators.
-Absolute paths inside the project are accepted.
+Paths default to `.` and project results are workspace-relative with `/`
+separators. In Full, a search or listing outside the project returns absolute
+paths so `read` opens the same file. Globs still match relative to the outside
+directory (or the parent of a single outside file).
+Absolute paths inside the project are accepted. In Inspect, the launch directory
+(current directory or `-C DIR`) limits local paths.
 
 | | `list` | `search` |
 | --- | --- | --- |
@@ -235,7 +243,7 @@ Absolute paths inside the project are accepted.
 
 `search` also accepts an `output:` reference to a saved `stdout` or `stderr`
 stream as its `path`. It resolves the reference exactly as `read` does, with the
-same conversation ownership, link checks and permission (a read at every level),
+same conversation ownership and link checks in both modes,
 and searches the complete saved stream with the same streaming, context, case,
 paging and size rules. Matches, errors and the result `path` name the logical
 reference, never the storage location, and `byte_offset` can be passed to `read`
@@ -247,7 +255,7 @@ effect, as for any explicitly named path. `list` on a reference is an error,
 and `write` and `edit` still refuse saved output.
 
 `search` also accepts `tmp:` paths such as the `text_path` returned by `web.fetch`.
-It uses the same temporary-file resolution and permissions as `read`, including
+It uses the same temporary-file resolution and access checks as `read`, including
 collaborator aliases and absolute file paths recognized in the agent's own
 area. It searches only the named file, not a directory, and does not apply
 project filters. The result and each match keep the supplied path, so `read`
@@ -255,6 +263,9 @@ can open a match directly with its `path` and `byte_offset`. `list` on a
 temporary path is an error that points to `read` and `search`.
 
 ## bash and exec
+
+Both tools require Full. The OS user's access applies outside the launch
+directory too.
 
 | Argument | Behavior |
 | --- | --- |
@@ -303,9 +314,8 @@ quoting or expansion. Details:
 - A bare name is found through `PATH`. On Windows only the `PATH` entries are
   searched, in order; a name without a dot is tried as `name.exe`, and a dotted
   name such as `python3.11` is tried as written before adding `.exe`.
-- `cwd` is absolute or relative to the project; an outside directory needs
-  approval in Workspace. An executable path with a directory resolves against
-  `cwd`.
+- `cwd` is absolute or relative to the project. An executable path with a
+  directory resolves against `cwd`.
 - `env` maps names to strings to set, or to `null` to remove. Provider
   credentials are removed first.
 - `stdin` sends a UTF-8 string and closes the stream; without it, stdin is
@@ -324,12 +334,12 @@ true` is the explicit exception for an application such as a desktop program:
 
 | | Behavior |
 | --- | --- |
-| Authorization | Only the Full level. Below it the call is refused without a prompt and nothing runs, because the application runs outside Workspace confinement. |
+| Mode | Full only. |
 | Launch | Windows starts the program detached from Jecode's console, in its own process group and outside the host's job. If the host refuses an independent launch, nothing is started and the call reports the error. Unix starts it in a new session through the owned guardian helper. |
 | Result | `launch: "persistent"`, `process_id`, `pid`, `observed_ms` and `application`: `running` when the program was still running at the end of the observation, or `exited` with `exit_code` when it ended first. A launcher that hands off to another instance and exits reports `exited`. |
 | Observation | Up to `wait_ms`, default 2,000 ms, at most 60,000 ms; it ends as soon as the program exits. |
 | Output | stdin, stdout and stderr are the null device; nothing is saved. Use the application's own logs. |
-| Ownership | The saved session owns the launch. Switching conversations or quitting Jecode does not stop it. Use `process list`, `poll` (status only) or `stop` after resume. Deleting the session stops its launches before removing files. |
+| Ownership | The saved session owns the launch. Switching conversations or quitting Jecode does not stop it. Use `process list`, `poll` (status only) or, in Full, `stop` after resume. Deleting the session stops its launches before removing files. |
 | Cancellation | Before the launch, nothing runs. During the observation it only ends the wait (`wait_cancelled: true`); the program keeps running. |
 | Refused arguments | `tty`, `stdin`, `timeout_seconds` and `output_limit_bytes`, which describe an owned process. |
 
@@ -347,6 +357,9 @@ A confirmed launch without an observation verdict reports `application: "unknown
 with its PID instead of claiming that the application is running.
 
 ## process
+
+In Inspect only `list` and `poll` are available to the model. This does not
+stop processes launched in Full or limit your own `/process` controls.
 
 | Action | Behavior |
 | --- | --- |
@@ -390,8 +403,8 @@ elapsed time, command, `stdout_file`, `stderr_file` and up to 1 KiB from the end
 each stream, credential-masked. It moves no output cursor, so `poll` still returns
 everything unread. A `poll`, `stop` or `list` that reports the final status replaces
 this delivery. An idle main conversation continues when a process ends by itself,
-unless the turn was stopped or failed, or queued input or an open menu, question or
-permission prompt comes first; the environment's `background_resume` is `automatic`
+unless the turn was stopped or failed, or queued input, an open menu or a
+question comes first. The environment's `background_resume` is `automatic`
 for idle continuation, `on_input` when plain chat must wait for another entered line,
 and `none` for single prompts and collaborators, whose answer ends the run even if a
 process ended while it was written. With `on_input` or `none`, the model waits for an
@@ -417,7 +430,8 @@ process running.
 | `download` | Saves the raw response and returns its path and metadata, without extraction. |
 | `crawl` | Starts from `urls`, or continues a previous crawl with `crawl_id`. Returns up to 20 page summaries and a `manifest_path` (JSON lines) with every fetched page. |
 
-- Requests use GET, or POST when `body` is given without `method`. HEAD saves
+- `fetch` and `download` default to GET. Inspect permits only GET or HEAD
+  without `body`. In Full a `body` without `method` selects POST. HEAD saves
   only the response headers. `headers` values are strings.
 - `timeout_seconds` is a total budget per request (default 30 seconds),
   including redirects and the response body. Receiving data does not restart
@@ -437,6 +451,8 @@ process running.
   crawl's headers, timeout and size limit are saved and reused when continuing.
 
 ## browser
+
+All browser actions require Full.
 
 Actions: `open`, `tabs`, `navigate`, `snapshot`, `click`, `fill`, `press`, `type`,
 `scroll`, `wait`, `screenshot`, `evaluate`, `cdp`, `logs`, `close`, `stop`.

@@ -38,7 +38,7 @@ pub struct Agent {
     questions: crate::ask::Observer,
     goals: crate::goal::Observer,
     goal_turn: goal::Turn,
-    permissions: crate::permissions::Permissions,
+    modes: crate::mode::Modes,
     child: bool,
     process_resume: processes::Resume,
     /// Generate a title after the first request (`name_sessions`).
@@ -57,14 +57,14 @@ impl Agent {
     fn fixture_capacity(&self, headroom: usize, auto_percent: u8) -> usize {
         // Keep fixture budgets relative to native prompt/tool overhead, not
         // to the conversation whose compaction the test exercises.
-        let system = self.initial_system_message();
-        let fixed = self
-            .current_system_message_for(std::slice::from_ref(&system))
-            .encode()
-            .len()
+        // The caller can already hold the conversation's history lock.
+        let initial = self.initial_system_message();
+        let environment = self.environment();
+        let system = self.current_system_message_for(&[initial], environment.mode);
+        let fixed = system.encode().len()
             + crate::tools::encoded_size_for(!self.child, Some(&system))
             + self
-                .request_environment_for(&self.environment(), &[], &self.context)
+                .request_environment_for(&environment, &[], &self.context)
                 .len();
         crate::context::Context::default()
             .estimate_bytes(fixed + headroom)
@@ -74,7 +74,22 @@ impl Agent {
 
     #[cfg(test)]
     pub fn new<B: Backend + 'static>(client: B, tools: Tools) -> Self {
-        Self::with_backend(Box::new(client), tools)
+        // General test fixtures exercise unrestricted tool execution.
+        let mut agent = Self::with_backend(Box::new(client), tools);
+        agent.modes.set_default(crate::mode::Mode::Full);
+        agent.modes.set(crate::mode::Mode::Full).unwrap();
+        agent.clear();
+        agent
+    }
+
+    pub fn modes(&self) -> crate::mode::Modes {
+        self.modes.clone()
+    }
+
+    fn bind_modes(&self) {
+        if !self.child {
+            self.modes.bind(self.archive(), self.persistence.clone());
+        }
     }
 
     pub fn with_backend(mut client: Box<dyn Backend>, tools: Tools) -> Self {
@@ -111,7 +126,7 @@ impl Agent {
             questions: crate::ask::Observer::default(),
             goals: crate::goal::Observer::default(),
             goal_turn: goal::Turn::default(),
-            permissions: crate::permissions::Permissions::default(),
+            modes: crate::mode::Modes::default(),
             child: false,
             process_resume: processes::Resume::Automatic,
             naming: false,
@@ -454,10 +469,9 @@ pub(crate) use goal::goal_summary;
 mod history;
 mod input;
 mod lifecycle;
-mod naming;
-mod permission;
 #[cfg(test)]
-mod permission_tests;
+mod mode_tests;
+mod naming;
 mod persistence;
 mod processes;
 mod project_instructions;

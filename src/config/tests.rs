@@ -7,6 +7,33 @@ fn settings(model: &str) -> Settings {
 }
 
 #[test]
+fn only_the_top_level_mode_selects_access_and_loading_never_rewrites_the_file() {
+    let directory = Directory::new();
+    let store = Store::new(directory.path().to_path_buf());
+    let selection = r#""selection":{"backend":"openrouter","model":"fixture/model"}"#;
+    for (fields, expected) in [
+        ("", Mode::Inspect),
+        (r#","permissions":{"default":"full"}"#, Mode::Inspect),
+        (r#","permissions":42,"mode":"full""#, Mode::Full),
+        (
+            r#","permissions":{"default":"full"},"mode":"inspect""#,
+            Mode::Inspect,
+        ),
+    ] {
+        let original = format!("{{{selection}{fields}}}");
+        fs::write(store.path(), &original).unwrap();
+        assert_eq!(store.load().unwrap().unwrap().default_mode, expected);
+        assert_eq!(fs::read_to_string(store.path()).unwrap(), original);
+    }
+    for invalid in ["null", "{}", "true", r#""workspace""#] {
+        let original = format!(r#"{{{selection},"mode":{invalid}}}"#);
+        fs::write(store.path(), &original).unwrap();
+        assert!(store.load().err().unwrap().contains("Invalid mode"));
+        assert_eq!(fs::read_to_string(store.path()).unwrap(), original);
+    }
+}
+
+#[test]
 fn stores_user_configuration_and_preserves_future_fields() {
     let directory = Directory::new();
     let store = Store::new(directory.path().join(".jecode"));
@@ -16,6 +43,8 @@ fn stores_user_configuration_and_preserves_future_fields() {
     let Value::Object(root) = &mut document else {
         panic!()
     };
+    assert_eq!(root.get("mode").and_then(Value::as_str), Some("inspect"));
+    assert!(!root.contains_key("permissions"));
     root.insert("future".into(), Value::Bool(true));
     let Some(Value::Object(backends)) = root.get_mut("backends") else {
         panic!()

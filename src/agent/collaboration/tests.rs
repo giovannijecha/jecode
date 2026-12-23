@@ -365,10 +365,7 @@ fn group_creation_starts_concurrent_children_and_preserves_one_group_receipt() {
         Tools::new(project.path()).unwrap(),
     );
     parent.enable_sessions(home.path()).unwrap();
-    parent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    parent.modes().set(crate::mode::Mode::Full).unwrap();
     let mut args = create();
     let task = args.get("tasks").and_then(Value::as_array).unwrap()[0].clone();
     if let Value::Object(fields) = &mut args {

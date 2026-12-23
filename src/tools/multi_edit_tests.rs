@@ -21,8 +21,8 @@ fn files(entries: Vec<Value>) -> Value {
     Value::object([("files", Value::Array(entries))])
 }
 
-fn run(tools: &Tools, arguments: &Value, begun: Begun) -> Execution {
-    tools.execute_begun(begun, "edit", &arguments.encode(), &Cancellation::default())
+fn run(tools: &Tools, arguments: &Value, mode: Mode) -> Execution {
+    tools.execute_in(mode, "edit", &arguments.encode(), &Cancellation::default())
 }
 
 fn text(value: &Value, key: &str) -> String {
@@ -54,7 +54,7 @@ fn a_failed_file_stays_unchanged_while_the_others_are_written() {
         ),
         entry("c.rs", vec![replace("x", "y\nz")]),
     ]);
-    let execution = run(&tools, &arguments, Begun::default());
+    let execution = run(&tools, &arguments, Mode::Full);
     let entries = execution
         .result
         .get("files")
@@ -97,7 +97,7 @@ fn a_call_may_edit_any_number_of_files() {
             entry(name, vec![replace(old, " = 2")])
         })
         .collect();
-    let execution = run(&tools, &files(entries), Begun::default());
+    let execution = run(&tools, &files(entries), Mode::Full);
     let results = execution
         .result
         .get("files")
@@ -151,7 +151,7 @@ fn malformed_calls_are_refused_before_any_file_changes() {
             "must be an array",
         ),
     ] {
-        let execution = run(&tools, &arguments, Begun::default());
+        let execution = run(&tools, &arguments, Mode::Full);
         let error = text(&execution.result, "error");
         assert!(error.contains(expected), "{expected}: {error}");
         assert!(execution.change.is_none());
@@ -167,17 +167,13 @@ fn malformed_calls_are_refused_before_any_file_changes() {
         ("files", Value::Array(vec![])),
     ]);
     assert!(
-        run(&tools, &single, Begun::default())
+        run(&tools, &single, Mode::Full)
             .result
             .get("bytes_written")
             .is_some()
     );
     // An entry's own edits fail with that file only.
-    let execution = run(
-        &tools,
-        &files(vec![entry("b.rs", vec![]), a()]),
-        Begun::default(),
-    );
+    let execution = run(&tools, &files(vec![entry("b.rs", vec![]), a()]), Mode::Full);
     let entries = execution
         .result
         .get("files")
@@ -188,7 +184,7 @@ fn malformed_calls_are_refused_before_any_file_changes() {
 }
 
 #[test]
-fn outside_files_of_a_multi_file_edit_need_the_calls_approval() {
+fn outside_files_of_a_multi_file_edit_require_full() {
     let root = Directory::new();
     let other = Directory::new();
     fs::write(root.path().join("a.rs"), "one\n").unwrap();
@@ -201,33 +197,14 @@ fn outside_files_of_a_multi_file_edit_need_the_calls_approval() {
         entry("b.rs", vec![replace("two", "2")]),
         entry(&outside.to_string_lossy(), vec![replace("three", "3")]),
     ]);
-    // Without an approved outside access the outside file fails alone.
-    let execution = run(&tools, &arguments, Begun::default());
-    let entries = execution
-        .result
-        .get("files")
-        .and_then(Value::as_array)
-        .unwrap();
-    assert!(
-        entries[..2]
-            .iter()
-            .all(|entry| entry.get("error").is_none())
+    let refused = run(&tools, &arguments, Mode::Inspect);
+    assert!(refused.result.get("error").is_some());
+    assert_eq!(
+        fs::read_to_string(root.path().join("a.rs")).unwrap(),
+        "one\n"
     );
-    assert!(text(&entries[2], "error").contains("restricted to the working directory"));
     assert_eq!(fs::read_to_string(&outside).unwrap(), "three\n");
-
-    // The call's one access names every file and is outside; approved, the
-    // outside file is written from its own folder.
-    let arguments = files(vec![
-        entry("a.rs", vec![replace("1", "one")]),
-        entry(&outside.to_string_lossy(), vec![replace("three", "3")]),
-    ]);
-    let access = tools.access("edit", &arguments.encode()).unwrap();
-    assert!(access.outside);
-    assert!(access.target.contains("a.rs, "));
-    assert!(access.target.ends_with("c.rs"));
-    let begun = Begun::default().with_permission(crate::permissions::Level::Full, Some(access));
-    let execution = run(&tools, &arguments, begun);
+    let execution = run(&tools, &arguments, Mode::Full);
     let entries = execution
         .result
         .get("files")
@@ -254,7 +231,7 @@ fn a_path_without_replacements_beside_files_does_not_block_the_call() {
     ])
     .encode();
     let decoded = crate::tools::coerce::arguments("edit", &sent).unwrap();
-    let execution = run(&tools, &json::parse(&decoded).unwrap(), Begun::default());
+    let execution = run(&tools, &json::parse(&decoded).unwrap(), Mode::Full);
     let entries = execution.result.get("files").and_then(Value::as_array);
     assert_eq!(
         entries.map(<[Value]>::len),

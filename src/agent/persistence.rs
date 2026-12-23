@@ -22,7 +22,6 @@ impl Agent {
             if let Some(parent) = attachment_store {
                 store.share_attachments(parent);
             }
-            self.tools.configure_session_home(home);
             let mut document = Document::new(
                 self.tools.root().to_path_buf(),
                 if self.has_model() {
@@ -33,7 +32,11 @@ impl Agent {
                 self.effort(),
             )?;
             document.routing = self.routing().clone();
-            document.permissions = Some(self.permissions.default_level());
+            document.mode = Some(if self.child {
+                self.modes.current()
+            } else {
+                self.modes.default_mode()
+            });
             document.backend = self.backend_id().into();
             self.tools
                 .configure_output_store(store.outputs(&document.id, self.redactor.clone())?);
@@ -42,13 +45,13 @@ impl Agent {
             self.tools.configure_attachments(store.attachments());
             self.context.reset_projection();
             self.persistence = Some(Handle::new(store, document, self.redactor.clone()));
+            self.bind_modes();
             self.bind_goals();
             self.sync_conversation();
             self.collaboration
                 .bind(self.archive(), self.persistence.clone())?;
             self.questions
                 .bind(self.archive(), self.persistence.clone());
-            self.bind_permissions();
             self.checkpoint(Stage::Preserve)?;
         }
         Ok(())

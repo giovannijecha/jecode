@@ -1,7 +1,5 @@
 //! Explicit independent operations: durable completion order, canonical history order.
-use super::{
-    Agent, Begun, Clock, Event, EventSink, Execution, Stage, ToolCall, Value, tool_summary,
-};
+use super::{Agent, Clock, Event, EventSink, Execution, Stage, ToolCall, Value, tool_summary};
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::mpsc,
@@ -26,16 +24,7 @@ impl Agent {
             }
         }
         let running = self.collaboration.call();
-        let mut prepared = Vec::with_capacity(batch.len());
-        for call in batch {
-            if self.cancellation.requested() {
-                return self.abort_declared(batch, remaining, "Operation cancelled".into());
-            }
-            prepared.push(Begun::default().with_permission(
-                self.permissions.level(),
-                self.tools.access(&call.name, &call.arguments),
-            ));
-        }
+
         if self.cancellation.requested() {
             return self.abort_declared(batch, remaining, "Operation cancelled".into());
         }
@@ -61,11 +50,11 @@ impl Agent {
         let mut failure = None;
         let mut outcomes = (0..batch.len()).map(|_| None).collect::<Vec<_>>();
         let tools = &self.tools;
+        let modes = self.modes.clone();
         run_workers(
             batch,
-            prepared,
             clock,
-            &|call, begun| tools.execute_begun(begun, &call.name, &call.arguments, &cancellation),
+            &|call| tools.execute_in(modes.current(), &call.name, &call.arguments, &cancellation),
             |index, outcome, timing| {
                 let call = &batch[index];
                 let outcome = Execution {
@@ -170,19 +159,18 @@ fn unknown() -> Execution {
 
 fn run_workers(
     batch: &[ToolCall],
-    prepared: Vec<Begun>,
     clock: Clock,
-    execute: &(impl Fn(&ToolCall, Begun) -> Execution + Sync),
+    execute: &(impl Fn(&ToolCall) -> Execution + Sync),
     mut completed: impl FnMut(usize, Execution, Value),
 ) {
     std::thread::scope(|scope| {
         let (sender, receiver) = mpsc::channel();
-        for (index, (call, begun)) in batch.iter().zip(prepared).enumerate() {
+        for (index, call) in batch.iter().enumerate() {
             let sender = sender.clone();
             scope.spawn(move || {
                 let executing = Instant::now();
-                let outcome = catch_unwind(AssertUnwindSafe(|| execute(call, begun)))
-                    .unwrap_or_else(|_| unknown());
+                let outcome =
+                    catch_unwind(AssertUnwindSafe(|| execute(call))).unwrap_or_else(|_| unknown());
                 let _ = sender.send((index, outcome, clock.finish(executing)));
             });
         }

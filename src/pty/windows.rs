@@ -2,7 +2,6 @@
 //! so its console child inherits the existing Job Object lifetime.
 
 use crate::cancel::Cancellation;
-use crate::sandbox::MARKER;
 use std::fs::{File, OpenOptions};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -29,9 +28,6 @@ pub(super) fn command(
     if cols == 0 || rows == 0 || cols > i16::MAX as u16 || rows > i16::MAX as u16 {
         return Err("Windows PTY size must be between 1 and 32767 cells".into());
     }
-    if crate::process::sandbox_policy(target).is_some() {
-        return Err("Workspace interactive terminals cannot attach to Windows ConPTY under process security confinement; use Full for tty or run exec without tty".into());
-    }
     if cancellation.requested() {
         return Err("Operation cancelled".into());
     }
@@ -46,16 +42,12 @@ pub(super) fn command(
         host.current_dir(crate::process::ordinary_path(directory));
     }
     for (key, value) in target.get_envs() {
-        if key.to_string_lossy().eq_ignore_ascii_case(MARKER) {
-            continue;
-        }
         if let Some(value) = value {
             host.env(key, value);
         } else {
             host.env_remove(key);
         }
     }
-    host.env_remove(MARKER);
     Ok(host)
 }
 
@@ -184,17 +176,18 @@ mod tests {
     }
 
     #[test]
-    fn host_gets_an_ordinary_directory_and_no_empty_marker() {
+    fn host_gets_an_ordinary_directory_and_explicit_environment_changes() {
         let mut target = Command::new("cmd.exe");
-        target.current_dir(r"\\?\C:\Windows").env(MARKER, "");
+        target
+            .current_dir(r"\\?\C:\Windows")
+            .env("PTY_VALUE", "fixture")
+            .env_remove("PTY_REMOVED");
         let host = command(&target, "endpoint-1", 80, 24, &Cancellation::default()).unwrap();
         assert_eq!(
             host.get_current_dir(),
             Some(std::path::Path::new(r"C:\Windows"))
         );
-        assert!(host.get_envs().all(|(key, value)| {
-            !key.to_string_lossy().eq_ignore_ascii_case(MARKER) || value.is_none()
-        }));
+        assert!(host.get_envs().eq(target.get_envs()));
     }
 
     #[test]

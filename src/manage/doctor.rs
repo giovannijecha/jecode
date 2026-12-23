@@ -87,12 +87,12 @@ fn checks(context: &Context) -> Vec<Check> {
             "configuration",
             Status::Ok,
             format!(
-                "{} · default {} / {} · effort {} · permissions {}",
+                "{} · default {} / {} · effort {} · mode {}",
                 context.store.path().display(),
                 settings.backend_id,
                 settings.model,
                 settings.effort.name(),
-                settings.default_permissions.id()
+                settings.default_mode.id()
             ),
         ),
         Ok(None) => check(

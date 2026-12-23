@@ -35,6 +35,7 @@ fn agent(fixture: &HttpFixture, directory: &Directory, home: &Directory) -> Agen
         Tools::new(directory.path()).unwrap(),
     );
     agent.set_effort(crate::effort::Effort::Medium);
+    agent.modes().set_default(crate::mode::Mode::Full);
     agent.enable_sessions(home.path()).unwrap();
     agent
 }

@@ -1,7 +1,7 @@
 //! One call that runs several tools in order. Models tend to send one call per
 //! response, and every response sends the conversation again. The transcript
 //! keeps the model's own call with one combined result, because native output
-//! is replayed verbatim; each step still has its permission check and
+//! is replayed verbatim; each step still has its mode check and
 //! card, like a call of its own.
 
 use super::Agent;

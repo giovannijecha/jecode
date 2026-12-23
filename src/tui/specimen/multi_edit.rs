@@ -15,9 +15,6 @@ use crate::tui::{
 const NOT_FOUND: &str = "edit 1: old text was not found; use exact current text from the supplied file context or read the file";
 const TWICE: &str = "edit 1: old text occurs more than once; include more exact surrounding text from the supplied file context or read the file";
 
-const REFUSED: &str = "Not available at the Read permission level: editing src/auth/session.ts, src/auth/token.ts, tests/auth/expiry.test.ts. Read allows reading and analysis inside the working folder; explain what you need and the user can change the level with /permissions.";
-const DENIED: &str = "The user denied editing src/auth/session.ts, src/auth/token.ts, tests/auth/expiry.test.ts; nothing ran. Continue without it or explain what it was for.";
-
 /// One file of the call: its replacement, or the error it failed with.
 struct File {
     path: &'static str,
@@ -243,12 +240,9 @@ fn call(files: &[File], running: bool, expanded: bool) -> Call {
 }
 
 /// The three-file call stopped before any file was touched.
-fn gated(outcome: &str, reason: &str) -> Call {
+fn unavailable() -> Call {
     let mut gated = call(&three(), false, false);
-    gated.result = Some(Value::object([
-        ("outcome", Value::string(outcome)),
-        ("reason", Value::string(reason)),
-    ]));
+    gated.result = Some(crate::mode::Mode::unavailable("edit"));
     gated.change = None;
     gated
 }
@@ -313,8 +307,7 @@ fn multi_edit() {
         ("Nothing changed", call(&nothing, false, false), true),
         ("Nine files", call(&many(), false, false), true),
         ("Nine files expanded", call(&many(), false, true), true),
-        ("Refused at Read", gated("unavailable", REFUSED), true),
-        ("Denied", gated("denied", DENIED), true),
+        ("Unavailable in Inspect", unavailable(), true),
         ("One file emptied", call(&emptied, false, false), true),
         ("One diff over the limits", over_limits(false), true),
         ("Every diff over the limits", over_limits(true), true),

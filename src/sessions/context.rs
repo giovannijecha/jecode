@@ -361,7 +361,7 @@ impl Document {
                     continue;
                 }
                 // A call still waiting for a permission decision never ran.
-                let (outcome, error) = if crate::permissions::pending_request(&self.events, id) {
+                let (outcome, error) = if pending_request(&self.events, id) {
                     (
                         "not_executed",
                         "Tool was not executed: Jecode quit before a permission decision.",
@@ -408,4 +408,20 @@ impl Document {
         self.input.recover();
         interrupted
     }
+}
+
+/// Whether the call was waiting for a permission decision when Jecode quit.
+fn pending_request(events: &[Value], call_id: &str) -> bool {
+    let mut waiting = false;
+    for event in events {
+        if event.get("tool_call_id").and_then(Value::as_str) != Some(call_id) {
+            continue;
+        }
+        match event.get("type").and_then(Value::as_str) {
+            Some("permission_request") => waiting = true,
+            Some("permission_decision") => waiting = false,
+            _ => {}
+        }
+    }
+    waiting
 }

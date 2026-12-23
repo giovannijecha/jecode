@@ -1,12 +1,11 @@
 use super::Agent;
-use super::permission::Gate;
 use super::timing::Clock;
 use crate::{
     backend::ToolCall,
     events::{Event, EventSink, tool_summary},
     json::{self, Value},
     sessions::Stage,
-    tools::{Begun, Execution},
+    tools::Execution,
 };
 use std::{collections::HashSet, time::Instant};
 
@@ -31,11 +30,7 @@ impl Agent {
                 self.cancel_calls(&calls[index..]);
                 return Err("Operation cancelled".into());
             }
-            let selected = if self.gated(&calls[index]) {
-                Mode::Serial
-            } else {
-                mode(&calls[index])
-            };
+            let selected = mode(&calls[index]);
             let end = if selected == Mode::Serial {
                 index + 1
             } else {
@@ -44,11 +39,7 @@ impl Agent {
                     + calls[index..]
                         .iter()
                         .take(MAX_PARALLEL_CALLS)
-                        .take_while(|call| {
-                            mode(call) == selected
-                                && !self.gated(call)
-                                && ids.insert(call.id.as_str())
-                        })
+                        .take_while(|call| mode(call) == selected && ids.insert(call.id.as_str()))
                         .count()
             };
             if end - index >= 2 {
@@ -89,28 +80,8 @@ impl Agent {
             return Err(error);
         }
         let running = self.collaboration.call();
-        let (begun, refused) = match self.permit(call, events) {
-            Gate::Run {
-                base,
-                access,
-                level,
-            } => (
-                Some(
-                    Begun::default()
-                        .with_base(base)
-                        .with_permission(level, access),
-                ),
-                None,
-            ),
-            Gate::Done(result) => (None, Some(result)),
-        };
         let executing = Instant::now();
-        let outcome = if let Some(result) = refused {
-            Execution {
-                result,
-                change: None,
-            }
-        } else if call.name == "ask_user" {
+        let outcome = if call.name == "ask_user" {
             Execution {
                 result: self.ask_tool(call, events),
                 change: None,
@@ -121,7 +92,7 @@ impl Agent {
                 change: None,
             }
         } else {
-            self.execute_tool_with_change(call, begun.unwrap_or_default())
+            self.execute_tool_with_change(call, self.modes.current())
         };
         if call.name == "ask_user" && self.questions.is_suspended() {
             // The question resumes alone; later calls in the turn never ran.
@@ -195,8 +166,8 @@ impl Agent {
         // Scoped workers all finish before results or a later, potentially
         // modifying call is handled. Session messages remain in source order.
         let mut results = run_parallel_calls(batch, clock, &|call| {
-            self.tools.execute_begun(
-                Begun::default(),
+            self.tools.execute_in(
+                self.modes.current(),
                 &call.name,
                 &call.arguments,
                 &self.cancellation,
@@ -322,8 +293,7 @@ fn run_parallel_calls(
 
 #[cfg(test)]
 mod provider_tests;
-#[cfg(all(test, windows))]
-mod sandbox_tests;
+
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

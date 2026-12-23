@@ -163,10 +163,7 @@ fn resume_keeps_an_undelivered_root_exit_as_history_without_relaunching() {
     ]);
     let mut running = agent(&directory, &fixture.endpoint);
     running.enable_sessions(home.path()).unwrap();
-    running
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    running.modes().set(crate::mode::Mode::Full).unwrap();
     running
         .run_turn("Start the command", &mut |_| Ok(()))
         .unwrap();
@@ -224,10 +221,7 @@ fn a_checkpoint_and_accepted_request_keep_root_before_final_outcome() {
     ]);
     let mut agent = agent(&directory, &fixture.endpoint);
     agent.enable_sessions(home.path()).unwrap();
-    agent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     agent
         .run_turn("Start the command", &mut |_| Ok(()))
         .unwrap();

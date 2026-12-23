@@ -3,7 +3,7 @@ use crate::{
     ask::Request,
     backend::Model,
     json,
-    permissions::Level,
+    mode::Mode,
     tui::{
         ask::Panel,
         feedback::{Ending, Feedback},
@@ -133,8 +133,8 @@ fn alignment() {
         Ending::Done,
         "1m 04s · 4 tools · ↑ 48.2k · ↓ 3.2k · 41k cached",
     ));
-    let mut permissions = state(80);
-    permissions.selector = Some(Selector::permissions(Level::Workspace, Level::Workspace, 0));
+    let mut mode = state(80);
+    mode.selector = Some(Selector::mode(Mode::Inspect, Mode::Inspect));
     let mut light = state(80);
     light.message(
         Kind::Assistant,
@@ -161,7 +161,7 @@ fn alignment() {
         ),
         ("Todo, 120 tasks", long_plan(80), false),
         ("Model, primary action and exit", models(), false),
-        ("Permissions, recursive workspace", permissions, false),
+        ("Mode, this conversation", mode, false),
         ("Completion statistics", done, false),
         ("Light inks", light, true),
     ];

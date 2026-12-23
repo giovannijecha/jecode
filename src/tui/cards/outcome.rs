@@ -26,12 +26,7 @@ pub(super) fn line(value: &str, status: Status) -> Line {
 fn heading(value: &str, status: Status) -> &str {
     let head = value.split(" · ").next().unwrap_or(value);
     match head {
-        "Failed"
-        | "Not run"
-        | "Refused before dispatch"
-        | "Denied"
-        | "Not found"
-        | "Outcome unknown" => head,
+        "Failed" | "Not run" | "Refused before dispatch" | "Not found" | "Outcome unknown" => head,
         _ => match status {
             Status::Stopped => "Not run",
             Status::Unknown => "Outcome unknown",

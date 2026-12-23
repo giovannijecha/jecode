@@ -18,7 +18,6 @@ pub(super) struct Context<'a> {
     pub outputs: &'a crate::output::Store,
     pub temporary: Option<&'a Path>,
     pub processes: &'a super::processes::Registry,
-    pub sandbox: Option<&'a crate::sandbox::Policy>,
 }
 
 pub(super) fn execute(
@@ -47,12 +46,8 @@ pub(super) fn execute_command(
     label: &str,
 ) -> Result<Value, String> {
     let Context {
-        outputs,
-        processes,
-        sandbox,
-        ..
+        outputs, processes, ..
     } = context;
-    crate::sandbox::apply(&mut command, sandbox)?;
     let wait = super::processes::wait_argument(arguments)?;
     let output_limit = super::processes::output_limit(arguments)?;
     let timeout = timeout_argument(arguments)?;
@@ -291,7 +286,6 @@ mod tests {
                 outputs: &outputs,
                 temporary: None,
                 processes: &processes,
-                sandbox: None,
             },
             arguments,
             cancellation,

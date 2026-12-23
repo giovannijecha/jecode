@@ -256,7 +256,7 @@ fn server_messages_are_diagnostics_not_tool_outcomes() {
 #[test]
 fn unstructured_diagnostics_and_refusal_paths_never_receive_state_ink() {
     let arguments = Value::object([("path", Value::string("src/private.rs"))]);
-    let reason = "Not available at the Read permission level: editing src/private.rs";
+    let reason = "Not available in Inspect: editing src/private.rs";
     for (name, result, expected, tone) in [
         (
             "steps",
@@ -268,7 +268,7 @@ fn unstructured_diagnostics_and_refusal_paths_never_receive_state_ink() {
             "edit",
             Value::object([
                 ("outcome", Value::string("unavailable")),
-                ("reason", Value::string(reason)),
+                ("error", Value::string(reason)),
             ]),
             "Not run",
             WARNING,

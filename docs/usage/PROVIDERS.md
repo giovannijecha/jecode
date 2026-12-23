@@ -30,19 +30,20 @@ shows **No configured provider** and points to `/settings`.
    for a key, or **Credentials** → **OpenAI** or **Anthropic** → **Add account**
    for an account.
 3. Finish the connection (see the sections below).
-4. Choose a model when the model selector opens. Your first model choice saves
-   the configuration and becomes the default for new conversations.
+4. Choose a model and effort. For the first model, select **Default mode** →
+   **Inspect** or **Full** to save the configuration in `~/.jecode/config.json`.
+   This [mode](MODES.md) applies to new conversations, not the open one.
 
-Until you choose that first model, nothing is written to
-`~/.jecode/config.json`; cancelling the selector discards an API key you
-entered. Account sign-in records are saved as soon as sign-in succeeds.
+Cancelling before that choice leaves the key unsaved. It remains available in
+this session. Account sign-in records
+are saved as soon as sign-in succeeds.
 
 ## Connect from the command line
 
 `jecode setup` runs the same configuration as a guided prompt. It lists API-key
 connections before subscription accounts, connects the one you pick, checks
-access without making a model request, lets you search for a model and saves it
-as the default:
+access without making a model request and lets you search for a model. Choose
+a default mode as part of initial setup:
 
 ```text
 jecode setup
@@ -79,7 +80,7 @@ processes keep their current connections.
 API-key providers bill the provider's API account; `openai` and `anthropic`
 use your ChatGPT or Claude plan. A key is never accepted as an argument or
 printed. To use a provider for one conversation only, pass `--provider ID`; see
-[Command line](CLI.md#provider-model-effort-and-permissions).
+[Command line](CLI.md#provider-model-effort-and-mode).
 
 ## OpenRouter API key
 

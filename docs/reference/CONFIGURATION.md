@@ -10,12 +10,12 @@ local layout and [Security](../../SECURITY.md#credentials) for credential storag
 
 Most settings have two scopes:
 
-- **This conversation.** `/model`, `/effort`, `/routing` and `/permissions`
+- **This conversation.** `/model`, `/effort`, `/routing` and `/mode`
   change the current conversation. The choice is saved with it and restored on
   resume, but new conversations do not inherit it. The run options `--provider`,
-  `--model`, `--effort`, `--routing` and `--permissions` choose the same things when a
+  `--model`, `--effort`, `--routing` and `--mode` choose the same things when a
   conversation starts or resumes; see
-  [Command line](../usage/CLI.md#provider-model-effort-and-permissions).
+  [Command line](../usage/CLI.md#provider-model-effort-and-mode).
 - **Defaults.** `/settings` and `jecode settings` save defaults for new
   conversations, launches, single prompts and pipes. Saving a default does not
   change the current conversation, except where noted below.
@@ -25,12 +25,13 @@ Most settings have two scopes:
 | **Default model** | API keys or Credentials, then provider, model and effort for new conversations. |
 | **Default effort** | Reasoning effort for the default model. |
 | **Default routing** | OpenRouter endpoint choice for the default model. |
-| **Default permissions** | The [permission level](../usage/PERMISSIONS.md) new conversations start at. |
+| **Default mode** | The [mode](../usage/MODES.md) for new conversations: Inspect or Full. |
 | **Context** | **Auto-compact at** and **Prompt cache**; both apply immediately, including to the current conversation. |
 | **Theme** | Which inks the interface uses: **Auto**, **Dark** or **Light**. Applies at once, to the current conversation and to new ones; see [Theme](#theme). |
 | **Providers** | API keys and account sign-in; see [Providers](../usage/PROVIDERS.md). |
 
-In `jecode --plain`, `/settings` runs the guided setup instead of a menu.
+Initial setup requires a mode choice. In `jecode --plain`, `/settings` runs
+the guided setup instead of a menu.
 
 ### From the command line
 
@@ -44,7 +45,7 @@ save as `/settings`:
 | `model` | A model ID; add `--provider ID` to change provider too. The provider needs a saved key or active account. A different model resets the default effort to `default`. | **Default model** |
 | `effort` | `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`; checked against the model's catalog on OpenRouter and Anthropic. | **Default effort** |
 | `routing` | `auto`, or an OpenRouter endpoint tag the provider lists for the default model. | **Default routing** |
-| `permissions` | `read`, `workspace`, `full`. | **Default permissions** |
+| `mode` | `inspect` or `full`. | **Default mode** |
 | `auto-compact` | A whole percentage from 1 to 99, with or without `%`. | **Context** → **Auto-compact at** |
 | `prompt-cache` | `5m` or `1h`. | **Context** → **Prompt cache** |
 | `theme` | `auto`, `dark`, `light`. | **Theme** |
@@ -52,6 +53,11 @@ save as `/settings`:
 `provider` is shown with the model and is read only. Changing a value needs an
 existing configuration: run `jecode setup` first. API keys and accounts are
 managed with `jecode providers`. Output never includes a credential.
+
+To inspect the default, run `jecode settings get mode`. To change it for new
+conversations, run `jecode settings set mode inspect` or `jecode settings set mode full`.
+Resume restores the saved conversation mode, not this default. If that mode is
+missing, resume uses Inspect unless you explicitly pass `--mode full`.
 
 ## Models and effort
 
@@ -178,7 +184,7 @@ the default:
   },
   "context": { "auto_compact_percent": 80, "prompt_cache": "5m" },
   "appearance": { "theme": "auto" },
-  "permissions": { "default": "workspace" }
+  "mode": "inspect"
 }
 ```
 
@@ -191,7 +197,7 @@ the default:
 | `context.auto_compact_percent` | Compaction threshold, 1–99. Default 80. |
 | `context.prompt_cache` | How long Claude prompt caches last: `5m` or `1h`. Default `5m`. |
 | `appearance.theme` | `auto`, `dark` or `light`. Default `auto`. |
-| `permissions.default` | `read`, `workspace` or `full`. Default `workspace`. |
+| `mode` | Top-level string: `inspect` or `full`. If absent, including in an older configuration, the default is `inspect`. |
 
 To pin an endpoint by hand, set the model's entry under
 `backends.openrouter.routing`:

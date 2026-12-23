@@ -80,7 +80,9 @@ fn agent(provider: &str, endpoint: &str, root: &Path) -> Agent {
             .unwrap(),
         )
     };
-    Agent::with_backend(backend, Tools::new(root).unwrap())
+    let agent = Agent::with_backend(backend, Tools::new(root).unwrap());
+    agent.modes().set_default(crate::mode::Mode::Full);
+    agent
 }
 
 #[test]

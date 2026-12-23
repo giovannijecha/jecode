@@ -8,14 +8,14 @@ use crate::{
 impl Agent {
     #[cfg(test)]
     pub(super) fn execute_tool(&self, call: &ToolCall) -> Value {
-        self.execute_tool_with_change(call, crate::tools::Begun::default())
+        self.execute_tool_with_change(call, self.modes.current())
             .result
     }
 
     pub(super) fn execute_tool_with_change(
         &self,
         call: &ToolCall,
-        begun: crate::tools::Begun,
+        mode: crate::mode::Mode,
     ) -> crate::tools::Execution {
         if let Ok(arguments) = json::parse(&call.arguments)
             && let Err(error) = crate::tools::parallel(&arguments)
@@ -48,7 +48,7 @@ impl Agent {
             && arguments.get("paths").is_some()
         {
             return crate::tools::Execution {
-                result: self.read_paths(call, &arguments, &begun),
+                result: self.read_paths(call, &arguments, mode),
                 change: None,
             };
         }
@@ -82,7 +82,7 @@ impl Agent {
             };
         }
         self.tools
-            .execute_begun(begun, &call.name, &call.arguments, &self.cancellation)
+            .execute_in(mode, &call.name, &call.arguments, &self.cancellation)
     }
 
     fn read_history(&self, arguments: &Value) -> Result<Value, String> {

@@ -13,7 +13,7 @@ const LEVELS: usize = 3;
 /// Setup advice while no model is selected; otherwise the saved conversations.
 const START: [(&str, &str); 3] = [
     ("/model", "Choose the model"),
-    ("/permissions", "Set what Jecode may change here"),
+    ("/mode", "Choose Inspect or Full"),
     ("/help", "Show commands and keys"),
 ];
 
