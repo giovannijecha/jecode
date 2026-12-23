@@ -2,7 +2,7 @@
 //! read with the provider's saved credentials. Nothing is saved.
 
 use super::{Context, Report};
-use crate::backend::{Model, ModelContext, Routing, Services};
+use crate::backend::{Model, ModelContext};
 use crate::cli::{Failure, Manage, usage};
 use crate::config::Settings;
 use crate::json::Value;
@@ -11,26 +11,23 @@ use crate::json::Value;
 mod tests;
 
 pub fn run(context: &Context, command: &Manage) -> Result<Report, Failure> {
+    let requested = match (command.action, command.operands.as_slice()) {
+        ("list", []) => None,
+        ("show", [id]) => Some(id),
+        _ => return Err(usage("use models list or models show ID")),
+    };
     let settings = context.store.load()?.unwrap_or_else(Settings::unconfigured);
     let provider = command
         .value("provider")
         .map_or_else(|| settings.backend_id.clone(), str::to_owned);
-    if command.action == "endpoints" && provider != "openrouter" {
-        return Err(usage(format!(
-            "endpoint routing is available only for openrouter, not {provider}"
-        )));
-    }
     let services = crate::selection::services(&settings, &context.home, &provider)?;
-    if command.action == "endpoints" {
-        return endpoints(&services, &command.operands[0]);
-    }
     let catalog = services
         .catalog()
         .map_err(|error| services.redact(&error))?;
     let default =
         (settings.backend_id == provider && settings.has_model()).then(|| settings.model.clone());
-    match command.action {
-        "list" => {
+    match requested {
+        None => {
             let mut text = String::new();
             for model in &catalog {
                 text.push_str(&format!(
@@ -56,8 +53,7 @@ pub fn run(context: &Context, command: &Manage) -> Result<Report, Failure> {
                 text,
             ))
         }
-        "show" => {
-            let id = &command.operands[0];
+        Some(id) => {
             let model = catalog
                 .iter()
                 .find(|model| &model.id == id)
@@ -93,7 +89,6 @@ pub fn run(context: &Context, command: &Manage) -> Result<Report, Failure> {
             }
             Ok(Report::new(value, text))
         }
-        action => unreachable!("models {action}"),
     }
 }
 
@@ -122,73 +117,6 @@ fn describe_context(window: ModelContext, percent: u8) -> (Value, String) {
         ("max_output_tokens", number(limits.output)),
     ]);
     (value, text)
-}
-
-fn endpoints(services: &Services, model: &str) -> Result<Report, Failure> {
-    crate::config::validate_model(model).map_err(usage)?;
-    let listing = services
-        .endpoints(model)
-        .map_err(|error| services.redact(&error))?
-        .ok_or("Endpoint routing is unavailable for this provider")?;
-    let choices = |reasoning| {
-        services
-            .routing_entries(Some(&listing), &Routing::Auto, reasoning)
-            .ok_or("Endpoint routing is unavailable for this provider")
-    };
-    let ordinary = choices(false)?;
-    let reasoning = choices(true)?;
-    let mut text = format!("Routing endpoints for {model} (OpenRouter):\n");
-    let rows = listing
-        .list
-        .iter()
-        .map(|endpoint| {
-            let choice = Routing::Endpoint(endpoint.tag.clone());
-            let ordinary = ordinary
-                .iter()
-                .find(|entry| entry.routing == choice)
-                .expect("listed endpoint has a routing entry");
-            let reasoning = reasoning
-                .iter()
-                .find(|entry| entry.routing == choice)
-                .expect("listed endpoint has a reasoning entry");
-            let compatible = ordinary.problem.is_none();
-            let reasoning_compatible = reasoning.problem.is_none();
-            text.push_str(&format!(
-                "{}  tools {} · reasoning {} · {}\n",
-                endpoint.tag,
-                if compatible { "yes" } else { "no" },
-                if reasoning_compatible { "yes" } else { "no" },
-                ordinary.description
-            ));
-            Value::object([
-                ("id", Value::string(&endpoint.tag)),
-                ("provider", Value::optional(endpoint.provider.clone())),
-                ("compatible", Value::Bool(compatible)),
-                ("reasoning_compatible", Value::Bool(reasoning_compatible)),
-                ("problem", Value::optional(ordinary.problem.clone())),
-                (
-                    "reasoning_problem",
-                    Value::optional(reasoning.problem.clone()),
-                ),
-                ("description", Value::string(&ordinary.description)),
-            ])
-        })
-        .collect();
-    text.push_str("Use --routing auto, or --routing ENDPOINT_ID for a compatible endpoint.");
-    let report = Report::new(
-        Value::object([
-            ("provider", Value::string("openrouter")),
-            ("model", Value::string(model)),
-            ("auto", Value::string("auto")),
-            ("endpoints", Value::Array(rows)),
-        ]),
-        text,
-    );
-    let redactor = services.redactor();
-    Ok(Report::new(
-        redactor.value(&report.value),
-        redactor.text(&report.text),
-    ))
 }
 
 fn prices(model: &Model) -> String {

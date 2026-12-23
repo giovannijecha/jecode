@@ -22,7 +22,7 @@ public sealed partial class JecodeTestPty {
         Command("/settings");
         Wait("Default mode");
         int defaults = Mark();
-        Send("4");
+        Send("3");
         Wait("Edit and run commands as your user", defaults);
         int saved = Mark();
         Send("2");

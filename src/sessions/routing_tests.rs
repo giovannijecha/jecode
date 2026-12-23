@@ -1,14 +1,16 @@
 use super::*;
 use crate::{
-    backend::openrouter::Routing,
     effort::Effort,
     json::{self, Value},
     test_support::Directory,
 };
+use std::fs;
 
 #[test]
-fn routing_round_trips_and_invalid_preferences_are_rejected() {
+fn current_journals_ignore_saved_routing_and_omit_it_from_new_checkpoints() {
     let directory = Directory::new();
+    let home = Directory::new();
+    let store = Store::new(home.path().to_path_buf(), directory.path()).unwrap();
     let mut saved = Document::new(
         directory.path().to_path_buf(),
         "fixture/model".into(),
@@ -23,22 +25,34 @@ fn routing_round_trips_and_invalid_preferences_are_rejected() {
             ])
         })
         .into();
-    assert_eq!(saved.routing, Routing::Auto);
-    saved.routing = Routing::Endpoint("deepinfra/fp8".into());
-    let mut value = saved.value();
-    assert_eq!(Document::parse(&value).unwrap().routing, saved.routing);
-    let Value::Object(fields) = &mut value else {
-        unreachable!()
-    };
-    // Unknown routing must not silently change a resumed request.
-    fields.insert(
-        "routing".into(),
-        json::parse(r#"{"mode":"cheapest"}"#).unwrap(),
-    );
-    assert!(Document::parse(&value).is_err());
-    let Value::Object(fields) = &mut value else {
-        unreachable!()
-    };
-    fields.remove("routing");
-    assert!(Document::parse(&value).is_err());
+    store.create(&saved.id).unwrap().save(&saved).unwrap();
+    let path = store.journal_path(&saved.id);
+    let first = fs::read_to_string(&path).unwrap();
+    let mut checkpoint = json::parse(first.trim_end()).unwrap();
+    assert!(checkpoint.get("state").unwrap().get("routing").is_none());
+    for routing in [
+        json::parse(r#"{"mode":"endpoint","endpoint":"fixture/fp8"}"#).unwrap(),
+        Value::Bool(false),
+    ] {
+        let Value::Object(fields) = &mut checkpoint else {
+            unreachable!()
+        };
+        let Some(Value::Object(state)) = fields.get_mut("state") else {
+            unreachable!()
+        };
+        state.insert("routing".into(), routing);
+        let original = format!("{}\n", checkpoint.encode());
+        fs::write(&path, &original).unwrap();
+
+        let (mut resumed, damaged) = store.load(&saved.id).unwrap();
+        assert!(!damaged);
+        assert_eq!(resumed.value(), saved.value());
+        resumed.effort = Effort::Default;
+        store.acquire(&saved.id).unwrap().save(&resumed).unwrap();
+        let journal = fs::read_to_string(&path).unwrap();
+        let appended = journal.strip_prefix(&original).unwrap();
+        let next = json::parse(appended.trim_end()).unwrap();
+        assert!(next.get("state").unwrap().get("routing").is_none());
+        assert_eq!(store.load(&saved.id).unwrap().0.effort, Effort::Default);
+    }
 }

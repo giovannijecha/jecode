@@ -95,7 +95,6 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
         crate::effort::Effort::High,
         80,
         Default::default(),
-        &crate::backend::openrouter::Routing::Auto,
         Default::default(),
         Default::default(),
     ));

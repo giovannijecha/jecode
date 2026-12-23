@@ -274,7 +274,6 @@ fn chat_inner(
             ("/settings", "") => config.configure(agent, input, output).map(|()| {
                 agent.record_local(line, "Settings closed · current conversation kept");
             }),
-            ("/routing", "") => config.change_routing(agent, input, output),
             ("/mode", _) => mode::command(agent, arguments, output),
             ("/effort", "") => config.change_effort(agent, None, input, output),
             ("/effort", _) => config.change_effort(agent, Some(arguments), input, output),
@@ -383,6 +382,12 @@ fn run_plain(
         Work::Processes => agent.continue_processes(&mut sink).map(|_| ()),
     };
     questions.set_available(false);
+    if let Some(summary) = agent.take_charge_summary() {
+        let shown = writeln!(status, "[{summary}]")
+            .and_then(|_| status.flush())
+            .map_err(|error| error.to_string());
+        return result.and(shown);
+    }
     result
 }
 

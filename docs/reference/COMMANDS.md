@@ -36,7 +36,6 @@ and does not run. The Ctrl+G sheet never queues: commands that wait stay listed 
 | --- | --- | --- |
 | `/model [ID]` | Choose API keys or Credentials, then provider, model and effort for this conversation. An ID switches the current provider's model directly. | Opens |
 | `/effort [NAME]` | Choose the reasoning effort for this conversation. | Opens |
-| `/routing` | Choose an OpenRouter endpoint for this conversation. See [Configuration](CONFIGURATION.md#openrouter-endpoint-routing). | Opens |
 | `/mode [inspect\|full]` | Choose Inspect or Full for this conversation. See [Modes](../usage/MODES.md). | Now |
 
 ### Project
@@ -132,7 +131,7 @@ and `-h`/`--help`; `--json` prints one JSON document. See
 | --- | --- | --- |
 | `jecode [PROMPT]` | run options | Open the TUI or plain chat, or run one task. |
 | `jecode resume [--last \| SESSION_ID] [PROMPT]` | run options | Continue by [short code or full ID](../usage/SESSIONS.md#session-codes); with a prompt or piped stdin, send one message and exit. |
-| `jecode init` | `--provider`, `--model`, `--effort`, `--routing`, `--mode`, `--json` | Run the `/init` task once. Writing requires Full. |
+| `jecode init` | `--provider`, `--model`, `--effort`, `--mode`, `--json` | Run the `/init` task once. Writing requires Full. |
 | `jecode setup` | | Guided provider, account, model and mode configuration. |
 | `jecode settings [show]` | `--json` | Show every saved default and where it is saved. |
 | `jecode settings get KEY` | `--json` | Print one saved default. |
@@ -143,7 +142,6 @@ and `-h`/`--help`; `--json` prints one JSON document. See
 | `jecode providers use PROVIDER ACCOUNT_ID` | | Activate a saved account; default provider and model are unchanged. |
 | `jecode providers login PROVIDER` | | Save an API key (hidden prompt or piped stdin, checked with the provider), or sign in to a ChatGPT or Claude account. |
 | `jecode providers logout PROVIDER` | `--account ACCOUNT_ID`, `--yes` | Remove a saved API key, or sign out of the selected account (the active one by default). |
-| `jecode models endpoints MODEL` | `--provider ID`, `--json` | List OpenRouter endpoint IDs and their tool/reasoning compatibility, as `/routing` does. |
 | `jecode models [list]` | `--provider ID`, `--json` | The provider's tool-capable models, with efforts and list prices. |
 | `jecode models show ID` | `--provider ID`, `--json` | One model's efforts, prices and known context limits. |
 | `jecode sessions [list]` | `--json` | This folder's saved conversations with their codes, full IDs and previews, and any left unchanged. |
@@ -158,9 +156,9 @@ and `-h`/`--help`; `--json` prints one JSON document. See
 | `jecode update` | `--check`, `--json` | Update this installation, or only report whether one is published. See [Installation](../usage/INSTALLATION.md#update-jecode). |
 | `jecode uninstall` | `--yes`, `--json` | Remove this installation; the Jecode home is kept. |
 
-Run options are `--plain`, `--provider`, `--model`, `--effort`, `--routing`, `--mode`,
+Run options are `--plain`, `--provider`, `--model`, `--effort`, `--mode`,
 `--attach` (repeatable) and `--json`. Setting keys are `model`, `effort`,
-`routing`, `mode`, `auto-compact`, `prompt-cache` and `theme`; see
+`mode`, `auto-compact`, `prompt-cache` and `theme`; see
 [Configuration](CONFIGURATION.md#change-settings).
 
 ### The same capability in each interface
@@ -168,7 +166,6 @@ Run options are `--plain`, `--provider`, `--model`, `--effort`, `--routing`, `--
 | Capability | TUI | Plain chat | Command line |
 | --- | --- | --- | --- |
 | Model, effort, mode for a conversation | `/model`, `/effort`, `/mode` | the same | `--provider`, `--model`, `--effort`, `--mode` |
-| Endpoint routing for a conversation | `/routing` | `/routing` | `--routing` (saved default: `settings set routing`) |
 | Saved defaults | `/settings` | `/settings` (guided) | `jecode settings`, `jecode setup` |
 | API keys and accounts | Settings → Providers | `/settings` (guided) | `jecode providers` |
 | Models | `/model` | `/model` | `jecode models` |

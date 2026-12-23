@@ -12,7 +12,6 @@ pub(crate) mod retention;
 mod retry;
 pub(crate) mod unconfigured;
 mod window;
-pub(crate) use charges::{price, quantity};
 pub use providers::{available, info};
 pub use retention::CacheRetention;
 pub use window::{Limits, ModelContext};
@@ -23,9 +22,8 @@ pub use crate::conversation::ToolCall;
 use crate::effort::Effort;
 use crate::json::Value;
 use crate::redact::Redactor;
-use std::any::Any;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FailureKind {
@@ -164,117 +162,6 @@ pub struct Model {
     pub efforts: Vec<Effort>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Routing {
-    Auto,
-    Endpoint(String),
-    Default,
-}
-
-impl Routing {
-    pub fn parse(value: &Value) -> Option<Self> {
-        match value.get("mode")?.as_str()? {
-            "auto" => Some(Self::Auto),
-            "default" => Some(Self::Default),
-            "endpoint" => value
-                .get("endpoint")
-                .and_then(Value::as_str)
-                .filter(|tag| {
-                    !tag.is_empty()
-                        && tag.len() <= 128
-                        && tag.bytes().all(|byte| byte.is_ascii_graphic())
-                })
-                .map(|tag| Self::Endpoint(tag.into())),
-            _ => None,
-        }
-    }
-
-    pub fn value(&self) -> Value {
-        match self {
-            Self::Auto => Value::object([("mode", Value::string("auto"))]),
-            Self::Default => Value::object([("mode", Value::string("default"))]),
-            Self::Endpoint(tag) => Value::object([
-                ("mode", Value::string("endpoint")),
-                ("endpoint", Value::string(tag)),
-            ]),
-        }
-    }
-
-    pub fn label(&self) -> String {
-        match self {
-            Self::Auto => "Auto — Best balance".into(),
-            Self::Endpoint(tag) => format!("Endpoint {tag}"),
-            Self::Default => "Backend default".into(),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Endpoint {
-    pub tag: String,
-    pub provider: Option<String>,
-    pub prompt: Option<f64>,
-    pub completion: Option<f64>,
-    pub cache_read: Option<f64>,
-    pub cache_write: Option<f64>,
-    pub discount: Option<f64>,
-    pub context: Option<usize>,
-    pub output: Option<usize>,
-    pub quantization: Option<String>,
-    pub tier: Option<String>,
-    pub status: Option<i64>,
-    pub uptime: Option<f64>,
-    pub latency: Option<f64>,
-    pub throughput: Option<f64>,
-    pub requests: Option<u64>,
-    pub parameters: Option<Vec<String>>,
-}
-
-impl Endpoint {
-    pub fn supports(&self, parameter: &str) -> Option<bool> {
-        self.parameters
-            .as_ref()
-            .map(|parameters| parameters.iter().any(|value| value == parameter))
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct Endpoints {
-    pub model: String,
-    pub list: Vec<Endpoint>,
-    pub fetched: Instant,
-}
-
-impl Endpoints {
-    pub fn find(&self, tag: &str) -> Option<&Endpoint> {
-        self.list.iter().find(|endpoint| endpoint.tag == tag)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Entry {
-    pub routing: Routing,
-    pub name: String,
-    /// Every fact on one line, for plain output.
-    pub description: String,
-    /// The measured endpoint's comparable figures, for a table.
-    pub metrics: Option<Metrics>,
-    /// The facts a table leaves out of its columns.
-    pub facts: String,
-    pub help: String,
-    pub problem: Option<String>,
-}
-
-/// Prices per million tokens after discounts, median throughput in tokens
-/// per second and median seconds to the first token.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Metrics {
-    pub input: Option<f64>,
-    pub output: Option<f64>,
-    pub throughput: Option<f64>,
-    pub latency: Option<f64>,
-}
-
 /// Every backend accepts the same canonical transcript and tool catalog.
 pub trait Backend: Send {
     fn id(&self) -> &'static str;
@@ -333,21 +220,11 @@ pub trait Backend: Send {
     fn prepare(&mut self) -> Result<(), String> {
         Ok(())
     }
-    /// Prepares routing and returns the limits for the next inference turn.
+    /// Prepares the backend and returns the limits for the next inference turn.
     fn prepare_turn(&mut self) -> Result<Option<Limits>, Failure> {
         self.prepare().map_err(Failure::from)?;
         self.limits()
     }
-    fn routing(&self) -> Routing {
-        Routing::Default
-    }
-    fn set_routing(&mut self, _routing: Routing) {}
-    fn offer_endpoints(&mut self, _endpoints: Endpoints) {}
-    fn cached_endpoints(&self) -> Option<Endpoints> {
-        None
-    }
-    fn clone_routing_from(&mut self, _previous: &dyn Backend) {}
-    fn as_any(&self) -> &dyn Any;
     #[cfg(test)]
     fn fixture_limits(&mut self, _context: usize, _output: Option<usize>) {}
     #[cfg(test)]
@@ -388,17 +265,6 @@ pub trait Service: Send + Sync {
         None
     }
     fn redactor(&self) -> Redactor;
-    fn endpoints(&self, _model: &str) -> Result<Option<Endpoints>, String> {
-        Ok(None)
-    }
-    fn routing_entries(
-        &self,
-        _endpoints: Option<&Endpoints>,
-        _current: &Routing,
-        _reasoning: bool,
-    ) -> Option<Vec<Entry>> {
-        None
-    }
     fn create(&self, model: String) -> Result<Box<dyn Backend>, String>;
 }
 
@@ -498,17 +364,6 @@ impl Services {
     #[cfg(test)]
     pub fn fixture(endpoint: &str) -> Self {
         Self::from_service(openrouter::Api::fixture(endpoint))
-    }
-    pub fn endpoints(&self, model: &str) -> Result<Option<Endpoints>, String> {
-        self.inner.endpoints(model)
-    }
-    pub fn routing_entries(
-        &self,
-        endpoints: Option<&Endpoints>,
-        current: &Routing,
-        reasoning: bool,
-    ) -> Option<Vec<Entry>> {
-        self.inner.routing_entries(endpoints, current, reasoning)
     }
     pub fn create(&self, model: String) -> Result<Box<dyn Backend>, String> {
         self.inner.create(model)

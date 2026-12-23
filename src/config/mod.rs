@@ -4,7 +4,7 @@ mod theme;
 pub use storage::Store;
 pub use theme::Theme;
 
-use crate::backend::{CacheRetention, Routing};
+use crate::backend::CacheRetention;
 pub use crate::backend::{validate_id as validate_backend_id, validate_model};
 use crate::effort::Effort;
 use crate::json::Value;
@@ -27,8 +27,6 @@ pub struct Settings {
     pub cache_retention: CacheRetention,
     /// `appearance.theme`: which inks the interface draws with, for every conversation.
     pub theme: Theme,
-    /// Optional routing for the selected backend, scoped by backend in the file.
-    pub routing: BTreeMap<String, Routing>,
     /// `mode`: the default for new conversations.
     pub default_mode: Mode,
 }
@@ -68,7 +66,6 @@ impl Settings {
             auto_compact: crate::context::AUTO_COMPACT_DEFAULT,
             cache_retention: CacheRetention::default(),
             theme: Theme::default(),
-            routing: BTreeMap::new(),
             default_mode: Mode::default(),
         }
     }
@@ -148,14 +145,8 @@ impl Settings {
             auto_compact: crate::context::AUTO_COMPACT_DEFAULT,
             cache_retention: CacheRetention::default(),
             theme: Theme::default(),
-            routing: BTreeMap::new(),
             default_mode: Mode::default(),
         })
-    }
-
-    /// The saved routing for `model`, or Auto, the recommended default.
-    pub fn routing_for(&self, model: &str) -> Routing {
-        self.routing.get(model).cloned().unwrap_or(Routing::Auto)
     }
 
     pub fn credential_for(&self, backend_id: &str) -> Option<&str> {
@@ -169,9 +160,6 @@ impl Settings {
     pub fn select_backend(&mut self, backend_id: &str, key: String) -> Result<(), String> {
         validate_backend_id(backend_id)?;
         validate_saved_key(backend_id, &key)?;
-        if self.backend_id != backend_id {
-            self.routing.clear();
-        }
         self.backend_id = backend_id.into();
         self.api_key = key.clone();
         if !key.is_empty() {
@@ -249,7 +237,6 @@ impl Settings {
             auto_compact: crate::context::AUTO_COMPACT_DEFAULT,
             cache_retention: CacheRetention::default(),
             theme: Theme::default(),
-            routing: BTreeMap::new(),
             default_mode: Mode::default(),
         };
         if !api_key.is_empty() {
@@ -259,22 +246,6 @@ impl Settings {
         }
         if let Some(value) = selection.get("effort") {
             settings.effort = Effort::parse(value.as_str().ok_or("Invalid selected effort")?)?;
-        }
-        // Optional preferences this version cannot use are kept in the file on save.
-        let routing = provider.and_then(|value| value.get("routing"));
-        if let Some(routing) = routing {
-            let Value::Object(entries) = routing else {
-                return Err(format!("backends.{backend_id}.routing must be an object"));
-            };
-            settings.routing = entries
-                .iter()
-                .filter(|(model, _)| validate_model(model).is_ok())
-                .filter_map(|(model, value)| {
-                    Routing::parse(value)
-                        .filter(|routing| *routing != Routing::Default)
-                        .map(|routing| (model.clone(), routing))
-                })
-                .collect();
         }
         // Configurations written before this preference load with the default.
         if let Some(context) = document.get("context") {

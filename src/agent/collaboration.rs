@@ -201,7 +201,6 @@ impl Agent {
     fn new_child(&self, root: &Path) -> Result<Agent, String> {
         let mut backend = self.services().create(self.model().to_owned())?;
         backend.set_effort(self.effort());
-        backend.set_routing(self.routing());
         backend.set_delegation(false);
         let mut child = Agent::with_backend(backend, Tools::new(root)?);
         child.child = true;
@@ -209,7 +208,6 @@ impl Agent {
         child.accounts = self.accounts.clone();
         child.auto_compact = self.auto_compact_preference();
         child.cache_retention = self.cache_retention_preference();
-        child.routing_preferences = self.routing_preferences.clone();
         child.redactor.include(self.redactor.clone());
         let handle = self
             .persistence

@@ -1,4 +1,5 @@
-use crate::backend::{Failure, FailureKind as Kind, FailureReason};
+use super::{Failure, FailureKind as Kind};
+use crate::backend::FailureReason;
 use crate::json::Value;
 
 const KEY_HINT: &str = " Check your key with jecode setup.";
@@ -88,7 +89,9 @@ impl Failure {
             && text.contains("no endpoints found")
             && text.contains("filter by image support")
         {
-            message.push_str(" Use /model to choose an image-capable model, /routing to choose a compatible endpoint, or remove the image attachment.");
+            message.push_str(
+                " Use /model to choose an image-capable model or remove the image attachment.",
+            );
         } else if status == 413 && text.contains("request body exceeds") {
             message.push_str(" Reduce attachments or conversation size and retry.");
         }

@@ -39,7 +39,7 @@ prints the command to resume what you were working on:
    jecode resume GJG3XS
 ```
 
-Resume restores the history, tool results, provider, model, effort, routing,
+Resume restores the history, tool results, provider, model, effort,
 [mode](MODES.md), prompt history and any unsent input. A conversation without
 a saved mode resumes in Inspect, even if your default is Full, unless you
 explicitly override it. Historical notes do not grant access. Resume uses the

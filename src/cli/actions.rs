@@ -34,6 +34,10 @@ pub(super) fn action(
             path,
         ));
     }
+    if let ["settings", "get" | "set"] = path {
+        grammar::check_setting(command.name, &positionals[0])
+            .map_err(|error| Usage::new(error, path))?;
+    }
     Ok(match path {
         ["setup"] => Action::Setup,
         ["doctor"] => Action::Doctor { json: flag("json") },
@@ -134,20 +138,6 @@ fn run(
     if let Some(model) = value("model") {
         crate::config::validate_model(&model).map_err(|error| Usage::new(error, path))?;
     }
-    let routing = value("routing")
-        .map(|value| {
-            if value == "auto" {
-                Ok(crate::backend::Routing::Auto)
-            } else if value.len() <= 128 && value.bytes().all(|byte| byte.is_ascii_graphic()) {
-                Ok(crate::backend::Routing::Endpoint(value))
-            } else {
-                Err(Usage::new(
-                    "--routing needs auto or an endpoint tag of at most 128 ASCII characters",
-                    path,
-                ))
-            }
-        })
-        .transpose()?;
     let attachments: Vec<String> = values
         .iter()
         .filter(|(name, _)| *name == "attach")
@@ -174,7 +164,6 @@ fn run(
         selection: Selection {
             provider: value("provider"),
             model: value("model"),
-            routing,
             effort: value("effort").map(|name| Effort::parse(&name).expect("checked choice")),
             mode: value("mode").map(|name| Mode::parse(&name).expect("checked choice")),
         },

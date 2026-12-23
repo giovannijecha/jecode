@@ -1,5 +1,4 @@
-//! What OpenRouter reported about served requests: the provider and the
-//! charged cost. Nothing here is inferred from the routing preference.
+//! Provider, usage and costs reported by OpenRouter for served requests.
 
 use crate::backend::Charges;
 use crate::json::Value;

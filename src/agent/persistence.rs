@@ -31,7 +31,6 @@ impl Agent {
                 },
                 self.effort(),
             )?;
-            document.routing = self.routing().clone();
             document.mode = Some(if self.child {
                 self.modes.current()
             } else {
@@ -81,7 +80,6 @@ impl Agent {
                 &self.archive(),
                 self.compatible_from,
                 &self.context,
-                &self.routing(),
                 self.has_model(),
                 stage,
             ),

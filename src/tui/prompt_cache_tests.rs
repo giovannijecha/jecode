@@ -42,7 +42,7 @@ fn one_hour_prompt_cache_saves_under_context_and_reaches_the_running_worker() {
     app.dispatch("/settings".into()).unwrap();
     // Five minutes is the default.
     assert!(rows(&app).contains("80% · 5 minutes"), "{}", rows(&app));
-    app.input(Decoded::Text("5".into())).unwrap();
+    app.input(Decoded::Text("4".into())).unwrap();
     assert!(matches!(purpose(&app), selector::Purpose::Context));
     let shown = rows(&app);
     assert!(shown.contains("Auto-compact at") && shown.contains("Prompt cache"));
@@ -68,7 +68,7 @@ fn one_hour_prompt_cache_saves_under_context_and_reaches_the_running_worker() {
     assert!(rows(&app).contains("1 hour"));
     app.close_selector();
     assert!(matches!(purpose(&app), selector::Purpose::Settings));
-    assert_eq!(app.state.selector.as_ref().unwrap().selected, 4);
+    assert_eq!(app.state.selector.as_ref().unwrap().selected, 3);
     assert!(rows(&app).contains("80% · 1 hour"));
     app.agent = Some(agent);
 }
@@ -80,7 +80,7 @@ fn choosing_the_current_prompt_cache_returns_without_a_notice_or_a_write() {
     let path = app.config.store.path().to_path_buf();
     let original = std::fs::read(&path).unwrap();
     app.dispatch("/settings".into()).unwrap();
-    app.input(Decoded::Text("5".into())).unwrap();
+    app.input(Decoded::Text("4".into())).unwrap();
     app.input(Decoded::Text("2".into())).unwrap();
     app.state.notice = None;
     app.input(Decoded::Text("1".into())).unwrap();

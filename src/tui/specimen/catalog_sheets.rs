@@ -1,7 +1,8 @@
 //! Deterministic native sheets for checking the design catalog's synthetic views.
 use crate::{
-    backend::{Entry, Metrics, Routing},
+    backend::Model,
     copy::Target,
+    effort::Effort,
     sessions::Summary,
     tui::{information::Information, selector::Selector, state::State, theme, view},
 };
@@ -30,55 +31,16 @@ fn information(columns: usize, info: Information) -> State {
     state
 }
 
-fn entries(current: &Routing, endpoints: bool) -> Vec<Entry> {
-    let mut entries = vec![Entry {
-        routing: Routing::Auto,
-        name: Routing::Auto.label(),
-        description: "native routing with fallbacks".into(),
-        metrics: None,
-        facts: String::new(),
-        help: String::new(),
-        problem: None,
-    }];
-    if endpoints {
-        for (name, input, output, speed, latency) in [
-            ("deepinfra/fp8", 0.216, 0.72, 48.0, 0.9),
-            ("baidu/fp8", 0.27, 0.9, 61.0, 1.2),
-        ] {
-            entries.push(Entry {
-                routing: Routing::Endpoint(name.into()),
-                name: name.into(),
-                description: name.into(),
-                metrics: Some(Metrics {
-                    input: Some(input),
-                    output: Some(output),
-                    throughput: Some(speed),
-                    latency: Some(latency),
-                }),
-                facts: String::new(),
-                help: String::new(),
-                problem: None,
-            });
-        }
-    } else if let Routing::Endpoint(name) = current {
-        entries.push(Entry {
-            routing: current.clone(),
-            name: name.clone(),
-            description: "listing unavailable".into(),
-            metrics: None,
-            facts: String::new(),
-            help: String::new(),
-            problem: None,
-        });
-    }
-    entries
-}
-
 fn scenes(columns: usize) -> Vec<(&'static str, State)> {
-    let auto = Routing::Auto;
-    let pinned = Routing::Endpoint("baidu/fp8".into());
-    let mut loading = Selector::loading("Routing", "Loading endpoints…", false);
-    loading.context = MODEL.into();
+    let mut loading = Selector::loading("Model", "Loading model catalog…", false);
+    loading.context = "this conversation".into();
+    let model = Model {
+        id: MODEL.into(),
+        name: MODEL.into(),
+        prompt_price: None,
+        completion_price: None,
+        efforts: vec![Effort::Default, Effort::Low, Effort::Medium, Effort::High],
+    };
     let now = crate::sessions::now();
     let sessions = [
         ("K7M2AX", 3, 0),
@@ -108,31 +70,29 @@ fn scenes(columns: usize) -> Vec<(&'static str, State)> {
     deleting.move_selection(false);
     deleting.toggle_delete();
     vec![
-        ("routingLoading", selector(columns, loading)),
+        ("modelLoading", selector(columns, loading)),
         (
-            "routing",
+            "effort",
             selector(
                 columns,
-                Selector::routing(MODEL, false, entries(&auto, true), &auto, vec![]),
+                Selector::efforts(model.clone(), false, Effort::High),
             ),
         ),
         (
-            "routingPinned",
-            selector(
-                columns,
-                Selector::routing(MODEL, false, entries(&pinned, true), &pinned, vec![]),
-            ),
+            "defaultEffort",
+            selector(columns, Selector::efforts(model, true, Effort::Medium)),
         ),
         (
-            "routingUnavailable",
+            "settings",
             selector(
                 columns,
-                Selector::routing(
-                    MODEL,
-                    false,
-                    entries(&pinned, false),
-                    &pinned,
-                    vec!["Endpoint listing unavailable · OpenRouter returned HTTP 503".into()],
+                Selector::settings(
+                    "anthropic/claude-sonnet-5.5",
+                    Effort::High,
+                    80,
+                    Default::default(),
+                    Default::default(),
+                    Default::default(),
                 ),
             ),
         ),

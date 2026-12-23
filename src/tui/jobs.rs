@@ -1,6 +1,6 @@
 use crate::auth::{Account, AccountStore, SignInUpdate};
 use crate::{
-    backend::{Endpoints, Model, Services},
+    backend::{Model, Services},
     cancel::Cancellation,
     effort::Effort,
 };
@@ -18,15 +18,9 @@ pub enum CatalogPurpose {
         effort: Option<Effort>,
     },
 }
-/// The routing selector an endpoint listing was requested for.
-pub struct RoutingPurpose {
-    pub defaults: bool,
-    pub model: String,
-}
 pub enum ResultValue {
     Catalog(CatalogPurpose, Result<Vec<Model>, String>),
     Key(String, Result<Services, String>),
-    Endpoints(RoutingPurpose, Result<Option<Endpoints>, String>),
     SignIn(&'static str, Result<Account, String>),
     SignOut(Result<Option<String>, String>),
 }
@@ -40,14 +34,6 @@ impl Job {
     pub fn catalog(services: Services, purpose: CatalogPurpose) -> Self {
         Self::start(move |cancellation| {
             ResultValue::Catalog(purpose, services.with_cancellation(cancellation).catalog())
-        })
-    }
-    pub fn endpoints(services: Services, purpose: RoutingPurpose) -> Self {
-        Self::start(move |cancellation| {
-            let result = services
-                .with_cancellation(cancellation)
-                .endpoints(&purpose.model);
-            ResultValue::Endpoints(purpose, result)
         })
     }
     pub fn key(services: Services, key: String) -> Self {

@@ -181,9 +181,6 @@ fn configure_with(
     if let Some(current) = current {
         settings.auto_compact = current.auto_compact;
         settings.cache_retention = current.cache_retention;
-        if current.backend_id == settings.backend_id {
-            settings.routing = current.routing.clone();
-        }
         if current.backend_id == settings.backend_id && current.model == settings.model {
             settings.effort = current.effort;
         } else {

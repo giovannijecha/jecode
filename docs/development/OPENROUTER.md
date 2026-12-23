@@ -1,12 +1,10 @@
 # OpenRouter backend
 
 The `openrouter` adapter uses an API key and OpenRouter's chat-completions
-route at `https://openrouter.ai/api/v1`. `backend/openrouter/` owns catalog and
-endpoint metadata, request translation, streaming, routing and reported usage.
-The agent loop, tools and
-saved conversation are shared with the other backends. For key setup, see
-[Providers](../usage/PROVIDERS.md#openrouter-api-key); for the user's endpoint
-choices, see [Configuration](../reference/CONFIGURATION.md#openrouter-endpoint-routing).
+route at `https://openrouter.ai/api/v1`. `backend/openrouter/` owns the model
+catalog, request translation, streaming and reported usage. The agent loop,
+tools and saved conversation are shared with the other backends. For key setup,
+see [Providers](../usage/PROVIDERS.md#openrouter-api-key).
 For key storage and access permissions, see [Credentials](../../SECURITY.md#credentials).
 
 ## Catalog and capacity
@@ -21,14 +19,6 @@ model's capacity comes from the same search with its ID: the exactly matching
 entry supplies its context length, optional top-provider output limit and input
 modalities. Without a match among those results, context stays unknown;
 metadata for the selected model is cached on its backend instance.
-
-`GET /models/{author}/{slug}/endpoints` supplies endpoint tags, listed prices,
-limits, capabilities and available 30-minute performance statistics. Invalid or
-duplicate tags are skipped. Missing and invalid measurements remain unknown,
-not zero. A pinned endpoint narrows a known model context limit and supplies
-an unknown one; its reported output limit takes precedence when present.
-Endpoint metadata is fresh for ten minutes; a failed fetch waits one minute
-before another attempt.
 
 ## Request and routing
 
@@ -45,16 +35,11 @@ Attachments are materialized at the adapter boundary: images become
 the `file-parser` plugin's `native` engine when the model declares file input,
 or `cloudflare-ai` otherwise.
 
-Auto leaves provider selection and fallback to OpenRouter. With enough fresh,
-comparable endpoint measurements, it adds soft throughput and first-token
-latency preferences; otherwise it sends no preference. Auto and Default
-routing modes send a conversation `session_id` for cache affinity. An
-endpoint pin instead sends one `provider.order` entry with
-`allow_fallbacks: false` and excludes known sub-variants of that tag. Before a
-turn, a pin needs a fresh listing that contains a compatible endpoint; known
-lack of tools or required reasoning blocks it. When a pinned request fails as
-temporary or terminal, the message explains how to choose Auto or another
-endpoint with `/routing`.
+OpenRouter selects endpoints and handles fallbacks. Jecode does not fetch an
+endpoint listing, rank providers or send a `provider` override. Requests for a
+saved conversation carry its `session_id` for cache affinity, including summary
+requests. Collaborators use the parent conversation's ID. This is a cache hint,
+not a guarantee that successive responses come from the same provider.
 
 ## Streaming and cache
 
@@ -89,10 +74,10 @@ After setting up the platform toolchain (on Windows, follow
 fixtures from the repository root:
 
 ```text
-cargo test --locked --offline backend::openrouter::
+cargo test --locked --offline --bin jecode -- backend::openrouter:: agent::affinity_tests::
 ```
 
-These tests exercise catalog and endpoint parsing, routing, cache markers,
+These tests exercise catalog parsing, session affinity, cache markers,
 native HTTP, SSE assembly, tool validation, usage and error handling with
 loopback responses and synthetic credentials. A passing fixture run does not
 verify current OpenRouter service behavior, a particular model, or live

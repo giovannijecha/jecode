@@ -11,7 +11,6 @@ use crate::{
     redact::Redactor,
 };
 use std::{
-    any::Any,
     collections::VecDeque,
     sync::{Arc, Mutex},
 };
@@ -241,8 +240,5 @@ impl Backend for Client {
         } else {
             Ok(())
         }
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
     }
 }

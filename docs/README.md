@@ -46,7 +46,7 @@ Lookup pages in `reference/`:
 
 | Reference | Contents |
 | --- | --- |
-| [Configuration](reference/CONFIGURATION.md) | Settings, `config.json`, routing, environment variables and proxies. |
+| [Configuration](reference/CONFIGURATION.md) | Settings, `config.json`, environment variables and proxies. |
 | [Files Jecode keeps](reference/FILES.md) | The Jecode home, `JECODE_HOME`, local directories and locks. |
 | [Commands and keys](reference/COMMANDS.md) | Slash commands, keyboard controls and `jecode` shell commands. |
 | [Tool reference](reference/TOOL_REFERENCE.md) | Exact tool arguments, defaults and limits. |
@@ -67,7 +67,7 @@ Contributor procedures and implementation details in `development/`:
 | [Context checks](development/CONTEXT_CHECKS.md) | Offline replay and the limits of context screening. |
 | [OpenAI backend](development/OPENAI.md) | API-key and ChatGPT account authentication and Responses translation. |
 | [Anthropic backend](development/ANTHROPIC.md) | API-key and Claude account authentication and Messages translation. |
-| [OpenRouter backend](development/OPENROUTER.md) | Catalog, endpoint routing, streaming, caching and verification. |
+| [OpenRouter backend](development/OPENROUTER.md) | Catalog, automatic routing, streaming, caching and verification. |
 
 ## Maintainers
 

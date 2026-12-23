@@ -97,7 +97,6 @@ fn settings_change_saved_defaults_through_the_shared_parsers() {
         ("auto-compact", "65%", "65%"),
         ("prompt-cache", "1h", "1h"),
         ("effort", "default", "default"),
-        ("routing", "auto", "auto"),
     ] {
         let report = settings::run(&context, &command("settings", "set", &[key, value])).unwrap();
         assert!(report.text.contains(shown), "{key}: {}", report.text);
@@ -117,6 +116,7 @@ fn settings_change_saved_defaults_through_the_shared_parsers() {
         ("prompt-cache", "2h"),
         ("effort", "extreme"),
         ("provider", "openai"),
+        ("routing", "auto"),
         ("colour", "blue"),
     ] {
         let (usage, message) = failure(settings::run(
@@ -140,7 +140,16 @@ fn settings_change_saved_defaults_through_the_shared_parsers() {
     )
     .unwrap();
     assert!(report.text.contains("fixture/next"));
-    let shown = printed(&settings::run(&context, &command("settings", "show", &[])).unwrap());
+    let report = settings::run(&context, &command("settings", "show", &[])).unwrap();
+    assert!(!report.text.lines().any(|line| line.starts_with("routing ")));
+    let saved = report.value.get("settings").unwrap();
+    assert!(saved.get("routing").is_none());
+    assert_eq!(
+        saved.get("provider").and_then(Value::as_str),
+        Some("openrouter")
+    );
+    assert_eq!(saved.get("effort").and_then(Value::as_str), Some("default"));
+    let shown = printed(&report);
     assert!(
         shown.contains("fixture/next") && !shown.contains(KEY),
         "{shown}"

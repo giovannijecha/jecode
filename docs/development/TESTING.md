@@ -74,7 +74,7 @@ Check the reported count: a command that matched no tests verified nothing. Use
 | --- | --- |
 | Agent loop, context and backends | `agent::backend_tests` drives two synthetic protocols through tools, compaction, save and resume. `backend::openrouter`, `backend::openai` and `backend::anthropic` use loopback servers for their adapters. |
 | Accounts | `auth::openai`, `auth::anthropic`, `auth::accounts`. |
-| Routing | `agent::routing_tests`, `backend::openrouter`. |
+| OpenRouter cache affinity and charges | `agent::affinity_tests`, `backend::openrouter`. |
 | Tool scheduling | `agent::execution::scheduling`, `agent::execution::declared`, `sessions::tool_batch_tests`. |
 | Files and discovery | `tools::discovery`, `path_filter`, `agent::discovery_tests`; `tui::references` covers the `$` and `@` sheets, the file browser and reference text. |
 | Processes and terminals | `tools::processes` (lifecycle, yielding, completions), `agent::process_delivery_tests` (delivery and idle continuation), `session::processes`, `tui::processes`, `tools::exec`, `tools::interactive`, `process`. |
@@ -447,7 +447,7 @@ for example `tui::specimen::chapter_live::chapter_live` or
 `tui::specimen::discovery::discovery_cards`. Run them with
 `-- --exact --ignored --nocapture` to inspect the output.
 
-`tui::specimen::catalog_sheets::catalog_sheets` emits routing, skills,
+`tui::specimen::catalog_sheets::catalog_sheets` emits skills,
 temporary-file, copy and Resume sheets at 44, 80 and 120 columns in both
 palettes. The maintainer's local `.design/CHECK_CATALOG_SHEETS.cjs` compares
 their text rows with the catalog; pass `--source PATH` for a separate source
@@ -468,7 +468,7 @@ version, architecture and terminal with the result.
 | Compare `/help` and a diff with the 24-bit colours | Text is readable on every surface and added and removed rows look different. Without declared 24-bit colour, the palette's greener and redder diff rows are expected. |
 | Paste multiline Unicode text, then press Ctrl+J | The text stays in the composer until you send it. Shift+Enter and Alt+Enter work only if the terminal reports them. |
 | Scroll up during a response, then resize wide and narrow | The reading position stays anchored; Alt+End returns to following new output. |
-| Open `/help`, `/settings` and `/routing` with a draft | Each panel keeps the draft and caret; Esc returns to the previous state. |
+| Open `/help`, `/settings` and `/model` with a draft | Each panel keeps the draft and caret; Esc returns to the previous state. |
 | Queue a message, interrupt, quit and resume | Drafts and pending messages are restored without an interrupted command running again. |
 | Delete a disposable conversation from `/resume` | Ctrl+D marks it, Enter confirms, the list stays open and the content stays gone after a resize. |
 | Quit with Ctrl+Q | The previous shell screen and terminal modes are restored. |

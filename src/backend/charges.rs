@@ -101,3 +101,15 @@ pub(crate) fn quantity(count: usize) -> String {
     };
     format!("{}{unit}", text.trim_end_matches(".0"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn charges_keep_significant_digits_and_compact_token_counts() {
+        assert_eq!(price(Some(12.5)), "$12.5");
+        assert_eq!(price(Some(150.0)), "$150");
+        assert_eq!(quantity(12_345), "12.3k");
+    }
+}

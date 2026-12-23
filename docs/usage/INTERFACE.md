@@ -169,7 +169,7 @@ generated. The counts appear while no tool progress is shown. The composer stays
   unless the agent has already accepted it.
 - **Stop.** Press Esc or Ctrl+C. The status row shows `Stopped`; a new message
   continues from there.
-- **Use menus.** `/settings`, `/model`, `/effort`, `/routing`, `/skills` and
+- **Use menus.** `/settings`, `/model`, `/effort`, `/skills` and
   `/help` open immediately; what they change for this conversation applies from
   the next turn. `/copy`, `/process`, `/agents`, `/ask`, `/todo`
   and `/mode` also run immediately. Commands that start work or replace the
@@ -185,7 +185,10 @@ When the turn ends, the status row keeps `Done`, `Stopped` or `Failed` with its
 duration and facts, even through local commands and their panels. Notices cover
 it while they are shown, then the outcome returns. A new turn shows its own
 status, and switching conversations clears the old outcome. A failed turn also
-leaves its error as the last conversation row. If a turn stops or fails before
+leaves its error as the last conversation row. For OpenRouter, the status can
+include the serving provider and reported charges even when the turn fails.
+
+If a turn stops or fails before
 producing any answer or tool card, your message and any queued message that had
 joined the turn return to the composer as one draft, with their attachments, and
 leave the conversation.

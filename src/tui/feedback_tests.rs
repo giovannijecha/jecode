@@ -282,7 +282,7 @@ fn closing_selectors_and_settings_is_silent_and_retains_the_draft() {
         assert!(!live(&app).contains("Selection cancelled"));
     }
     app.dispatch("/settings".into()).unwrap();
-    app.input(Decoded::Text("7".into())).unwrap();
+    app.input(Decoded::Text("6".into())).unwrap();
     app.input(Decoded::Text("1".into())).unwrap();
     app.input(Decoded::Text("1".into())).unwrap();
     key(&mut app, 27, 0);
@@ -414,7 +414,7 @@ fn catalog_and_key_validation_use_one_correct_loading_title() {
         .unwrap()
         .replace_client(OpenRouter::fixture(fixture.endpoint.clone()));
     app.dispatch("/settings".into()).unwrap();
-    app.input(Decoded::Text("7".into())).unwrap();
+    app.input(Decoded::Text("6".into())).unwrap();
     app.input(Decoded::Text("1".into())).unwrap();
     app.input(Decoded::Text("1".into())).unwrap();
     app.input(Decoded::Text("isolated-key".into())).unwrap();
@@ -483,4 +483,22 @@ fn resume_keeps_conversation_and_audit_records_without_reviving_old_ui_messages(
             .iter()
             .any(|event| event.get("command").and_then(Value::as_str) == Some("/help"))
     );
+}
+
+#[test]
+fn a_billed_failure_shows_the_serving_provider_and_cost() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let reply = crate::json::parse(r#"{"provider":"One","usage":{"cost":0.004},"choices":[{"message":{"role":"assistant","content":"Partial"},"finish_reason":"length"}]}"#).unwrap();
+    let fixture = HttpFixture::new(vec![(200, reply)]);
+    let mut app = app(&home, &project, &fixture.endpoint);
+    app.state.width = 120;
+    app.dispatch("Check the report".into()).unwrap();
+    tests::finish(&mut app);
+    let row = live(&app);
+    assert!(
+        row.contains("Failed") && row.contains("Served by One · $0.004 charged"),
+        "{row}"
+    );
+    assert_eq!(fixture.finish().len(), 1);
 }

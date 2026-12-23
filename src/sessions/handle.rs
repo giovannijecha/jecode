@@ -222,7 +222,6 @@ impl Handle {
         archive: &Archive,
         compatible_from: usize,
         context: &crate::context::Context,
-        routing: &crate::backend::Routing,
         has_model: bool,
         stage: Stage,
     ) -> Result<(), String> {
@@ -286,7 +285,6 @@ impl Handle {
         live.document.effort = crate::effort::Effort::parse(&archive.effort)?;
         live.document.compatible_from = compatible_from;
         live.document.context = context.clone();
-        live.document.routing = routing.clone();
         match stage {
             Stage::Begin | Stage::Continue => {
                 live.document.pending = Pending {

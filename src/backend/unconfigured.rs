@@ -81,9 +81,6 @@ impl Backend for Unconfigured {
             .clone()
             .unwrap_or_else(|| Services::from_service(self.clone()))
     }
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
 }
 
 impl Service for Unconfigured {

@@ -3,12 +3,8 @@
 //! until the turn returns the agent.
 
 use super::{App, Kind};
-use crate::{
-    agent::Agent,
-    backend::{Endpoints, Routing, Services},
-    effort::Effort,
-};
-use std::{borrow::Cow, collections::BTreeMap, path::PathBuf};
+use crate::{agent::Agent, backend::Services, effort::Effort};
+use std::{borrow::Cow, path::PathBuf};
 
 /// What the menus read about the conversation's agent.
 #[derive(Clone)]
@@ -23,12 +19,6 @@ pub(super) struct Facts {
     pub auto_compact: std::sync::Arc<std::sync::atomic::AtomicU8>,
     /// Whether Claude prompt caches last an hour, shared the same way.
     pub cache_retention: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    pub routing: Routing,
-    routing_preferences: Option<BTreeMap<(String, String), Routing>>,
-    /// The listing cached for `model`.
-    pub endpoints: Option<Endpoints>,
-    /// Where the last turn was served.
-    pub charges: Option<String>,
     /// The user skill library's directory.
     pub skills: Option<PathBuf>,
 }
@@ -44,27 +34,8 @@ impl Facts {
             effort: agent.effort(),
             auto_compact: agent.auto_compact_preference(),
             cache_retention: agent.cache_retention_preference(),
-            routing: agent.routing(),
-            routing_preferences: agent.routing_preferences_snapshot(),
-            endpoints: agent.cached_endpoints(agent.model()),
-            charges: agent.charges().describe(),
             skills: agent.skill_directory(),
         }
-    }
-
-    fn cached_endpoints(&self, model: &str) -> Option<Endpoints> {
-        self.endpoints.clone().filter(|_| self.model == model)
-    }
-
-    fn selection_routing(&self, backend: &str, model: &str) -> Routing {
-        self.routing_preferences
-            .as_ref()
-            .map_or(Routing::Default, |preferences| {
-                preferences
-                    .get(&(backend.into(), model.into()))
-                    .cloned()
-                    .unwrap_or(Routing::Auto)
-            })
     }
 }
 
@@ -74,15 +45,6 @@ pub(super) enum Deferred {
         model: String,
         effort: Effort,
         services: Option<Services>,
-    },
-    Routing {
-        model: String,
-        routing: Routing,
-    },
-    /// The saved routing preferences changed.
-    DefaultRouting {
-        backend: String,
-        preferences: BTreeMap<String, Routing>,
     },
     Register(Services),
     /// The active account changed for this provider.
@@ -118,16 +80,6 @@ impl App {
                     effort,
                     services,
                 } => {
-                    let replacing = services.as_ref().is_some_and(|services| {
-                        held.needs_configuration
-                            || services.id() != held.backend_id
-                            || services.account() != held.services.account()
-                    });
-                    if replacing || *model != held.model {
-                        let backend = services.as_ref().map_or(held.backend_id, Services::id);
-                        held.routing = held.selection_routing(backend, model);
-                        held.endpoints = None;
-                    }
                     if let Some(services) = services {
                         held.backend_id = services.id();
                         held.services = services.clone();
@@ -135,17 +87,6 @@ impl App {
                     }
                     model.clone_into(&mut held.model);
                     held.effort = *effort;
-                }
-                Deferred::Routing { routing, .. } => held.routing = routing.clone(),
-                Deferred::DefaultRouting {
-                    backend,
-                    preferences,
-                } => {
-                    let saved = held.routing_preferences.get_or_insert_with(BTreeMap::new);
-                    saved.retain(|(id, _), _| id != backend);
-                    saved.extend(preferences.iter().map(|(model, routing)| {
-                        ((backend.clone(), model.clone()), routing.clone())
-                    }));
                 }
                 Deferred::Key(services) if held.backend_id == services.id() => {
                     held.services = services.clone();
@@ -170,20 +111,7 @@ impl App {
                     services,
                 } => {
                     let result = self.switch_model(model, effort, services);
-                    self.record("/model", result, Kind::Error);
-                }
-                Deferred::Routing { model, routing } => {
-                    let result = self.switch_routing(&model, routing);
-                    self.record("/routing", result, Kind::Warning);
-                }
-                Deferred::DefaultRouting {
-                    backend,
-                    preferences,
-                } => {
-                    self.agent
-                        .as_mut()
-                        .unwrap()
-                        .set_backend_routing_preferences(&backend, preferences);
+                    self.record("/model", result);
                 }
                 Deferred::Register(services) => {
                     let agent = self.agent.as_mut().unwrap();
@@ -197,7 +125,7 @@ impl App {
                 }
                 Deferred::Key(services) => {
                     if let Err(error) = self.adopt_key(services) {
-                        self.record("/settings", Err(error), Kind::Error);
+                        self.record("/settings", Err(error));
                     }
                 }
             }
@@ -205,18 +133,11 @@ impl App {
     }
 
     /// A conversation change applied after the turn, as its own command row.
-    fn record(&mut self, command: &str, result: Result<String, String>, failure: Kind) {
+    fn record(&mut self, command: &str, result: Result<String, String>) {
         self.local_start(command);
         match result {
             Ok(message) => self.local_finish_change(Kind::Notice, &message, vec![]),
-            Err(error) => self.local_finish(failure, &error, vec![]),
-        }
-    }
-
-    pub(super) fn cached_endpoints(&self, model: &str) -> Option<Endpoints> {
-        match (&self.agent, &self.held) {
-            (Some(agent), _) => agent.cached_endpoints(model),
-            (None, held) => held.as_ref()?.cached_endpoints(model),
+            Err(error) => self.local_finish(Kind::Error, &error, vec![]),
         }
     }
 }

@@ -9,7 +9,6 @@ use crate::{
     test_support::Directory,
 };
 use std::{
-    any::Any,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -174,9 +173,6 @@ impl Backend for MockBackend {
     }
     fn services(&self) -> Services {
         Services::from_service(MockService(self.shared.clone()))
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
     }
 }
 

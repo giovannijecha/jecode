@@ -16,7 +16,6 @@ fn tiny_menu_and_command_panels_fit_preserve_their_editors_and_restore_after_res
             Effort::High,
             80,
             Default::default(),
-            &crate::backend::openrouter::Routing::Auto,
             Default::default(),
             Default::default(),
         )),

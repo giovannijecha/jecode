@@ -51,7 +51,6 @@ fn every_menu_replaces_the_composer_with_a_titled_sheet_and_its_keys() {
             Effort::High,
             80,
             Default::default(),
-            &crate::backend::openrouter::Routing::Auto,
             Default::default(),
             Default::default(),
         ),
@@ -299,7 +298,6 @@ fn settings_feedback_stays_visible_above_the_panel_in_a_short_window() {
             Effort::High,
             80,
             Default::default(),
-            &crate::backend::openrouter::Routing::Auto,
             Default::default(),
             Default::default(),
         )),
@@ -332,64 +330,6 @@ fn settings_feedback_stays_visible_above_the_panel_in_a_short_window() {
             .iter()
             .any(|line| line.plain().contains("Providers"))
     );
-}
-
-#[test]
-fn narrow_routing_tables_drop_latency_then_speed_then_price_within_the_width() {
-    use crate::backend::{Entry, Metrics, Routing};
-
-    let current = Routing::Endpoint("alpha".into());
-    let entries = vec![Entry {
-        routing: current.clone(),
-        name: "alpha".into(),
-        description: "$0.216/$0.720 · 48 tok/s · 0.9 s".into(),
-        metrics: Some(Metrics {
-            input: Some(0.216),
-            output: Some(0.720),
-            throughput: Some(48.0),
-            latency: Some(0.9),
-        }),
-        facts: "fp8".into(),
-        help: "Pinned endpoint".into(),
-        problem: None,
-    }];
-    let menu = Selector::routing("provider/model", false, entries, &current, vec![]);
-    let mut state = State {
-        height: 30,
-        selector: Some(menu),
-        ..State::default()
-    };
-    // Narrower tables drop latency, then speed, then price; the endpoint
-    // and its current chip stay.
-    for (width, price, speed, latency) in [
-        (80, true, true, true),
-        (52, true, true, false),
-        (44, true, false, false),
-        (30, false, false, false),
-    ] {
-        state.width = width;
-        let rows: Vec<_> = frame(&state, "provider/model", "directory")
-            .live
-            .iter()
-            .map(|line| line.plain())
-            .collect();
-        assert!(
-            rows.iter().all(|row| text::cells(row) <= width),
-            "{rows:#?}"
-        );
-        let alpha = rows.iter().find(|row| row.starts_with("› alpha")).unwrap();
-        assert!(alpha.trim_end().ends_with(" current"), "{alpha}");
-        let header = rows.iter().find(|row| row.starts_with("  Endpoint"));
-        let heading = |name: &str| header.is_some_and(|header| header.contains(name));
-        assert_eq!(heading("$/M in/out"), price, "{rows:#?}");
-        assert_eq!(alpha.contains("$0.216/$0.72"), price, "{alpha}");
-        assert_eq!(heading("tok/s"), speed, "{rows:#?}");
-        assert_eq!(alpha.contains(" 48 "), speed, "{alpha}");
-        assert_eq!(heading("latency"), latency, "{rows:#?}");
-        assert_eq!(alpha.contains("0.9 s"), latency, "{alpha}");
-        // The figures never repeat outside the table.
-        assert!(rows.iter().filter(|row| row.contains("$0.216")).count() <= 1);
-    }
 }
 
 #[test]

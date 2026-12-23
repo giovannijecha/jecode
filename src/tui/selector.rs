@@ -1,9 +1,5 @@
 use super::editor::Editor;
-use crate::{
-    backend::{Entry, Model, Routing},
-    effort::Effort,
-    session::commands::match_text,
-};
+use crate::{backend::Model, effort::Effort, session::commands::match_text};
 
 mod commands;
 mod modes;
@@ -16,7 +12,6 @@ mod settings;
 pub enum Setting {
     Model,
     Effort,
-    Routing,
     Mode,
     /// Opens Auto-compact and Prompt cache, which live under it.
     Context,
@@ -34,7 +29,6 @@ pub enum ProviderGroup {
 pub enum Choice {
     Model(usize),
     Effort(Effort),
-    Routing(usize),
     Setting(Setting),
     Session(usize),
     Copy(usize),
@@ -105,14 +99,6 @@ pub enum Purpose {
     Settings,
     /// Settings › Context: the saved context and cache preferences.
     Context,
-    /// Routing for the conversation, or the saved default for `model`.
-    Routing {
-        defaults: bool,
-        model: String,
-        entries: Vec<Entry>,
-        /// Muted rows after the focused choice's help.
-        notes: Vec<String>,
-    },
     Key(&'static str),
     /// Percentage input for the automatic compaction threshold.
     AutoCompact,
@@ -295,51 +281,6 @@ impl Selector {
             .iter()
             .position(|option| matches!(option.choice, Choice::Effort(effort) if effort == current))
             .unwrap_or(0);
-        menu
-    }
-    /// Focus starts on `current`, which the entries mark.
-    pub fn routing(
-        model: &str,
-        defaults: bool,
-        entries: Vec<Entry>,
-        current: &Routing,
-        notes: Vec<String>,
-    ) -> Self {
-        let options = entries
-            .iter()
-            .enumerate()
-            .map(|(index, entry)| OptionRow {
-                badge: (entry.routing == *current).then_some(Badge::Current),
-                search: entry.description.clone(),
-                ..row(
-                    entry.name.clone(),
-                    entry.facts.clone(),
-                    Choice::Routing(index),
-                )
-            })
-            .collect();
-        let focus = entries
-            .iter()
-            .position(|entry| entry.routing == *current)
-            .unwrap_or(0);
-        let purpose = Purpose::Routing {
-            defaults,
-            model: model.into(),
-            entries,
-            notes,
-        };
-        let mut menu = Self::new(
-            if defaults {
-                "Default routing"
-            } else {
-                "Routing"
-            },
-            purpose,
-            options,
-        )
-        .under_settings(defaults);
-        model.clone_into(&mut menu.context);
-        menu.selected = focus;
         menu
     }
     pub fn key(backend: &'static str) -> Self {

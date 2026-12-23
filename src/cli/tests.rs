@@ -102,8 +102,6 @@ fn run_options_are_validated_before_anything_runs() {
         "--provider",
         "anthropic-api",
         "--model=claude-fixture",
-        "--routing",
-        "auto",
         "--effort",
         "high",
         "--mode",
@@ -119,7 +117,6 @@ fn run_options_are_validated_before_anything_runs() {
         Selection {
             provider: Some("anthropic-api".into()),
             model: Some("claude-fixture".into()),
-            routing: Some(crate::backend::Routing::Auto),
             effort: Some(Effort::High),
             mode: Some(Mode::Inspect),
         }
@@ -140,13 +137,6 @@ fn run_options_are_validated_before_anything_runs() {
         Some(Mode::Inspect)
     );
     assert!(error(&["--model", "a", "--model", "b", "task"]).contains("only be supplied once"));
-    assert!(error(&["--routing", "bad endpoint", "task"]).contains("endpoint tag"));
-    assert_eq!(
-        run(&["--routing", "deepinfra/fp8", "task"])
-            .selection
-            .routing,
-        Some(crate::backend::Routing::Endpoint("deepinfra/fp8".into()))
-    );
     assert!(error(&["--model"]).contains("requires ID"));
     assert!(error(&["--model", "--plain"]).contains("--model=VALUE"));
     assert!(error(&["--json", "--plain", "task"]).contains("cannot be combined"));
@@ -240,13 +230,35 @@ fn help_is_contextual_and_never_runs_the_command() {
         (vec!["providers", "logout"], "--account ACCOUNT_ID"),
         (vec!["providers"], "--yes"),
         (vec!["skills"], "--json"),
-        (vec!["models", "endpoints"], "models endpoints MODEL"),
+        (vec!["models"], "models show ID"),
         (vec!["update"], "--check"),
     ] {
         let text = help::text(&path);
         assert!(!text.to_ascii_lowercase().contains("goal"));
+        assert!(!text.contains("routing"), "{path:?}: {text}");
+        assert!(!text.contains("endpoints"), "{path:?}: {text}");
         assert!(text.contains(expected), "{path:?}: {text}");
     }
+}
+
+#[test]
+fn retired_routing_controls_are_usage_errors() {
+    for args in [
+        vec!["--routing", "auto", "task"],
+        vec!["init", "--routing=deepinfra/fp8"],
+        vec!["resume", "--last", "--routing", "auto"],
+    ] {
+        assert_eq!(error(&args), "unknown option --routing");
+    }
+    assert!(
+        error(&["models", "endpoints", "fixture/model"]).contains("unknown command 'endpoints'")
+    );
+    assert!(error(&["settings", "get", "routing"]).contains("unknown setting 'routing'"));
+    assert!(error(&["settings", "set", "routing", "auto"]).contains("unknown setting 'routing'"));
+    assert_eq!(
+        manage(&["settings", "get", "provider"]).operands,
+        ["provider"]
+    );
 }
 
 #[test]
@@ -291,21 +303,18 @@ fn commands_reject_inapplicable_options_and_wrong_operands() {
     ]);
     assert_eq!(logout.value("account"), Some("account-1"));
     assert!(logout.flag("yes"));
-    let endpoints = manage(&[
+    let model = manage(&[
         "models",
-        "endpoints",
+        "show",
         "fixture/model",
         "--provider",
         "openrouter",
         "--json",
     ]);
-    assert_eq!(
-        (endpoints.family, endpoints.action),
-        ("models", "endpoints")
-    );
-    assert_eq!(endpoints.operands, ["fixture/model"]);
-    assert_eq!(endpoints.value("provider"), Some("openrouter"));
-    assert!(endpoints.json());
+    assert_eq!((model.family, model.action), ("models", "show"));
+    assert_eq!(model.operands, ["fixture/model"]);
+    assert_eq!(model.value("provider"), Some("openrouter"));
+    assert!(model.json());
     assert!(error(&["providers", "accounts"]).contains("takes 1 argument"));
     assert!(error(&["providers", "use", "openai"]).contains("takes 2 arguments"));
     assert!(error(&["providers", "login", "openai", "--account", "x"]).contains("does not apply"));
@@ -338,6 +347,8 @@ fn completions_cover_every_command_and_option_in_each_shell() {
         assert!(script.contains("inspect") && script.contains("full"));
         assert!(!script.contains("permissions"));
         assert!(!script.contains("goal"));
+        assert!(!script.contains("routing"));
+        assert!(!script.contains("endpoints"));
         for command in grammar::ROOT.subcommands {
             assert!(script.contains(command.name), "{shell}: {}", command.name);
             for sub in command.subcommands {
@@ -346,7 +357,6 @@ fn completions_cover_every_command_and_option_in_each_shell() {
         }
         for option in [
             "--provider",
-            "--routing",
             "--mode",
             "--cd",
             "--json",

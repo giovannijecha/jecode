@@ -106,9 +106,6 @@ impl Backend for Paused {
     fn services(&self) -> Services {
         self.inner.services()
     }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self.inner.as_any()
-    }
 }
 
 #[test]

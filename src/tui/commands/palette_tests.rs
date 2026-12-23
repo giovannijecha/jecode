@@ -236,8 +236,8 @@ fn a_settings_choice_returns_to_its_row_and_the_theme_applies_at_once() {
     key(&mut app, CTRL_G, CTRL);
     text(&mut app, "settings");
     key(&mut app, ENTER, 0);
-    // Theme is the sixth row and Light the third.
-    text(&mut app, "6");
+    // Theme is the fifth row and Light the third.
+    text(&mut app, "5");
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
         Purpose::Theme
@@ -342,14 +342,7 @@ fn during_a_turn_what_can_run_runs_and_the_rest_says_when() {
         assert!(!waits(name, true, true), "{name}");
         assert!(!waits(name, true, false), "{name}");
     }
-    for name in [
-        "/model",
-        "/settings",
-        "/effort",
-        "/routing",
-        "/help",
-        "/skills",
-    ] {
+    for name in ["/model", "/settings", "/effort", "/help", "/skills"] {
         assert!(!waits(name, true, true), "{name}");
         assert!(waits(name, true, false), "{name}");
     }

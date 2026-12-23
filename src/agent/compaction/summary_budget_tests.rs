@@ -66,7 +66,7 @@ fn a_large_window_requests_a_compact_handoff_with_room_to_recover_truncation() {
 }
 
 #[test]
-fn routing_charges_include_truncated_summary_attempts_and_their_recovery() {
+fn charges_include_truncated_summary_attempts_and_their_recovery() {
     let charged = |mut response: Value, cost: f64| {
         let Value::Object(fields) = &mut response else {
             unreachable!()

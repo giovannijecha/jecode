@@ -8,7 +8,6 @@ pub mod help;
 #[cfg(test)]
 mod tests;
 
-use crate::backend::Routing;
 use crate::effort::Effort;
 use crate::mode::Mode;
 use actions::{action, help_request};
@@ -49,7 +48,6 @@ pub enum Action {
 pub struct Selection {
     pub provider: Option<String>,
     pub model: Option<String>,
-    pub routing: Option<Routing>,
     pub effort: Option<Effort>,
     pub mode: Option<Mode>,
 }

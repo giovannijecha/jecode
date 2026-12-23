@@ -13,7 +13,7 @@ jecode settings   [show | get KEY | set KEY VALUE | path]
 jecode providers  [list | accounts PROVIDER | use PROVIDER ACCOUNT_ID]
 jecode providers  login PROVIDER
 jecode providers  logout PROVIDER [--account ACCOUNT_ID] [--yes]
-jecode models     [list | show ID | endpoints ID]
+jecode models     [list | show ID]
 jecode sessions   [list | show ID | export ID | tmp [TARGET] | clean-tmp TARGET | delete ID]
 jecode skills     [list | show NAME]
 jecode doctor
@@ -45,7 +45,7 @@ or with `TERM=dumb`, use `--plain` or a single prompt instead.
 ## Run options
 
 These apply to the TUI, plain chat, single prompts, `resume` and `init`
-(`init` takes the provider, model, effort, routing, mode and JSON options).
+(`init` takes the provider, model, effort, mode and JSON options).
 
 | Option | Effect |
 | --- | --- |
@@ -54,7 +54,6 @@ These apply to the TUI, plain chat, single prompts, `resume` and `init`
 | `--provider ID` | Use this provider for the conversation: `openrouter`, `openai-api` or `anthropic-api` (API keys, API billing), `openai` (ChatGPT plan) or `anthropic` (Claude plan). |
 | `--model ID` | Use model `ID` for the conversation. |
 | `--effort NAME` | Use this reasoning effort: `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `ultra`. |
-| `--routing auto\|ENDPOINT` | Use automatic routing or an OpenRouter endpoint for this conversation. |
 | `--mode inspect\|full` | Set the [mode](MODES.md) for a new or resumed conversation. |
 | `--attach PATH` | Attach a file to the first message. Repeat it for more files. See [Attachments](ATTACHMENTS.md). |
 | `--json` | Print the run as JSON Lines; see [Structured output](#structured-output). |
@@ -70,7 +69,7 @@ Run options never change saved defaults. Change those with
 What a conversation uses is decided in this order:
 
 1. A run option you supply, for this conversation only.
-2. For `resume`, the conversation's own saved provider, model, effort, routing
+2. For `resume`, the conversation's own saved provider, model, effort
    and mode. A conversation without a saved mode resumes in Inspect, even
    when your default for new conversations is Full.
 3. Your saved defaults in `config.json`. New conversations without a saved
@@ -91,11 +90,6 @@ More precisely:
 - A model other than the one an effort was saved with starts at `default`
   effort unless you give `--effort`. On OpenRouter and Anthropic, an effort the
   model's catalog does not list is refused before the run starts.
-- `--routing` overrides the conversation's OpenRouter endpoint without changing
-  saved defaults. It also works with `resume`; an endpoint must be available
-  for the chosen model. List IDs and compatibility with
-  `jecode models endpoints MODEL --provider openrouter`. Other providers reject
-  this option.
 - When resuming, the options change that conversation as `/model`, `/effort`
   and `/mode` would; the conversation records a `Run options` entry with
   the old and new values. This also applies after choosing a conversation in
@@ -292,7 +286,7 @@ commands:
 | --- | --- |
 | `/new` | Start a new conversation. |
 | `/resume [CODE\|ID]` | Resume by code or full ID, or choose from the list and delete a saved conversation (`d NUMBER` or `d ID`, then type `delete`). |
-| `/model [ID]`, `/effort [NAME]`, `/routing` | Change the model, effort or OpenRouter endpoint for this conversation. |
+| `/model [ID]`, `/effort [NAME]` | Change the provider, model or effort for this conversation. |
 | `/mode [inspect\|full]` | Show or change this conversation's [mode](MODES.md). |
 | `/settings` | Run guided setup. Other saved defaults change with `jecode settings`. |
 | `/init` | In Full, create or update the project's `AGENTS.md`. |

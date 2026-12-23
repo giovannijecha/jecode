@@ -23,7 +23,6 @@ use crate::conversation::{self, Origin};
 use crate::effort::Effort;
 use crate::json::Value;
 use crate::redact::Redactor;
-use std::any::Any;
 use std::sync::{Arc, Mutex};
 
 pub const CREDENTIAL_ENV: &[&str] = &["JECODE_ANTHROPIC_ACCESS_TOKEN"];
@@ -392,8 +391,5 @@ impl Backend for Anthropic {
     fn set_conversation(&mut self, _id: Option<String>) {}
     fn services(&self) -> backend::Services {
         backend::Services::from_service(self.api.clone())
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
     }
 }

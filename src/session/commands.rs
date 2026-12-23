@@ -14,7 +14,7 @@ impl Command {
             "/new" | "/resume" | "/copy" | "/export" | "/agents" | "/ask" | "/todo" | "/exit" => {
                 GROUPS[0]
             }
-            "/model" | "/effort" | "/routing" | "/mode" => GROUPS[1],
+            "/model" | "/effort" | "/mode" => GROUPS[1],
             "/settings" | "/help" => GROUPS[3],
             _ => GROUPS[2],
         }
@@ -29,7 +29,7 @@ impl Command {
     }
 }
 
-pub const COMMANDS: [Command; 18] = [
+pub const COMMANDS: [Command; 17] = [
     Command {
         name: "/new",
         description: "Start a new conversation",
@@ -53,12 +53,6 @@ pub const COMMANDS: [Command; 18] = [
         description: "Choose the reasoning effort for this conversation",
         tui_usage: "/effort [NAME]",
         plain_usage: Some("/effort [NAME]"),
-    },
-    Command {
-        name: "/routing",
-        description: "Choose endpoint routing when the backend supports it",
-        tui_usage: "/routing",
-        plain_usage: Some("/routing"),
     },
     Command {
         name: "/mode",
@@ -349,7 +343,7 @@ mod tests {
                     .any(|entry| COMMANDS[entry.index].name == command.name)
             );
         }
-        for hidden in ["/quit", "/clear", "/setup", "/goal"] {
+        for hidden in ["/quit", "/clear", "/setup", "/goal", "/routing"] {
             assert!(!COMMANDS.iter().any(|command| command.name == hidden));
             assert!(!help(true).contains(hidden));
             assert!(!help(false).contains(hidden));

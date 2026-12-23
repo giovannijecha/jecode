@@ -14,7 +14,7 @@ in sequence.
 ## How collaborators work
 
 Each collaborator starts with its own conversation and the main agent's current
-model, effort and routing. It receives its assignment and any context the main
+model and effort. It receives its assignment and any context the main
 agent supplies, plus the project's `AGENTS.md` instructions and your personal
 skills. It does not receive the main conversation. Later model changes in the
 main conversation do not affect collaborators that already exist.

@@ -1,10 +1,7 @@
 // The command panel and every selector painted by the real renderer for review
 // in a native terminal: cargo test --locked --offline specimen::menus -- --ignored --nocapture
 use crate::{
-    backend::{
-        Charges, Endpoints, Model, Routing,
-        openrouter::{endpoints::Endpoint, routing},
-    },
+    backend::Model,
     copy::Target,
     effort::Effort,
     sessions::Summary,
@@ -111,63 +108,6 @@ fn sessions() -> Vec<Summary> {
     .collect()
 }
 
-const ROUTED: &str = "deepseek/deepseek-v4";
-
-/// Listed rates are already discounted; one endpoint lacks tools and one has no statistics yet.
-fn endpoints() -> Endpoints {
-    let endpoint = |tag: &str, prompt: f64, completion: f64, speed: Option<(f64, f64)>| Endpoint {
-        tag: tag.into(),
-        provider: None,
-        prompt: Some(prompt),
-        completion: Some(completion),
-        cache_read: Some(prompt / 10.0),
-        cache_write: None,
-        discount: None,
-        context: Some(163_840),
-        output: Some(32_768),
-        quantization: Some("fp8".into()),
-        tier: None,
-        status: Some(0),
-        uptime: Some(99.6),
-        throughput: speed.map(|(throughput, _)| throughput),
-        latency: speed.map(|(_, latency)| latency),
-        requests: speed.map(|_| 120),
-        parameters: Some(vec!["tools".into(), "reasoning".into()]),
-    };
-    Endpoints {
-        model: ROUTED.into(),
-        list: vec![
-            Endpoint {
-                discount: Some(0.2),
-                ..endpoint("deepinfra/fp8", 0.216, 0.72, Some((48.0, 900.0)))
-            },
-            endpoint("baidu/fp8", 0.27, 0.9, Some((61.0, 1200.0))),
-            Endpoint {
-                parameters: Some(vec!["reasoning".into()]),
-                quantization: Some("bf16".into()),
-                ..endpoint("lambda/bf16", 0.5, 1.5, Some((70.0, 600.0)))
-            },
-            endpoint("novita/fp8", 0.28, 1.0, Some((22.0, 2800.0))),
-            endpoint("chutes/fp8", 0.2, 0.8, None),
-        ],
-        fetched: std::time::Instant::now(),
-    }
-}
-
-fn routing(
-    columns: usize,
-    current: Routing,
-    defaults: bool,
-    listing: Option<&Endpoints>,
-    notes: Vec<String>,
-) -> State {
-    let entries = routing::entries(listing, &current, true);
-    selecting(
-        columns,
-        Selector::routing(ROUTED, defaults, entries, &current, notes),
-    )
-}
-
 fn states(columns: usize) -> Vec<(&'static str, State)> {
     let mut search = Selector::models(&models(), false, MODEL);
     search.editor.insert("son");
@@ -176,17 +116,6 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
     delete.toggle_delete();
     let mut key = Selector::key("openrouter");
     key.editor.insert("example-key-input");
-
-    let listing = endpoints();
-    let charges = Charges {
-        providers: vec!["DeepInfra".into()],
-        requests: 1,
-        priced: 1,
-        cost: 0.0031,
-        cached: 12_000,
-        ..Charges::default()
-    };
-    let served = charges.describe().unwrap();
 
     vec![
         ("Commands", command(columns, "/")),
@@ -230,7 +159,6 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
                     Effort::High,
                     80,
                     Default::default(),
-                    &crate::backend::openrouter::Routing::Auto,
                     Default::default(),
                     Default::default(),
                 ),
@@ -323,38 +251,15 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
             }),
         ),
         (
-            "Routing",
-            routing(
-                columns,
-                Routing::Auto,
-                false,
-                Some(&listing),
-                vec![format!("Last turn · {served}")],
-            ),
+            "Default model",
+            selecting(columns, Selector::models(&models(), true, MODEL)),
         ),
         (
-            "Routing · pinned endpoint",
-            routing(
+            "Default effort",
+            selecting(
                 columns,
-                Routing::Endpoint("baidu/fp8".into()),
-                false,
-                Some(&listing),
-                vec![],
+                Selector::efforts(models().swap_remove(1), true, Effort::High),
             ),
-        ),
-        (
-            "Routing · listing unavailable",
-            routing(
-                columns,
-                Routing::Endpoint("baidu/fp8".into()),
-                false,
-                None,
-                vec!["Endpoint listing unavailable · OpenRouter returned HTTP 503".into()],
-            ),
-        ),
-        (
-            "Default routing",
-            routing(columns, Routing::Auto, true, Some(&listing), vec![]),
         ),
         (
             "Context",

@@ -7,7 +7,6 @@ fn settings_restore_focus_from_their_actual_rows() {
         Effort::Default,
         80,
         Default::default(),
-        &Routing::Auto,
         Default::default(),
         Default::default(),
     );
@@ -180,7 +179,7 @@ fn a_pasted_session_id_outweighs_a_request_quoting_it() {
 }
 
 #[test]
-fn search_matches_session_identity_and_history_and_hidden_routing_prices() {
+fn search_matches_session_identity_and_history() {
     let now = crate::sessions::now();
     let sessions: Vec<_> = (0..10)
         .map(|index| crate::sessions::Summary {
@@ -215,31 +214,6 @@ fn search_matches_session_identity_and_history_and_hidden_routing_prices() {
         menu.refresh();
         assert_eq!(menu.filtered.len(), 10);
     }
-
-    let entries: Vec<_> = (0..10)
-        .map(|index| Entry {
-            routing: Routing::Endpoint(format!("endpoint-{index}")),
-            name: format!("endpoint-{index}"),
-            description: format!("$0.{index}16/$0.720 · 48 tok/s · 0.9 s"),
-            metrics: Some(crate::backend::Metrics {
-                input: Some(index as f64 / 10.0 + 0.016),
-                output: Some(0.72),
-                throughput: Some(48.0),
-                latency: Some(0.9),
-            }),
-            facts: "fp8".into(),
-            help: "Pinned endpoint".into(),
-            problem: None,
-        })
-        .collect();
-    let current = Routing::Auto;
-    let mut menu = Selector::routing("provider/model", false, entries, &current, vec![]);
-    assert!(menu.searchable);
-    assert!(menu.options.iter().all(|option| option.fact == "fp8"));
-    menu.editor.insert("$0.816");
-    menu.refresh();
-    assert_eq!(menu.filtered.len(), 1);
-    assert!(matches!(menu.chosen(), Some(Choice::Routing(8))));
 }
 
 #[test]

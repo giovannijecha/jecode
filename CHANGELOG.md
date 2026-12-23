@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking change: OpenRouter chooses the endpoint.** Remove `--routing` from
+  scripts. The `/routing` menu, `routing` setting and `models endpoints` command
+  are gone. Existing pins no longer restrict requests, including on resume.
+  If you require a specific provider, review your OpenRouter account settings
+  before sending a request. See [OpenRouter routing](docs/reference/CONFIGURATION.md#openrouter-endpoint-routing).
+
 - **Breaking change: commands belong to the conversation.** Remove `persistent`
   from `exec` calls, even when set to `false`. Use `wait_ms: 0` to start a GUI,
   server or watcher, then check readiness. Switching conversations or quitting

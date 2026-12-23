@@ -3,7 +3,7 @@
 //! choose for one conversation; they never change saved defaults.
 
 use crate::agent::Agent;
-use crate::backend::{Backend, Endpoints, Routing, Services};
+use crate::backend::{Backend, Services};
 use crate::cli::Selection;
 use crate::config::{Settings, Store};
 use crate::effort::Effort;
@@ -59,45 +59,6 @@ pub fn services(settings: &Settings, home: &Path, provider: &str) -> Result<Serv
     })
 }
 
-pub fn check_routing_provider(provider: &str, routing: Option<&Routing>) -> Result<(), String> {
-    if routing.is_some() && provider != "openrouter" {
-        return Err(format!(
-            "--routing is only available with openrouter, not {provider}"
-        ));
-    }
-    Ok(())
-}
-
-/// Validate an explicit pin against the provider's current choices. Auto does
-/// not need a listing. The inventory can be offered to the client afterward.
-pub fn check_routing(
-    services: &Services,
-    model: &str,
-    effort: Effort,
-    routing: &Routing,
-) -> Result<Option<Endpoints>, String> {
-    check_routing_provider(services.id(), Some(routing))?;
-    let Routing::Endpoint(tag) = routing else {
-        return if *routing == Routing::Auto {
-            Ok(None)
-        } else {
-            Err("--routing needs auto or an endpoint tag".into())
-        };
-    };
-    let endpoints = services
-        .endpoints(model)
-        .map_err(|error| services.redact(&error))?
-        .ok_or("Endpoint routing is unavailable for openrouter")?;
-    let entry = services
-        .routing_entries(Some(&endpoints), &Routing::Auto, effort.reasons())
-        .and_then(|entries| entries.into_iter().find(|entry| entry.routing == *routing))
-        .ok_or_else(|| format!("{model} has no endpoint '{tag}'; choose one with /routing"))?;
-    if let Some(problem) = entry.problem {
-        return Err(problem);
-    }
-    Ok(Some(endpoints))
-}
-
 /// The selection for a new conversation, from run options over saved defaults.
 pub struct Chosen {
     pub provider: String,
@@ -139,7 +100,6 @@ pub fn explicit_backend(
     selection: &Selection,
 ) -> Result<Box<dyn Backend>, String> {
     let chosen = for_new(settings, store, selection)?;
-    check_routing_provider(&chosen.provider, selection.routing.as_ref())?;
     let home = store.path().parent().expect("configuration directory");
     let services = services(settings, home, &chosen.provider)?;
     if selection.effort.is_some() {
@@ -147,13 +107,6 @@ pub fn explicit_backend(
     }
     let mut client = services.create(chosen.model)?;
     client.set_effort(chosen.effort);
-    if let Some(routing) = &selection.routing {
-        if let Some(endpoints) = check_routing(&services, client.model(), client.effort(), routing)?
-        {
-            client.offer_endpoints(endpoints);
-        }
-        client.set_routing(routing.clone());
-    }
     Ok(client)
 }
 
@@ -179,16 +132,7 @@ pub fn resume(
             let mut prepared = selection.clone();
             // Changing provider resets effort unless this run chooses one.
             prepared.effort.get_or_insert(Effort::Default);
-            let mut client = explicit_backend(settings, store, &prepared)?;
-            if selection.routing.is_none() {
-                let routing = if client.id() == settings.backend_id {
-                    settings.routing_for(client.model())
-                } else {
-                    Routing::Auto
-                };
-                client.set_routing(routing);
-            }
-            Some((client, (was, saved.routing)))
+            Some((explicit_backend(settings, store, &prepared)?, was))
         } else {
             None
         }
@@ -205,7 +149,7 @@ pub fn resume(
 }
 
 /// Applies run options to an open conversation, typically a resumed one. Its
-/// own provider, model, routing, effort and mode stay unless an option names them.
+/// own provider, model, effort and mode stay unless an option names them.
 /// Returns a description of the change for the conversation record.
 /// `replaced` describes the saved selection that a prepared replacement
 /// backend took over; that backend was validated when it was built.
@@ -214,44 +158,22 @@ fn apply(
     selection: &Selection,
     settings: &Settings,
     store: &Store,
-    replaced: Option<(String, Routing)>,
+    replaced: Option<String>,
 ) -> Result<Option<String>, String> {
     if selection.is_empty() {
         return Ok(None);
     }
     let home = store.path().parent().expect("configuration directory");
     let prepared_replacement = replaced.is_some();
-    let (previous, previous_routing) = replaced.unwrap_or_else(|| {
-        (
-            format!(
-                "{} / {} · {}",
-                agent.backend_id(),
-                agent.model(),
-                agent.effort().name()
-            ),
-            agent.routing(),
+    let previous = replaced.unwrap_or_else(|| {
+        format!(
+            "{} / {} · {}",
+            agent.backend_id(),
+            agent.model(),
+            agent.effort().name()
         )
     });
     let mut changes = Vec::new();
-    let provider = selection.provider.as_deref().unwrap_or(agent.backend_id());
-    check_routing_provider(provider, selection.routing.as_ref())?;
-    let current_routing_endpoints = if selection.provider.is_none() && selection.model.is_none() {
-        selection
-            .routing
-            .as_ref()
-            .map(|routing| {
-                check_routing(
-                    &agent.services(),
-                    agent.model(),
-                    selection.effort.unwrap_or(agent.effort()),
-                    routing,
-                )
-            })
-            .transpose()?
-            .flatten()
-    } else {
-        None
-    };
     if selection.provider.is_some() || selection.model.is_some() {
         let provider = selection
             .provider
@@ -278,34 +200,14 @@ fn apply(
         if !prepared_replacement {
             check_effort(&services, &model, effort)?;
         }
-        let endpoints = if prepared_replacement {
-            None
-        } else {
-            selection
-                .routing
-                .as_ref()
-                .map(|routing| check_routing(&services, &model, effort, routing))
-                .transpose()?
-                .flatten()
-        };
         if same_provider {
             agent.set_model(model)?;
             agent.set_effort(effort);
         } else {
             let mut client = services.create(model)?;
             client.set_effort(effort);
-            if let Some(endpoints) = &endpoints {
-                client.offer_endpoints(endpoints.clone());
-            }
             agent.register_backend(services);
-            if let Some(routing) = &selection.routing {
-                agent.replace_backend_with_routing(client, routing.clone())?;
-            } else {
-                agent.replace_backend(client)?;
-            }
-        }
-        if let Some(endpoints) = endpoints {
-            agent.offer_endpoints(endpoints);
+            agent.replace_backend(client)?;
         }
         changes.push(format!(
             "Model set to {} / {} · {} · was {previous}",
@@ -321,17 +223,6 @@ fn apply(
             "Effort set to {} · was {}",
             effort.name(),
             was.name()
-        ));
-    }
-    if let Some(endpoints) = current_routing_endpoints {
-        agent.offer_endpoints(endpoints);
-    }
-    if let Some(routing) = &selection.routing {
-        agent.set_routing(routing.clone());
-        changes.push(format!(
-            "Routing set to {} · was {}",
-            routing.label(),
-            previous_routing.label()
         ));
     }
     if let Some(mode) = selection.mode {

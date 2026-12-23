@@ -102,7 +102,7 @@ fn settings_saves_the_default_without_switching_this_conversation() {
     let mut app = app(&directory, &fixture);
     submit(&mut app, "/settings");
     assert!(screen(&app).contains("Default mode"));
-    text(&mut app, "4");
+    text(&mut app, "3");
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
         selector::Purpose::DefaultMode

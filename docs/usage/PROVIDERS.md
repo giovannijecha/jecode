@@ -89,7 +89,7 @@ Create a key at <https://openrouter.ai/settings/keys>. In the TUI, choose
 type. In `jecode setup`, the key is entered hidden and checked with OpenRouter
 before you choose a model. Pressing Enter on an empty key keeps the saved one.
 
-OpenRouter-specific endpoint choices are described in
+OpenRouter selects the serving endpoint. For details and previous pins, see
 [Configuration](../reference/CONFIGURATION.md#openrouter-endpoint-routing).
 
 ## OpenAI API key

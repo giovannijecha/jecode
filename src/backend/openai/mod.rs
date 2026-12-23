@@ -25,7 +25,6 @@ use crate::conversation::{self, Origin};
 use crate::effort::Effort;
 use crate::json::Value;
 use crate::redact::Redactor;
-use std::any::Any;
 use std::sync::{Arc, Mutex};
 
 pub const CREDENTIAL_ENV: &[&str] = &["JECODE_OPENAI_ACCESS_TOKEN"];
@@ -408,8 +407,5 @@ impl Backend for OpenAi {
     }
     fn account(&self) -> Option<String> {
         Some(self.api.account())
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
     }
 }

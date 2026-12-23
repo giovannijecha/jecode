@@ -270,7 +270,7 @@ The main loop intercepts the `agent` tool. `collaboration::Observer` owns live
 records, append-only receipts and worker handles. Each collaborator runs an
 ordinary `Agent` on its own thread with an independent backend, tool resources,
 input queue and saved conversation. It receives focused instructions instead of
-the parent conversation, and keeps the model, effort and routing it was created
+the parent conversation, and keeps the model and effort it was created
 with. Collaborator tool catalogs omit `agent` and `ask_user`. Dispatch
 rejects delegation from a collaborator independently of the provider.
 
@@ -425,14 +425,14 @@ model and account that produced them. Only the matching adapter receives those
 extras later; another backend gets portable history.
 
 `auth/` holds account identity and credentials; `backend::Services` exposes
-catalogs, credential checks and routing choices to setup and the TUI. Shared
+catalogs and credential checks to setup and the TUI. Shared
 redaction sources mask rotated tokens in tools, output readers and persistence
 handles that already exist. Native helpers and tool subprocesses lose the
 credential environment variables of every available backend before launch.
 
 | Adapter | Route | Reference |
 | --- | --- | --- |
-| `backend/openrouter/` | OpenRouter chat completions with an API key, endpoint routing and PDF parsing | [OpenRouter backend](OPENROUTER.md) |
+| `backend/openrouter/` | OpenRouter chat completions with an API key and PDF parsing | [OpenRouter backend](OPENROUTER.md) |
 | `backend/openai/` | Stateless Responses requests with an API key (`openai-api`) or ChatGPT account (`openai`) | [OpenAI backend](OPENAI.md) |
 | `backend/anthropic/` | Streamed Messages requests with an API key (`anthropic-api`) or Claude compatibility account (`anthropic`) | [Anthropic backend](ANTHROPIC.md) |
 
@@ -448,10 +448,9 @@ is chosen. The ChatGPT route
 relies on implicit caching with a stable per-conversation key. Reported cache
 reads and writes stay separate from charged cost.
 
-OpenRouter Auto routing keeps OpenRouter's fallbacks. With enough fresh endpoint
-statistics, it adds soft preferences for throughput near or above half the
-median and first-token latency near or below twice the median. A pinned endpoint
-disables fallbacks and needs a compatible listing within its freshness window.
+OpenRouter handles endpoint selection and fallback. The adapter sends the
+conversation ID for cache affinity, including on collaborator requests, and
+uses response metadata for the serving provider and charged cost.
 
 `agent/backend_tests.rs` drives two synthetic backends with different wire
 layouts through tool execution, compaction, save, resume and a failed switch.

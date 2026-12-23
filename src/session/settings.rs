@@ -35,7 +35,6 @@ impl SessionConfig {
             agent.set_auto_compact(settings.auto_compact);
             agent.set_cache_retention(settings.cache_retention);
             agent.modes().set_default(settings.default_mode);
-            agent.set_backend_routing_preferences(&settings.backend_id, settings.routing.clone());
             self.settings = settings;
             writeln!(
                 output,
@@ -126,94 +125,6 @@ impl SessionConfig {
             effort.name()
         );
         agent.record_local("/model", &result);
-        writeln!(output, "{result}").map_err(|error| error.to_string())
-    }
-
-    /// Chooses this conversation's routing from the shared entries; saved
-    /// defaults are unchanged. Without a listing, Auto and the current choice remain.
-    pub fn change_routing(
-        &mut self,
-        agent: &mut Agent,
-        input: &mut impl BufRead,
-        output: &mut impl Write,
-    ) -> Result<(), String> {
-        let model = agent.model().to_owned();
-        let fresh = agent.cached_endpoints(&model);
-        let listing = match fresh {
-            Some(endpoints) => Ok(Some(endpoints)),
-            None => agent.services().endpoints(&model),
-        };
-        let endpoints = match listing {
-            Ok(Some(endpoints)) => {
-                agent.offer_endpoints(endpoints.clone());
-                Some(endpoints)
-            }
-            Ok(None) => return Err("Endpoint routing is unavailable for this backend".into()),
-            Err(error) => {
-                writeln!(
-                    output,
-                    "Endpoint listing unavailable: {}",
-                    agent.redact(&error)
-                )
-                .map_err(|error| error.to_string())?;
-                None
-            }
-        };
-        let entries = agent
-            .services()
-            .routing_entries(
-                endpoints.as_ref(),
-                &agent.routing(),
-                agent.effort().reasons(),
-            )
-            .ok_or("Endpoint routing is unavailable for this backend")?;
-        let mut ui = Terminal::new(input, output);
-        ui.message(&format!("Routing for {model}"))?;
-        for (index, entry) in entries.iter().enumerate() {
-            ui.message(&format!(
-                "{}. {} · {}",
-                index + 1,
-                entry.name,
-                entry.description
-            ))?;
-        }
-        if endpoints.is_some() {
-            ui.message("Prices are listed $/M input/output after discounts; speed and latency are 30-minute medians.")?;
-        }
-        if let Some(served) = agent.charges().describe() {
-            ui.message(&format!("Last turn: {}", agent.redact(&served)))?;
-        }
-        let entry = loop {
-            let Some(value) = ui.input("Choose a number (Enter or /cancel leaves unchanged): ")?
-            else {
-                return Ok(());
-            };
-            let value = value.trim();
-            if value.is_empty() || value == "/cancel" {
-                return Ok(());
-            }
-            let Some(entry) = value
-                .parse::<usize>()
-                .ok()
-                .and_then(|number| number.checked_sub(1))
-                .and_then(|index| entries.get(index))
-            else {
-                ui.message("Choose one of the displayed numbers.")?;
-                continue;
-            };
-            match &entry.problem {
-                Some(problem) => ui.message(&format!("{problem}; choose another."))?,
-                None => break entry,
-            }
-        };
-        ui.message(&entry.help)?;
-        let previous = agent.routing().label();
-        agent.set_routing(entry.routing.clone());
-        let result = format!(
-            "Routing set to {} · was {previous} · applies from the next request",
-            entry.routing.label()
-        );
-        agent.record_local("/routing", &result);
         writeln!(output, "{result}").map_err(|error| error.to_string())
     }
 

@@ -1,6 +1,6 @@
 use super::Agent;
 use crate::{
-    backend::{Backend, Charges, Routing},
+    backend::{Backend, Charges},
     effort::Effort,
     sessions::{Document, Handle, Input},
 };
@@ -11,31 +11,16 @@ impl Agent {
         backend: &str,
         model: String,
         effort: Effort,
-        routing: Routing,
     ) -> Result<Box<dyn Backend>, String> {
         let services = self
             .accounts
             .get(backend)
             .ok_or_else(|| format!("Backend {backend} has no configured account"))?;
         let mut client = services.create(model)?;
-        if backend == self.backend_id() && client.model() == self.model() {
-            client.clone_routing_from(self.client.as_ref());
-        }
         client.set_effort(effort);
-        client.set_routing(routing);
         client.set_cancellation(self.cancellation.clone());
         client.set_delegation(!self.child);
         Ok(client)
-    }
-
-    fn selection_routing(&self, backend: &str, model: &str) -> Routing {
-        match &self.routing_preferences {
-            Some(preferences) => preferences
-                .get(&(backend.into(), model.into()))
-                .cloned()
-                .unwrap_or(Routing::Auto),
-            None => Routing::Default,
-        }
     }
 
     #[cfg(test)]
@@ -50,8 +35,7 @@ impl Agent {
         model: String,
         effort: Effort,
     ) -> Result<(), String> {
-        let routing = self.selection_routing(backend, &model);
-        let client = self.connection(backend, model.clone(), effort, routing.clone())?;
+        let client = self.connection(backend, model.clone(), effort)?;
         self.save_session()?;
         let system = self.initial_system_message();
         let next = if let Some(old) = &self.persistence {
@@ -63,7 +47,6 @@ impl Agent {
                 self.modes.default_mode()
             });
             document.backend = backend.into();
-            document.routing = routing;
             document.input = input.clone();
             document.input.question = None;
             document.messages = vec![system.clone()];
@@ -144,24 +127,19 @@ impl Agent {
             .model
             .as_ref()
             .map(|model| {
-                self.connection(
-                    &document.backend,
-                    model.clone(),
-                    document.effort,
-                    document.routing.clone(),
-                )
-                .or_else(|error| {
-                    if unavailable {
-                        let mut selected = replacement.take().ok_or(error)?;
-                        // Bound to this agent as `connection` binds its clients.
-                        selected.set_cancellation(self.cancellation.clone());
-                        selected.set_delegation(!self.child);
-                        used_replacement = true;
-                        Ok(selected)
-                    } else {
-                        Err(error)
-                    }
-                })
+                self.connection(&document.backend, model.clone(), document.effort)
+                    .or_else(|error| {
+                        if unavailable {
+                            let mut selected = replacement.take().ok_or(error)?;
+                            // Bound to this agent as `connection` binds its clients.
+                            selected.set_cancellation(self.cancellation.clone());
+                            selected.set_delegation(!self.child);
+                            used_replacement = true;
+                            Ok(selected)
+                        } else {
+                            Err(error)
+                        }
+                    })
             })
             .transpose()?;
         // Stage every fallible part of restore against the target's own history.
@@ -204,7 +182,6 @@ impl Agent {
                 &archive,
                 compatible_from,
                 &context,
-                &selected.routing(),
                 selected.has_model(),
                 crate::sessions::Stage::Selection,
             )?;
@@ -277,8 +254,7 @@ impl Agent {
         if self.prepared.is_some() || current.active() {
             return Err("Session deletion is available only when the turn is ready".into());
         }
-        let routing = self.selection_routing(backend, &model);
-        let client = self.connection(backend, model.clone(), effort, routing.clone())?;
+        let client = self.connection(backend, model.clone(), effort)?;
         let store = current.store();
         let mut document = Document::new(self.tools.root().to_path_buf(), model, effort)?;
         document.mode = Some(if self.child {
@@ -287,7 +263,6 @@ impl Agent {
             self.modes.default_mode()
         });
         document.backend = backend.into();
-        document.routing = routing;
         document.input = current.snapshot().input;
         document.input.history.clear();
         document.input.question = None;
