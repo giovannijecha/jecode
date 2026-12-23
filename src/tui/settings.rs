@@ -124,7 +124,6 @@ impl App {
             (Choice::Effort(effort), Purpose::Efforts { model, defaults }) => {
                 self.apply_selection(model.id.clone(), effort, *defaults)
             }
-            (Choice::Routing(index), Purpose::Routing { .. }) => self.choose_routing(menu, index),
             (Choice::Setting(setting), Purpose::Settings | Purpose::Context) => {
                 self.settings_parent = Some(setting);
                 match setting {
@@ -134,7 +133,6 @@ impl App {
                         model: self.config.settings.model.clone(),
                         effort: None,
                     }),
-                    Setting::Routing => self.open_routing(true),
                     Setting::Mode => {
                         self.state.selector =
                             Some(Selector::default_mode(self.config.settings.default_mode))
@@ -509,7 +507,6 @@ impl App {
                     }
                 }
             },
-            ResultValue::Endpoints(purpose, result) => self.show_routing(purpose, result),
             ResultValue::SignIn(provider, result) => self.finish_sign_in(provider, result),
             ResultValue::SignOut(result) => self.finish_sign_out(result),
             ResultValue::Key(key, result) => self.finish_key(key, result)?,

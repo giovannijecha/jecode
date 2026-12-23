@@ -47,9 +47,4 @@ impl Effort {
                     .into()
             })
     }
-
-    /// Whether requests ask for reasoning explicitly, which endpoints must accept.
-    pub fn reasons(self) -> bool {
-        !matches!(self, Self::Default | Self::None)
-    }
 }

@@ -1,6 +1,6 @@
 use super::Agent;
 use crate::{
-    backend::{Backend, Services},
+    backend::{Backend, Completion, Services},
     conversation::Origin,
     json::Value,
     sessions::Stage,
@@ -54,28 +54,10 @@ impl Agent {
         self.install_backend(next, true)
     }
 
-    /// Install a run-selected route before preparation checks a saved pin.
-    pub fn replace_backend_with_routing(
-        &mut self,
-        next: Box<dyn Backend>,
-        routing: crate::backend::Routing,
-    ) -> Result<(), String> {
-        self.install_backend_with_routing(next, true, Some(routing))
-    }
-
     pub(super) fn install_backend(
-        &mut self,
-        next: Box<dyn Backend>,
-        prepare: bool,
-    ) -> Result<(), String> {
-        self.install_backend_with_routing(next, prepare, None)
-    }
-
-    fn install_backend_with_routing(
         &mut self,
         mut next: Box<dyn Backend>,
         prepare: bool,
-        routing: Option<crate::backend::Routing>,
     ) -> Result<(), String> {
         let previous_identity = self.identity();
         let had_model = self.has_model();
@@ -88,23 +70,6 @@ impl Agent {
         self.tools.include_credentials(self.redactor.clone());
         next.set_cancellation(self.cancellation.clone());
         next.set_delegation(!self.child);
-        if let Some(routing) = routing {
-            next.set_routing(routing);
-        } else if previous_identity.backend == identity.backend
-            && previous_identity.model == identity.model
-        {
-            next.clone_routing_from(self.client.as_ref());
-        } else {
-            let preference = self.routing_preferences.as_ref().map(|preferences| {
-                preferences
-                    .get(&(identity.backend.clone(), identity.model.clone()))
-                    .cloned()
-                    .unwrap_or(crate::backend::Routing::Auto)
-            });
-            if let Some(preference) = preference {
-                next.set_routing(preference);
-            }
-        }
         next.set_conversation(self.conversation_key());
         if prepare {
             next.prepare().map_err(|error| self.redact(&error))?;
@@ -143,5 +108,38 @@ impl Agent {
         }
         self.register_backend(self.client.services());
         Ok(())
+    }
+
+    /// Consume the facts once, including billed failures. A later turn may
+    /// fail before its first request and must not report a previous charge.
+    pub(crate) fn take_charge_summary(&mut self) -> Option<String> {
+        let charges = std::mem::take(self.charges.get_mut().unwrap());
+        charges
+            .describe()
+            .map(|text| self.redact(&text).replace(char::is_control, " "))
+    }
+
+    #[cfg(test)]
+    pub fn charges(&self) -> crate::backend::Charges {
+        self.charges.lock().unwrap().clone()
+    }
+
+    pub(super) fn record_charges(&self, completion: &Completion) {
+        if let Some(charges) = &completion.charges {
+            self.charges.lock().unwrap().include(charges);
+        }
+    }
+
+    /// The OpenRouter `session_id` follows the saved conversation it belongs to.
+    pub(super) fn sync_conversation(&mut self) {
+        self.client.set_conversation(self.conversation_key());
+    }
+
+    /// Collaborators send the main conversation's key: they share most of its
+    /// request prefix, so the provider can reuse its cache.
+    pub(super) fn conversation_key(&self) -> Option<String> {
+        self.parent_conversation
+            .clone()
+            .or_else(|| self.persistence.as_ref().map(crate::sessions::Handle::id))
     }
 }

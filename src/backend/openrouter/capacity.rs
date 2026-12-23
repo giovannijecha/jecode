@@ -7,12 +7,6 @@ mod tests;
 
 impl OpenRouter {
     pub fn limits(&mut self) -> Result<Option<Limits>, Failure> {
-        let limits = self.model_limits()?;
-        Ok(self.router.limits(&self.model, limits))
-    }
-
-    /// Model catalog capacity before endpoint-specific narrowing.
-    pub(super) fn model_limits(&mut self) -> Result<Option<Limits>, Failure> {
         if let Some(limits) = self.limits {
             return Ok(limits);
         }
@@ -59,10 +53,9 @@ impl OpenRouter {
         Ok(limits)
     }
 
-    /// Limits already read for this model, narrowed to a pinned endpoint,
-    /// without contacting the catalog.
+    /// Limits already read for this model, without contacting the catalog.
     pub fn known_limits(&self) -> Option<Limits> {
-        self.router.limits(&self.model, self.limits.flatten())
+        self.limits.flatten()
     }
 
     #[cfg(test)]

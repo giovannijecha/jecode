@@ -10,10 +10,10 @@ local layout and [Security](../../SECURITY.md#credentials) for credential storag
 
 Most settings have two scopes:
 
-- **This conversation.** `/model`, `/effort`, `/routing` and `/mode`
+- **This conversation.** `/model`, `/effort` and `/mode`
   change the current conversation. The choice is saved with it and restored on
   resume, but new conversations do not inherit it. The run options `--provider`,
-  `--model`, `--effort`, `--routing` and `--mode` choose the same things when a
+  `--model`, `--effort` and `--mode` choose the same things when a
   conversation starts or resumes; see
   [Command line](../usage/CLI.md#provider-model-effort-and-mode).
 - **Defaults.** `/settings` and `jecode settings` save defaults for new
@@ -24,7 +24,6 @@ Most settings have two scopes:
 | --- | --- |
 | **Default model** | API keys or Credentials, then provider, model and effort for new conversations. |
 | **Default effort** | Reasoning effort for the default model. |
-| **Default routing** | OpenRouter endpoint choice for the default model. |
 | **Default mode** | The [mode](../usage/MODES.md) for new conversations: Inspect or Full. |
 | **Context** | **Auto-compact at** and **Prompt cache**; both apply immediately, including to the current conversation. |
 | **Theme** | Which inks the interface uses: **Auto**, **Dark** or **Light**. Applies at once, to the current conversation and to new ones; see [Theme](#theme). |
@@ -44,7 +43,6 @@ save as `/settings`:
 | --- | --- | --- |
 | `model` | A model ID; add `--provider ID` to change provider too. The provider needs a saved key or active account. A different model resets the default effort to `default`. | **Default model** |
 | `effort` | `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`; checked against the model's catalog on OpenRouter and Anthropic. | **Default effort** |
-| `routing` | `auto`, or an OpenRouter endpoint tag the provider lists for the default model. | **Default routing** |
 | `mode` | `inspect` or `full`. | **Default mode** |
 | `auto-compact` | A whole percentage from 1 to 99, with or without `%`. | **Context** → **Auto-compact at** |
 | `prompt-cache` | `5m` or `1h`. | **Context** → **Prompt cache** |
@@ -131,31 +129,18 @@ queried.
 
 ## OpenRouter endpoint routing
 
-A model on OpenRouter is often served by several endpoints. `/routing` chooses
-how the current conversation reaches them; `/settings` → **Default routing**
-saves a choice for the default model. Other providers have no routing choice.
+Choose OpenRouter, a model and a reasoning effort. OpenRouter chooses the
+serving endpoint and handles fallbacks according to your account settings.
+Jecode sends a conversation ID for cache affinity, not an endpoint preference.
+When OpenRouter reports the serving provider or a charge, the TUI includes
+those facts in the turn status. Plain chat and single prompts without `--json`
+write them to standard error. This includes billed responses even if the turn fails.
 
-From the shell, `jecode models endpoints MODEL --provider openrouter` lists
-endpoint IDs and compatibility. `--routing auto` or `--routing ENDPOINT` chooses
-for one conversation, including on resume; saved defaults remain unchanged.
-
-| Choice | Behavior |
-| --- | --- |
-| **Auto — Best balance** | OpenRouter picks endpoints and falls back between them. When recent statistics are available, Jecode adds soft preferences for faster endpoints without excluding any. |
-| A specific endpoint | Requests go only to that endpoint, without fallbacks. If it disappears, becomes stale or is incompatible, the turn stops and asks you to choose again in `/routing`. |
-
-The selector lists each endpoint's input and output price per million tokens
-and, when available, recent throughput and first-token latency; `?` or
-`no stats` means OpenRouter did not report them. Prices are list rates, not an
-estimate of a turn's cost. After a turn, the status row and `/routing` show the
-provider that served it and, when OpenRouter reports it, the charge.
-
-Endpoint listings are fetched when the selector opens and reused for up to 10
-minutes. If a fetch fails, Auto keeps working with OpenRouter's own routing, but
-a pinned endpoint cannot be verified and the turn stops. Account-level provider
-preferences in your OpenRouter settings still apply where Jecode does not
-override them. In `--plain`, `/routing` offers numbered choices for the
-conversation; save defaults in the TUI or in the file.
+**Previous endpoint pins no longer apply**, even when you resume a conversation.
+If you need to restrict which providers can receive your requests, check your
+OpenRouter account settings before using the model. Jecode ignores old
+`backends.openrouter.routing` entries and preserves them as unknown fields
+when saving other settings.
 
 ## The configuration file
 
@@ -178,8 +163,7 @@ the default:
     "openai": { "model": "chatgpt-model-id" },
     "openrouter": {
       "api_key": "YOUR_OPENROUTER_KEY",
-      "model": "provider/model-id",
-      "routing": { "provider/model-id": { "mode": "auto" } }
+      "model": "provider/model-id"
     }
   },
   "context": { "auto_compact_percent": 80, "prompt_cache": "5m" },
@@ -193,23 +177,15 @@ the default:
 | `selection` | The default `backend`, `model` and `effort` for new conversations. API-key IDs are `openrouter`, `openai-api` and `anthropic-api`; subscription IDs remain `openai` and `anthropic`. |
 | `backends.<id>.model` | The last saved model for each provider, used when Jecode falls back to that provider. |
 | `backends.<id>.api_key` | The API key for `openrouter`, `openai-api` or `anthropic-api`. See [credential storage](../../SECURITY.md#credentials). |
-| `backends.<id>.routing` | Saved routing per model ID. |
 | `context.auto_compact_percent` | Compaction threshold, 1–99. Default 80. |
 | `context.prompt_cache` | How long Claude prompt caches last: `5m` or `1h`. Default `5m`. |
 | `appearance.theme` | `auto`, `dark` or `light`. Default `auto`. |
 | `mode` | Top-level string: `inspect` or `full`. If absent, including in an older configuration, the default is `inspect`. |
 
-To pin an endpoint by hand, set the model's entry under
-`backends.openrouter.routing`:
-
-```json
-{ "mode": "endpoint", "endpoint": "provider/variant" }
-```
-
 Rules for the file:
 
 - It must be a JSON object of at most 64 KiB.
-- Unknown fields are kept when Jecode saves. Unknown routing entries are ignored.
+- Unknown fields are kept when Jecode saves.
 - If the file is invalid or unreadable, setup and launch stop with an error and
   leave the file unchanged so you can fix it.
 - Saves replace the file atomically. On Unix a new file gets mode `0600` and a

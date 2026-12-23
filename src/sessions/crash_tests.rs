@@ -139,7 +139,6 @@ fn crash_child() {
             &agent.archive(),
             0,
             &crate::context::Context::default(),
-            &crate::backend::openrouter::Routing::Default,
             true,
             Stage::Completion,
         )
@@ -158,7 +157,6 @@ fn crash_child() {
             &agent.archive(),
             0,
             &crate::context::Context::default(),
-            &crate::backend::openrouter::Routing::Default,
             true,
             Stage::Tool("write".into()),
         )

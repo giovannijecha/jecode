@@ -36,7 +36,6 @@ mod recovery;
 mod references;
 mod render;
 mod resize;
-mod routing;
 mod selector;
 mod settings;
 mod startup;
@@ -486,8 +485,6 @@ mod persistence_tests;
 mod prompt_cache_tests;
 #[cfg(test)]
 mod recent_tests;
-#[cfg(test)]
-mod routing_tests;
 #[cfg(test)]
 mod session_menu_tests;
 #[cfg(test)]

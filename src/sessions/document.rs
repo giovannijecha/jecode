@@ -1,6 +1,6 @@
 use super::{canonical, identifier, now, valid_id};
 use crate::attachments::Prompt;
-use crate::backend::{Routing, validate_model};
+use crate::backend::validate_model;
 use crate::{effort::Effort, json::Value};
 use std::path::PathBuf;
 
@@ -35,7 +35,6 @@ pub struct Document {
     pub pending: Pending,
     pub input: Input,
     pub context: crate::context::Context,
-    pub routing: Routing,
     /// The mode the conversation started in; later changes are events.
     pub mode: Option<crate::mode::Mode>,
     /// Optional historical title. New conversations are identified locally.
@@ -78,7 +77,6 @@ impl Document {
             pending: Pending::default(),
             input: Input::default(),
             context: crate::context::Context::default(),
-            routing: Routing::Auto,
             mode: None,
             title: None,
         })
@@ -101,7 +99,6 @@ impl Document {
             pending: self.pending.clone(),
             input: self.input.clone(),
             context: self.context.clone(),
-            routing: self.routing.clone(),
             mode: self.mode,
             title: self.title.clone(),
         }
@@ -219,7 +216,6 @@ impl Document {
             ),
             ("input", self.input.value()),
             ("context", self.context.value()),
-            ("routing", self.routing.value()),
             (
                 "mode",
                 self.mode
@@ -301,8 +297,6 @@ impl Document {
             },
             input: Input::parse(required(value, "input")?)?,
             context,
-            routing: Routing::parse(required(value, "routing")?)
-                .ok_or("Invalid saved routing preference")?,
             mode: match value.get("mode") {
                 None | Some(Value::Null) => None,
                 Some(value) => Some(

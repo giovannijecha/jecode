@@ -189,27 +189,6 @@ fn live_max_effort_context_meter_follows_provider_usage() {
 }
 
 #[test]
-fn changing_endpoints_forgets_the_previous_rejection_ceiling() {
-    let directory = Directory::new();
-    let mut client = OpenRouter::fixture("http://127.0.0.1:1".into());
-    client.fixture_limits(500_000, None);
-    let mut agent = Agent::new(client, Tools::new(directory.path()).unwrap());
-    agent.context.ceiling = Some(100_000);
-    assert_eq!(
-        agent.context.capacity(agent.client.known_limits()),
-        Some(100_000)
-    );
-    assert_eq!(agent.context_status().capacity, Some(100_000));
-    let next = if agent.routing() == crate::backend::Routing::Auto {
-        crate::backend::Routing::Default
-    } else {
-        crate::backend::Routing::Auto
-    };
-    agent.set_routing(next);
-    assert_eq!(agent.context_status().capacity, Some(500_000));
-}
-
-#[test]
 fn known_native_output_survives_projection_resets_but_stays_model_scoped() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![(200, measured_reply(1000, 75_000))]);

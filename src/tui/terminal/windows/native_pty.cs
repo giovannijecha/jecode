@@ -447,17 +447,16 @@ public sealed partial class JecodeTestPty : IDisposable {
                 pty.Wait("after collapse", collapsed);
                 int clearCollapsed = pty.Mark(); pty.Send("\x15");
                 pty.Wait("Ask anything", clearCollapsed);
-                // Routing at normal, narrow and short sizes; focus starts on the current row.
-                pty.Send("/routing"); Thread.Sleep(150);
-                int routing = pty.Mark(); pty.Send("\r");
-                pty.Wait("Routing · fixture/model", routing);
-                pty.Wait(">_ Done", routing);
-                pty.Wait("no routing preferences");
-                pty.Wait("$/M after discounts");
-                // Focus moves while the panel shrinks; the draft and column header leave first.
-                int pinned = pty.Mark(); pty.Send("\x1b[A"); pty.Wait("› two/fp8", pinned);
-                int narrow = pty.Mark(); pty.Resize(40, 12); pty.Send("\x1b[A"); pty.Wait("› one/fp8", narrow);
-                int shortened = pty.Mark(); pty.Resize(44, 6); pty.Send("\x1b[A"); pty.Wait("› Auto", shortened);
+                // Effort starts on the current choice. Keep the focus as the sheet shrinks.
+                pty.Send("/effort"); Thread.Sleep(150);
+                int effort = pty.Mark(); pty.Send("\r");
+                pty.Wait("Effort · fixture/model", effort);
+                pty.Wait(">_ Done", effort);
+                pty.Wait("› default", effort);
+                pty.Wait("current", effort);
+                int moved = pty.Mark(); pty.Send("\x1b[B"); pty.Wait("› low", moved);
+                int narrow = pty.Mark(); pty.Resize(40, 12); pty.Send("\x1b[B"); pty.Wait("› medium", narrow);
+                int shortened = pty.Mark(); pty.Resize(44, 6); pty.Send("\x1b[B"); pty.Wait("› high", shortened);
                 // Esc closes quietly; the draft below only reaches an open composer.
                 pty.Send("\x1b"); Thread.Sleep(150);
                 pty.Resize(80, 24);

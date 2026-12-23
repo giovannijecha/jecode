@@ -465,11 +465,9 @@ fn native_console_fixture() {
     let response = (0..100)
         .map(|i| format!("Native row {i:03}\n"))
         .collect::<String>();
-    let listing = crate::json::parse(
-        r#"{"data":{"endpoints":[
-        {"tag":"one/fp8","status":0,"supported_parameters":["tools"]},
-        {"tag":"two/fp8","status":0,"supported_parameters":["tools"]}
-        ]}}"#,
+    let catalog = crate::json::parse(
+        r#"{"data":[{"id":"fixture/model","supported_parameters":["tools"],
+        "reasoning":{"supported_efforts":["low","medium","high"]}}]}"#,
     )
     .unwrap();
     let content = (0..30)
@@ -504,7 +502,7 @@ fn native_console_fixture() {
             ),
         ),
         (200, completion(&response, vec![])),
-        (200, listing),
+        (200, catalog),
     ]);
     let settings = Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap();
     let config = SessionConfig {
@@ -543,6 +541,6 @@ fn native_console_fixture() {
     assert_eq!(saved.input.draft.attachments[0].name, "drop me.txt");
     let requests = fixture.finish();
     assert_eq!(requests.len(), 3);
-    assert!(requests[2].headers[0].starts_with("GET /models/fixture/model/endpoints "));
+    assert!(requests[2].headers[0].starts_with("GET /models?supported_parameters=tools "));
     println!("NATIVE_RESTORED");
 }

@@ -84,7 +84,6 @@ impl Handle {
 mod tests {
     use super::*;
     use crate::{
-        backend::Routing,
         effort::Effort,
         json::Value,
         redact::Redactor,
@@ -124,7 +123,6 @@ mod tests {
                 &archive,
                 0,
                 &crate::context::Context::default(),
-                &Routing::Default,
                 false,
                 Stage::Ready,
             )

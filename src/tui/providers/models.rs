@@ -11,7 +11,6 @@ impl App {
             settings.effort,
             settings.auto_compact,
             settings.cache_retention,
-            &settings.routing_for(&settings.model),
             settings.default_mode,
             settings.theme,
         )

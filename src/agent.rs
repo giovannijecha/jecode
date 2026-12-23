@@ -30,9 +30,6 @@ pub struct Agent {
     skills: crate::skills::Library,
     used_skills: std::collections::BTreeSet<String>,
     inbox: crate::inbox::Inbox,
-    /// Saved per-model routing; `None` leaves routing unset.
-    routing_preferences:
-        Option<std::collections::BTreeMap<(String, String), crate::backend::Routing>>,
     charges: Mutex<crate::backend::Charges>,
     collaboration: crate::collaboration::Observer,
     questions: crate::ask::Observer,
@@ -115,7 +112,6 @@ impl Agent {
             skills: crate::skills::Library::default(),
             used_skills: std::collections::BTreeSet::new(),
             inbox: crate::inbox::Inbox::default(),
-            routing_preferences: None,
             charges: Mutex::default(),
             collaboration,
             questions: crate::ask::Observer::default(),
@@ -160,8 +156,7 @@ impl Agent {
         self.replace_backend(Box::new(client)).unwrap();
     }
 
-    /// A different model takes its saved routing preference, or Auto; the
-    /// same model keeps the conversation's routing.
+    /// Changing the model retains the active effort and conversation.
     pub fn set_model(&mut self, model: String) -> Result<(), String> {
         if model != self.model() {
             let mut next = self.services().create(model)?;
@@ -280,7 +275,7 @@ impl Agent {
     }
 
     fn drive_requests(&mut self, events: &mut impl EventSink) -> Result<(), String> {
-        // Endpoint refresh may wait on the network. Run it here on the
+        // Reading model limits may wait on the network. Run it here on the
         // execution worker, not while the TUI prepares the submitted prompt.
         *self.charges.lock().unwrap() = crate::backend::Charges::default();
         let limits = self.model_limits(events)?;
@@ -455,7 +450,6 @@ mod projection;
 pub(crate) mod read_paths;
 mod recovery;
 mod retraction;
-mod routing;
 mod skills;
 pub(crate) mod steps;
 mod streaming;
@@ -464,6 +458,8 @@ mod temporary;
 mod timing;
 mod todo;
 
+#[cfg(test)]
+mod affinity_tests;
 #[cfg(test)]
 mod attachment_tests;
 #[cfg(test)]
@@ -514,8 +510,6 @@ mod provider_usage_tests;
 mod recovery_tests;
 #[cfg(test)]
 mod request_timing_tests;
-#[cfg(test)]
-mod routing_tests;
 #[cfg(test)]
 mod skills_tests;
 #[cfg(test)]

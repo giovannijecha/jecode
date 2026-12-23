@@ -36,12 +36,9 @@ impl Agent {
             let archive = self.archive();
             let compatible = self.compatible_from;
             let context = self.context.clone();
-            let routing = self.routing().clone();
             let has_model = self.has_model();
             move |stage| match &handle {
-                Some(handle) => {
-                    handle.checkpoint(&archive, compatible, &context, &routing, has_model, stage)
-                }
+                Some(handle) => handle.checkpoint(&archive, compatible, &context, has_model, stage),
                 None => Ok(()),
             }
         };

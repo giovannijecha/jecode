@@ -3,7 +3,7 @@
 //! auto-compact and prompt-cache also reach running ones, as in the TUI.
 
 use super::{Context, Report};
-use crate::backend::{CacheRetention, Routing};
+use crate::backend::CacheRetention;
 use crate::cli::{Failure, Manage, usage};
 use crate::config::{Settings, Theme};
 use crate::effort::Effort;
@@ -12,16 +12,6 @@ use crate::mode::Mode;
 
 #[cfg(test)]
 mod tests;
-
-pub const KEYS: &[&str] = &[
-    "model",
-    "effort",
-    "routing",
-    "mode",
-    "auto-compact",
-    "prompt-cache",
-    "theme",
-];
 
 pub fn run(context: &Context, command: &Manage) -> Result<Report, Failure> {
     match command.action {
@@ -65,11 +55,6 @@ fn provider_name(id: &str) -> &str {
 /// Each key's value as text and JSON, never including a credential.
 fn values(settings: &Settings, configured: bool) -> Vec<(&'static str, String, Value)> {
     let model = configured.then(|| settings.model.clone());
-    let routing = if settings.backend_id == "openrouter" && configured {
-        settings.routing_for(&settings.model)
-    } else {
-        Routing::Default
-    };
     vec![
         (
             "provider",
@@ -98,7 +83,6 @@ fn values(settings: &Settings, configured: bool) -> Vec<(&'static str, String, V
             settings.effort.name().into(),
             Value::string(settings.effort.name()),
         ),
-        ("routing", routing_text(&routing), routing_value(&routing)),
         (
             "mode",
             settings.default_mode.id().into(),
@@ -120,21 +104,6 @@ fn values(settings: &Settings, configured: bool) -> Vec<(&'static str, String, V
             Value::string(settings.theme.id()),
         ),
     ]
-}
-
-fn routing_text(routing: &Routing) -> String {
-    match routing {
-        Routing::Auto => "auto".into(),
-        Routing::Endpoint(tag) => tag.clone(),
-        Routing::Default => "not applicable".into(),
-    }
-}
-
-fn routing_value(routing: &Routing) -> Value {
-    match routing {
-        Routing::Default => Value::Null,
-        routing => Value::string(routing_text(routing)),
-    }
 }
 
 fn show(context: &Context) -> Result<Report, Failure> {
@@ -163,22 +132,16 @@ fn show(context: &Context) -> Result<Report, Failure> {
 }
 
 fn get(context: &Context, key: &str) -> Result<Report, Failure> {
+    crate::cli::grammar::check_setting("get", key).map_err(usage)?;
     let (settings, configured) = current(context)?;
     let rows = values(&settings, configured);
     let (key, shown, value) = rows
         .into_iter()
         .find(|(name, _, _)| *name == key)
-        .ok_or_else(|| unknown(key))?;
+        .expect("every supported setting has a value");
     Ok(Report::new(
         Value::object([("key", Value::string(key)), ("value", value)]),
         shown,
-    ))
-}
-
-fn unknown(key: &str) -> Failure {
-    usage(format!(
-        "unknown setting '{key}'; use provider (read only), {}",
-        KEYS.join(", ")
     ))
 }
 
@@ -188,15 +151,7 @@ fn set(
     value: &str,
     provider: Option<&str>,
 ) -> Result<Report, Failure> {
-    if !KEYS.contains(&key) {
-        return Err(if key == "provider" {
-            usage(
-                "the provider changes with its model: jecode settings set model ID --provider PROVIDER",
-            )
-        } else {
-            unknown(key)
-        });
-    }
+    crate::cli::grammar::check_setting("set", key).map_err(usage)?;
     if provider.is_some() && key != "model" {
         return Err(usage("--provider applies only to settings set model"));
     }
@@ -234,21 +189,6 @@ fn set(
             let services = services(&settings, &settings.backend_id)?;
             crate::selection::check_effort(&services, &settings.model, effort)?;
             settings.effort = effort;
-        }
-        "routing" => {
-            if settings.backend_id != "openrouter" {
-                return Err(usage(format!(
-                    "routing applies to OpenRouter; the default provider is {}",
-                    settings.backend_id
-                )));
-            }
-            let routing = if value == "auto" {
-                Routing::Auto
-            } else {
-                let services = services(&settings, &settings.backend_id)?;
-                endpoint_routing(&services, &settings.model, settings.effort, value)?
-            };
-            settings.routing.insert(settings.model.clone(), routing);
         }
         "mode" => {
             settings.default_mode =
@@ -296,18 +236,4 @@ fn set(
         ]),
         text,
     ))
-}
-
-/// The same endpoint check as /settings and --routing: tools and the saved
-/// reasoning effort must both be served by the selected route.
-fn endpoint_routing(
-    services: &crate::backend::Services,
-    model: &str,
-    effort: Effort,
-    tag: &str,
-) -> Result<Routing, Failure> {
-    let routing = Routing::Endpoint(tag.to_owned());
-    crate::selection::check_routing(services, model, effort, &routing)
-        .map_err(|error| services.redact(&error))?;
-    Ok(routing)
 }

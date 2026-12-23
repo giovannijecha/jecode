@@ -322,7 +322,6 @@ fn selectors_keep_the_draft_without_its_caret_and_mask_keys() {
         Effort::High,
         80,
         Default::default(),
-        &crate::backend::openrouter::Routing::Auto,
         Default::default(),
         Default::default(),
     ));

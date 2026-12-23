@@ -17,8 +17,8 @@ impl Charges {
         self.requests += other.requests;
         self.priced += other.priced;
         self.cost += other.cost;
-        self.cached += other.cached;
-        self.cache_written += other.cache_written;
+        self.cached = self.cached.saturating_add(other.cached);
+        self.cache_written = self.cache_written.saturating_add(other.cache_written);
         self.byok |= other.byok;
         self.upstream += other.upstream;
     }
@@ -64,11 +64,15 @@ impl Charges {
 
 /// USD with about three significant digits; `?` when unknown.
 pub(crate) fn price(value: Option<f64>) -> String {
-    let Some(value) = value else {
+    let Some(value) = value.filter(|v| v.is_finite() && *v >= 0.0) else {
         return "?".into();
     };
     if value == 0.0 {
         return "$0".into();
+    }
+    // A small positive charge must never be shown as free.
+    if value < 0.000_001 {
+        return format!("${value}");
     }
     let digits = if value >= 100.0 {
         0
@@ -100,4 +104,18 @@ pub(crate) fn quantity(count: usize) -> String {
         format!("{value:.1}")
     };
     format!("{}{unit}", text.trim_end_matches(".0"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn charges_keep_significant_digits_and_compact_token_counts() {
+        assert_eq!(price(Some(0.0)), "$0");
+        assert_eq!(price(Some(0.000_000_12)), "$0.00000012");
+        assert_eq!(price(Some(12.5)), "$12.5");
+        assert_eq!(price(Some(150.0)), "$150");
+        assert_eq!(quantity(12_345), "12.3k");
+    }
 }

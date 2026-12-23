@@ -1,12 +1,11 @@
 use super::*;
 use crate::{
-    backend::{Model, Routing, openrouter::OpenRouter},
+    backend::{Model, openrouter::OpenRouter},
     effort::Effort,
     json::Value,
     test_support::{Directory, HttpFixture},
     tools::Tools,
 };
-use std::collections::BTreeMap;
 
 fn app(directory: &Directory, fixture: &HttpFixture) -> App {
     App::new(
@@ -20,20 +19,10 @@ fn app(directory: &Directory, fixture: &HttpFixture) -> App {
 }
 
 #[test]
-fn held_model_changes_preview_the_routing_that_replay_will_apply() {
+fn held_model_and_effort_preview_the_choices_applied_after_the_turn() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
     let mut app = app(&directory, &fixture);
-    let pin_a = Routing::Endpoint("provider/a".into());
-    let pin_b = Routing::Endpoint("provider/b".into());
-    app.agent
-        .as_mut()
-        .unwrap()
-        .set_routing_preferences(BTreeMap::from([
-            ("fixture/model".into(), pin_a.clone()),
-            ("fixture/other".into(), pin_b.clone()),
-        ]));
-    app.agent.as_mut().unwrap().set_routing(pin_a.clone());
     let agent = app.hold();
 
     app.defer(held::Deferred::Model {
@@ -41,61 +30,21 @@ fn held_model_changes_preview_the_routing_that_replay_will_apply() {
         effort: Effort::High,
         services: None,
     });
-    assert_eq!(app.facts().routing, pin_b);
+    assert_eq!(app.facts().model, "fixture/other");
+    assert_eq!(app.facts().effort, Effort::High);
     app.defer(held::Deferred::Model {
         model: "fixture/other".into(),
         effort: Effort::Low,
         services: None,
     });
-    assert_eq!(app.facts().routing, pin_b, "effort alone keeps the pin");
-    app.defer(held::Deferred::Model {
-        model: "fixture/unpinned".into(),
-        effort: Effort::Default,
-        services: None,
-    });
-    assert_eq!(app.facts().routing, Routing::Auto);
-    app.defer(held::Deferred::Model {
-        model: "fixture/model".into(),
-        effort: Effort::Default,
-        services: None,
-    });
-    assert_eq!(
-        app.facts().routing,
-        pin_a,
-        "later switches use their preference"
-    );
-
+    assert_eq!(app.facts().effort, Effort::Low);
+    assert_eq!(agent.model(), "fixture/model");
+    assert_eq!(agent.effort(), Effort::Default);
     app.agent = Some(agent);
     app.apply_deferred();
-    assert_eq!(app.agent.as_ref().unwrap().routing(), app.facts().routing);
-    assert_eq!(app.agent.as_ref().unwrap().routing(), pin_a);
-    assert!(fixture.finish().is_empty());
-}
-
-#[test]
-fn saved_default_routing_precedes_a_later_held_model_switch() {
-    let directory = Directory::new();
-    let fixture = HttpFixture::new(vec![]);
-    let mut app = app(&directory, &fixture);
-    app.agent
-        .as_mut()
-        .unwrap()
-        .set_routing_preferences(BTreeMap::new());
-    let agent = app.hold();
-    let pin = Routing::Endpoint("provider/other".into());
-    app.defer(held::Deferred::DefaultRouting {
-        backend: "openrouter".into(),
-        preferences: BTreeMap::from([("fixture/other".into(), pin.clone())]),
-    });
-    app.defer(held::Deferred::Model {
-        model: "fixture/other".into(),
-        effort: Effort::Default,
-        services: None,
-    });
-    assert_eq!(app.facts().routing, pin);
-    app.agent = Some(agent);
-    app.apply_deferred();
-    assert_eq!(app.agent.as_ref().unwrap().routing(), pin);
+    let agent = app.agent.as_ref().unwrap();
+    assert_eq!(agent.model(), "fixture/other");
+    assert_eq!(agent.effort(), Effort::Low);
     assert!(fixture.finish().is_empty());
 }
 

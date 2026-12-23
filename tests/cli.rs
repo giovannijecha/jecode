@@ -121,7 +121,13 @@ fn invalid_usage_exits_2_with_stderr_only_before_any_side_effect() {
         vec!["--permissions", "full", "task"],
         vec!["--effort", "extreme", "task"],
         vec!["--provider", "chatgpt", "task"],
-        vec!["--routing", "bad endpoint", "task"],
+        vec!["--provider", "openrouter", "--routing", "auto", "task"],
+        vec!["--provider", "openai", "--routing=auto", "task"],
+        vec!["resume", "--last", "--routing=deepinfra/fp8"],
+        vec!["init", "--routing", "auto"],
+        vec!["settings", "get", "routing", "--json"],
+        vec!["settings", "set", "routing", "auto"],
+        vec!["models", "endpoints", "fixture/model", "--json"],
         vec!["explain", "--attach", "a.png"],
         vec!["update", "now"],
         vec!["sessions", "show"],
@@ -290,22 +296,6 @@ fn explicit_provider_from_an_empty_home_uses_its_own_route() {
     assert!(output.stdout.is_empty());
     assert_eq!(home.entries(), 0);
 
-    let incompatible = home.run(
-        &[
-            "--provider",
-            "openai",
-            "--model",
-            "fixture/model",
-            "--routing",
-            "auto",
-            "task",
-        ],
-        "",
-    );
-    assert_eq!(incompatible.status.code(), Some(1));
-    assert!(text(&incompatible.stderr).contains("only available with openrouter"));
-    assert_eq!(home.entries(), 0);
-
     let model_only = home.run(&["--model", "fixture/model", "task"], "");
     assert_eq!(model_only.status.code(), Some(1));
     assert!(text(&model_only.stderr).contains("Jecode is not configured"));
@@ -339,20 +329,6 @@ fn saved_accounts_can_be_inspected_without_a_default_model() {
         "",
     );
     assert_eq!(wrong_logout.status.code(), Some(2));
-    assert_eq!(home.entries(), 0);
-    let incompatible = home.run(
-        &[
-            "models",
-            "endpoints",
-            "fixture/model",
-            "--provider",
-            "openai-api",
-            "--json",
-        ],
-        "",
-    );
-    assert_eq!(incompatible.status.code(), Some(2));
-    assert!(incompatible.stdout.is_empty());
     assert_eq!(home.entries(), 0);
 }
 

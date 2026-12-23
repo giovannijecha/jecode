@@ -83,7 +83,7 @@ pub(super) static COMMANDS: [Command; 13] = [
         default: Some("show"),
         operands: (0, 0),
         prompt: false,
-        details: "Keys: model, effort, routing, mode (inspect or full), auto-compact, prompt-cache, theme.\nThe provider is shown with the model and changes with settings set model.\nSaved defaults apply to new conversations; theme, auto-compact and\nprompt-cache also apply to running ones. Credentials are never printed.",
+        details: "Keys: model, effort, mode (inspect or full), auto-compact, prompt-cache, theme.\nThe provider is shown with the model and changes with settings set model.\nSaved defaults apply to new conversations; theme, auto-compact and\nprompt-cache also apply to running ones. Credentials are never printed.",
     },
     Command {
         name: "providers",
@@ -144,7 +144,6 @@ pub(super) static COMMANDS: [Command; 13] = [
         usage: &[
             "models [list] [--provider ID] [--json]",
             "models show ID [--provider ID] [--json]",
-            "models endpoints MODEL [--provider openrouter] [--json]",
         ],
         options: &[&SETTING_PROVIDER, &JSON],
         subcommands: &[
@@ -162,18 +161,11 @@ pub(super) static COMMANDS: [Command; 13] = [
                 &[&SETTING_PROVIDER, &JSON],
                 (1, 1),
             ),
-            leaf(
-                "endpoints",
-                "List OpenRouter endpoints for one model and their compatibility",
-                &["models endpoints MODEL [--provider openrouter] [--json]"],
-                &[&SETTING_PROVIDER, &JSON],
-                (1, 1),
-            ),
         ],
         default: Some("list"),
         operands: (0, 0),
         prompt: false,
-        details: "Reads the provider's catalog or endpoint listing with its saved credentials; nothing is saved.\nUse an endpoint tag with --routing ENDPOINT for one run.",
+        details: "Reads the provider's catalog with its saved credentials; nothing is saved.",
     },
     Command {
         name: "sessions",

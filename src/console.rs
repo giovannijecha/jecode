@@ -25,6 +25,25 @@ impl<'a, O: Write, E: Write> Console<'a, O, E> {
         }
     }
 
+    /// Report even billed failures without masking the original turn error.
+    pub fn finish(
+        &mut self,
+        result: Result<(), String>,
+        charges: Option<String>,
+    ) -> Result<(), String> {
+        if let Some(summary) = charges {
+            result.and(self.status_line(&format!("[{summary}]")))
+        } else {
+            result
+        }
+    }
+
+    fn status_line(&mut self, text: &str) -> Result<(), String> {
+        writeln!(self.status, "{text}")
+            .and_then(|_| self.status.flush())
+            .map_err(|error| format!("Could not display agent output: {error}"))
+    }
+
     /// Questions are asked through the chat's own input flow.
     pub fn output(&mut self) -> &mut O {
         self.output
@@ -119,9 +138,7 @@ impl<O: Write, E: Write> EventSink for Console<'_, O, E> {
             | Event::Context(_)
             | Event::Generated { .. } => return Ok(()),
         };
-        writeln!(self.status, "{text}")
-            .and_then(|_| self.status.flush())
-            .map_err(|error| format!("Could not display agent output: {error}"))
+        self.status_line(&text)
     }
 }
 

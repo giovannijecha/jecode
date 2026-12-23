@@ -52,6 +52,7 @@ fn stores_user_configuration_and_preserves_future_fields() {
     let Some(Value::Object(provider)) = backends.get_mut("openrouter") else {
         panic!()
     };
+    assert!(!provider.contains_key("routing"));
     provider.insert("future_option".into(), Value::number(7));
     fs::write(store.path(), document.encode()).unwrap();
     store.save(&settings("fixture/second")).unwrap();
@@ -195,85 +196,34 @@ fn auto_compact_defaults_persists_beside_the_provider_and_rejects_invalid_values
 }
 
 #[test]
-fn routing_preferences_are_optional_per_model_and_keep_entries_this_version_skips() {
+fn saved_routing_is_ignored_and_preserved_like_other_unknown_fields() {
     let directory = Directory::new();
     let store = Store::new(directory.path().to_path_buf());
-    // Routing is optional and defaults to Auto for every model.
-    fs::write(
-        store.path(),
-        r#"{"selection":{"backend":"openrouter","model":"fixture/model"},"backends":{"openrouter":{"api_key":"isolated-fixture-key"}}}"#,
-    )
-    .unwrap();
-    let loaded = store.load().unwrap().unwrap();
-    assert!(loaded.routing.is_empty());
-    assert_eq!(loaded.routing_for("fixture/model"), Routing::Auto);
-    fs::write(
-        store.path(),
-        r#"{"selection":{"backend":"openrouter","model":"fixture/model"},"backends":{"openrouter":{"api_key":"isolated-fixture-key","routing":{
-            "fixture/model":{"mode":"endpoint","endpoint":"deepinfra/fp8"},
-            "fixture/other":{"mode":"auto"},
-            "fixture/future":{"mode":"fastest","margin":2},
-            "fixture/legacy":{"mode":"default"},
-            "not a model":{"mode":"auto"}}}}}"#,
-    )
-    .unwrap();
-    let mut loaded = store.load().unwrap().unwrap();
-    assert_eq!(
-        loaded.routing_for("fixture/model"),
-        Routing::Endpoint("deepinfra/fp8".into())
-    );
-    assert_eq!(loaded.routing.len(), 2);
-    assert_eq!(loaded.routing_for("fixture/future"), Routing::Auto);
-    assert_eq!(loaded.routing_for("fixture/legacy"), Routing::Auto);
-    loaded.routing.insert("fixture/model".into(), Routing::Auto);
-    loaded
-        .routing
-        .insert("fixture/third".into(), Routing::Endpoint("groq".into()));
-    store.save(&loaded).unwrap();
-    let document = crate::json::parse(&fs::read_to_string(store.path()).unwrap()).unwrap();
-    let routing = document
-        .get("backends")
-        .unwrap()
-        .get("openrouter")
-        .unwrap()
-        .get("routing")
-        .unwrap();
-    assert_eq!(
-        routing.get("fixture/model").unwrap().encode(),
-        r#"{"mode":"auto"}"#
-    );
-    assert_eq!(
-        routing.get("fixture/third").unwrap().encode(),
-        r#"{"endpoint":"groq","mode":"endpoint"}"#
-    );
-    assert_eq!(
-        routing.get("fixture/future").unwrap().encode(),
-        r#"{"margin":2,"mode":"fastest"}"#
-    );
-    assert!(routing.get("not a model").is_some());
-    let reloaded = store.load().unwrap().unwrap();
-    assert_eq!(
-        reloaded.routing_for("fixture/third"),
-        Routing::Endpoint("groq".into())
-    );
-    // Saving without routing preferences leaves the file's entries alone.
-    store.save(&settings("fixture/model")).unwrap();
-    assert_eq!(store.load().unwrap().unwrap().routing.len(), 3);
-}
+    for routing in [
+        r#"{"fixture/model":{"mode":"endpoint","endpoint":"fixture/fp8"},"other":{"mode":"future"}}"#,
+        r#"["auto"]"#,
+    ] {
+        let original = format!(
+            r#"{{"selection":{{"backend":"openrouter","model":"fixture/model"}},"backends":{{"openrouter":{{"api_key":"isolated-fixture-key","routing":{routing}}}}}}}"#
+        );
+        fs::write(store.path(), &original).unwrap();
+        let mut loaded = store.load().unwrap().unwrap();
+        assert_eq!(loaded.model, "fixture/model");
+        assert_eq!(fs::read_to_string(store.path()).unwrap(), original);
 
-#[test]
-fn malformed_routing_rejects_the_file_without_replacing_it() {
-    let directory = Directory::new();
-    let store = Store::new(directory.path().to_path_buf());
-    let text = r#"{"selection":{"backend":"openrouter","model":"fixture/model"},"backends":{"openrouter":{"api_key":"isolated-fixture-key","routing":["auto"]}}}"#;
-    fs::write(store.path(), text).unwrap();
-    let error = store.load().err().unwrap();
-    assert!(error.contains("backends.openrouter.routing must be an object"));
-    assert!(!error.contains("isolated-fixture-key"));
-    let mut next = settings("fixture/model");
-    next.routing.insert("fixture/model".into(), Routing::Auto);
-    assert!(store.save(&next).is_err());
-    assert_eq!(fs::read_to_string(store.path()).unwrap(), text);
+        loaded.model = "fixture/next".into();
+        store.save(&loaded).unwrap();
+        let saved = crate::json::parse(&fs::read_to_string(store.path()).unwrap()).unwrap();
+        let provider = saved.get("backends").unwrap().get("openrouter").unwrap();
+        assert_eq!(
+            provider.get("model").and_then(Value::as_str),
+            Some("fixture/next")
+        );
+        assert_eq!(
+            provider.get("routing"),
+            Some(&crate::json::parse(routing).unwrap())
+        );
+    }
 }
 
 #[test]
@@ -302,10 +252,6 @@ fn retired_root_key_cannot_override_scoped_selection() {
     let store = Store::new(directory.path().to_path_buf());
     let mut selected = settings("fixture/first");
     selected.effort = Effort::High;
-    selected.routing.insert(
-        "fixture/first".into(),
-        Routing::Endpoint("first-endpoint".into()),
-    );
     store.save(&selected).unwrap();
 
     let mut document = crate::json::parse(&fs::read_to_string(store.path()).unwrap()).unwrap();
@@ -316,13 +262,6 @@ fn retired_root_key_cannot_override_scoped_selection() {
         ("api_key", Value::string("legacy-edited-key")),
         ("model", Value::string("fixture/edited")),
         ("effort", Value::string("default")),
-        (
-            "routing",
-            Value::object([(
-                "fixture/first",
-                Routing::Endpoint("edited-endpoint".into()).value(),
-            )]),
-        ),
     ]);
     root.insert("openrouter".into(), mirror.clone());
     fs::write(store.path(), document.encode()).unwrap();
@@ -396,34 +335,6 @@ fn chatgpt_selection_roundtrips_without_an_api_key_and_keeps_openrouter() {
     );
     assert!(reopened.services(directory.path(), "openai").is_err());
     assert_eq!(reopened.configured_services(directory.path()).len(), 1);
-}
-
-#[test]
-fn routing_preference_is_scoped_to_its_backend_even_for_the_same_model_id() {
-    let directory = Directory::new();
-    let store = Store::new(directory.path().to_path_buf());
-    let mut settings = settings("shared-model");
-    settings.routing.insert(
-        "shared-model".into(),
-        Routing::Endpoint("openrouter-endpoint".into()),
-    );
-    store.save(&settings).unwrap();
-    settings
-        .select_backend("future", "future-key".into())
-        .unwrap();
-    store.save(&settings).unwrap();
-    let mut future = store.load().unwrap().unwrap();
-    assert_eq!(future.backend_id, "future");
-    assert!(future.routing.is_empty());
-    future
-        .select_backend("openrouter", "isolated-fixture-key".into())
-        .unwrap();
-    store.save(&future).unwrap();
-    let restored = store.load().unwrap().unwrap();
-    assert_eq!(
-        restored.routing_for("shared-model"),
-        Routing::Endpoint("openrouter-endpoint".into())
-    );
 }
 
 #[test]

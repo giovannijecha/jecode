@@ -163,6 +163,49 @@ fn usage_only_chunks_emit_live_counts_and_survive_completion() {
 }
 
 #[test]
+fn a_completion_without_metadata_makes_the_total_partial() {
+    let mut total = crate::backend::Charges::default();
+    for usage in [r#", "usage":{"cost":0.01}"#, ""] {
+        let response = format!(
+            r#"{{"choices":[{{"message":{{"role":"assistant","content":"ok"}},"finish_reason":"stop"}}]{usage}}}"#
+        );
+        let completion = Stream::default().finish(&response).unwrap();
+        if let Some(charges) = completion.charges {
+            total.include(&charges);
+        }
+    }
+    assert_eq!(
+        total.describe().as_deref(),
+        Some("$0.01 charged for 1 of 2 requests")
+    );
+}
+
+#[test]
+fn partial_billing_updates_keep_known_fields_without_summing_snapshots() {
+    let wire = concat!(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: {\"choices\":[],\"openrouter_metadata\":{\"endpoints\":{\"available\":[{\"selected\":true,\"provider\":\"Selected\"}]}},\"usage\":{\"cost\":0.01,\"prompt_tokens_details\":{\"cached_tokens\":64}}}\n\n",
+        "data: {\"choices\":[],\"provider\":\"Fallback\",\"usage\":{\"cost\":0.02,\"prompt_tokens_details\":{\"cache_write_tokens\":32}}}\n\n",
+        "data: {\"choices\":[],\"usage\":{\"cost\":null}}\n\ndata: [DONE]\n\n",
+    );
+    let mut stream = Stream::default();
+    stream.feed(wire.as_bytes(), &mut |_| Ok(())).unwrap();
+    let summary = "Served by Selected · $0.02 charged · 64 cached · 32 cache write tokens";
+    assert_eq!(
+        stream
+            .report
+            .failure_charges()
+            .unwrap()
+            .describe()
+            .as_deref(),
+        Some(summary)
+    );
+    let charges = stream.finish(wire).unwrap().charges.unwrap();
+    assert_eq!(charges.requests, 1);
+    assert_eq!(charges.describe().as_deref(), Some(summary));
+}
+
+#[test]
 fn error_chunk_still_emits_provider_usage() {
     let mut stream = Stream::default();
     let mut reported = Vec::new();

@@ -46,7 +46,7 @@ fn native_linux_tui_controls_and_terminal_lifetime() {
     terminal.send(b"\x03/settings\r");
     let settings = terminal.wait("Settings · saved defaults");
     terminal.wait_after("Providers", settings);
-    terminal.send(b"7");
+    terminal.send(b"6");
     let providers = terminal.wait_after("Credentials", settings);
     terminal.send(b"1");
     let api_keys = terminal.wait_after("Providers › API keys", providers);

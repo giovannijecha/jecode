@@ -1,5 +1,5 @@
 use super::*;
-use crate::{backend::Routing, effort::Effort, test_support::Directory};
+use crate::{effort::Effort, test_support::Directory};
 use std::fs;
 
 fn model(id: &str) -> Selection {
@@ -163,7 +163,6 @@ fn saved_fallback_uses_its_own_model_without_changing_defaults() {
     assert_eq!(backend.id(), "openrouter");
     assert_eq!(backend.model(), "fixture/fallback");
     assert_eq!(backend.effort(), Effort::Default);
-    assert_eq!(backend.routing(), Routing::Auto);
     assert!(notice.unwrap().text.contains("Using OpenRouter"));
     assert_eq!(fs::read(store.path()).unwrap(), original);
     assert_eq!(store.load().unwrap().unwrap().backend_id, "openai");
@@ -252,38 +251,6 @@ fn configured_provider_keeps_explicit_model_overrides_and_no_notice() {
     let (backend, notice) = client(&store, &settings, &model("fixture/override"), true).unwrap();
     assert_eq!(backend.model(), "fixture/override");
     assert!(notice.is_none());
-}
-
-#[test]
-fn explicit_auto_routing_overrides_a_saved_pin_without_saving() {
-    let directory = Directory::new();
-    let store = Store::new(directory.path().to_path_buf());
-    let mut settings =
-        Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap();
-    settings.routing.insert(
-        "fixture/model".into(),
-        Routing::Endpoint("fixture/saved".into()),
-    );
-    store.save(&settings).unwrap();
-    let original = fs::read(store.path()).unwrap();
-    let selection = Selection {
-        routing: Some(Routing::Auto),
-        ..Selection::default()
-    };
-    let (backend, _) = client(&store, &settings, &selection, false).unwrap();
-    assert_eq!(backend.routing(), Routing::Auto);
-    assert_eq!(fs::read(store.path()).unwrap(), original);
-    let incompatible = Selection {
-        provider: Some("openai-api".into()),
-        model: Some("fixture/model".into()),
-        ..selection
-    };
-    assert!(
-        client(&store, &settings, &incompatible, false)
-            .err()
-            .unwrap()
-            .contains("only available with openrouter")
-    );
 }
 
 #[test]

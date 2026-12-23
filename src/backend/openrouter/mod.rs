@@ -5,20 +5,16 @@ mod cache;
 mod calls;
 mod capacity;
 mod completion;
-pub mod endpoints;
 mod failure;
 mod headers;
 mod models;
-pub mod routing;
 mod served;
 mod stream;
 mod transport;
 
 pub use crate::backend::{
-    Charges, Completion, Failure, FailureKind, Limits, ToolCall, Update, validate_model,
+    Completion, Failure, FailureKind, Limits, ToolCall, Update, validate_model,
 };
-pub use endpoints::Endpoints;
-pub use routing::{Router, Routing};
 
 use crate::cancel::Cancellation;
 use crate::effort::Effort;
@@ -45,7 +41,7 @@ pub struct OpenRouter {
     efforts: Option<Vec<Effort>>,
     /// The model's input modalities from the catalog; None when unknown.
     inputs: Option<Vec<String>>,
-    router: Router,
+    session_id: Option<String>,
     delegation: bool,
 }
 
@@ -137,7 +133,7 @@ impl OpenRouter {
             effort: Effort::Default,
             efforts: None,
             inputs: None,
-            router: Router::new(Routing::Default),
+            session_id: None,
             delegation: true,
         })
     }
@@ -184,71 +180,21 @@ impl OpenRouter {
         self.effort = effort;
     }
 
-    /// A different model drops endpoint metadata and never keeps an
-    /// endpoint pin, which names one model's endpoint.
     #[cfg(test)]
     pub fn set_model(&mut self, model: String) -> Result<(), String> {
         validate_model(&model)?;
         if model != self.model {
             self.inputs = None;
             self.efforts = None;
-            let session = self.router.session.take();
-            self.router = Router::new(match &self.router.routing {
-                Routing::Endpoint(_) => Routing::Auto,
-                routing => routing.clone(),
-            });
-            self.router.session = session;
             self.limits = self.api.initial_limits();
         }
         self.model = model;
         Ok(())
     }
 
-    pub fn routing(&self) -> &Routing {
-        &self.router.routing
-    }
-
-    pub fn router(&self) -> &Router {
-        &self.router
-    }
-
-    pub fn set_routing(&mut self, routing: Routing) {
-        self.router.routing = routing;
-    }
-
-    /// Keeps another client's routing and metadata, as when only the key changes.
-    pub fn set_router(&mut self, router: Router) {
-        self.router = router;
-    }
-
-    /// The conversation identifier sent as `session_id` outside endpoint pins.
+    /// Keep a conversation's prompt cache warm without choosing a provider.
     pub fn set_conversation(&mut self, id: Option<String>) {
-        self.router.session = id;
-    }
-
-    /// Endpoint metadata fetched elsewhere, such as by the routing selector.
-    pub fn offer_endpoints(&mut self, endpoints: Endpoints) {
-        if endpoints.model == self.model {
-            self.router.offer(endpoints);
-        }
-    }
-
-    /// Fetches endpoint metadata when routing needs it and the last listing
-    /// is stale. A failure leaves Auto to native routing and a pin to its tag.
-    pub fn refresh_endpoints(&mut self) {
-        let now = std::time::Instant::now();
-        if !self.router.needs_refresh(&self.model, now) {
-            return;
-        }
-        match self.api.endpoints(&self.model) {
-            Ok(endpoints) => self.router.offer(endpoints),
-            Err(_) => self.router.failed(&self.model, std::time::Instant::now()),
-        }
-    }
-
-    /// Whether the effort asks endpoints for reasoning support.
-    pub fn reasoning(&self) -> bool {
-        self.effort.reasons()
+        self.session_id = id;
     }
 
     pub fn redact(&self, text: &str) -> String {
@@ -347,9 +293,8 @@ impl OpenRouter {
             if let Some(tokens) = output_tokens {
                 fields.insert("max_completion_tokens".into(), Value::number(tokens));
             }
-            let now = std::time::Instant::now();
-            for (key, value) in self.router.fields(&self.model, effort.reasons(), now) {
-                fields.insert(key.into(), value);
+            if let Some(id) = &self.session_id {
+                fields.insert("session_id".into(), Value::string(id));
             }
         }
         if let Some(reasoning) = reasoning_request(effort)
@@ -372,45 +317,26 @@ impl OpenRouter {
                 stream.feed(bytes, emit)
             })
             .map_err(|error| {
-                let mut failure = stream.failure.clone().unwrap_or_else(|| error.clone());
-                failure.retry_after = failure.retry_after.or(error.retry_after);
-                failure.charges = stream.reported(None).map(Box::new).or(failure.charges);
-                self.pin_hint(self.api.sanitize_failure(failure))
+                let retry_after = error.retry_after;
+                let mut failure = stream.failure.take().unwrap_or(error);
+                failure.retry_after = failure.retry_after.or(retry_after);
+                failure.charges = stream.report.failure_charges().or(failure.charges);
+                self.api.sanitize_failure(failure)
             })?;
-        let parsed = crate::json::parse(&response).ok();
-        let charges = stream.reported(parsed.as_ref()).map(Box::new);
-        if let Some(value) = &parsed
-            && api_error(value).is_some()
-        {
-            let mut failure = self.api.failure(value, 200);
-            failure.charges = charges;
-            return Err(self.pin_hint(failure));
-        }
+        let reported = stream.report.failure_charges();
         stream.finish(&response).map_err(|error| {
+            // Only a rejected non-streaming response needs a second JSON pass.
             let mut failure = Failure::response(self.redact(&error));
-            failure.charges = charges;
+            if let Some(charges) = reported {
+                failure.charges = Some(charges);
+            } else if let Ok(value) = crate::json::parse(&response) {
+                if api_error(&value).is_some() {
+                    return self.api.failure(&value, 200);
+                }
+                failure.charges = served::Report::from_response(&value).failure_charges();
+            }
             failure
         })
-    }
-
-    /// A pinned request has no fallback, so availability failures say how to change it.
-    fn pin_hint(&self, mut failure: Failure) -> Failure {
-        if let Routing::Endpoint(tag) = &self.router.routing
-            && matches!(failure.kind, FailureKind::Temporary | FailureKind::Terminal)
-            && failure.message != "Operation cancelled"
-        {
-            failure.message = format!(
-                "{} Pinned endpoint {tag} has no fallbacks; use /routing to choose Auto or another endpoint.",
-                failure.message.trim_end()
-            );
-            if let Some(diagnostic) = &mut failure.diagnostic {
-                *diagnostic = format!(
-                    "{} Pinned endpoint {tag} has no fallbacks; use /routing to choose Auto or another endpoint.",
-                    diagnostic.trim_end()
-                );
-            }
-        }
-        failure
     }
 
     #[cfg(test)]

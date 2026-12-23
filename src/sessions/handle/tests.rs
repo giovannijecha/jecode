@@ -241,7 +241,6 @@ fn a_checkpoint_waiting_for_disk_access_leaves_the_history_free() {
             &history,
             0,
             &crate::context::Context::default(),
-            &crate::backend::Routing::Default,
             true,
             Stage::Begin,
         )

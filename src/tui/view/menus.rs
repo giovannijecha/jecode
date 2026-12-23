@@ -3,7 +3,7 @@ mod field;
 use super::{
     commands,
     panel::{self, Key, Part, Sheet, key},
-    references, routing,
+    references,
 };
 use crate::tui::{
     line::Line,
@@ -13,9 +13,6 @@ use crate::tui::{
     theme::{ACCENT, BAD, BODY, MUTED, STRONG, Style},
 };
 
-/// The word `current` and the gap before it.
-const CHIP: usize = 9;
-
 pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
     let width = panel::text_width(columns);
     let working = matches!(menu.purpose, Purpose::Sessions { working: true, .. });
@@ -23,17 +20,6 @@ pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
         "Deleting conversation…"
     } else {
         &menu.title
-    };
-    let head = match &menu.purpose {
-        Purpose::Routing { entries, .. } if !menu.filtered.is_empty() => {
-            let columns = routing::Columns::new(entries, table_width(menu, columns));
-            columns
-                .measured()
-                .then(|| Line::new("  ", MUTED).append(columns.header()))
-                .into_iter()
-                .collect()
-        }
-        _ => Vec::new(),
     };
     let body: panel::Body = match menu.purpose {
         Purpose::Key(_) | Purpose::AutoCompact => Box::new(|_| Vec::new()),
@@ -59,7 +45,7 @@ pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
         aside: aside(menu),
         field: field::render(menu),
         draft_caret: false,
-        head,
+        head: Vec::new(),
         body,
         total: None,
         tail: Box::new(move |_| ending(menu, width)),
@@ -109,9 +95,6 @@ fn aside(menu: &Selector) -> Line {
         ),
         Purpose::Sessions { .. } if !menu.options.is_empty() => count("conversation"),
         Purpose::Efforts { defaults: true, .. } | Purpose::Settings => "new conversations".into(),
-        Purpose::Routing { entries, .. } if entries.iter().any(|entry| entry.metrics.is_some()) => {
-            "30-min medians · $/M after discounts".into()
-        }
         Purpose::Mode { default } => format!("new conversations use {}", default.name()),
         Purpose::DefaultMode | Purpose::InitialMode { .. } => "new conversations".into(),
         Purpose::Key(_) => "~/.jecode/config.json".into(),
@@ -202,16 +185,6 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
     panel::keys(&keys, width, true)
 }
 
-/// The routing table's width beside the marker and the word `current`.
-fn table_width(menu: &Selector, columns: usize) -> usize {
-    let chip = if menu.options.iter().any(|option| option.badge.is_some()) {
-        CHIP
-    } else {
-        0
-    };
-    columns.saturating_sub(4 + chip).max(1)
-}
-
 fn list(menu: &Selector, columns: usize, room: usize) -> Vec<(Line, Part)> {
     let empty = if let Some(empty) = references::empty(menu) {
         Some(empty)
@@ -249,7 +222,6 @@ fn list(menu: &Selector, columns: usize, room: usize) -> Vec<(Line, Part)> {
             }
             notes
         }
-        Purpose::Routing { notes, .. } => notes.clone(),
         Purpose::Skills { .. } | Purpose::Files(_) => references::notes(menu),
         _ => Vec::new(),
     };
@@ -273,13 +245,6 @@ fn list(menu: &Selector, columns: usize, room: usize) -> Vec<(Line, Part)> {
     };
     let limit = room - notes.len();
     let start = panel::start(menu.selected, total, limit);
-    let table = match &menu.purpose {
-        Purpose::Routing { entries, .. } => Some((
-            entries,
-            routing::Columns::new(entries, table_width(menu, columns)),
-        )),
-        _ => None,
-    };
     let names = name_width(menu, panel::text_width(columns));
     let shown: Vec<_> = menu
         .filtered
@@ -289,23 +254,10 @@ fn list(menu: &Selector, columns: usize, room: usize) -> Vec<(Line, Part)> {
         .take(limit)
         .map(|(index, hit)| {
             let on = index == menu.selected;
-            let content = match &table {
-                Some((entries, table)) => {
-                    let width = table_width(menu, columns);
-                    let option = &menu.options[hit.index];
-                    let row = panel::fit(table.row(&entries[hit.index], width), width, None);
-                    panel::option(
-                        row,
-                        badge(option.badge.as_ref()),
-                        on,
-                        false,
-                        columns.saturating_sub(2),
-                    )
-                }
-                None if matches!(menu.purpose, Purpose::Files(_)) => {
-                    references::file_row(menu, hit, on, columns)
-                }
-                None => option(menu, hit, on, names, columns),
+            let content = if matches!(menu.purpose, Purpose::Files(_)) {
+                references::file_row(menu, hit, on, columns)
+            } else {
+                option(menu, hit, on, names, columns)
             };
             panel::choice(content, on, columns)
         })

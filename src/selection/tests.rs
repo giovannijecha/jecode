@@ -75,75 +75,6 @@ fn explicit_providers_report_their_own_missing_credentials() {
 }
 
 #[test]
-fn routing_pins_require_a_listed_compatible_endpoint() {
-    let listing = crate::json::parse(
-        r#"{"data":{"endpoints":[{"tag":"fixture/ready","supported_parameters":["tools","reasoning"]},{"tag":"fixture/no-tools","supported_parameters":[]}]}}"#,
-    )
-    .unwrap();
-    let fixture = crate::test_support::HttpFixture::new(vec![
-        (200, listing.clone()),
-        (200, listing.clone()),
-        (200, listing),
-    ]);
-    let services = Services::fixture(&fixture.endpoint);
-    let ready = Routing::Endpoint("fixture/ready".into());
-    let endpoints = check_routing(&services, "fixture/model", Effort::Low, &ready)
-        .unwrap()
-        .unwrap();
-    assert!(endpoints.find("fixture/ready").is_some());
-    let missing = check_routing(
-        &services,
-        "fixture/model",
-        Effort::Default,
-        &Routing::Endpoint("fixture/missing".into()),
-    )
-    .err()
-    .unwrap();
-    assert!(missing.contains("has no endpoint"), "{missing}");
-    let unsupported = check_routing(
-        &services,
-        "fixture/model",
-        Effort::Default,
-        &Routing::Endpoint("fixture/no-tools".into()),
-    )
-    .err()
-    .unwrap();
-    assert!(
-        unsupported.contains("does not accept tool calls"),
-        "{unsupported}"
-    );
-    assert_eq!(fixture.finish().len(), 3);
-}
-
-#[test]
-fn explicit_auto_route_is_installed_before_a_stale_saved_pin_is_checked() {
-    let directory = Directory::new();
-    let fixture = crate::test_support::HttpFixture::new(vec![(
-        200,
-        crate::json::parse(r#"{"data":{"endpoints":[]}}"#).unwrap(),
-    )]);
-    let mut agent = fixture_agent(&directory, &fixture.endpoint);
-    agent.set_backend_routing_preferences(
-        "openrouter",
-        std::collections::BTreeMap::from([(
-            "fixture/other".into(),
-            Routing::Endpoint("fixture/stale".into()),
-        )]),
-    );
-    let next = Services::fixture(&fixture.endpoint)
-        .create("fixture/other".into())
-        .unwrap();
-    agent
-        .replace_backend_with_routing(next, Routing::Auto)
-        .unwrap();
-    assert_eq!(
-        (agent.model(), agent.routing()),
-        ("fixture/other", Routing::Auto)
-    );
-    assert_eq!(fixture.finish().len(), 1);
-}
-
-#[test]
 fn explicit_provider_restores_history_when_saved_credentials_are_missing() {
     let directory = Directory::new();
     let fixture = crate::test_support::HttpFixture::new(vec![]);
@@ -186,14 +117,13 @@ fn explicit_provider_restores_history_when_saved_credentials_are_missing() {
         &Selection {
             provider: Some("openai-api".into()),
             model: Some("fixture/new".into()),
-            routing: Some(Routing::Auto),
             ..Selection::default()
         },
         &settings,
         &store,
     )
     .unwrap_err();
-    assert!(incompatible.contains("only available with openrouter"));
+    assert!(incompatible.contains("OpenAI API"), "{incompatible}");
     assert_eq!(agent.sessions().unwrap().id(), before);
     assert_eq!(
         agent.sessions().unwrap().store().read(&id).unwrap().backend,
@@ -205,7 +135,6 @@ fn explicit_provider_restores_history_when_saved_credentials_are_missing() {
         &Selection {
             provider: Some("openrouter".into()),
             model: Some("fixture/new".into()),
-            routing: Some(Routing::Auto),
             ..Selection::default()
         },
         &settings,
@@ -215,7 +144,6 @@ fn explicit_provider_restores_history_when_saved_credentials_are_missing() {
     assert!(status.contains("fixture/new"));
     assert_eq!(agent.backend_id(), "openrouter");
     assert_eq!(agent.model(), "fixture/new");
-    assert_eq!(agent.routing(), Routing::Auto);
     assert_eq!(agent.modes().current(), crate::mode::Mode::Inspect);
     let restored = agent.sessions().unwrap().snapshot();
     assert_eq!(restored.compatible_from, restored.messages.len());
@@ -223,64 +151,6 @@ fn explicit_provider_restores_history_when_saved_credentials_are_missing() {
         message.get("content").and_then(crate::json::Value::as_str) == Some("Keep this history")
     }));
     assert_eq!(std::fs::read(store.path()).unwrap(), original);
-    assert_eq!(fixture.finish().len(), 0);
-}
-
-#[test]
-fn replacing_missing_credentials_records_the_saved_routing() {
-    let directory = Directory::new();
-    let fixture = crate::test_support::HttpFixture::new(vec![]);
-    let services = Services::from_service(crate::backend::openai::Api::fixture_api_key(
-        "isolated-fixture-key",
-        &fixture.endpoint,
-    ));
-    let mut agent = Agent::with_backend(
-        services.create("fixture/current".into()).unwrap(),
-        crate::tools::Tools::new(directory.path()).unwrap(),
-    );
-    let home = directory.path().join(".jecode");
-    agent.enable_sessions(&home).unwrap();
-    let mut document = crate::sessions::Document::new(
-        directory.path().to_path_buf(),
-        "fixture/old".into(),
-        Effort::Low,
-    )
-    .unwrap();
-    document.routing = Routing::Endpoint("fixture/old-route".into());
-    document.messages = agent.sessions().unwrap().snapshot().messages;
-    document.messages.push(crate::json::Value::object([
-        ("role", crate::json::Value::string("user")),
-        ("content", crate::json::Value::string("Keep this history")),
-    ]));
-    let id = document.id.clone();
-    let handle = crate::sessions::Handle::new(
-        agent.sessions().unwrap().store(),
-        document,
-        agent.redactor(),
-    );
-    handle.flush().unwrap();
-    drop(handle);
-    let store = Store::new(home);
-    let settings = Settings::new("isolated-fixture-key".into(), "fixture/new".into()).unwrap();
-    store.save(&settings).unwrap();
-    let status = resume(
-        &mut agent,
-        &id,
-        &Selection {
-            provider: Some("openrouter".into()),
-            model: Some("fixture/new".into()),
-            routing: Some(Routing::Auto),
-            ..Selection::default()
-        },
-        &settings,
-        &store,
-    )
-    .unwrap();
-    assert!(
-        status.contains("was Endpoint fixture/old-route"),
-        "{status}"
-    );
-    assert_eq!(agent.routing(), Routing::Auto);
     assert_eq!(fixture.finish().len(), 0);
 }
 
@@ -330,7 +200,6 @@ fn resumed_conversations_keep_their_selection_unless_a_run_option_names_it() {
             &mut |_event: crate::events::Event| Ok(()),
         )
         .unwrap();
-    first.set_routing(Routing::Endpoint("fixture/pinned".into()));
     let handle = first.sessions().unwrap();
     first.save_session().unwrap();
     let id = handle.id();
@@ -346,41 +215,9 @@ fn resumed_conversations_keep_their_selection_unless_a_run_option_names_it() {
         None
     );
     assert_eq!(
-        (
-            resumed.model(),
-            resumed.effort(),
-            resumed.modes().current(),
-            resumed.routing()
-        ),
-        (
-            "fixture/saved",
-            Effort::Low,
-            crate::mode::Mode::Inspect,
-            Routing::Endpoint("fixture/pinned".into())
-        )
+        (resumed.model(), resumed.effort(), resumed.modes().current(),),
+        ("fixture/saved", Effort::Low, crate::mode::Mode::Inspect,)
     );
-    drop(resumed);
-
-    let mut resumed = fixture_agent(&directory, &fixture.endpoint);
-    resumed.resume(&id).unwrap();
-    let routed = apply(
-        &mut resumed,
-        &Selection {
-            routing: Some(Routing::Auto),
-            ..Selection::default()
-        },
-        &settings,
-        &store,
-        None,
-    )
-    .unwrap()
-    .unwrap();
-    assert!(
-        routed.starts_with("Routing set to ") && routed.contains(" · was "),
-        "{routed}"
-    );
-    assert_eq!(resumed.routing(), Routing::Auto);
-    assert_eq!(std::fs::read(store.path()).unwrap(), saved_config);
     drop(resumed);
 
     // Named options change this conversation only.

@@ -139,29 +139,6 @@ impl Store {
             return Err(self.invalid("Selected backend must be an object"));
         };
         provider.insert("model".into(), Value::string(&settings.model));
-        if !settings.routing.is_empty() {
-            let provider = backends
-                .entry(settings.backend_id.clone())
-                .or_insert_with(|| Value::object([]));
-            let Value::Object(provider) = provider else {
-                return Err(self.invalid(&format!(
-                    "backends.{} must be an object",
-                    settings.backend_id
-                )));
-            };
-            let routing = provider
-                .entry("routing".into())
-                .or_insert_with(|| Value::object([]));
-            let Value::Object(routing) = routing else {
-                return Err(self.invalid(&format!(
-                    "backends.{}.routing must be an object",
-                    settings.backend_id
-                )));
-            };
-            for (model, preference) in &settings.routing {
-                routing.insert(model.clone(), preference.value());
-            }
-        }
         // Kept beside, not inside, the credentials and model object.
         let context = root
             .entry("context".into())

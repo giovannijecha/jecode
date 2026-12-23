@@ -1,5 +1,4 @@
-//! What OpenRouter reported about served requests: the provider and the
-//! charged cost. Nothing here is inferred from the routing preference.
+//! Provider, usage and costs reported by OpenRouter for served requests.
 
 use crate::backend::Charges;
 use crate::json::Value;
@@ -39,78 +38,104 @@ pub(super) fn usage(value: Option<&Value>) -> Option<crate::backend::Usage> {
     })
 }
 
-impl Charges {
-    pub(super) fn reported(provider: Option<&str>, usage: Option<&Value>) -> Option<Self> {
-        if provider.is_none() && usage.is_none() {
-            return None;
-        }
-        let mut charges = Self::default();
-        charges.record(provider, usage);
-        Some(charges)
+/// One response, possibly split across cumulative SSE snapshots. Only the
+/// final report is added to the turn; never sum updates for the same request.
+#[derive(Default)]
+pub(super) struct Report {
+    pub tokens: Option<crate::backend::Usage>,
+    selected: Option<String>,
+    fallback: Option<String>,
+    cost: Option<f64>,
+    byok: bool,
+    upstream: Option<f64>,
+    has_usage: bool,
+}
+
+impl Report {
+    pub fn from_response(value: &Value) -> Self {
+        let mut report = Self::default();
+        report.update(value);
+        report
     }
 
-    fn record(&mut self, provider: Option<&str>, usage: Option<&Value>) {
-        self.requests += 1;
-        if let Some(provider) = provider.map(str::trim).filter(|name| !name.is_empty())
-            && !self
-                .providers
-                .iter()
-                .any(|known| known.eq_ignore_ascii_case(provider))
+    pub fn update(&mut self, value: &Value) -> Option<crate::backend::Usage> {
+        if let Some(selected) = selected_provider(value) {
+            self.selected = Some(selected.into());
+        } else if self.selected.is_none()
+            && let Some(provider) = provider(value)
         {
-            self.providers.push(provider.into());
+            self.fallback = Some(provider.into());
         }
-        let Some(usage) = usage else {
-            return;
+        let data @ Value::Object(_) = value.get("usage")? else {
+            return None;
         };
-        if let Some(cost) = number(usage.get("cost")).filter(|cost| *cost >= 0.0) {
-            self.priced += 1;
-            self.cost += cost;
+        self.has_usage = true;
+        self.cost = number(data.get("cost")).or(self.cost);
+        if let Some(Value::Bool(byok)) = data.get("is_byok") {
+            self.byok = *byok;
         }
-        self.cached += usage
-            .get("prompt_tokens_details")
-            .and_then(|details| details.get("cached_tokens"))
-            .and_then(Value::as_usize)
-            .unwrap_or(0);
-        self.cache_written += usage
-            .get("prompt_tokens_details")
-            .and_then(|details| details.get("cache_write_tokens"))
-            .and_then(Value::as_usize)
-            .unwrap_or(0);
-        if usage.get("is_byok") == Some(&Value::Bool(true)) {
-            self.byok = true;
-            self.upstream += number(
-                usage
-                    .get("cost_details")
-                    .and_then(|details| details.get("upstream_inference_cost")),
-            )
-            .filter(|cost| *cost >= 0.0)
-            .unwrap_or(0.0);
+        self.upstream = number(
+            data.get("cost_details")
+                .and_then(|details| details.get("upstream_inference_cost")),
+        )
+        .or(self.upstream);
+        let update = usage(Some(data))?;
+        self.tokens.get_or_insert_default().update(update);
+        self.tokens
+    }
+
+    /// An error without serving metadata may have happened before dispatch.
+    pub fn failure_charges(&self) -> Option<Box<Charges>> {
+        (self.has_usage || self.selected.is_some() || self.fallback.is_some())
+            .then(|| Box::new(self.charges()))
+    }
+
+    /// Every completed request counts, even when its price is unknown.
+    pub fn charges(&self) -> Charges {
+        let provider = self.selected.as_ref().or(self.fallback.as_ref());
+        let tokens = self.tokens.unwrap_or_default();
+        Charges {
+            providers: provider.into_iter().cloned().collect(),
+            requests: 1,
+            priced: usize::from(self.cost.is_some()),
+            cost: self.cost.unwrap_or_default(),
+            cached: tokens.cached_tokens.unwrap_or_default(),
+            cache_written: tokens.cache_write_tokens.unwrap_or_default(),
+            byok: self.byok,
+            upstream: if self.byok {
+                self.upstream.unwrap_or_default()
+            } else {
+                0.0
+            },
         }
     }
 }
 
-/// The selected routing candidate, with the older response field as a fallback.
-pub(super) fn provider(value: &Value) -> Option<String> {
+fn provider(value: &Value) -> Option<&str> {
     value
-        .get("openrouter_metadata")
-        .and_then(|metadata| metadata.get("endpoints"))
-        .and_then(|endpoints| endpoints.get("available"))
-        .and_then(Value::as_array)
-        .and_then(|endpoints| {
-            endpoints.iter().find_map(|endpoint| {
-                (endpoint.get("selected") == Some(&Value::Bool(true)))
-                    .then(|| endpoint.get("provider").and_then(Value::as_str))
-                    .flatten()
-                    .filter(|provider| !provider.trim().is_empty())
-            })
-        })
-        .or_else(|| value.get("provider").and_then(Value::as_str))
-        .map(str::to_owned)
+        .get("provider")?
+        .as_str()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+}
+
+fn selected_provider(value: &Value) -> Option<&str> {
+    value
+        .get("openrouter_metadata")?
+        .get("endpoints")?
+        .get("available")?
+        .as_array()?
+        .iter()
+        .filter(|entry| entry.get("selected") == Some(&Value::Bool(true)))
+        .find_map(provider)
 }
 
 fn number(value: Option<&Value>) -> Option<f64> {
     match value? {
-        Value::Number(number) => number.parse::<f64>().ok().filter(|value| value.is_finite()),
+        Value::Number(number) => number
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite() && *value >= 0.0),
         _ => None,
     }
 }
@@ -118,6 +143,14 @@ fn number(value: Option<&Value>) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn record(total: &mut Charges, provider: Option<&str>, usage: Option<&Value>) {
+        let response = Value::object([
+            ("provider", Value::optional(provider.map(str::to_owned))),
+            ("usage", usage.cloned().unwrap_or(Value::Null)),
+        ]);
+        total.include(&Report::from_response(&response).charges());
+    }
 
     fn usage(text: &str) -> Value {
         crate::json::parse(text).unwrap()
@@ -167,22 +200,31 @@ mod tests {
     fn reported_providers_and_charges_are_summed_without_estimates() {
         let mut charges = Charges::default();
         assert_eq!(charges.describe(), None);
-        charges.record(
+        record(
+            &mut charges,
             Some("Baidu"),
             Some(&usage(
                 r#"{"cost":0.0021,"prompt_tokens_details":{"cached_tokens":12000}}"#,
             )),
         );
-        charges.record(Some(" baidu "), Some(&usage(r#"{"cost":0.001}"#)));
+        record(
+            &mut charges,
+            Some(" baidu "),
+            Some(&usage(r#"{"cost":0.001}"#)),
+        );
         assert_eq!(
             charges.describe().unwrap(),
             "Served by Baidu · $0.0031 charged · 12k cached"
         );
         // Missing or invalid costs stay unknown and are not counted as free.
-        charges.record(Some("DeepInfra"), Some(&usage(r#"{"cost":"0.5"}"#)));
-        charges.record(None, None);
-        charges.record(Some("Novita"), Some(&usage(r#"{"cost":-1}"#)));
-        charges.record(Some("Groq"), Some(&usage("{}")));
+        record(
+            &mut charges,
+            Some("DeepInfra"),
+            Some(&usage(r#"{"cost":"0.5"}"#)),
+        );
+        record(&mut charges, None, None);
+        record(&mut charges, Some("Novita"), Some(&usage(r#"{"cost":-1}"#)));
+        record(&mut charges, Some("Groq"), Some(&usage("{}")));
         assert_eq!(
             charges.describe().unwrap(),
             "Served by Baidu, DeepInfra +2 · $0.0031 charged for 2 of 6 requests · 12k cached"
@@ -192,7 +234,8 @@ mod tests {
     #[test]
     fn own_key_requests_report_the_upstream_charge_separately() {
         let mut charges = Charges::default();
-        charges.record(
+        record(
+            &mut charges,
             Some("OpenAI"),
             Some(&usage(
                 r#"{"cost":0,"is_byok":true,"cost_details":{"upstream_inference_cost":0.012}}"#,
@@ -203,7 +246,7 @@ mod tests {
             "Served by OpenAI · $0 charged · BYOK $0.012 upstream"
         );
         let mut unknown = Charges::default();
-        unknown.record(None, Some(&usage(r#"{"is_byok":true}"#)));
+        record(&mut unknown, None, Some(&usage(r#"{"is_byok":true}"#)));
         assert_eq!(unknown.describe().unwrap(), "BYOK");
     }
 
@@ -219,8 +262,8 @@ mod tests {
         );
         assert_eq!(super::usage(Some(&read)).unwrap().cached_tokens, Some(1024));
         let mut total = Charges::default();
-        total.include(&Charges::reported(None, Some(&written)).unwrap());
-        total.include(&Charges::reported(None, Some(&read)).unwrap());
+        record(&mut total, None, Some(&written));
+        record(&mut total, None, Some(&read));
         assert_eq!((total.cached, total.cache_written), (1024, 2048));
         assert_eq!(
             total.describe().unwrap(),

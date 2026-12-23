@@ -176,7 +176,6 @@ impl App {
             "/settings" if arguments.is_empty() => {
                 self.open_settings();
             }
-            "/routing" if arguments.is_empty() => self.open_routing(false),
             "/model" => {
                 if !arguments.is_empty()
                     && let Err(error) = crate::config::validate_model(arguments)
@@ -415,14 +414,7 @@ pub(super) fn immediate(name: &str) -> bool {
 /// Commands that start work or replace the conversation still wait.
 pub(super) fn menu(name: &str) -> bool {
     let name = commands::canonical(name);
-    [
-        "/settings",
-        "/model",
-        "/effort",
-        "/routing",
-        "/help",
-        "/skills",
-    ]
-    .iter()
-    .any(|command| name.eq_ignore_ascii_case(command))
+    ["/settings", "/model", "/effort", "/help", "/skills"]
+        .iter()
+        .any(|command| name.eq_ignore_ascii_case(command))
 }

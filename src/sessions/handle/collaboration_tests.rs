@@ -1,6 +1,5 @@
 use super::*;
 use crate::{
-    backend::Routing,
     effort::Effort,
     export::Archive,
     json::Value,
@@ -41,7 +40,6 @@ fn asynchronous_receipt_saves_before_unsaved_tool_result_without_corrupting_pend
             &archive,
             0,
             &crate::context::Context::default(),
-            &Routing::Default,
             true,
             stage,
         )
@@ -140,7 +138,6 @@ fn closed_collaborator_receipt_survives_journal_reload() {
             &archive,
             0,
             &crate::context::Context::default(),
-            &Routing::Default,
             false,
             Stage::Ready,
         )

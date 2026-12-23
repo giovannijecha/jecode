@@ -65,6 +65,30 @@ pub const EFFORTS: &[&str] = &[
 pub const MODES: &[&str] = &["inspect", "full"];
 pub const SHELLS: &[&str] = &["bash", "zsh", "fish", "powershell"];
 
+pub fn check_setting(action: &str, key: &str) -> Result<(), String> {
+    const KEYS: &[&str] = &[
+        "model",
+        "effort",
+        "mode",
+        "auto-compact",
+        "prompt-cache",
+        "theme",
+    ];
+    if key == "provider" && action == "set" {
+        return Err(
+            "the provider changes with its model: jecode settings set model ID --provider PROVIDER"
+                .into(),
+        );
+    }
+    if key != "provider" && !KEYS.contains(&key) {
+        return Err(format!(
+            "unknown setting '{key}'; use provider (read only), {}",
+            KEYS.join(", ")
+        ));
+    }
+    Ok(())
+}
+
 pub static HELP: Opt = Opt {
     short: Some('h'),
     ..flag("help", "Show help for this command; never runs it")
@@ -87,11 +111,6 @@ pub static PROVIDER: Opt = Opt {
     )
 };
 pub static MODEL: Opt = valued("model", "ID", "Model for this run");
-pub static ROUTING: Opt = valued(
-    "routing",
-    "auto|ENDPOINT",
-    "OpenRouter routing for this run",
-);
 pub static EFFORT: Opt = Opt {
     choices: EFFORTS,
     ..valued("effort", "NAME", "Reasoning effort for this run")
@@ -126,13 +145,11 @@ pub static SETTING_PROVIDER: Opt = Opt {
     )
 };
 
-const RUN: &[&Opt] = &[
-    &PLAIN, &PROVIDER, &MODEL, &ROUTING, &EFFORT, &MODE, &ATTACH, &JSON,
-];
+const RUN: &[&Opt] = &[&PLAIN, &PROVIDER, &MODEL, &EFFORT, &MODE, &ATTACH, &JSON];
 const RESUME: &[&Opt] = &[
-    &LAST, &PLAIN, &PROVIDER, &MODEL, &ROUTING, &EFFORT, &MODE, &ATTACH, &JSON,
+    &LAST, &PLAIN, &PROVIDER, &MODEL, &EFFORT, &MODE, &ATTACH, &JSON,
 ];
-const INIT: &[&Opt] = &[&PROVIDER, &MODEL, &ROUTING, &EFFORT, &MODE, &JSON];
+const INIT: &[&Opt] = &[&PROVIDER, &MODEL, &EFFORT, &MODE, &JSON];
 const JSON_ONLY: &[&Opt] = &[&JSON];
 const NONE: &[&Opt] = &[];
 

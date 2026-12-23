@@ -36,13 +36,11 @@ fn rows() -> Vec<(String, Vec<String>)> {
 
 /// Options whose values come from a fixed list, by long name.
 fn choices() -> Vec<(&'static str, Vec<&'static str>)> {
-    let mut choices: Vec<_> = grammar::known()
+    grammar::known()
         .into_iter()
         .filter(|option| !option.choices.is_empty())
         .map(|option| (option.long, option.choices.to_vec()))
-        .collect();
-    choices.push(("routing", vec!["auto"]));
-    choices
+        .collect()
 }
 
 /// Options taking a free value, such as a path or a model ID: shells offer
@@ -50,9 +48,7 @@ fn choices() -> Vec<(&'static str, Vec<&'static str>)> {
 fn free() -> Vec<&'static grammar::Opt> {
     grammar::known()
         .into_iter()
-        .filter(|option| {
-            option.value.is_some() && option.choices.is_empty() && option.long != "routing"
-        })
+        .filter(|option| option.value.is_some() && option.choices.is_empty())
         .collect()
 }
 

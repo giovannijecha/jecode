@@ -168,13 +168,11 @@ fn batch_receipt_is_redacted_before_its_checkpoint() {
     let archive = archive(&doc, redactor.clone());
     let handle = Handle::new(store, doc, redactor);
     let context = crate::context::Context::default();
-    let routing = crate::backend::Routing::Default;
     handle
         .checkpoint(
             &archive,
             0,
             &context,
-            &routing,
             true,
             Stage::ToolBatch(vec!["slow".into(), "fast".into()]),
         )
@@ -184,7 +182,6 @@ fn batch_receipt_is_redacted_before_its_checkpoint() {
             &archive,
             0,
             &context,
-            &routing,
             true,
             Stage::ToolBatchResult(receipt(
                 "fast",
@@ -220,13 +217,11 @@ fn failed_result_checkpoint_rolls_back_the_staged_receipt() {
     let archive = archive(&doc, redactor.clone());
     let handle = Handle::new(store, doc, redactor);
     let context = crate::context::Context::default();
-    let routing = crate::backend::Routing::Default;
     handle
         .checkpoint(
             &archive,
             0,
             &context,
-            &routing,
             true,
             Stage::ToolBatch(vec!["slow".into(), "fast".into()]),
         )
@@ -241,7 +236,6 @@ fn failed_result_checkpoint_rolls_back_the_staged_receipt() {
             &archive,
             0,
             &context,
-            &routing,
             true,
             Stage::ToolBatchResult(receipt("fast", Value::object([]), Value::Null)),
         )

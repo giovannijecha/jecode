@@ -17,9 +17,11 @@ fn piped_one_shots_make_one_provider_request_and_save_only_completion_usage() {
         let project = Directory::new();
         let mut reply = completion("Main answer", vec![]);
         if let Value::Object(fields) = &mut reply {
+            fields.insert("provider".into(), Value::string("FixtureHost"));
             fields.insert(
                 "usage".into(),
                 Value::object([
+                    ("cost", Value::number(0.003)),
                     ("prompt_tokens", Value::number(73)),
                     ("completion_tokens", Value::number(4)),
                 ]),
@@ -66,6 +68,13 @@ fn piped_one_shots_make_one_provider_request_and_save_only_completion_usage() {
         );
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(stdout.contains("Main answer"), "{stdout}");
+        assert!(!stdout.contains("FixtureHost"));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr.contains("Served by FixtureHost · $0.003 charged"),
+            !json,
+            "{stderr}"
+        );
         let requests = fixture.finish_received();
         assert_eq!(requests.len(), 1);
         let request = &requests[0].body;

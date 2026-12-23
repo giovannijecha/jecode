@@ -10,7 +10,6 @@ mod panel;
 pub(super) mod processes;
 mod quit;
 mod references;
-mod routing;
 mod status;
 pub(in crate::tui) mod todo;
 #[cfg(test)]

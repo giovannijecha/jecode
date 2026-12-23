@@ -1,22 +1,16 @@
 use super::{Badge, CONTEXT, Choice, OptionRow, Purpose, SETTINGS, Selector, Setting, row};
-use crate::{
-    backend::{CacheRetention, Routing},
-    config::Theme,
-    effort::Effort,
-};
+use crate::{backend::CacheRetention, config::Theme, effort::Effort};
 
 fn setting(name: &str, value: String, setting: Setting) -> OptionRow {
     row(name, value, Choice::Setting(setting))
 }
 
 impl Selector {
-    /// `routing` is the default model's saved routing.
     pub fn settings(
         model: &str,
         effort: Effort,
         auto_compact: u8,
         cache_retention: CacheRetention,
-        routing: &Routing,
         mode: crate::mode::Mode,
         theme: Theme,
     ) -> Self {
@@ -34,7 +28,6 @@ impl Selector {
                     Setting::Model,
                 ),
                 setting("Default effort", effort.name().into(), Setting::Effort),
-                setting("Default routing", routing.label(), Setting::Routing),
                 setting("Default mode", mode.name().into(), Setting::Mode),
                 setting(
                     CONTEXT,

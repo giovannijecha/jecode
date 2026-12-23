@@ -213,7 +213,7 @@ fn native_unix_modes() {
     command(&mut t, "/settings");
     t.wait("Default mode");
     let defaults = t.mark();
-    t.send(b"4");
+    t.send(b"3");
     t.wait_after("Edit and run commands as your user", defaults);
     let saved = t.mark();
     t.send(b"2");

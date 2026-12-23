@@ -411,3 +411,38 @@ fn eof_during_a_prefixed_question_preserves_prior_chat_as_unsent_text() {
     );
     assert_eq!(fixture.finish().len(), 1);
 }
+
+#[test]
+fn plain_reports_charges_once_on_status_even_after_an_incomplete_response() {
+    let project = Directory::new();
+    let home = Directory::new();
+    let reply = |finish: &str| {
+        json::parse(&format!(r#"{{"provider":"One\nisolated-fixture-key","usage":{{"cost":0.004}},"choices":[{{"message":{{"role":"assistant","content":"Answer"}},"finish_reason":"{finish}"}}]}}"#)).unwrap()
+    };
+    let fixture = HttpFixture::new(vec![(200, reply("stop")), (200, reply("length"))]);
+    let mut agent = agent(&project, &fixture.endpoint);
+    agent.enable_sessions(home.path()).unwrap();
+    let mut output = Vec::new();
+    let mut status = Vec::new();
+    for (prompt, success) in [("First", true), ("Next", false), ("", false)] {
+        let result = run_plain(
+            &mut agent,
+            Work::Turn(Prompt::plain(prompt)),
+            &mut lines::Blocking(&mut Cursor::new(Vec::<u8>::new())),
+            &mut output,
+            &mut status,
+        );
+        assert_eq!(result.is_ok(), success, "{result:?}");
+    }
+    let text = String::from_utf8(status).unwrap();
+    assert!(!text.contains("isolated-fixture-key"));
+    assert_eq!(
+        text.lines()
+            .filter(|line| line.contains("Served by One ") && line.contains("$0.004 charged"))
+            .count(),
+        2,
+        "{text}"
+    );
+    assert!(!String::from_utf8(output).unwrap().contains("charged"));
+    assert_eq!(fixture.finish().len(), 2);
+}

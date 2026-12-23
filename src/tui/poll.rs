@@ -94,6 +94,7 @@ impl App {
             self.state.close_tools();
             let activity = self.state.activity.take();
             let cancelled = activity.as_ref().is_some_and(|activity| activity.stopping);
+            let served = agent.take_charge_summary();
             match result {
                 Ok(()) if !cancelled => {
                     self.state.backend_failure = None;
@@ -101,11 +102,6 @@ impl App {
                     self.state.status = "Ready".into();
                     self.state.clear_progress();
                     if let Some(activity) = activity {
-                        // What responses reported, never the routing's intent.
-                        let served = agent
-                            .charges()
-                            .describe()
-                            .map(|served| agent.redact(&served));
                         let facts = [
                             Some(activity::duration(activity.elapsed())),
                             activity::tools(activity.tools),
@@ -150,6 +146,7 @@ impl App {
                         },
                         self.save_error.clone().filter(|_| returned),
                         paused.then(|| DRAFT_PAUSED.into()),
+                        served,
                     ];
                     self.state.status = "Turn interrupted".into();
                     let mut notice = Feedback::ending(

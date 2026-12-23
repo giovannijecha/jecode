@@ -16,7 +16,9 @@ pub(super) fn run(
         write_result(agent, &result, &mut lines)?;
         result
     } else {
-        agent.run_turn(prompt, &mut Console::new(output, status))
+        let mut console = Console::new(output, status);
+        let result = agent.run_turn(prompt, &mut console);
+        console.finish(result, agent.take_charge_summary())
     }
 }
 

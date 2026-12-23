@@ -45,7 +45,7 @@ pub(super) fn client(
     let home = store.path().parent().expect("configuration directory");
     // An explicit provider is used as chosen or the run stops: its billing
     // or account route is never swapped for another configured provider.
-    if selection.provider.is_some() || selection.routing.is_some() {
+    if selection.provider.is_some() {
         return Ok((
             crate::selection::explicit_backend(settings, store, selection)?,
             None,
@@ -104,8 +104,7 @@ pub(super) fn client(
             text.push_str(" · run options skipped for the fallback provider");
         }
         if let Some(model) = store.previous_model(id)? {
-            let mut client = services.create(model)?;
-            client.set_routing(crate::backend::Routing::Auto);
+            let client = services.create(model)?;
             return Ok((
                 client,
                 Some(StartupNotice {
