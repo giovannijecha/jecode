@@ -31,9 +31,6 @@ fn heading(value: &str, status: Status) -> &str {
         | "Refused before dispatch"
         | "Denied"
         | "Not found"
-        | "Server error"
-        | "Server exited"
-        | "Not restarted"
         | "Outcome unknown" => head,
         _ => match status {
             Status::Stopped => "Not run",
