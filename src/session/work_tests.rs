@@ -372,7 +372,11 @@ fn eof_during_a_prefixed_question_preserves_prior_chat_as_unsent_text() {
     parent.enable_sessions(home.path()).unwrap();
     let mut output = Captured::default();
     let mut input = InlineInput {
-        raw: VecDeque::from([InputLine::Raw("queued chat\n")]),
+        raw: VecDeque::from([
+            InputLine::Raw("queued chat\r\n"),
+            InputLine::Raw("    indented code\n"),
+            InputLine::Raw("/todo\n"),
+        ]),
         line: Cursor::default(),
         output: output.clone(),
         queued: Some(VecDeque::new()),
@@ -394,7 +398,11 @@ fn eof_during_a_prefixed_question_preserves_prior_chat_as_unsent_text() {
     resumed.resume(&id).unwrap();
     assert!(resumed.has_pending_question());
     let saved = resumed.sessions().unwrap().snapshot();
-    assert_eq!(saved.input.paused.unwrap().text, "queued chat");
+    assert_eq!(
+        saved.input.paused.unwrap().text,
+        "queued chat\n    indented code\n/todo"
+    );
+    assert!(saved.input.queued.is_empty());
     assert!(
         !saved
             .messages
