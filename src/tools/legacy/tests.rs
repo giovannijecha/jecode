@@ -93,6 +93,7 @@ fn only_local_controls_in_the_original_session_can_stop_a_legacy_application() {
     };
     overwrite(&other);
     tools.configure_temporary(area);
+    let local = tools.observe_processes(Redactor::empty());
     assert!(local.processes().unwrap().is_empty());
     assert!(pending.stop().is_err());
     assert!(local.request_stop(ID).is_err());
@@ -180,14 +181,27 @@ fn a_guardian_found_only_after_shutdown_blocks_removal_before_any_files_are_dele
     let path = store.session_directory(&document.id).join(ID);
     let record = format!("jecode.launch.v1 {} {ID}\napp.exe", document.id);
     fs::write(&path, &record).unwrap();
+    let mut tools = Tools::new(project.path()).unwrap();
+    tools.configure_temporary(area);
+    let previous = tools.observe_processes(Redactor::empty());
     let handle = crate::sessions::Handle::new(store, document, Redactor::empty());
     let mut lock = None;
     let error = handle
-        .delete(&Default::default(), || lock = Some(guardian(&path)))
+        .delete(&Default::default(), || {
+            tools.stop_processes();
+            lock = Some(guardian(&path));
+        })
         .unwrap_err();
     assert!(error.contains("still running"), "{error}");
     assert_eq!(fs::read_to_string(&log).unwrap(), "preserve");
     assert_eq!(fs::read_to_string(&path).unwrap(), record);
+    // The failed deletion kept this session, but invalidated its old observer.
+    assert!(previous.processes().is_none());
+    let current = tools.observe_processes(Redactor::empty());
+    let apps = current.processes().unwrap();
+    assert_eq!(apps.len(), 1, "lost local control after failed deletion");
+    assert_eq!(apps[0].id, ID);
+    assert_eq!(current.request_stop(ID).unwrap().status, "stopping");
     drop(lock);
     handle.delete(&Default::default(), || {}).unwrap();
     assert!(!log.exists() && !path.exists());

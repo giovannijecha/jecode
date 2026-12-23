@@ -10,7 +10,7 @@ use crate::redact::Redactor;
 use crate::tools::OUTPUT_LIMIT;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,7 @@ const STREAMS: [&str; 2] = ["stdout", "stderr"];
 #[derive(Clone)]
 pub struct Observer {
     scope: Weak<Scope>,
+    session: Option<PathBuf>,
     redactor: Redactor,
 }
 
@@ -40,6 +41,19 @@ impl Notice {
 }
 
 impl Registry {
+    /// A local handle that never extends the conversation's processes.
+    pub(in crate::tools) fn observer(
+        &self,
+        redactor: Redactor,
+        session: Option<&Path>,
+    ) -> Observer {
+        Observer {
+            scope: Arc::downgrade(&self.scope.lock().unwrap()),
+            session: session.map(Path::to_owned),
+            redactor,
+        }
+    }
+
     /// One ordered view of news still owed to the model. Holding the list
     /// lock keeps a newer final outcome from passing an earlier root exit.
     pub(in crate::tools) fn pending_notices(&self, redactor: &Redactor) -> Vec<Notice> {
@@ -229,13 +243,9 @@ impl Observer {
         self.terminal(id)?.resize_direct(size)
     }
 
-    pub(super) fn new(scope: Weak<Scope>, redactor: Redactor) -> Self {
-        Self { scope, redactor }
-    }
-
     /// Whether both handles observe the same conversation runtime.
     pub fn same(&self, other: &Self) -> bool {
-        Weak::ptr_eq(&self.scope, &other.scope)
+        Weak::ptr_eq(&self.scope, &other.scope) && self.session == other.session
     }
 
     /// Active processes in launch order, then finished ones, the latest
@@ -245,7 +255,7 @@ impl Observer {
         let entries = scope.entries.lock().unwrap();
         let mut processes: Vec<_> = entries.iter().map(|entry| self.process(entry)).collect();
         drop(entries);
-        if let Some(session) = scope.session.lock().unwrap().as_deref() {
+        if let Some(session) = self.session.as_deref() {
             processes.extend(legacy::running(session, &self.redactor));
         }
         processes.sort_by_key(|process| (!process.active(), std::cmp::Reverse(process.finished)));
@@ -343,8 +353,7 @@ impl Observer {
     ) -> Result<Process, String> {
         let scope = self.scope.upgrade().ok_or(ENDED)?;
         if legacy::is_record(id) {
-            let session = scope.session.lock().unwrap();
-            let path = session.as_ref().ok_or(ENDED)?.join(id);
+            let path = self.session.as_ref().ok_or(ENDED)?.join(id);
             let mut app = legacy::live(&path)?.ok_or("Legacy application is no longer running")?;
             if confirmed.is_some_and(|command| command != app.process(&self.redactor).command) {
                 return Err("Legacy application changed before stop".into());

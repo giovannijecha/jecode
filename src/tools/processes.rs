@@ -51,7 +51,6 @@ pub(super) struct Registry {
 
 #[derive(Default)]
 struct Scope {
-    session: Mutex<Option<PathBuf>>,
     entries: Mutex<Vec<Arc<Entry>>>,
     /// Numbers terminal transitions no call reported.
     sequence: AtomicUsize,
@@ -157,16 +156,6 @@ enum WaitEnd {
 impl Registry {
     fn scope(&self) -> Arc<Scope> {
         Arc::clone(&self.scope.lock().unwrap())
-    }
-
-    /// Only the local process UI can stop applications left by older builds.
-    pub(super) fn bind_session(&self, directory: &std::path::Path) {
-        *self.scope().session.lock().unwrap() = Some(directory.to_owned());
-    }
-
-    /// A local handle that never extends the conversation's processes.
-    pub(super) fn observer(&self, redactor: crate::redact::Redactor) -> Observer {
-        Observer::new(Arc::downgrade(&self.scope.lock().unwrap()), redactor)
     }
 
     pub(super) fn default_wait(&self) -> Duration {

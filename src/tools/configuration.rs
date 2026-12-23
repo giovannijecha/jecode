@@ -72,7 +72,12 @@ impl Tools {
 
     /// Local inspection and stop control for the current conversation's processes.
     pub fn observe_processes(&self, redactor: crate::redact::Redactor) -> processes::Observer {
-        self.processes.observer(redactor)
+        // A failed deletion can reset the runtime without changing the session.
+        let session = self
+            .temporary
+            .as_ref()
+            .and_then(|area| area.path().parent());
+        self.processes.observer(redactor, session)
     }
 
     /// Terminal transitions the model has not seen, for the next request.
@@ -122,7 +127,6 @@ impl Tools {
     }
 
     pub fn configure_temporary(&mut self, area: crate::scratch::Area) {
-        self.processes.bind_session(area.path().parent().unwrap());
         self.temporary = Some(area);
     }
 
