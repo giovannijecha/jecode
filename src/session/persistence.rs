@@ -10,8 +10,13 @@ pub(super) fn hint(agent: &Agent, output: &mut impl Write) -> Result<(), String>
         .iter()
         .find(|session| session.id != handle.id())
     {
-        writeln!(output, "Previous session: {} · /resume", session.title)
-            .map_err(|error| error.to_string())?;
+        writeln!(
+            output,
+            "Previous session: {} · {} · /resume",
+            session.label(),
+            session.age()
+        )
+        .map_err(|error| error.to_string())?;
     }
     // An upgrade can leave many sessions in an earlier format or storage
     // layout: say so once per kind. `/resume` still lists each one.
@@ -68,7 +73,11 @@ pub(super) fn resume_with_selection(
     status: &mut impl Write,
 ) -> Result<(), String> {
     let id = if let Some(id) = id {
-        id.to_string()
+        agent
+            .sessions()
+            .ok_or("Session storage is unavailable")?
+            .store()
+            .resolve(id)?
     } else {
         'listing: loop {
             let (sessions, warnings) = delete::sessions(agent)?;
@@ -87,15 +96,17 @@ pub(super) fn resume_with_selection(
             for (index, session) in sessions.iter().enumerate() {
                 writeln!(
                     output,
-                    "{}. {} · {}{}",
+                    "{}. {} · {} · {}{}\n   {}",
                     index + 1,
-                    session.title,
-                    session.description(),
+                    session.label(),
+                    crate::sessions::date_time(session.created),
+                    agent.redact(&session.description()),
                     if session.id == current {
                         " · current"
                     } else {
                         ""
-                    }
+                    },
+                    crate::sessions::masked_preview(&session.preview, &agent.redactor())
                 )
                 .map_err(|error| error.to_string())?;
             }
@@ -103,7 +114,7 @@ pub(super) fn resume_with_selection(
                 write!(output, "{}", if sessions.is_empty() {
                     "Press Enter or /cancel to close: "
                 } else {
-                    "Choose a number or session ID to resume, d NUMBER or d ID to delete (/cancel closes): "
+                    "Choose a number, code or session ID to resume, d NUMBER or d ID to delete (/cancel closes): "
                 })
                     .and_then(|_| output.flush())
                     .map_err(|error| error.to_string())?;
@@ -123,7 +134,16 @@ pub(super) fn resume_with_selection(
                     .ok()
                     .and_then(|number| number.checked_sub(1))
                     .and_then(|index| sessions.get(index))
-                    .or_else(|| sessions.iter().find(|session| session.id == choice));
+                    .or_else(|| sessions.iter().find(|session| session.id == choice))
+                    .or_else(|| {
+                        if deleting {
+                            return None;
+                        }
+                        let code = choice.strip_prefix('#').unwrap_or(choice);
+                        sessions
+                            .iter()
+                            .find(|session| session.code.eq_ignore_ascii_case(code))
+                    });
                 if let Some(session) = session {
                     if deleting {
                         delete::confirm(agent, config, session, input, output)?;

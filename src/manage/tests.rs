@@ -268,8 +268,27 @@ fn sessions_list_show_export_and_delete_without_opening_a_conversation() {
         (report, output)
     };
     let (listed, _) = run(command("sessions", "list", &[]));
-    let listed = printed(&listed.unwrap());
+    let listed = listed.unwrap();
+    let summary = &listed
+        .value
+        .get("sessions")
+        .and_then(Value::as_array)
+        .unwrap()[0];
+    let code = summary
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap()
+        .to_string();
+    assert_eq!(code.len(), 6);
+    assert_eq!(summary.get("prompts"), Some(&Value::number(1)));
+    assert_eq!(summary.get("id"), Some(&Value::string(&id)));
+    assert!(!summary.encode().contains(KEY));
+    let listed = printed(&listed);
     assert!(listed.contains(&id));
+    assert!(listed.contains(&code));
+    let abbreviated = run(command("sessions", "show", &[&code])).0.unwrap();
+    assert_eq!(abbreviated.value.get("id"), Some(&Value::string(&id)));
+    assert!(run(command("sessions", "delete", &[&code])).0.is_err());
     assert!(!listed.contains(KEY), "{listed}");
     let (shown, _) = run(command("sessions", "show", &[&id]));
     let shown = shown.unwrap();
@@ -290,7 +309,7 @@ fn sessions_list_show_export_and_delete_without_opening_a_conversation() {
         .push(("output", Some(target.to_string_lossy().into_owned())));
     run(Manage {
         values: export.values.clone(),
-        ..command("sessions", "export", &[&id])
+        ..command("sessions", "export", &[&code])
     })
     .0
     .unwrap();
@@ -340,6 +359,24 @@ fn sessions_list_show_export_and_delete_without_opening_a_conversation() {
     assert!(!listed.unwrap().text.contains(&id));
     let (missing, _) = run(command("sessions", "show", &[&id]));
     assert!(failure(missing).1.contains("not found"));
+}
+
+#[test]
+fn a_later_key_crossing_the_preview_limit_stays_private() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let prefix = "é".repeat(85);
+    let id = session(&home, project.path(), &format!("{prefix} {KEY} after"));
+    let context = configured(&home);
+    for request in [
+        command("sessions", "list", &[]),
+        command("sessions", "show", &[&id]),
+    ] {
+        let report = sessions::run_in(&context, &request, project.path(), &mut Vec::new()).unwrap();
+        let output = printed(&report);
+        assert!(output.contains(&prefix));
+        assert!(!output.contains("isolated-sett"), "{}", request.action);
+    }
 }
 
 #[test]

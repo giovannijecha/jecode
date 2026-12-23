@@ -22,7 +22,7 @@ and does not run. The Ctrl+G sheet never queues: commands that wait stay listed 
 | Command | Purpose | During a turn |
 | --- | --- | --- |
 | `/new` | Start a new conversation with your saved defaults. Alias: `/clear`. | Waits |
-| `/resume [ID]` | Open a saved conversation from this folder, or delete one. See [Saved conversations](../usage/SESSIONS.md). | Waits |
+| `/resume [CODE\|ID]` | Open a saved conversation from this folder, or delete one. See [Saved conversations](../usage/SESSIONS.md). | Waits |
 | `/export` | Save the conversation as a JSON file in the working directory. | Waits |
 | `/copy` | Copy the latest answer or one of its code blocks or quotes. See [Copy and export](../usage/COPY_AND_EXPORT.md). | Now |
 | `/agents` | Inspect collaborators. See [Collaborating agents](../usage/COLLABORATION.md#watch-in-the-tui). | Now |
@@ -132,7 +132,7 @@ and `-h`/`--help`; `--json` prints one JSON document. See
 | Command | Options | Effect |
 | --- | --- | --- |
 | `jecode [PROMPT]` | run options | Open the TUI or plain chat, or run one task. |
-| `jecode resume [--last \| SESSION_ID] [PROMPT]` | run options | Continue a saved conversation; with a prompt or piped stdin, send one message and exit. |
+| `jecode resume [--last \| SESSION_ID] [PROMPT]` | run options | Continue by [short code or full ID](../usage/SESSIONS.md#session-codes); with a prompt or piped stdin, send one message and exit. |
 | `jecode init` | `--provider`, `--model`, `--effort`, `--routing`, `--mode`, `--json` | Run the `/init` task once. Writing requires Full. |
 | `jecode setup` | | Guided provider, account, model and mode configuration. |
 | `jecode settings [show]` | `--json` | Show every saved default and where it is saved. |
@@ -147,9 +147,9 @@ and `-h`/`--help`; `--json` prints one JSON document. See
 | `jecode models endpoints MODEL` | `--provider ID`, `--json` | List OpenRouter endpoint IDs and their tool/reasoning compatibility, as `/routing` does. |
 | `jecode models [list]` | `--provider ID`, `--json` | The provider's tool-capable models, with efforts and list prices. |
 | `jecode models show ID` | `--provider ID`, `--json` | One model's efforts, prices and known context limits. |
-| `jecode sessions [list]` | `--json` | This folder's saved conversations and any left unchanged. |
-| `jecode sessions show SESSION_ID` | `--json` | Details and messages, read without opening it. |
-| `jecode sessions export SESSION_ID` | `--output PATH` (`-` for stdout) | Save the `/export` JSON document; an existing file is never replaced. |
+| `jecode sessions [list]` | `--json` | This folder's saved conversations with their codes, full IDs and previews, and any left unchanged. |
+| `jecode sessions show SESSION_ID` | `--json` | Read details and messages by code or full ID without opening the conversation. |
+| `jecode sessions export SESSION_ID` | `--output PATH` (`-` for stdout) | Save the `/export` JSON document by code or full ID; an existing file is never replaced. |
 | `jecode sessions tmp [TARGET]` | `--json` | List this folder's [temporary areas](../usage/TEMPORARY.md#find-large-areas-without-resuming) or preview one `SESSION_ID` or `PARENT_ID/CHILD_ID`. |
 | `jecode sessions clean-tmp TARGET` | `--yes`, `--json` | Preview and clear one inactive area's contents, not the conversation. |
 | `jecode sessions delete SESSION_ID` | `--yes` | Delete as `/resume` does; an open conversation is refused. |

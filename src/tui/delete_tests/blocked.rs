@@ -51,7 +51,10 @@ fn blocked_temporary_file_keeps_current_or_saved_session_until_retry() {
             current.finish_delete(true).unwrap();
             assert_eq!(current.persistence.as_ref().unwrap().id(), original);
             assert_eq!(*current.archive.messages.lock().unwrap(), messages);
-            assert_eq!(store.read(&id).unwrap().title(), "Blocked conversation");
+            assert!(store.read(&id).unwrap().messages.iter().any(|message| {
+                message.get("content").and_then(crate::json::Value::as_str)
+                    == Some("Blocked conversation")
+            }));
             assert!(current.saved_sessions.iter().any(|entry| entry.id == id));
             assert!(file.is_file() && saved_output.is_file());
             assert!(root.join(".jecode-tmp.json").is_file());

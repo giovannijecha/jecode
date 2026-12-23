@@ -74,7 +74,8 @@ contain a tool call whose result has not arrived yet.
 ### Timing records
 
 `request_timing` events describe each model request attempt: `operation`
-(`completion`, `context_compaction` or `session_title`), `backend`, `model`,
+(`completion` or `context_compaction`; older records can also contain
+`session_title`), `backend`, `model`,
 `effort`, `attempt`, `started_at_unix_ms`, `request_bytes`, `transport` (`socket`
 or `http` for OpenAI routes, otherwise `null`), `status` (`complete`, `failed` or
 `cancelled`) and the token counts the provider reported (`input_tokens`,

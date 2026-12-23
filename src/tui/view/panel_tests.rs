@@ -25,7 +25,11 @@ fn sessions() -> Vec<Summary> {
     (0..12)
         .map(|index| Summary {
             id: format!("1234-56-{index}"),
-            title: format!("Saved request {index}"),
+            code: format!("K7M2{index:02}"),
+            created: 1_794_821_400_000,
+            prompts: 2,
+            preview: format!("Saved request {index}"),
+            title: "Legacy name".into(),
             updated: 0,
             backend: "openrouter".into(),
             model: "fixture/model".into(),
@@ -191,6 +195,72 @@ fn slash_arguments_keep_the_panel_and_escape_restores_the_draft_and_caret() {
     assert_eq!(normal.cursor, caret);
     state.suggestions.refresh(&state.editor.text);
     assert!(state.suggestions.panel);
+}
+
+#[test]
+fn resume_does_not_describe_unsent_text_as_a_request() {
+    let mut saved = sessions();
+    saved.truncate(1);
+    saved[0].prompts = 0;
+    saved[0].preview = "Unsent draft".into();
+    let state = State {
+        selector: Some(Selector::sessions(&saved, "")),
+        width: 80,
+        height: 24,
+        ..State::default()
+    };
+    let rows = frame(&state, "fixture/model", "directory").live;
+    assert!(
+        rows.iter()
+            .any(|row| row.plain().contains("Preview: Unsent draft"))
+    );
+    assert!(
+        rows.iter()
+            .all(|row| !row.plain().contains("First request:"))
+    );
+}
+
+#[test]
+fn resume_details_follow_the_filtered_choice_and_yield_before_its_code() {
+    let mut menu = Selector::sessions(&sessions(), "1234-56-0");
+    menu.editor.insert("K7M21");
+    menu.refresh();
+    menu.move_selection(false);
+    let mut state = State {
+        selector: Some(menu),
+        height: 32,
+        ..State::default()
+    };
+    for columns in [14, 24, 44, 80] {
+        state.width = columns;
+        let lines = frame(&state, "fixture/model", "directory").live;
+        let rows: Vec<_> = lines.iter().map(Line::plain).collect();
+        assert!(
+            rows.iter()
+                .all(|line| text::cells(line) <= columns && !line.contains("Legacy name"))
+        );
+        assert!(
+            rows.iter().any(|line| line.starts_with("› #K7M211")),
+            "{rows:?}"
+        );
+        if columns >= 44 {
+            assert!(
+                rows.iter()
+                    .any(|line| line.starts_with("  Started 2026-11-16 09:30 UTC"))
+            );
+            assert!(
+                rows.iter()
+                    .any(|line| line.starts_with("  First request: Saved request 11"))
+            );
+            assert!(rows.iter().any(|line| line.contains("fixture/model")));
+        }
+        if columns == 80 {
+            assert!(
+                rows.iter()
+                    .any(|line| line.contains("fixture/model · 2 prompts"))
+            );
+        }
+    }
 }
 
 #[test]

@@ -113,7 +113,7 @@ Effort and adaptive thinking are separate catalog capabilities. Adaptive
 thinking is sent only when the model reports support for it. Compaction first
 asks over the conversation's own request, with its tools and selected effort;
 when it falls back to portion summaries, it prefers medium effort without tools.
-Conversation titles use low effort. Each falls back to the default when the
+Portion summaries fall back to the default when the
 catalog does not list that level. See Anthropic's
 [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking) and
 [effort](https://platform.claude.com/docs/en/build-with-claude/effort)

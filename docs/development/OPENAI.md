@@ -39,8 +39,8 @@ for these exact model IDs (limits checked 2026-12-01):
 Jecode computes its initial auto-compaction threshold from the maximum input.
 Subscription windows come from account metadata and may differ. Other IDs keep
 an unknown window and `default` in the selector, and explicit `/effort NAME`
-remains available without local capability rejection. Automatic title and
-compaction requests use an explicit effort when supported by known metadata.
+remains available without local capability rejection. Automatic compaction
+requests use an explicit effort when supported by known metadata.
 Unknown models keep the provider default.
 
 Keys have separate hashed identities for provider-owned history
@@ -142,7 +142,7 @@ define this route; it is narrower than the API-key Responses API.
   access token as HTTP does: a refreshed token replaces the connection and a
   sign-out closes it, since the upgrade authenticates only once. Changing the
   conversation closes its socket so the upgrade's `session-id` follows the new
-  conversation. Requests without a conversation, such as titles, stay on HTTP.
+  conversation. Requests without a conversation stay on HTTP.
 - **Tools.** System instructions become `instructions`; local calls and results
   become function-call items, with function definitions grouped in a namespace.
 - **Native state.** Ordered output items, encrypted reasoning and assistant

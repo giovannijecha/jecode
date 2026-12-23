@@ -160,12 +160,36 @@ fn model_search_matches_friendly_names_and_keeps_selection_in_the_filtered_list(
 }
 
 #[test]
-fn search_keeps_session_metadata_and_routing_prices_out_of_rows() {
+fn a_pasted_session_id_outweighs_a_request_quoting_it() {
+    let target = "1793721600123-4812-6335";
+    let sessions = ["1793721600123-4812-63350", target].map(|id| crate::sessions::Summary {
+        id: id.into(),
+        code: if id == target { "K7M2AX" } else { "K7M2AY" }.into(),
+        created: 0,
+        prompts: 1,
+        preview: format!("{target} was mentioned"),
+        title: String::new(),
+        updated: 0,
+        backend: "openrouter".into(),
+        model: "provider/model".into(),
+    });
+    let mut menu = Selector::sessions(&sessions, "");
+    menu.editor.replace(target.into());
+    menu.refresh();
+    assert!(matches!(menu.chosen(), Some(Choice::Session(1))));
+}
+
+#[test]
+fn search_matches_session_identity_and_history_and_hidden_routing_prices() {
     let now = crate::sessions::now();
     let sessions: Vec<_> = (0..10)
         .map(|index| crate::sessions::Summary {
             id: format!("session-{index}"),
-            title: format!("Request {index}"),
+            code: format!("K7M2A{index}"),
+            created: now,
+            prompts: 1,
+            preview: format!("Request {index}"),
+            title: format!("Legacy {index}"),
             updated: now,
             backend: "openrouter".into(),
             model: "provider/model".into(),
@@ -173,14 +197,24 @@ fn search_keeps_session_metadata_and_routing_prices_out_of_rows() {
         .collect();
     let mut menu = Selector::sessions(&sessions, "session-0");
     assert!(menu.searchable);
-    assert!(menu.options.iter().all(|option| option.fact.is_empty()));
-    menu.editor.insert("session-8");
-    menu.refresh();
-    assert_eq!(menu.filtered.len(), 1);
-    assert!(matches!(menu.chosen(), Some(Choice::Session(8))));
-    menu.editor.replace("provider/model".into());
-    menu.refresh();
-    assert_eq!(menu.filtered.len(), 10);
+    assert_eq!(menu.options[8].name, "#K7M2A8");
+    assert_eq!(menu.options[8].fact, "provider/model");
+    for query in ["session-8", "k7m2a8", "#K7M2A8", "request 8", "legacy 8"] {
+        menu.editor.replace(query.into());
+        menu.refresh();
+        assert_eq!(menu.filtered.len(), 1, "{query}");
+        assert!(matches!(menu.chosen(), Some(Choice::Session(8))));
+    }
+    for query in [
+        "openrouter",
+        "provider/model",
+        "openrouter/provider/model",
+        "just now",
+    ] {
+        menu.editor.replace(query.into());
+        menu.refresh();
+        assert_eq!(menu.filtered.len(), 10);
+    }
 
     let entries: Vec<_> = (0..10)
         .map(|index| Entry {

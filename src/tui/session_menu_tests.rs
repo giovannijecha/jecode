@@ -222,3 +222,62 @@ fn resuming_or_deleting_the_current_conversation_clears_the_last_turn_outcome() 
         "after deleting the current one"
     );
 }
+
+#[test]
+fn a_later_key_is_not_searchable_at_the_preview_boundary() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let saved = app(&home, &project);
+    seed(&saved, &format!("{} fixture-later-key", "a".repeat(86)));
+    drop(saved);
+    let mut current = app(&home, &project);
+    current
+        .archive
+        .redactor
+        .add_secret("fixture-later-key".into());
+    current.open_sessions();
+    current
+        .input(Decoded::Text("fixture-later".into()))
+        .unwrap();
+    assert!(current.state.selector.as_ref().unwrap().filtered.is_empty());
+}
+
+#[test]
+fn short_list_filters_masked_requests_and_slash_accepts_the_displayed_code() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let saved = app(&home, &project);
+    seed(&saved, "Review fixture-later-key\n\x1b[31m logs");
+    let id = saved.persistence.as_ref().unwrap().id();
+    drop(saved);
+    let mut current = app(&home, &project);
+    // The credential only became known after the request was saved.
+    current
+        .archive
+        .redactor
+        .include(crate::redact::Redactor::new("fixture-later-key".into()));
+    current.open_sessions();
+    let label = current.saved_sessions[0].label();
+    let rows = view::frame(&current.state, "fixture/model", "fixture").live;
+    assert!(
+        rows.iter()
+            .any(|row| row.plain().contains("Review [redacted]"))
+    );
+    assert!(rows.iter().all(|row| !row.plain().contains(['\x1b', '\n'])));
+    current
+        .input(Decoded::Text("fixture-later-key".into()))
+        .unwrap();
+    assert!(current.state.selector.as_ref().unwrap().filtered.is_empty());
+    assert!(!escape(&mut current));
+    current.open_sessions();
+    current.input(Decoded::Text(label.to_lowercase())).unwrap();
+    let menu = current.state.selector.as_ref().unwrap();
+    assert_eq!(menu.filtered.len(), 1);
+    assert!(menu.searchable);
+    assert!(!escape(&mut current));
+    current
+        .dispatch(format!("/resume {}", label.to_lowercase()).into())
+        .unwrap();
+    assert_eq!(current.persistence.as_ref().unwrap().id(), id);
+    assert!(current.state.notice.as_ref().unwrap().text.contains(&label));
+}

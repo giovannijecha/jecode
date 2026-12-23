@@ -91,7 +91,7 @@ fn native_linux_tui_controls_and_terminal_lifetime() {
     terminal.send(b"\x03");
     let cancelled = terminal.wait_after("Ctrl+D delete", armed);
     terminal.send(b"\x04\r");
-    let deleted = terminal.wait_after("Deleted Other saved conversation", cancelled);
+    let deleted = terminal.wait_after("Deleted #", cancelled);
     terminal.wait_after("Ctrl+D delete", deleted);
     terminal.send(b"\r");
     let resumed = terminal.wait_after("Native second answer", deleted);

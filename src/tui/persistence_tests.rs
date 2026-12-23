@@ -188,14 +188,9 @@ fn fresh_launch_is_empty_and_numbered_resume_restores_tools_local_details_and_un
     assert!(resumed.state.items.is_empty());
     assert_eq!(resumed.archive.messages.lock().unwrap().len(), 1);
     // The startup space offers the saved session until the first prompt.
-    let recent: Vec<_> = resumed
-        .state
-        .opening
-        .recent
-        .iter()
-        .map(|recent| recent.title.as_str())
-        .collect();
-    assert_eq!(recent, ["First saved request"]);
+    let code = resumed.persistence.as_ref().unwrap().store().code_for(&id);
+    assert_eq!(resumed.state.opening.recent.len(), 1);
+    assert_eq!(resumed.state.opening.recent[0].label, format!("#{code}"));
     submit(&mut resumed, "/resume");
     assert!(matches!(
         resumed.state.selector.as_ref().unwrap().purpose,
@@ -298,7 +293,10 @@ fn session_search_uses_existing_selector_and_escape_preserves_draft_and_cursor()
         .iter()
         .map(|line| line.plain())
         .collect::<Vec<_>>();
-    assert!(lines.iter().any(|line| line.contains("Saved task 9")));
+    let menu = current.state.selector.as_ref().unwrap();
+    let selected = &current.saved_sessions[menu.filtered[0].index];
+    assert_eq!(selected.preview, "Saved task 9");
+    assert!(lines.iter().any(|line| line.contains(&selected.label())));
     current
         .input(Decoded::Key(terminal::Key {
             code: 27,

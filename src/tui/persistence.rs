@@ -74,7 +74,9 @@ impl App {
             .filter(|session| session.id != handle.id())
             .take(3)
             .map(|session| Recent {
-                title: self.archive.redactor.text(&session.title),
+                label: session.label(),
+                model: self.archive.redactor.text(&session.model),
+                prompts: session.prompts,
                 age: session.elapsed(),
             })
             .collect();
@@ -150,7 +152,15 @@ impl App {
         self.state.information = None;
         let result = crate::session::delete::sessions(self.agent.as_ref().unwrap());
         match result {
-            Ok((sessions, warnings)) => {
+            Ok((mut sessions, warnings)) => {
+                // Mask before indexing: a hidden match must not reveal a credential either.
+                for session in &mut sessions {
+                    let mask = &self.archive.redactor;
+                    session.preview = crate::sessions::masked_preview(&session.preview, mask);
+                    session.title = mask.text(&session.title);
+                    session.model = mask.text(&session.model);
+                    session.backend = mask.text(&session.backend);
+                }
                 let current = self.persistence.as_ref().unwrap().id();
                 self.saved_sessions = sessions;
                 if !warnings.is_empty() {
@@ -194,8 +204,9 @@ impl App {
                 self.archive = agent.archive();
                 self.todo_message_len = usize::MAX;
                 self.persistence = agent.sessions();
-                let document = self.persistence.as_ref().unwrap().snapshot();
-                let title = document.title();
+                let handle = self.persistence.as_ref().unwrap();
+                let document = handle.snapshot();
+                let label = crate::sessions::label(&handle.store().code_for(&document.id));
                 if self.state.items.is_empty() {
                     self.state.generation = self.state.generation.wrapping_add(1);
                     self.state.changed();
@@ -429,14 +440,14 @@ impl App {
                 });
                 if reopened {
                     let notice = format!(
-                        "Resumed {title} · Goal paused · /goal resume continues · {status} · {mode}"
+                        "Resumed {label} · Goal paused · /goal resume continues · {status} · {mode}"
                     );
                     self.local_finish_quiet(Kind::Notice, &notice, vec![]);
                     self.goal_notice(Kind::Notice, notice);
                 } else {
                     self.local_finish(
                         Kind::Notice,
-                        &format!("Resumed {title} · {status} · {mode}"),
+                        &format!("Resumed {label} · {status} · {mode}"),
                         vec![],
                     );
                 }

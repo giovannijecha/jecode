@@ -181,10 +181,9 @@ system message.
 
 Each request attempt records its operation, resolved effort, timing and the
 usage counters the provider reported, including separate five-minute and one-hour
-cache writes when available. Missing breakdowns stay unknown. Background title
-requests run at low effort and portion summaries at medium; both fall back to the
-provider default when the model does not advertise that level. A cached summary uses the
-selected effort.
+cache writes when available. Missing breakdowns stay unknown. Portion summaries
+prefer medium effort and fall back to the provider default when unavailable.
+A cached summary uses the selected effort.
 
 ### Input and processes
 
@@ -320,7 +319,10 @@ created by a fresh session's temporary area or outputs, retained collaborator
 data and inert locks are not listed. Files of the earlier flat layout are
 reported as unsupported, refused by direct operations and left unchanged.
 Exclusive writer leases prevent two processes from updating the same session.
-Summary caches speed up listing without replacing journal validation.
+Summary caches speed up listing without replacing journal validation. They hold
+preview text, creation and update timestamps and the prompt count. Short codes
+are computed from the current folder's journal IDs, not stored in the cache.
+Only full IDs address storage and provider sessions.
 
 Deletion (`sessions/delete.rs`) inspects the folders from the home down to the
 session, every sidecar and the owned `outputs/` and `tmp/` trees before it

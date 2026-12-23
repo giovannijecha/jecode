@@ -11,7 +11,7 @@ type Outcome = (Agent, Result<(DeleteReport, bool), String>);
 pub(super) struct Job {
     task: JoinHandle<Outcome>,
     id: String,
-    title: String,
+    label: String,
 }
 
 impl App {
@@ -38,12 +38,11 @@ impl App {
         };
         self.capture_input();
         self.cancel_copy();
-        let title = self
+        let label = self
             .saved_sessions
             .iter()
             .find(|entry| entry.id == id)
-            .map_or(id, |entry| entry.title.as_str())
-            .to_string();
+            .map_or_else(|| id.to_owned(), crate::sessions::Summary::label);
         let mut agent = self
             .agent
             .take()
@@ -55,7 +54,7 @@ impl App {
                 (agent, result)
             }),
             id: id.into(),
-            title,
+            label,
         });
         if let Some(menu) = &mut self.state.selector
             && let Purpose::Sessions { working, .. } = &mut menu.purpose
@@ -121,7 +120,7 @@ impl App {
                 let sessions = std::mem::take(&mut self.saved_sessions);
                 self.offer_recent(&sessions);
                 self.saved_sessions = sessions;
-                let text = crate::session::delete::message(&job.title, &report, current);
+                let text = crate::session::delete::message(&job.label, &report, current);
                 self.agent.as_ref().unwrap().record_local_details(
                     &format!("/resume · delete {}", job.id),
                     &text,

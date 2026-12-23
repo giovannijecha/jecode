@@ -52,7 +52,6 @@ impl Agent {
     ) -> Result<(), String> {
         let routing = self.selection_routing(backend, &model);
         let client = self.connection(backend, model.clone(), effort, routing.clone())?;
-        self.stop_naming()?;
         self.save_session()?;
         let system = self.initial_system_message();
         let next = if let Some(old) = &self.persistence {
@@ -166,7 +165,6 @@ impl Agent {
                 })
             })
             .transpose()?;
-        self.stop_naming()?;
         // Stage every fallible part of restore against the target's own history.
         // A failed resume must not replace the live session, mode or workers.
         let mut archive = self.archive();
@@ -302,7 +300,6 @@ impl Agent {
         let outputs = store.outputs(&document.id, self.redactor.clone())?;
         let next = Handle::new(store, document, self.redactor.clone());
         let live_attachments = next.snapshot().input.attachment_ids();
-        self.stop_naming()?;
         self.collaboration.stop_all();
         self.tools.stop_browsers();
         let report = current.delete(&live_attachments, || self.tools.stop_processes())?;

@@ -111,7 +111,7 @@ improvement.
 ### Reconcile before interpreting
 
 Reconstruct the append journal in sequence, checking message and event offsets.
-Separate ordinary completions, title requests, compaction and descendants, and
+Separate ordinary completions, historical title requests, compaction and descendants, and
 retain missing usage as missing. Keep cache reads, cache creation and uncached
 input distinct; reasoning tokens, when reported, are part of output. Do not
 sum repeated streaming usage snapshots as separate requests.

@@ -333,7 +333,7 @@ summary with the command to resume:
 
 ```text
 >_ jecode closed · 3 prompts · 12 tools · 4m 12s
-   jecode resume 1793721600123-4812-0
+   jecode resume GJG3XS
 ```
 
 The resume line appears only after a successful save of a conversation with at

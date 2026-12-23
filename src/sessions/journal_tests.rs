@@ -495,7 +495,15 @@ fn a_saved_tail_appends_like_the_whole_history_and_a_gap_is_refused() {
         events_from: 1,
         events: &[],
     };
-    assert!(lease.save_tail(&gap, &doc.title()).is_err());
+    assert!(
+        lease
+            .save_tail(
+                &gap,
+                &doc.preview(),
+                crate::sessions::Summary::from_document(&doc).prompts
+            )
+            .is_err()
+    );
     assert_eq!(
         fs::read(&path).unwrap(),
         before,
@@ -508,7 +516,13 @@ fn a_saved_tail_appends_like_the_whole_history_and_a_gap_is_refused() {
         events_from: events,
         events: &doc.events[events..],
     };
-    lease.save_tail(&tail, &doc.title()).unwrap();
+    lease
+        .save_tail(
+            &tail,
+            &doc.preview(),
+            crate::sessions::Summary::from_document(&doc).prompts,
+        )
+        .unwrap();
     assert_eq!(lease.history(), Some((3, 1)));
     drop(lease);
     let (handle, _) = Handle::open(store, &doc.id, Redactor::empty()).unwrap();

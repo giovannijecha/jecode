@@ -26,17 +26,17 @@ jecode resume --last "Continue with the tests"
 `jecode resume` opens a picker of this directory's conversations, and
 `jecode resume --last` opens the most recent one. With a prompt or piped stdin,
 the message is sent and Jecode exits; see
-[Command line](CLI.md#continue-a-conversation). `jecode sessions list` lists
-the IDs without opening anything, and `jecode sessions show SESSION_ID` prints
-one conversation's details and messages. In the TUI,
-`/resume` opens the same picker and `/resume ID` opens one directly. The newest
-conversations come first, each with its title and age (`just now`, `5m`, `2h`,
-`3d`); type to filter by title, provider, model or ID. When you quit the TUI, it
+[Command line](CLI.md#continue-a-conversation). `jecode sessions list` shows
+codes and full IDs without opening a conversation. Use `jecode sessions show CODE`
+for the messages and details. In the TUI, `/resume` opens the same picker.
+The newest conversations come first. Filter by code, first request preview,
+previously saved title, provider, model or ID. Select a row to see when the
+conversation started (UTC) and a short preview. When you quit the TUI, it
 prints the command to resume what you were working on:
 
 ```text
 >_ jecode closed · 3 prompts · 12 tools · 4m 12s
-   jecode resume 1793721600123-4812-0
+   jecode resume GJG3XS
 ```
 
 Resume restores the history, tool results, provider, model, effort, routing,
@@ -58,25 +58,26 @@ unchanged and provider-specific history retains its compatibility boundary.
 unsent text in the composer. `/model` switches the model inside the same
 conversation instead.
 
-## Titles
+## Session codes
 
-After your first request is saved, Jecode asks the conversation's model, at low
-effort, for a short title in the language of your request. Until it arrives, or
-if it fails, the title is the first request itself. The title runs concurrently
-with the main answer. A single prompt, including piped input and `--json`, waits
-for the title attempt to be saved before exiting or printing the final JSON
-`result`. A slow title can therefore extend the command after the answer arrives.
+A code such as `#GJG3XS` comes from the full session ID, not the prompt, list
+position or model. Jecode makes no extra model request to name a conversation.
+The code is local to the working folder. Reopening a conversation or changing
+models does not assign a new ID. Existing titles stay in saved history.
 
-Cancelling a turn, leaving an interactive conversation or switching sessions
-cancels unfinished title work and waits for it to stop before releasing the
-session's writer lease. Title provider failures keep the fallback title; a
-one-shot reports title storage or worker failures as errors. If a session switch
-reports a title error, the current conversation stays open; retry after storage
-is available. Interactive exit finishes title work before the final save and
-reports save errors. Normal shutdown saves the attempt as complete, failed or
-cancelled, keeping any reported usage.
-Usage the provider does not report stays unknown. Forced process termination
-can still interrupt recording.
+Use `/resume GJG3XS` in chat or `jecode resume GJG3XS` in your shell. Codes
+are case-insensitive. Omit the display prefix `#` in shell commands, where it
+can start a comment. A code normally has six characters. If two IDs share one,
+the list shows longer codes and Jecode refuses the ambiguous abbreviation.
+Use the full ID for a permanent reference or if a code cannot be distinguished.
+
+`jecode sessions list --json` includes the full `id`, the bare `code`,
+`created_at_unix_ms`, `updated_at_unix_ms`, `prompts` and `preview`. The
+`title` field contains an existing saved title or the displayed code.
+The preview normalizes whitespace and shows up to 100 characters of the first
+request, falling back to the Goal or draft if there is no request. Treat it as
+conversation content when sharing output. `sessions show` and `sessions export`
+also accept codes. Use full IDs for `sessions delete` and temporary file commands.
 
 ## When a conversation is saved
 

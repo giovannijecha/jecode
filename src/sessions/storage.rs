@@ -14,13 +14,39 @@ pub struct Store {
 
 pub struct Summary {
     pub id: String,
+    pub code: String,
     pub title: String,
+    pub created: u64,
+    pub prompts: usize,
+    pub preview: String,
     pub updated: u64,
     pub backend: String,
     pub model: String,
 }
 
 impl Summary {
+    pub fn label(&self) -> String {
+        super::label(&self.code)
+    }
+
+    pub fn from_document(document: &Document) -> Self {
+        Self {
+            id: document.id.clone(),
+            code: String::new(),
+            title: document.title.clone().unwrap_or_default(),
+            created: document.created,
+            updated: document.updated,
+            preview: document.preview(),
+            prompts: document
+                .messages
+                .iter()
+                .filter(|m| m.get("role").and_then(crate::json::Value::as_str) == Some("user"))
+                .count(),
+            model: document.model_label().into(),
+            backend: document.backend.clone(),
+        }
+    }
+
     pub fn description(&self) -> String {
         format!("{} · {}", self.age(), self.origin())
     }
@@ -194,19 +220,21 @@ impl Store {
     /// files, is not a conversation. Sessions of the earlier flat layout are
     /// reported and left unchanged.
     pub fn list(&self) -> Result<Listing, String> {
-        self.list_inner(true)
+        self.list_inner(true, None)
     }
 
     /// Reads saved conversations without creating or repairing summary caches.
     pub fn list_read_only(&self) -> Result<Listing, String> {
-        self.list_inner(false)
+        self.list_inner(false, None)
     }
 
-    fn list_inner(&self, cache: bool) -> Result<Listing, String> {
+    /// Use the same journal inventory for code lookup and listing, including
+    /// damaged journals, without opening histories just to resolve a code.
+    pub(super) fn inventory(&self) -> Result<(BTreeSet<String>, Vec<String>), String> {
         let entries = match fs::read_dir(&self.bucket) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Listing::default());
+                return Ok(Default::default());
             }
             Err(error) => return Err(format!("Could not list sessions: {error}")),
         };
@@ -240,35 +268,45 @@ impl Store {
                 legacy.insert(id.to_string());
             }
         }
-        let mut listing = Listing::default();
         for id in legacy.difference(&ids) {
-            listing
-                .warnings
-                .push(format!("Session {id}: {}", super::LEGACY));
+            warnings.push(format!("Session {id}: {}", super::LEGACY));
         }
-        listing.warnings.extend(warnings);
-        for id in ids {
-            let stamp = super::summary::stamp(self, &id);
+        Ok((ids, warnings))
+    }
+
+    pub(super) fn list_inner(
+        &self,
+        cache: bool,
+        current: Option<&super::Handle>,
+    ) -> Result<Listing, String> {
+        let (mut ids, warnings) = self.inventory()?;
+        let mut listing = Listing {
+            sessions: vec![],
+            warnings,
+        };
+        for id in &ids {
+            let stamp = super::summary::stamp(self, id);
             if let Some(summary) = stamp
                 .as_ref()
-                .and_then(|stamp| super::summary::load(self, &id, stamp))
+                .and_then(|stamp| super::summary::load(self, id, stamp))
             {
                 listing.sessions.push(summary);
                 continue;
             }
-            match self.load(&id) {
+            match self.load(id) {
                 Ok((document, _)) => {
+                    let summary = Summary::from_document(&document);
                     if cache && let Some(stamp) = &stamp {
                         // The cache is optional; opening still validates the journal itself.
-                        let _ = super::summary::save(self, &document, &document.title(), stamp);
+                        let _ = super::summary::save(
+                            self,
+                            &document,
+                            &summary.preview,
+                            summary.prompts,
+                            stamp,
+                        );
                     }
-                    listing.sessions.push(Summary {
-                        title: document.title(),
-                        updated: document.updated,
-                        model: document.model_label().into(),
-                        backend: document.backend,
-                        id: document.id,
-                    });
+                    listing.sessions.push(summary);
                 }
                 Err(error) => listing.warnings.push(format!("Session {id}: {error}")),
             }
@@ -276,6 +314,11 @@ impl Store {
         listing
             .sessions
             .sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| b.id.cmp(&a.id)));
+        // Keep unreadable journals in the namespace even when adding a live row.
+        if let Some(id) = current.and_then(|live| live.include_current(&mut listing.sessions)) {
+            ids.insert(id);
+        }
+        super::codes::assign(&ids, &mut listing.sessions);
         Ok(listing)
     }
 
@@ -368,11 +411,21 @@ impl Lease {
     /// Saves a whole document, as fixtures and measurements do.
     #[cfg(test)]
     pub fn save(&self, document: &Document) -> Result<(), String> {
-        self.save_tail(&super::journal::Tail::whole(document), &document.title())
+        let summary = Summary::from_document(document);
+        self.save_tail(
+            &super::journal::Tail::whole(document),
+            &summary.preview,
+            summary.prompts,
+        )
     }
 
-    /// Appends a checkpoint; `title` is the whole document's.
-    pub fn save_tail(&self, tail: &super::journal::Tail<'_>, title: &str) -> Result<(), String> {
+    /// The preview and count describe the whole conversation, not just its tail.
+    pub fn save_tail(
+        &self,
+        tail: &super::journal::Tail<'_>,
+        preview: &str,
+        prompts: usize,
+    ) -> Result<(), String> {
         let document = tail.document;
         if document.id != self.id || !same_directory(&document.directory, &self.store.directory) {
             return Err("Session identity or working directory changed".into());
@@ -384,7 +437,7 @@ impl Lease {
         )?;
         if let Some(stamp) = super::summary::stamp(&self.store, &self.id) {
             // A cache failure cannot turn a committed checkpoint into a failed save.
-            let _ = super::summary::save(&self.store, document, title, &stamp);
+            let _ = super::summary::save(&self.store, document, preview, prompts, &stamp);
         }
         Ok(())
     }

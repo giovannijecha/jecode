@@ -223,6 +223,32 @@ fn list(menu: &Selector, columns: usize, room: usize) -> Vec<(Line, Part)> {
         None
     };
     let notes = match &menu.purpose {
+        Purpose::Sessions { details, .. } if !menu.filtered.is_empty() => {
+            let hit = &menu.filtered[menu.selected];
+            let detail = &details[hit.index];
+            let width = panel::text_width(columns);
+            let time = crate::sessions::date_time(detail.created);
+            let mut started = if width >= 28 {
+                format!("Started {time}")
+            } else {
+                time
+            };
+            if text::cells(&started) + 3 + text::cells(&detail.backend) <= width {
+                started.push_str(&format!(" · {}", detail.backend));
+            }
+            let mut notes = vec![started];
+            if !detail.preview.is_empty() {
+                let label = if width < 28 {
+                    ""
+                } else if detail.prompts == 0 {
+                    "Preview: "
+                } else {
+                    "First request: "
+                };
+                notes.push(format!("{label}{}", detail.preview));
+            }
+            notes
+        }
         Purpose::Routing { notes, .. } => notes.clone(),
         Purpose::Skills { .. } | Purpose::Files(_) => references::notes(menu),
         _ => Vec::new(),
@@ -303,7 +329,10 @@ fn list(menu: &Selector, columns: usize, room: usize) -> Vec<(Line, Part)> {
 
 fn note_row(note: &str, columns: usize) -> (Line, Part) {
     (
-        panel::indent(Line::new(&text::clean(note), MUTED), columns),
+        panel::indent(
+            Line::new(&text::clean(note).replace('\n', " "), MUTED),
+            columns,
+        ),
         Part::Header,
     )
 }
@@ -341,14 +370,18 @@ fn option(menu: &Selector, hit: &Hit, on: bool, names: usize, columns: usize) ->
     let mut line = Line::default();
     let style = if deleting { BAD } else { STRONG };
     // The badge leaves before the marker and a few cells of the name.
+    let min_name = if matches!(menu.purpose, Purpose::Sessions { .. }) {
+        text::cells(&value.name)
+    } else {
+        4
+    };
     let right = Some(badge(value.badge.as_ref()))
-        .filter(|right| end >= 2 + 4 + 2 + panel::cells(right))
+        .filter(|right| end >= 2 + min_name + 2 + panel::cells(right))
         .unwrap_or_default();
     let badge = panel::cells(&right);
     let room = end.saturating_sub(2 + badge + if badge > 0 { 2 } else { 0 });
     let name = text::ellipsize(&text::clean(&value.name), room);
     highlighted(&mut line, &name, &hit.name, style);
-    let fact = text::clean(&value.fact);
     let column = names.max(text::cells(&name) + 2);
     // Saved settings read as values; other facts describe the option.
     let tone = match &menu.purpose {
@@ -356,12 +389,33 @@ fn option(menu: &Selector, hit: &Hit, on: bool, names: usize, columns: usize) ->
         _ => MUTED,
     };
     // A fact shows only with room for a few of its cells.
-    if !fact.is_empty() && room >= column + 6 {
+    if room >= column + 6 && (!value.fact.is_empty() || matches!(value.choice, Choice::Session(_)))
+    {
         line = panel::fit(line, column, None);
-        let fact = text::ellipsize(&fact, room - column);
+        let fact = match &menu.purpose {
+            Purpose::Sessions { details, .. } => {
+                session_fact(&value.fact, details[hit.index].prompts, room - column)
+            }
+            _ => text::ellipsize(&text::clean(&value.fact), room - column),
+        };
         highlighted(&mut line, &fact, &hit.fact, tone);
     }
     panel::option(line, right, on, deleting, end)
+}
+
+/// Keep a partial model useful; show the prompt count only as a whole.
+pub(super) fn session_fact(model: &str, prompts: usize, width: usize) -> String {
+    let model = text::clean(model).replace('\n', " ");
+    let count = text::counted(prompts, "prompt");
+    if model.is_empty() {
+        return text::ellipsize(&count, width);
+    }
+    let fact = format!("{model} · {count}");
+    if text::cells(&fact) <= width {
+        fact
+    } else {
+        text::ellipsize(&model, width)
+    }
 }
 
 pub(super) fn badge(badge: Option<&Badge>) -> Line {

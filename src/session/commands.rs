@@ -38,8 +38,8 @@ pub const COMMANDS: [Command; 19] = [
     Command {
         name: "/resume",
         description: "Resume or delete a conversation in this folder",
-        tui_usage: "/resume [ID]",
-        plain_usage: Some("/resume [ID]"),
+        tui_usage: "/resume [CODE|ID]",
+        plain_usage: Some("/resume [CODE|ID]"),
     },
     Command {
         name: "/model",

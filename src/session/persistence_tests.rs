@@ -223,7 +223,10 @@ fn plain_resume_can_delete_then_refresh_and_resume_another_session() {
     drop(second);
     let mut current = agent(&directory, endpoint);
     let mut output = vec![];
-    let choices = format!("d {first_id}\ndelete\n{second_id}\n");
+    let store = current.sessions().unwrap().store();
+    let label = crate::sessions::label(&store.code_for(&first_id));
+    let second_code = store.code_for(&second_id);
+    let choices = format!("d {first_id}\ndelete\n{second_code}\n");
     resume(
         &mut current,
         &config(&directory),
@@ -235,7 +238,7 @@ fn plain_resume_can_delete_then_refresh_and_resume_another_session() {
     .unwrap();
     let output = String::from_utf8(output).unwrap();
     assert_eq!(output.matches("Resume · current folder").count(), 2);
-    assert!(output.contains("Deleted Delete this conversation"));
+    assert!(output.contains(&format!("Deleted {label}")));
     assert!(output.contains("Resume this conversation"));
     assert_eq!(current.sessions().unwrap().id(), second_id);
     assert!(
@@ -274,7 +277,7 @@ fn cancelled_plain_delete_keeps_session_available_in_the_same_list() {
     assert_eq!(current.sessions().unwrap().id(), id);
     let output = String::from_utf8(output).unwrap();
     assert_eq!(output.matches("Resume · current folder").count(), 2);
-    assert!(!output.contains("Deleted Keep this conversation"));
+    assert!(!output.contains("Deleted #"));
 }
 
 #[test]
@@ -425,4 +428,35 @@ fn startup_reports_several_unsupported_sessions_in_one_line() {
         std::fs::read_to_string(bucket.join("3-3-3").join("session.jsonl")).unwrap(),
         future
     );
+}
+
+#[test]
+fn a_plain_short_code_resumes_the_same_session_without_requesting_a_title() {
+    let project = Directory::new();
+    let server = HttpFixture::new(vec![(200, completion("Ready", vec![]))]);
+    let mut old = agent(&project, &server.endpoint);
+    old.run_turn("Inspect the files", &mut |_| Ok(())).unwrap();
+    let handle = old.sessions().unwrap();
+    let id = handle.id();
+    let code = handle.store().code_for(&id);
+    drop(handle);
+    drop(old);
+    let mut current = agent(&project, &server.endpoint);
+    let mut output = Vec::new();
+    resume(
+        &mut current,
+        &config(&project),
+        Some(&code.to_ascii_lowercase()),
+        &mut Cursor::new(""),
+        &mut output,
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(current.sessions().unwrap().id(), id);
+    assert!(
+        String::from_utf8(output)
+            .unwrap()
+            .contains("Inspect the files")
+    );
+    assert_eq!(server.finish().len(), 1);
 }

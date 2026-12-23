@@ -112,6 +112,14 @@ impl App {
                     if selector.cancel_delete() && !selector.searchable {
                         return Ok(false);
                     }
+                    // Short Resume lists keep 1–9 shortcuts. Typing a label (including
+                    // its #) or pasting an ID opens the same filter as a long list.
+                    if matches!(selector.purpose, Purpose::Sessions { .. })
+                        && !selector.options.is_empty()
+                        && (pasted || !matches!(text.as_bytes(), [b'1'..=b'9']))
+                    {
+                        selector.searchable = true;
+                    }
                     if selector.accepts_text() {
                         if !selector.editor.insert(&text) {
                             self.warn("Input exceeds 1 MiB · insertion rejected");

@@ -165,7 +165,6 @@ pub fn run(run: Run) -> Result<(), Failure> {
         eprintln!("Could not create personal skills library: {error}");
     }
     startup::bind(&mut agent, config_home, &settings, &new_selection)?;
-    agent.name_sessions();
     let attachments = agent.import_attachments(
         &run.attachments
             .iter()
