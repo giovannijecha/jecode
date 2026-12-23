@@ -27,7 +27,7 @@ pub(crate) fn message(title: &str, report: &DeleteReport, current: bool) -> Stri
     }
     if let Some(path) = &report.retained_collaboration {
         text.push_str(&format!(
-            "; Collaborator files retained at {}; close isolated workspaces before deleting to discard them",
+            "; Collaborator files retained at {}",
             path.display()
         ));
     }

@@ -2,52 +2,32 @@ use super::*;
 use crate::{effort::Effort, test_support::Directory};
 
 #[test]
-fn deleting_isolated_collaboration_keeps_owned_files_and_parent_record() {
-    use crate::{
-        collaboration::workspace::{Mode, Workspace},
-        json::Value,
-    };
-    use std::process::Command;
-
-    let (_home, project, store, mut document) = fixture();
-    let git = |args: &[&str]| {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(project.path())
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    };
-    git(&["init", "-q"]);
-    fs::write(project.path().join("file.txt"), "source\n").unwrap();
-    git(&["add", "file.txt"]);
-    git(&[
-        "-c",
-        "user.name=Giovanni Jecha",
-        "-c",
-        "user.email=100841799+giovannijecha@users.noreply.github.com",
-        "commit",
-        "-qm",
-        "initial",
-    ]);
+fn deleting_parent_retains_collaborator_evidence_and_historical_files() {
+    let (_home, _project, store, mut document) = fixture();
     let retained = store.collaboration(&document.id);
-    let workspace = Workspace::prepare(project.path(), &retained, "a1", Mode::Isolated).unwrap();
+    let copy = retained.join("a1/tree");
+    fs::create_dir_all(&copy).unwrap();
+    let draft = copy.join("draft.txt");
+    fs::write(&draft, b"unpublished edits").unwrap();
+    let previous = retained.join("parent-0.json");
+    fs::write(&previous, b"previous record").unwrap();
     let record = Value::object([
         ("id", Value::string("a1")),
         ("number", Value::number(1)),
         ("title", Value::string("Inspect")),
         ("state", Value::string("returned")),
-        ("workspace", Value::string("isolated")),
-        ("workspace_info", workspace.value()),
+        ("child_session", Value::string("4-5-6")),
         (
             "directory",
-            Value::string(workspace.root().to_string_lossy()),
+            Value::string(document.directory.to_string_lossy()),
         ),
+        ("closed", Value::Bool(true)),
+        ("files", Value::Array(vec![Value::string("source.txt")])),
+        (
+            "reported_files",
+            Value::Array(vec![Value::string("notes.txt")]),
+        ),
+        ("checks", Value::Array(vec![Value::string("check")])),
         ("sent_version", Value::number(1)),
         ("received_version", Value::number(1)),
         (
@@ -75,8 +55,8 @@ fn deleting_isolated_collaboration_keeps_owned_files_and_parent_record() {
     document.events.push(Value::object([
         ("type", Value::string("collaboration")),
         ("sequence", Value::number(1)),
-        ("kind", Value::string("returned")),
-        ("records", Value::Array(vec![record])),
+        ("kind", Value::string("closed")),
+        ("records", Value::Array(vec![record.clone()])),
         ("after_message", Value::number(document.messages.len())),
     ]));
     let journal = store.journal_path(&document.id);
@@ -90,7 +70,7 @@ fn deleting_isolated_collaboration_keeps_owned_files_and_parent_record() {
         Some(retained.as_path())
     );
     assert!(!journal.exists());
-    assert!(workspace.root().is_dir());
+    assert_eq!(fs::read(&draft).unwrap(), b"unpublished edits");
     // The retained subtree stays in the session folder beside the inert lock,
     // and the deleted parent is neither listed nor resumable.
     let mut left = fs::read_dir(store.session_directory(&document.id))
@@ -103,7 +83,8 @@ fn deleting_isolated_collaboration_keeps_owned_files_and_parent_record() {
     assert!(store.list().unwrap().warnings.is_empty());
     assert!(store.read(&document.id).is_err());
     assert!(store.delete(&document.id).is_err());
-    assert!(workspace.root().is_dir());
+    assert_eq!(fs::read(&draft).unwrap(), b"unpublished edits");
+    assert_eq!(fs::read(&previous).unwrap(), b"previous record");
     let manifest =
         crate::json::parse(&fs::read_to_string(retained.join("parent-1.json")).unwrap()).unwrap();
     assert_eq!(
@@ -115,6 +96,19 @@ fn deleting_isolated_collaboration_keeps_owned_files_and_parent_record() {
         Some(document.directory.to_str().unwrap())
     );
     let saved = &manifest.get("records").and_then(Value::as_array).unwrap()[0];
+    for field in [
+        "closed",
+        "child_session",
+        "directory",
+        "files",
+        "reported_files",
+        "checks",
+    ] {
+        assert_eq!(saved.get(field), record.get(field), "{field}");
+    }
+    for field in ["workspace", "workspace_info", "workspace_closed"] {
+        assert!(saved.get(field).is_none(), "{field}");
+    }
     assert_eq!(
         saved.get("received_version").and_then(Value::as_usize),
         Some(1)

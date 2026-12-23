@@ -120,8 +120,8 @@ fn collect_session(session: &Path, referenced: &mut BTreeSet<String>) -> Result<
     Ok(())
 }
 
-/// Retained parent records and the collaborators' own sessions; isolated
-/// workspaces hold project files, not records.
+/// Only retained parent records and the collaborators' own sessions can
+/// reference assets. Never scan historical project copies for records.
 fn collect_collaboration(
     collaboration: &Path,
     referenced: &mut BTreeSet<String>,

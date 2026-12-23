@@ -29,7 +29,7 @@ pub(super) fn number(record: &Value, key: &str) -> usize {
 }
 
 /// These actions have durable collaboration receipts in the transcript.
-/// Inspection and workspace actions keep their ordinary tool cards.
+/// Inspection, including recorded edit history, keeps its ordinary tool cards.
 pub(super) fn receipt_replaces_tool(arguments: &Value) -> bool {
     matches!(
         value(arguments, "action"),

@@ -73,9 +73,9 @@ several together to compare. References stay valid after compaction, resume and
 temporary cleanup. A screenshot taken inside `steps` is not sent: the model gets
 its `attachment:ID` and reads it on its own to see it.
 
-Collaborators share the project's attachments: an `attachment:ID` passed in an
-assignment works in their workspace, and files they import are readable by the
-main agent.
+Collaborators share the project's attachments. They can read an
+`attachment:ID` passed in an assignment, and the main agent can read files
+they import.
 
 ## Storage
 

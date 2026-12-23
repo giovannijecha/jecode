@@ -1,6 +1,6 @@
 //! Collaboration events as tool rows. An AGENTS badge and separate #N identity
-//! head the compact card; Ctrl+O opens the full receipt: instruction, workspace,
-//! changed files and report.
+//! head the compact card; Ctrl+O opens the full receipt: task, review,
+//! reported files, recorded edits, executed checks and report.
 
 use super::{Card, Status, Tool, badge, field, hint, line_rows, rhythm};
 use crate::{
@@ -65,45 +65,30 @@ pub(super) fn status(event: &Value) -> Status {
     }
 }
 
-fn workspace(record: &Value) -> String {
-    let mode = field(record, "workspace");
-    format!(
-        "{} workspace",
-        if mode.is_empty() { "shared" } else { mode }
-    )
-}
-
-/// Changed files with their `+` / `−` line counts, summed over the calls that
-/// changed them; a multi-file edit counts each file under its path. Sessions
-/// saved before counts existed list the path alone.
-fn files(record: &Value) -> Vec<(String, Option<(usize, usize)>)> {
-    strings(record, "files")
+/// Only recorded edits carry counts. Sum them by path across calls, including
+/// multi-file edits. Never infer edits from a command or a reported path.
+fn edit_counts(record: &Value, path: &str) -> Option<(usize, usize)> {
+    record
+        .get("tools")
+        .and_then(Value::as_array)
         .into_iter()
-        .map(|path| {
-            let counts = record
-                .get("tools")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|tool| {
-                    let change = tool.get("change")?;
-                    if tool
-                        .get("arguments")
-                        .is_some_and(|arguments| field(arguments, "path") == path)
-                    {
-                        return Some(change);
-                    }
-                    change
-                        .get("files")?
-                        .as_array()?
-                        .iter()
-                        .find(|file| field(file, "path") == path)
-                })
-                .map(|change| (number(change, "added"), number(change, "removed")))
-                .reduce(|left, right| (left.0 + right.0, left.1 + right.1));
-            (path.to_owned(), counts)
+        .flatten()
+        .filter_map(|tool| {
+            let change = tool.get("change")?;
+            if tool
+                .get("arguments")
+                .is_some_and(|arguments| field(arguments, "path") == path)
+            {
+                return Some(change);
+            }
+            change
+                .get("files")?
+                .as_array()?
+                .iter()
+                .find(|file| field(file, "path") == path)
         })
-        .collect()
+        .map(|change| (number(change, "added"), number(change, "removed")))
+        .reduce(|left, right| (left.0 + right.0, left.1 + right.1))
 }
 
 fn created(event: &Value) -> Vec<&Value> {
@@ -119,21 +104,10 @@ pub(super) fn subject(event: &Value) -> String {
     let version = number(event, "version");
     let title = inline(field(event, "title"));
     match field(event, "kind") {
-        "created" => {
-            let agents = created(event);
-            let mut modes: Vec<_> = agents
-                .iter()
-                .map(|record| field(record, "workspace"))
-                .collect();
-            modes.sort_unstable();
-            modes.dedup();
-            let place = match modes.as_slice() {
-                [mode] if agents.len() > 1 => format!("{mode} workspaces"),
-                [mode] => format!("{mode} workspace"),
-                _ => "shared and isolated workspaces".into(),
-            };
-            format!("{} created · {place}", strings(event, "details").len())
-        }
+        "created" => format!(
+            "{} assigned",
+            text::counted(strings(event, "details").len(), "task")
+        ),
         "sent" if version == 0 => "Stop requested".into(),
         "sent" => format!("Assignment v{version} sent"),
         "received" => format!("Assignment v{version} received"),
@@ -172,24 +146,51 @@ fn file_row(path: &str, counts: Option<(usize, usize)>) -> Line {
     line
 }
 
-/// A lone receipt's tree while collapsed: changed files and the outcome.
+/// The compact tree keeps the recorded path preview. Ctrl+O opens all three
+/// lists independently: a reported file need not have a recorded edit.
+fn evidence(record: &Value, expanded: bool, rows: &mut Vec<Line>) {
+    const PREVIEW: usize = 4;
+    for (key, label) in [
+        ("reported_files", "Reported files"),
+        ("files", "Recorded edits"),
+        ("checks", "Executed checks"),
+    ] {
+        let entries = strings(record, key);
+        if entries.is_empty() {
+            continue;
+        }
+        rows.push(Line::new(&format!("{label}: {}", entries.len()), DIM));
+        if key == "files" {
+            let limit = if expanded { entries.len() } else { PREVIEW };
+            for path in entries.iter().take(limit) {
+                rows.push(file_row(path, edit_counts(record, path)));
+            }
+            if entries.len() > limit {
+                rows.push(Line::new(
+                    &format!("+{} more", text::counted(entries.len() - limit, "file")),
+                    DIM,
+                ));
+            }
+        } else if expanded {
+            rows.extend(
+                entries
+                    .into_iter()
+                    .map(|entry| Line::new(&inline(entry), DIM)),
+            );
+        }
+    }
+}
+
+/// A lone receipt's tree while collapsed: evidence and the outcome.
 pub(super) fn receipts(tool: &Tool<'_>, columns: usize) -> Vec<Line> {
-    const FILES: usize = 4;
     let Some(event) = tool.result else {
         return Vec::new();
     };
     let mut rows = Vec::new();
-    if field(event, "kind") == "returned" {
-        let files = record(event).map(files).unwrap_or_default();
-        for (path, counts) in files.iter().take(FILES) {
-            rows.push(file_row(path, *counts));
-        }
-        if files.len() > FILES {
-            rows.push(Line::new(
-                &format!("+{} more", text::counted(files.len() - FILES, "file")),
-                DIM,
-            ));
-        }
+    if field(event, "kind") == "returned"
+        && let Some(record) = record(event)
+    {
+        evidence(record, false, &mut rows);
     }
     if let Some(fact) = fact(event) {
         rows.push(fact);
@@ -204,19 +205,14 @@ pub(super) fn receipts(tool: &Tool<'_>, columns: usize) -> Vec<Line> {
 fn details(event: &Value, columns: usize) -> Vec<Line> {
     let mut lines = Vec::new();
     let record = record(event);
-    let assignment = |record: &Value| {
-        Line::new(
-            &format!("{} · {}", inline(field(record, "title")), workspace(record)),
-            DIM,
-        )
-    };
+    let assignment =
+        |record: &Value| Line::new(&format!("Task · {}", inline(field(record, "title"))), DIM);
     let version = number(event, "version");
     match field(event, "kind") {
         "created" => {
             for record in created(event) {
                 let mut head = Line::new(&format!("AGENT {}", number(record, "number")), DIM);
                 head.push(&format!(" {}", inline(field(record, "title"))), DIM);
-                head.push(&format!("  {}", workspace(record)), DIM);
                 lines.push(head);
                 let instruction = if number(record, "received_version") == 0 {
                     field(record, "pending_instruction")
@@ -245,16 +241,18 @@ fn details(event: &Value, columns: usize) -> Vec<Line> {
         }
         "returned" => {
             if let Some(record) = record {
-                for (path, counts) in files(record) {
-                    lines.push(file_row(&path, counts));
-                }
+                evidence(record, true, &mut lines);
                 if let Some(report) = record
                     .get("report")
                     .filter(|report| **report != Value::Null)
                 {
-                    let report = field(report, "text");
-                    if !report.trim().is_empty() {
-                        lines.push(Line::new(&text::clean(report.trim()), DIM));
+                    let body = field(report, "text").trim();
+                    if !body.is_empty() {
+                        lines.push(Line::new(
+                            &format!("Report v{}:", number(report, "version")),
+                            DIM,
+                        ));
+                        lines.push(Line::new(&text::clean(body), DIM));
                     }
                 }
             }
@@ -274,6 +272,7 @@ fn details(event: &Value, columns: usize) -> Vec<Line> {
             ));
         }
         "reviewed" => {
+            lines.extend(record.map(assignment));
             for note in strings(event, "details") {
                 lines.push(Line::new(&text::clean(note), DIM));
             }

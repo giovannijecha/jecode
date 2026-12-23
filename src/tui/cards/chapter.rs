@@ -7,8 +7,7 @@ mod compact;
 mod facts;
 
 pub fn groupable(tool: &Tool<'_>) -> bool {
-    // Inspection and observation join chapters; actions that change work
-    // (such as integration) remain standalone.
+    // Inspection joins chapters. Coordination uses its own receipts.
     match tool.name {
         "process"
             if tool

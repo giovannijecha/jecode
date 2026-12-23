@@ -1,7 +1,5 @@
 mod control;
-use super::{
-    Assignment, Observer, Record, Spec, State, Tracked, Worker, log::Entry, workspace::Workspace,
-};
+use super::{Assignment, Observer, Record, Spec, State, Tracked, Worker, log::Entry};
 use crate::{agent::Agent, attachments::Prompt, events::Event, json::Value};
 use std::{
     collections::VecDeque,
@@ -10,41 +8,51 @@ use std::{
     time::Duration,
 };
 
+/// Optional declarations are evidence from the report, never paths to access.
+/// Keep the original text even if the last line is absent or malformed.
+pub(super) fn reported_files(report: &str) -> Vec<String> {
+    let Some(line) = report
+        .trim_end()
+        .lines()
+        .next_back()
+        .and_then(|line| line.trim_start().strip_prefix("Reported files:"))
+    else {
+        return vec![];
+    };
+    let Ok(Value::Array(paths)) = crate::json::parse(line.trim()) else {
+        return vec![];
+    };
+    let mut files = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for path in paths.iter().filter_map(Value::as_str) {
+        if !path.trim().is_empty()
+            && path.len() <= 1024
+            && !path.chars().any(char::is_control)
+            && seen.insert(path)
+        {
+            files.push(path.to_owned());
+        }
+    }
+    files
+}
+
 impl Observer {
     pub(crate) fn create(
         &self,
         project: &Path,
         spec: Spec,
-        make_child: impl FnOnce(&str, &Path) -> Result<Agent, String>,
+        make_child: impl FnOnce(&Path) -> Result<Agent, String>,
     ) -> Result<Value, String> {
         let Spec {
             title,
             instructions,
             context,
-            mode,
         } = spec;
-        let (id, store) = {
+        let child = make_child(project)?;
+        let id = {
             let mut state = self.0.state.lock().unwrap();
-            let store = self
-                .0
-                .parent
-                .lock()
-                .unwrap()
-                .as_ref()
-                .and_then(|(_, handle)| handle.as_ref())
-                .map(|handle| handle.store().collaboration(&handle.id()))
-                .ok_or("Collaborators require session storage")?;
             state.last_number += 1;
-            (format!("a{}", state.last_number), store)
-        };
-        let workspace = Workspace::prepare(project, &store, &id, mode)?;
-        let omitted = workspace.omitted();
-        let child = match make_child(&id, workspace.root()) {
-            Ok(child) => child,
-            Err(error) => {
-                let _ = workspace.close();
-                return Err(error);
-            }
+            format!("a{}", state.last_number)
         };
         let child_session = child.sessions().map(|handle| handle.id());
         let session_events = Some(child.archive().events);
@@ -57,15 +65,9 @@ impl Observer {
             child_session,
             session_events,
             state: "running",
-            workspace_info: workspace.value(),
-            workspace_mode: match workspace.mode() {
-                super::workspace::Mode::Shared => "shared",
-                super::workspace::Mode::Isolated => "isolated",
-            }
-            .into(),
-            directory: workspace.root().to_string_lossy().into_owned(),
-            workspace_closed: false,
-            workspace: Some(workspace),
+            directory: project.to_string_lossy().into_owned(),
+            closed: false,
+            reported_files: vec![],
             sent_version: 1,
             received_version: 0,
             instructions: String::new(),
@@ -108,12 +110,10 @@ impl Observer {
             });
             number
         };
-        let mut created =
-            Value::object([("id", Value::string(id)), ("number", Value::number(number))]);
-        if let (Value::Object(fields), Some(omitted)) = (&mut created, omitted) {
-            fields.insert("omitted_from_copy".into(), omitted);
-        }
-        Ok(created)
+        Ok(Value::object([
+            ("id", Value::string(id)),
+            ("number", Value::number(number)),
+        ]))
     }
 
     pub(super) fn run_child(&self, id: &str, child: &mut Agent) {
@@ -150,7 +150,7 @@ impl Observer {
             return;
         }
         let prompt = format!(
-            "Assignment v{}: {}\n\nRelevant context:\n{}\n\nReport the changes, checks, and unresolved issues.",
+            "Assignment v{}: {}\n\nRelevant context:\n{}\n\nWork in the same project as the main agent. Stay within your assignment and preserve concurrent changes. Report changes, checks and unresolved issues. If you changed files, end with one line listing their paths as JSON, e.g. Reported files: [\"src/main.rs\"]",
             assignment.version, assignment.instructions, assignment.context
         );
         let mut report = String::new();
@@ -205,6 +205,12 @@ impl Observer {
         {
             return;
         }
+        // Decoding an escaped JSON path can reconstruct a masked credential.
+        // Sanitize again before storing the declaration or returning it via wait.
+        let paths = reported_files(&report)
+            .iter()
+            .map(|path| child.redact(path))
+            .collect();
         let (kind, version, title, details) = {
             let mut state = self.0.state.lock().unwrap();
             let Some(record) = state.record(id) else {
@@ -222,6 +228,7 @@ impl Observer {
             } else {
                 let version = record.received_version;
                 record.log.push(Entry::Returned(version));
+                record.reported_files = paths;
                 record.report = Some((version, report));
                 record.reviewed = false;
                 record.activity = if result.is_ok() {
@@ -379,7 +386,11 @@ impl Observer {
                 tool.insert("text".into(), Value::string(summary));
                 tool.insert("result".into(), result.clone());
             }
-            if matches!(name, "bash" | "exec") {
+            // A rejected request is still in the tool log, not an executed check.
+            if matches!(name, "bash" | "exec")
+                && result.get("error").is_none()
+                && (result.get("exit_code").is_some() || result.get("process_id").is_some())
+            {
                 record.checks.push(format!("{name}: {summary}"));
             }
             self.0.changed.notify_all();

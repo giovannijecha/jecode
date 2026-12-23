@@ -17,7 +17,7 @@ pub(super) fn replay_app(home: &Directory, directory: &Directory) -> App {
     )
 }
 #[test]
-fn resumed_agent_workspace_cards_match_live_actions_and_keep_errors() {
+fn resumed_agent_edit_history_keeps_its_card_and_review_errors() {
     let home = Directory::new();
     let directory = Directory::new();
     let current = replay_app(&home, &directory);
@@ -25,21 +25,16 @@ fn resumed_agent_workspace_cards_match_live_actions_and_keep_errors() {
     let mut messages = archive.messages.lock().unwrap();
     messages.push(Value::object([
         ("role", Value::string("user")),
-        (
-            "content",
-            Value::string("Inspect and integrate the agent work"),
-        ),
+        ("content", Value::string("Review the recorded edits")),
     ]));
     for (id, action, result) in [
         (
             "diff-1",
             "diff",
-            Value::object([("diff", Value::string("file changed"))]),
-        ),
-        (
-            "integrate-1",
-            "integrate",
-            Value::object([("review_token", Value::string("abc123"))]),
+            Value::object([
+                ("source", Value::string("recorded_tool_changes")),
+                ("files", Value::Array(vec![Value::string("src/search.rs")])),
+            ]),
         ),
         (
             "review-1",
@@ -47,10 +42,15 @@ fn resumed_agent_workspace_cards_match_live_actions_and_keep_errors() {
             Value::object([("error", Value::string("Review failed"))]),
         ),
     ] {
-        let arguments = Value::object([
+        let mut arguments = Value::object([
             ("action", Value::string(action)),
             ("id", Value::string("a1")),
         ]);
+        if action == "review" {
+            set(&mut arguments, "report_version", Value::number(1));
+            set(&mut arguments, "note", Value::string("Checked ordering"));
+            set(&mut arguments, "close", Value::Bool(true));
+        }
         messages.push(Value::object([
             ("role", Value::string("assistant")),
             ("content", Value::string("")),
@@ -69,7 +69,7 @@ fn resumed_agent_workspace_cards_match_live_actions_and_keep_errors() {
     }
     messages.push(Value::object([
         ("role", Value::string("assistant")),
-        ("content", Value::string("Integration inspected")),
+        ("content", Value::string("Edit history inspected")),
     ]));
     drop(messages);
     current.agent.as_ref().unwrap().save_session().unwrap();
@@ -96,12 +96,11 @@ fn resumed_agent_workspace_cards_match_live_actions_and_keep_errors() {
             _ => None,
         })
         .collect::<Vec<_>>();
-    assert_eq!(cards.len(), 2);
+    assert_eq!(cards.len(), 1);
     assert_eq!(cards[0].0, "diff");
-    assert_eq!(cards[1].0, "integrate");
     assert_eq!(
-        cards[1].1.get("review_token").and_then(Value::as_str),
-        Some("abc123")
+        cards[0].1.get("source").and_then(Value::as_str),
+        Some("recorded_tool_changes")
     );
     assert!(resumed.state.items.iter().any(|item| matches!(item,
         Item::Text { kind: crate::tui::state::Kind::Error, text } if text.contains("Review failed")
@@ -129,7 +128,17 @@ fn resumed_agent_events_join_the_chapter_of_the_call_that_caused_them() {
         (
             "create-1",
             "agent",
-            Value::object([("action", Value::string("create")), work.clone()]),
+            Value::object([
+                ("action", Value::string("create")),
+                (
+                    "tasks",
+                    Value::Array(vec![Value::object([
+                        ("title", Value::string("Search part 1")),
+                        ("instructions", Value::string("Implement search")),
+                    ])]),
+                ),
+                work.clone(),
+            ]),
         ),
         (
             "read-1",
@@ -174,8 +183,5 @@ fn resumed_agent_events_join_the_chapter_of_the_call_that_caused_them() {
         "{rows}"
     );
     assert!(rows.contains("1 file read · 1 agent created"), "{rows}");
-    assert!(
-        rows.contains("AGENTS 1 created · isolated workspace"),
-        "{rows}"
-    );
+    assert!(rows.contains("AGENTS 1 task assigned"), "{rows}");
 }

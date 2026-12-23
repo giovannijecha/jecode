@@ -146,9 +146,10 @@ Deleting removes the conversation's saved history, recovery copies, complete
 command output and [temporary files](TEMPORARY.md). Attachments are removed when
 no other saved conversation uses them. Project files and
 [exports](COPY_AND_EXPORT.md#export) stay. If the conversation had
-[collaborators](COLLABORATION.md#stop-close-and-recover), their workspaces,
-histories and records are kept in the conversation's `collaboration/` folder and
-the result says where; the deleted conversation no longer appears in `/resume`.
+[collaborators](COLLABORATION.md#stop-close-and-recover), Jecode keeps their
+histories, files and records in the conversation's `collaboration/` folder and
+reports the location. It does not manage or remove private project copies left
+by older versions. The deleted conversation no longer appears in `/resume`.
 
 The files Jecode removes are checked before deletion, and the history goes
 last. A link or junction in their storage paths stops the deletion. Entries of

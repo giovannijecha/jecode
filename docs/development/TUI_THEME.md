@@ -273,9 +273,9 @@ Collaboration creation, sent/received assignments, returned reports, review and
 closure use immutable chronological receipts. Every collaborator badge reads
 `AGENTS`, with the display number outside its surface, such as `#1`. The number
 does not resize the badge; raw internal IDs such as `a1` remain hidden. Current
-state belongs to `/agents`. Inspection, wait, diff and integration
-calls retain standard `AGENTS` tool cards with their action and target; calls
-already represented by receipts avoid duplicate cards. Errors remain visible.
+state belongs to `/agents`. Inspection, wait and diff calls retain standard
+`AGENTS` tool cards with their action and target; calls already represented by
+receipts avoid duplicate cards. Errors remain visible.
 
 Result rows hang under the title on a `DIM` tree: `│` on every row, `└` on the
 last, wrapped continuations included. Diffs run from column 2 without a tree.

@@ -1,5 +1,4 @@
-//! Shared work has no isolated baseline. Its recorded edit hunks are still
-//! useful evidence, without attributing other writers' changes to the agent.
+//! Recorded edits are evidence, not the current contents of the project.
 
 use crate::{
     collaboration::Observer,
@@ -8,7 +7,7 @@ use crate::{
 };
 use std::fmt::Write;
 
-pub(super) fn shared(
+pub(super) fn recorded(
     observer: &Observer,
     id: &str,
     path: Option<&str>,
@@ -21,13 +20,12 @@ pub(super) fn shared(
         .find(|record| record.get("id").and_then(Value::as_str) == Some(id))
         .ok_or("Unknown collaborator")?;
     let mut result = Value::object([
-        ("workspace", Value::string("shared")),
         ("source", Value::string("recorded_tool_changes")),
         ("complete", Value::Bool(false)),
         (
             "note",
             Value::string(
-                "Recorded edit history, not a project-wide baseline or the current file. Command changes and later writes may be absent; read current files to verify them. No integration is needed for shared work.",
+                "Recorded edit history, not a project-wide baseline or the current file. Command changes and later writes may be absent; read current files to verify them.",
             ),
         ),
     ]);

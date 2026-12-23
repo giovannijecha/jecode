@@ -180,7 +180,7 @@ impl Agent {
             .store()
             .outputs(&document.id, archive.redactor.clone())?;
         let restored = crate::collaboration::Observer::default();
-        let reclaimed = restored.bind(archive.clone(), Some(handle.clone()))?;
+        restored.bind(archive.clone(), Some(handle.clone()))?;
         let mut context = document.context;
         let mut compatible_from = document.compatible_from;
         if used_replacement {
@@ -249,10 +249,7 @@ impl Agent {
         };
         self.tools.configure_output_store(outputs);
         self.tools.configure_temporary(temporary);
-        Ok(match reclaimed {
-            Some(note) => format!("{status} {note}"),
-            None => status,
-        })
+        Ok(status)
     }
 
     #[cfg(test)]

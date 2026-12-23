@@ -17,8 +17,7 @@ fn deletion_message_displays_retained_collaborator_location() {
         kept: Vec::new(),
     };
     let text = message("Old conversation", &report, false);
-    assert!(text.contains("Collaborator files retained at retained/child"));
-    assert!(text.contains("close isolated workspaces"));
+    assert!(text.ends_with("Collaborator files retained at retained/child"));
 }
 
 #[test]

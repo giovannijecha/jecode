@@ -7,8 +7,7 @@ pub(super) fn record(number: usize, state: &str) -> Value {
         ("number", Value::number(number)),
         ("title", Value::string(format!("Search part {number}"))),
         ("state", Value::string(state)),
-        ("workspace", Value::string("isolated")),
-        ("directory", Value::string("fixture")),
+        ("closed", Value::Bool(false)),
         ("sent_version", Value::number(2)),
         ("received_version", Value::number(1)),
         ("instructions", Value::string("Implement search")),
@@ -35,6 +34,10 @@ pub(super) fn record(number: usize, state: &str) -> Value {
                     ]),
                 ),
             ])]),
+        ),
+        (
+            "reported_files",
+            Value::Array(vec![Value::string("notes.md")]),
         ),
         ("files", Value::Array(vec![Value::string("src/search.rs")])),
         (

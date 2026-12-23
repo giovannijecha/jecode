@@ -109,9 +109,8 @@ fn partial_updates_inherit_the_latest_queued_assignment() {
                 title: "Inspect".into(),
                 instructions: "Original assignment".into(),
                 context: "Original context".into(),
-                mode: Mode::Shared,
             },
-            |id, root| parent.new_child(id, root, Mode::Shared),
+            |root| parent.new_child(root),
         )
         .unwrap();
     let results = [

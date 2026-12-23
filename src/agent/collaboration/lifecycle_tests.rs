@@ -256,7 +256,6 @@ fn a_create_call_past_eight_assignments_creates_and_runs_them_all() {
             Value::object([
                 ("title", Value::string(format!("Inspect part {index}"))),
                 ("instructions", Value::string("Report the source state")),
-                ("workspace", Value::string("shared")),
             ])
         })
         .collect();
@@ -321,7 +320,6 @@ fn queued_stop_and_update_preserve_handoff_and_eight_active_workers() {
             Value::object([
                 ("title", Value::string(format!("Inspect {index}"))),
                 ("instructions", Value::string("Original instruction")),
-                ("workspace", Value::string("shared")),
             ])
         })
         .collect();

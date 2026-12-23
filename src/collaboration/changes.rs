@@ -28,7 +28,7 @@ impl Observer {
             ("id", Value::string(id)),
             ("number", Value::number(1)),
             ("state", Value::string("returned")),
-            ("workspace_closed", Value::Bool(true)),
+            ("closed", Value::Bool(true)),
             ("log", Value::Array(vec![])),
         ]);
         let mut record = super::Record::from_value(&seed).unwrap();

@@ -42,18 +42,21 @@ fn render(records: &[Value], arguments: &str, output: &mut impl Write) -> Result
     let shown = number(record);
     writeln!(
         output,
-        "AGENT {shown} — {}\n{}\nWorkspace: {}\nDirectory: {}\nAssignment v{}:\n{}",
+        "AGENT {shown} — {}\n{}",
         text(record, "title"),
         state(record),
-        text(record, "workspace"),
-        text(record, "directory"),
-        record
-            .get("received_version")
-            .and_then(Value::as_usize)
-            .unwrap_or(0),
-        text(record, "instructions")
     )
     .map_err(|e| e.to_string())?;
+    if let Some(version) = record.get("received_version").and_then(Value::as_usize)
+        && version > 0
+    {
+        writeln!(
+            output,
+            "Assignment v{version}:\n{}",
+            text(record, "instructions")
+        )
+        .map_err(|e| e.to_string())?;
+    }
     if !text(record, "context").is_empty() {
         writeln!(output, "Assignment context:\n{}", text(record, "context"))
             .map_err(|e| e.to_string())?;
@@ -92,8 +95,9 @@ fn render(records: &[Value], arguments: &str, output: &mut impl Write) -> Result
     } else {
         writeln!(output, "No result returned yet.").map_err(|e| e.to_string())?;
     }
-    print_list(record, "files", "Files", output)?;
-    print_list(record, "checks", "Checks", output)?;
+    print_list(record, "reported_files", "Reported files", output)?;
+    print_list(record, "files", "Recorded edits", output)?;
+    print_list(record, "checks", "Executed checks", output)?;
     if !text(record, "error").is_empty() {
         writeln!(output, "Error: {}", text(record, "error")).map_err(|e| e.to_string())?;
     }
@@ -174,8 +178,8 @@ mod tests {
             "Check empty input",
             "not yet received",
             "Found the empty-query path",
-            "src/search.rs",
-            "cargo test failed",
+            "Recorded edits:\n  src/search.rs",
+            "Executed checks:\n  cargo test failed",
             "Backend connection interrupted",
             "No result returned yet.",
         ] {
@@ -184,6 +188,37 @@ mod tests {
         assert_eq!(records, before);
         assert!(render(&records, "99", &mut Vec::new()).is_err());
         assert!(render(&records, "stop 2", &mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn reported_files_do_not_imply_recorded_edits() {
+        let record = Value::object([
+            ("number", Value::number(1)),
+            ("state", Value::string("returned")),
+            (
+                "reported_files",
+                Value::Array(vec![Value::string("notes.md")]),
+            ),
+            ("files", Value::Array(vec![])),
+            (
+                "checks",
+                Value::Array(vec![Value::string("bash: generate")]),
+            ),
+            (
+                "report",
+                Value::object([
+                    ("version", Value::number(2)),
+                    ("text", Value::string("Generated notes")),
+                ]),
+            ),
+        ]);
+        let mut output = Vec::new();
+        render(&[record], "1", &mut output).unwrap();
+        let shown = String::from_utf8(output).unwrap();
+        assert!(shown.contains("Report v2:\nGenerated notes"));
+        assert!(shown.contains("Reported files:\n  notes.md"));
+        assert!(shown.contains("Executed checks:\n  bash: generate"));
+        assert!(!shown.contains("Recorded edits"));
     }
 
     #[test]

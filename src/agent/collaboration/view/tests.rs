@@ -15,8 +15,6 @@ fn full(id: &str) -> Value {
         ("number", Value::number(1)),
         ("title", Value::string("Camera")),
         ("state", Value::string("returned")),
-        ("workspace", Value::string("shared")),
-        ("workspace_info", Value::object([("id", Value::string(id))])),
         ("directory", Value::string("C:/project")),
         ("instructions", Value::string("Implement the camera")),
         ("context", Value::string("Main context")),
@@ -88,12 +86,14 @@ fn returns_keep_report_and_evidence_without_collaborator_transcripts() {
         Some(117)
     );
     assert_eq!(
-        record.get("checks_total").and_then(Value::as_usize),
+        record
+            .get("executed_checks_total")
+            .and_then(Value::as_usize),
         Some(30)
     );
     assert_eq!(
         record
-            .get("checks")
+            .get("executed_checks")
             .and_then(Value::as_array)
             .unwrap()
             .len(),

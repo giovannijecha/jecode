@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking change: collaborators work in the same project.** Git is not
+  required. In Full, edits take effect immediately. Assign distinct scopes
+  and check the current files before accepting work. Jecode does not manage
+  or remove private copies left by older versions. See
+  [Collaborating agents](docs/usage/COLLABORATION.md).
 - **Local session codes.** Resume, show or export a conversation by its short
   code or full ID. The picker shows a creation date and preview. Jecode no
   longer calls the model to generate a title. See [Session codes](docs/usage/SESSIONS.md#session-codes).

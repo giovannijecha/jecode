@@ -58,19 +58,12 @@ fn own_history_poll_does_not_continue_a_returned_collaborator() {
         agent
     };
     let saved = agent();
-    let workspace = crate::collaboration::workspace::Workspace::prepare(
-        project.path(),
-        home.path(),
-        "a1",
-        crate::collaboration::workspace::Mode::Shared,
-    )
-    .unwrap();
     let record = Value::object([
         ("id", Value::string("a1")),
         ("number", Value::number(1)),
         ("state", Value::string("returned")),
-        ("workspace", Value::string("shared")),
-        ("workspace_info", workspace.value()),
+        ("closed", Value::Bool(false)),
+        ("reported_files", Value::Array(vec![])),
         ("sent_version", Value::number(1)),
         ("received_version", Value::number(1)),
         (

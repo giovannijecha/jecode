@@ -1,4 +1,5 @@
-use super::recovery_tests::{action, create};
+use super::recovery_tests::action;
+use super::tests::create;
 use super::*;
 use crate::{
     backend::openrouter::OpenRouter,
@@ -30,7 +31,7 @@ fn returned(project: &Directory, home: &Directory, calls: Vec<Value>) -> (Agent,
         Tools::new(project.path()).unwrap(),
     );
     parent.enable_sessions(home.path()).unwrap();
-    parent.agent_tool(&create("shared")).unwrap();
+    parent.agent_tool(&create()).unwrap();
     parent
         .collaboration()
         .wait(Some("a1"), Duration::from_secs(10), &parent.cancellation)
@@ -75,6 +76,7 @@ fn shared_work_diff_exposes_recorded_edits_without_claiming_a_baseline() {
         summary.get("files").and_then(Value::as_array).unwrap(),
         &[Value::string("notes.txt")]
     );
+    assert!(summary.get("workspace").is_none());
     let mut request = request("notes.txt");
     if let Value::Object(fields) = &mut request {
         fields.insert("limit".into(), Value::number(24));
@@ -97,9 +99,41 @@ fn shared_work_diff_exposes_recorded_edits_without_claiming_a_baseline() {
     assert!(text.contains("-before\n"), "{text}");
     assert!(text.contains("+after\n"), "{text}");
     assert!(!text.contains("later main edit"));
+    assert!(rest.get("workspace").is_none());
     assert!(rest.get("review_token").is_none());
     assert_eq!(rest.get("complete"), Some(&Value::Bool(false)));
     fixture.finish();
+}
+
+#[test]
+fn resumed_diff_reads_the_child_journal_not_the_current_file() {
+    let project = Directory::new();
+    let home = Directory::new();
+    let path = project.path().join("notes.txt");
+    fs::write(&path, "original\n").unwrap();
+    let (parent, fixture) = returned(
+        &project,
+        &home,
+        vec![write("change", "notes.txt", "child edit\n")],
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), "child edit\n");
+    let id = parent.sessions().unwrap().id();
+    parent.save_session().unwrap();
+    drop(parent);
+    fs::write(&path, "later edit\n").unwrap();
+
+    let mut resumed = Agent::new(
+        OpenRouter::fixture(fixture.endpoint.clone()),
+        Tools::new(project.path()).unwrap(),
+    );
+    resumed.enable_sessions(home.path()).unwrap();
+    resumed.resume(&id).unwrap();
+    let text = history(&resumed, "notes.txt");
+    assert!(text.contains("-original\n"), "{text}");
+    assert!(text.contains("+child edit\n"), "{text}");
+    assert!(!text.contains("later edit"), "{text}");
+    assert_eq!(fs::read_to_string(path).unwrap(), "later edit\n");
+    assert_eq!(fixture.finish().len(), 2);
 }
 
 #[test]
@@ -207,10 +241,11 @@ fn steps_and_multi_file_edits_page_by_the_paths_they_named() {
 }
 
 #[test]
-fn an_unrecorded_path_is_refused_as_in_isolated_work() {
+fn an_existing_path_without_a_recorded_edit_is_refused() {
     let project = Directory::new();
     let home = Directory::new();
     let (parent, fixture) = returned(&project, &home, vec![write("change", "notes.txt", "new\n")]);
+    fs::write(project.path().join("other.txt"), "unrelated").unwrap();
     let error = parent.agent_tool(&request("other.txt")).unwrap_err();
     assert!(error.contains("no recorded"), "{error}");
     fixture.finish();

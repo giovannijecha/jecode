@@ -35,7 +35,6 @@ fn started_agent_call_captures_reused_number_without_changing_model_arguments() 
             Value::Array(vec![Value::object([
                 ("title", Value::string("Inspect")),
                 ("instructions", Value::string("Return a report")),
-                ("workspace", Value::string("shared")),
             ])]),
         ),
     ]);

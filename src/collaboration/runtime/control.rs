@@ -298,25 +298,6 @@ impl Observer {
         }
     }
 
-    pub(crate) fn workspace(&self, id: &str) -> Result<Workspace, String> {
-        let state = self.0.state.lock().unwrap();
-        let record = state
-            .records
-            .iter()
-            .find(|r| r.id == id)
-            .ok_or("Unknown collaborator")?;
-        record.workspace.clone().ok_or_else(|| {
-            if record.workspace_closed {
-                "Collaborator workspace is closed".into()
-            } else {
-                record
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| "Collaborator workspace is unavailable".into())
-            }
-        })
-    }
-
     /// A busy worker holds its agent lock for the turn. Observe its processes
     /// independently and avoid holding collaboration state during disk reads.
     pub(crate) fn active_process_count(&self) -> usize {
@@ -362,50 +343,10 @@ impl Observer {
                 .iter()
                 .find(|record| record.id == id)
                 .ok_or("Unknown collaborator")?
-                .workspace_closed
+                .closed
         };
         if already_closed {
-            return self.finish_close(id, Value::object([("closed", Value::Bool(true))]));
-        }
-        let missing_after_restart = {
-            let state = self.0.state.lock().unwrap();
-            let record = state.records.iter().find(|record| record.id == id).unwrap();
-            record.workspace.is_none() && !state.workers.iter().any(|worker| worker.id == id)
-        };
-        if missing_after_restart {
-            let managed = self
-                .0
-                .parent
-                .lock()
-                .unwrap()
-                .as_ref()
-                .and_then(|(_, handle)| handle.as_ref())
-                .map(|handle| handle.store().collaboration(&handle.id()))
-                .ok_or("Collaborators require session storage")?;
-            let info = {
-                let state = self.0.state.lock().unwrap();
-                state
-                    .records
-                    .iter()
-                    .find(|record| record.id == id)
-                    .unwrap()
-                    .workspace_info
-                    .clone()
-            };
-            if !Workspace::already_removed(&info, id, &managed)? {
-                return Err("Collaborator workspace is unavailable; owned files may remain".into());
-            }
-            {
-                let mut state = self.0.state.lock().unwrap();
-                let record = state
-                    .records
-                    .iter_mut()
-                    .find(|record| record.id == id)
-                    .unwrap();
-                record.state = "stopped";
-                record.workspace_closed = true;
-            }
-            return self.finish_close(id, Value::object([("closed", Value::Bool(true))]));
+            return self.finish_close(id);
         }
         let idle = {
             let mut state = self.0.state.lock().unwrap();
@@ -446,19 +387,16 @@ impl Observer {
         };
         drop(worker);
         self.dispatch();
-        let workspace = self.workspace(id)?;
-        let result = workspace.close()?;
         {
             let mut state = self.0.state.lock().unwrap();
             let record = state.record(id).unwrap();
             record.state = "stopped";
-            record.workspace_closed = true;
-            record.workspace = None;
+            record.closed = true;
         }
-        self.finish_close(id, result)
+        self.finish_close(id)
     }
 
-    fn finish_close(&self, id: &str, result: Value) -> Result<Value, String> {
+    fn finish_close(&self, id: &str) -> Result<Value, String> {
         let (title, version) = {
             let state = self.0.state.lock().unwrap();
             let record = state
@@ -476,6 +414,6 @@ impl Observer {
             .records
             .retain(|record| record.id != id);
         self.0.changed.notify_all();
-        Ok(result)
+        Ok(Value::object([("closed", Value::Bool(true))]))
     }
 }

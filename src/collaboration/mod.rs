@@ -16,7 +16,6 @@ mod temporary;
 #[cfg(test)]
 mod tests;
 mod tracked;
-pub mod workspace;
 
 const MAX_UPDATES: usize = 64;
 const UPDATE_CHARS: usize = 2000;
@@ -30,7 +29,6 @@ use std::{
     sync::{Arc, Condvar, Mutex},
 };
 use tracked::Tracked;
-use workspace::Workspace;
 
 /// Shared collaboration state. A handle made for one agent call carries that
 /// call's work label, which every receipt it writes records.
@@ -78,7 +76,7 @@ impl State {
                 !self
                     .records
                     .iter()
-                    .any(|record| !record.workspace_closed && record.number == *number)
+                    .any(|record| !record.closed && record.number == *number)
             })
             .unwrap()
     }
@@ -117,7 +115,6 @@ pub(crate) struct Spec {
     pub title: String,
     pub instructions: String,
     pub context: String,
-    pub mode: workspace::Mode,
 }
 
 struct Record {
@@ -128,11 +125,8 @@ struct Record {
     /// The running child's session events, which hold its file changes.
     session_events: Option<crate::export::Messages>,
     state: &'static str,
-    workspace: Option<Workspace>,
-    workspace_info: Value,
-    workspace_mode: String,
     directory: String,
-    workspace_closed: bool,
+    closed: bool,
     sent_version: usize,
     received_version: usize,
     instructions: String,
@@ -146,6 +140,7 @@ struct Record {
     log: Vec<log::Entry>,
     /// Message ordinals handed out; the latest `updates` keep their text.
     messages: usize,
+    reported_files: Vec<String>,
     files: Vec<String>,
     checks: Vec<String>,
     report: Option<(usize, String)>,
@@ -166,10 +161,12 @@ impl Record {
                     .map_or(Value::Null, Value::string),
             ),
             ("state", Value::string(self.state)),
-            ("workspace", Value::string(&self.workspace_mode)),
-            ("workspace_info", self.workspace_info.clone()),
+            (
+                "reported_files",
+                Value::Array(self.reported_files.iter().map(Value::string).collect()),
+            ),
             ("directory", Value::string(&self.directory)),
-            ("workspace_closed", Value::Bool(self.workspace_closed)),
+            ("closed", Value::Bool(self.closed)),
             ("sent_version", Value::number(self.sent_version)),
             ("received_version", Value::number(self.received_version)),
             ("instructions", Value::string(&self.instructions)),
@@ -230,11 +227,21 @@ impl Record {
                 .unwrap_or("")
                 .to_owned()
         };
+        let list = |key| {
+            value
+                .get(key)
+                .and_then(Value::as_array)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        };
         let number = value
             .get("number")
             .and_then(Value::as_usize)
             .ok_or("Invalid collaborator number")?;
-        let mut state = match text("state").as_str() {
+        let state = match text("state").as_str() {
             "running" | "stopping" => "unknown",
             "returned" => "returned",
             "failed" => "failed",
@@ -259,19 +266,6 @@ impl Record {
                 updates.iter().filter_map(Value::as_str).count()
             });
         let (log, messages) = log::restore(value, persisted, tools.len())?;
-        let workspace_info = value.get("workspace_info").cloned().unwrap_or(Value::Null);
-        let workspace_closed = value.get("workspace_closed") == Some(&Value::Bool(true));
-        let (workspace, workspace_error) = if workspace_closed {
-            (None, None)
-        } else {
-            match workspace::Workspace::from_value(&workspace_info) {
-                Ok(workspace) => (Some(workspace), None),
-                Err(error) => {
-                    state = "unknown";
-                    (None, Some(format!("Workspace unavailable: {error}")))
-                }
-            }
-        };
         Ok(Self {
             id: text("id"),
             number,
@@ -282,11 +276,8 @@ impl Record {
                 .map(str::to_owned),
             session_events: None,
             state,
-            workspace,
-            workspace_info,
-            workspace_mode: text("workspace"),
             directory: text("directory"),
-            workspace_closed,
+            closed: value.get("closed") == Some(&Value::Bool(true)),
             sent_version: value
                 .get("sent_version")
                 .and_then(Value::as_usize)
@@ -331,30 +322,15 @@ impl Record {
             tools,
             log,
             messages,
-            files: value
-                .get("files")
-                .and_then(Value::as_array)
-                .unwrap_or(&[])
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect(),
-            checks: value
-                .get("checks")
-                .and_then(Value::as_array)
-                .unwrap_or(&[])
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect(),
+            reported_files: list("reported_files"),
+            files: list("files"),
+            checks: list("checks"),
             report,
             reviewed: value.get("reviewed") == Some(&Value::Bool(true)),
-            error: workspace_error.or_else(|| {
-                value
-                    .get("error")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            }),
+            error: value
+                .get("error")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
         })
     }
 }
@@ -373,7 +349,7 @@ impl Observer {
     }
 
     pub(crate) fn abort_created(&self, ids: &[String]) {
-        let (workers, workspaces) = {
+        let workers = {
             let mut state = self.0.state.lock().unwrap();
             state.queue.retain(|id| !ids.contains(id));
             let mut workers = Vec::new();
@@ -387,23 +363,10 @@ impl Observer {
                     index += 1;
                 }
             }
-            let mut workspaces = Vec::new();
-            state.records.retain(|record| {
-                if ids.contains(&record.id) {
-                    if let Some(workspace) = &record.workspace {
-                        workspaces.push(workspace.clone());
-                    }
-                    false
-                } else {
-                    true
-                }
-            });
-            (workers, workspaces)
+            state.records.retain(|record| !ids.contains(&record.id));
+            workers
         };
         drop(workers);
-        for workspace in workspaces {
-            let _ = workspace.close();
-        }
         self.dispatch();
     }
 

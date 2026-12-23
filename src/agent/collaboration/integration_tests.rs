@@ -130,7 +130,6 @@ impl Backend for MockBackend {
                             Value::Array(vec![Value::object([
                                 ("title", Value::string("Check the project")),
                                 ("instructions", Value::string("Inspect and report")),
-                                ("workspace", Value::string("shared")),
                             ])]),
                         ),
                     ])

@@ -34,7 +34,7 @@ Task guides in `usage/`:
 | [Tool activity](usage/TOOL_ACTIVITY.md) | Reading tool cards, Work chapters, diffs and Ctrl+O. |
 | [Saved conversations](usage/SESSIONS.md) | Resuming, recovering and deleting conversations. |
 | [Attachments](usage/ATTACHMENTS.md) | Files and clipboard images. |
-| [Collaborating agents](usage/COLLABORATION.md) | Delegated assignments, isolated workspaces and review. |
+| [Collaborating agents](usage/COLLABORATION.md) | Parallel assignments in the same project, reports and review. |
 | [Questions and plans](usage/QUESTIONS_AND_PLANS.md) | Answering questions, following the agent's plan and setting a Goal. |
 | [Copy and export](usage/COPY_AND_EXPORT.md) | Copying answers and saving conversations as JSON. |
 | [Temporary files](usage/TEMPORARY.md) | Each conversation's working area and its cleanup. |

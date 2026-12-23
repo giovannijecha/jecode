@@ -45,13 +45,7 @@ pub(super) fn limit(tools: &mut Vec<Value>) {
                 properties.insert("method".into(), choices(&["GET", "HEAD"]));
                 "Consult online sources over HTTP(S). fetch or download a url with GET or HEAD and no body. crawl uses GET only: start with urls or resume with crawl_id. Results include temporary paths for read. Both headers and URLs can transmit information."
             }
-            "agent" => {
-                properties.remove("paths");
-                properties.remove("expected_review_token");
-                let task = field(properties.get_mut("tasks").unwrap(), "items");
-                *field(field(task, "properties"), "workspace") = choices(&["shared"]);
-                "Delegate analysis in the shared project only when requested or justified by independent work. Collaborators use the same mode. Review returned work before recording review with id, report_version and note; Only stop or close idle shared collaborators with no active processes. Isolated collaborators are observation-only."
-            }
+            "agent" => "Delegate analysis in this project only when requested or justified by independent work. Collaborators use the same mode. Verify reports before review with id, report_version and note. Only stop or close idle collaborators without active processes, including close:true on review.",
             _ => unreachable!(),
         };
         *field(tool, "description") = Value::string(description);

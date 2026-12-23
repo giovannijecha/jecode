@@ -44,8 +44,6 @@ pub(super) fn record(record: &Value, detail: bool) -> Value {
         "number",
         "title",
         "state",
-        "workspace",
-        "workspace_closed",
         "sent_version",
         "received_version",
         "activity",
@@ -64,21 +62,21 @@ pub(super) fn record(record: &Value, detail: bool) -> Value {
         view.push(("assignment_pending", Value::Bool(true)));
     }
     let list = |key| record.get(key).and_then(Value::as_array).unwrap_or(&[]);
-    let files = list("files");
-    view.push((
-        "files",
-        Value::Array(files.iter().take(FILES).cloned().collect()),
-    ));
-    if files.len() > FILES {
-        view.push(("files_total", Value::number(files.len())));
-    }
-    let checks = list("checks");
-    view.push((
-        "checks",
-        Value::Array(checks[checks.len().saturating_sub(CHECKS)..].to_vec()),
-    ));
-    if checks.len() > CHECKS {
-        view.push(("checks_total", Value::number(checks.len())));
+    for (source, key, total) in [
+        ("reported_files", "reported_files", "reported_files_total"),
+        ("files", "recorded_edits", "recorded_edits_total"),
+        ("checks", "executed_checks", "executed_checks_total"),
+    ] {
+        let values = list(source);
+        let shown = if source == "checks" {
+            &values[values.len().saturating_sub(CHECKS)..]
+        } else {
+            &values[..values.len().min(FILES)]
+        };
+        view.push((key, Value::Array(shown.to_vec())));
+        if values.len() > shown.len() {
+            view.push((total, Value::number(values.len())));
+        }
     }
     let tools = list("tools");
     view.push(("tool_calls", Value::number(tools.len())));

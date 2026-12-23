@@ -1,5 +1,5 @@
 //! Inspect session scratch space without creating areas, opening conversations
-//! or relying on summary caches. A collaborator can outlive its workspace.
+//! or relying on summary caches. Retained child sessions can outlive the parent.
 use super::{Store, delete::inspect_owned, journal, layout, storage::SessionLock, valid_id};
 use crate::{disk, scratch};
 use std::fs;
@@ -113,7 +113,7 @@ impl Store {
             return Err("No temporary area for this session".into());
         }
         let project = self.recorded_project(&root, id, child.is_some())?;
-        // Match the exact saved identity without resolving an isolated workspace
+        // Match the exact saved identity without resolving a project path
         // that may no longer exist. Never repair or append to the journal.
         let journal = session.join(layout::JOURNAL);
         if let journal::Read::NoCheckpoint = journal::read_matching(&journal, id, |saved| {
@@ -187,7 +187,7 @@ fn present(path: &Path) -> Result<bool, String> {
 }
 
 /// Only descend through known layout components, never through arbitrary
-/// subtrees such as saved outputs, workspaces or another temporary area.
+/// subtrees such as saved outputs, historical copies or another temporary area.
 fn names(home: &Path, directory: &Path, accept: fn(&str) -> bool) -> Result<Vec<String>, String> {
     inspect_owned(home, directory)?;
     if !present(directory)? {

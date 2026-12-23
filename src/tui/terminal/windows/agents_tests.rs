@@ -19,8 +19,7 @@ fn record() -> Value {
         ("number", Value::number(1)),
         ("title", Value::string("Inspect the search view")),
         ("state", Value::string("returned")),
-        ("workspace", Value::string("isolated")),
-        ("directory", Value::string("fixture")),
+        ("closed", Value::Bool(false)),
         ("sent_version", Value::number(2)),
         ("received_version", Value::number(2)),
         (
@@ -46,6 +45,10 @@ fn record() -> Value {
         ),
         ("activity", Value::string("Report returned")),
         ("tools", Value::Array(vec![])),
+        (
+            "reported_files",
+            Value::Array(vec![Value::string("notes.md")]),
+        ),
         ("files", Value::Array(vec![Value::string("src/search.rs")])),
         (
             "checks",
@@ -172,6 +175,9 @@ pub(super) fn console() {
         .join("\n");
     assert!(shown.contains("Preserve ordering for empty queries"));
     assert!(shown.contains("AGENTS  #1 Returned · Inspect the search view"));
+    assert!(shown.contains("Reported files: 1"));
+    assert!(shown.contains("Recorded edits: 1"));
+    assert!(shown.contains("Executed checks: 1"));
     assert!(
         inside
             .live

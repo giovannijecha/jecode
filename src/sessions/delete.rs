@@ -234,23 +234,41 @@ impl RetainedCollaboration {
         if !crate::disk::ordinary_directory(&metadata) {
             return Err("Collaborator storage is not an owned directory".into());
         }
-        if !contains_file(&directory)? {
+        // Everything below this directory stays put. In particular, do not
+        // descend into historical project copies to decide what to retain.
+        if fs::read_dir(&directory)
+            .and_then(|mut entries| entries.next().transpose())
+            .map_err(|error| format!("Could not inspect collaborator files: {error}"))?
+            .is_none()
+        {
             return Ok(None);
         }
-        let last = document
+        // Each receipt contains only the assignments open at that point. Keep
+        // the latest known record per stable ID, including closed assignments
+        // and historical copies that were never reopened in this session.
+        let mut sequence = 0;
+        let mut latest = std::collections::BTreeMap::new();
+        for event in document
             .events
             .iter()
-            .rev()
-            .find(|event| event.get("type").and_then(Value::as_str) == Some("collaboration"));
-        let sequence = last
-            .and_then(|event| event.get("sequence"))
-            .and_then(Value::as_usize)
-            .unwrap_or(0);
-        let records = last
-            .and_then(|event| event.get("records"))
-            .and_then(Value::as_array)
-            .unwrap_or(&[])
-            .iter()
+            .filter(|event| event.get("type").and_then(Value::as_str) == Some("collaboration"))
+        {
+            sequence = event
+                .get("sequence")
+                .and_then(Value::as_usize)
+                .unwrap_or(sequence);
+            for record in event
+                .get("records")
+                .and_then(Value::as_array)
+                .unwrap_or_default()
+            {
+                if let Some(id) = record.get("id").and_then(Value::as_str) {
+                    latest.insert(id, record);
+                }
+            }
+        }
+        let records = latest
+            .into_values()
             .map(|record| {
                 let field = |name| record.get(name).cloned().unwrap_or(Value::Null);
                 Value::object([
@@ -258,12 +276,20 @@ impl RetainedCollaboration {
                     ("number", field("number")),
                     ("title", field("title")),
                     ("state", field("state")),
-                    ("workspace", field("workspace")),
-                    ("workspace_info", field("workspace_info")),
+                    ("child_session", field("child_session")),
                     ("directory", field("directory")),
-                    ("workspace_closed", field("workspace_closed")),
+                    (
+                        "closed",
+                        record
+                            .get("closed")
+                            .cloned()
+                            .unwrap_or_else(|| field("workspace_closed")),
+                    ),
                     ("sent_version", field("sent_version")),
                     ("received_version", field("received_version")),
+                    ("files", field("files")),
+                    ("reported_files", field("reported_files")),
+                    ("checks", field("checks")),
                     ("report", field("report")),
                     ("reviewed", field("reviewed")),
                     ("error", field("error")),
@@ -310,25 +336,6 @@ impl RetainedCollaboration {
         }
         Ok(())
     }
-}
-
-fn contains_file(directory: &Path) -> Result<bool, String> {
-    let mut pending = vec![directory.to_path_buf()];
-    while let Some(directory) = pending.pop() {
-        for entry in fs::read_dir(&directory)
-            .map_err(|error| format!("Could not inspect collaborator files: {error}"))?
-        {
-            let entry = entry.map_err(|error| error.to_string())?;
-            let metadata = fs::symlink_metadata(entry.path())
-                .map_err(|error| format!("Could not inspect collaborator file: {error}"))?;
-            if crate::disk::ordinary_directory(&metadata) {
-                pending.push(entry.path());
-            } else {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
 }
 
 fn incomplete(message: impl AsRef<str>) -> String {

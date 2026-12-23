@@ -102,16 +102,17 @@ fn neighbors_and_recovery_files_keep_their_assets() {
 }
 
 #[test]
-fn outputs_temporary_files_and_workspaces_are_not_records() {
+fn outputs_temporary_files_and_historical_copies_are_not_records() {
     let root = Directory::new();
     let sessions = root.path().join("sessions");
     let pool = Pool::new(sessions.join("attachments"));
     let orphan = pool.import_bytes("orphan.txt", b"unused").unwrap();
     let parent = sessions.join(PARENT);
+    let copy = collaboration(&sessions).join("a1/tree");
     for folder in [
         parent.join("outputs"),
         parent.join("tmp"),
-        collaboration(&sessions).join("a1").join("tree"),
+        copy.clone(),
         child_session(&sessions).join("tmp"),
         child_session(&sessions).join("outputs"),
     ] {
@@ -122,6 +123,10 @@ fn outputs_temporary_files_and_workspaces_are_not_records() {
 
     assert_eq!(released(&pool, &sessions, &[&orphan.id]), Ok(1));
     assert!(pool.load(&orphan.id).is_err());
+    assert_eq!(
+        fs::read_to_string(copy.join("notes.jsonl")).unwrap(),
+        orphan.reference()
+    );
 }
 
 #[test]

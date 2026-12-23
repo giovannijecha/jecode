@@ -47,10 +47,6 @@ fn inspect_is_the_unconfigured_mode_and_checks_unadvertised_calls() {
         ("exec", r#"{"executable":"fixture","tty":true}"#),
         ("browser", r#"{"action":"open"}"#),
         ("agent", r#"{"action":"integrate"}"#),
-        (
-            "agent",
-            r#"{"action":"create","tasks":[{"workspace":"shared"},{"workspace":"isolated"}]}"#,
-        ),
         ("web", r#"{"action":"download","method":"POST"}"#),
         ("web", r#"{"action":"fetch","method":"GET","body":""}"#),
         ("web", r#"{"action":"crawl","method":"HEAD"}"#),

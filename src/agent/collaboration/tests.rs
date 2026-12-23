@@ -14,7 +14,6 @@ pub(super) fn create() -> Value {
                 ("title", Value::string("Inspect source")),
                 ("instructions", Value::string("Report the source state")),
                 ("context", Value::string("The project is a fixture")),
-                ("workspace", Value::string("shared")),
             ])]),
         ),
     ])
@@ -44,9 +43,7 @@ fn existing_collaborator_uses_updated_auto_compact_for_later_requests() {
         Tools::new(project.path()).unwrap(),
     );
     parent.enable_sessions(home.path()).unwrap();
-    let mut child = parent
-        .new_child("a1", project.path(), Mode::Shared)
-        .unwrap();
+    let mut child = parent.new_child(project.path()).unwrap();
     assert_eq!(
         child.auto_compact_percent(),
         crate::context::AUTO_COMPACT_DEFAULT
@@ -221,19 +218,12 @@ fn resume_recovers_records_and_marks_unfinished_work_unknown() {
     parent
         .run_turn("Start project work", &mut |_| Ok(()))
         .unwrap();
-    let workspace = crate::collaboration::workspace::Workspace::prepare(
-        project.path(),
-        &home.path().join("owned"),
-        "a1",
-        Mode::Shared,
-    )
-    .unwrap();
     let record = Value::object([
         ("id", Value::string("a1")),
         ("number", Value::number(1)),
         ("title", Value::string("Unfinished")),
         ("state", Value::string("running")),
-        ("workspace_info", workspace.value()),
+        ("closed", Value::Bool(false)),
         ("sent_version", Value::number(2)),
         ("received_version", Value::number(1)),
         ("instructions", Value::string("Old")),

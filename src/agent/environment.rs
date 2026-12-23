@@ -326,7 +326,7 @@ fn collaboration_instructions(records: &[Value]) -> String {
         return String::new();
     }
     let mut lines = vec![
-        "Active collaborators in this session. Only you, the main agent, review their work. For each returned or failed report still awaiting review, inspect and verify the evidence, then call agent with action=review, id, report_version from the report, and a note recording your assessment. Inspection or a text summary does not record review. After any needed follow-up or integration, call agent with action=close to release the collaborator and remove it from the active list.".to_owned(),
+        "Active collaborators in this session. Only you, the main agent, review their work. For each returned or failed report still awaiting review, inspect and verify the evidence, then call agent with action=review, id, report_version from the report, and a note recording your assessment. Inspection or a text summary does not record review. Use close:true on review when finished, or follow up and close separately. Check current files: reported_files are claims; recorded_edits can omit command changes.".to_owned(),
     ];
     for record in records {
         let field = |name| {
