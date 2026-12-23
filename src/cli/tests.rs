@@ -150,6 +150,8 @@ fn run_options_are_validated_before_anything_runs() {
     assert!(error(&["--model"]).contains("requires ID"));
     assert!(error(&["--model", "--plain"]).contains("--model=VALUE"));
     assert!(error(&["--json", "--plain", "task"]).contains("cannot be combined"));
+    assert!(error(&["--goal=task"]).contains("unknown option --goal"));
+    assert!(error(&["resume", "--last", "--resume-goal"]).contains("unknown option --resume-goal"));
     assert!(error(&["--unknown"]).contains("unknown option --unknown"));
     assert!(error(&["--plain=yes"]).contains("does not take a value"));
     assert!(error(&["-x"]).contains("unknown option -x"));
@@ -209,34 +211,6 @@ fn resume_takes_an_id_or_last_and_an_optional_prompt() {
 }
 
 #[test]
-fn goal_options_preserve_guidance_and_require_an_explicit_resume_target() {
-    let goal_only = run(&["--goal", "Verify the export", "--json"]);
-    assert_eq!(
-        goal_only.goal,
-        Some(GoalStart::Create("Verify the export".into()))
-    );
-    assert!(goal_only.prompt.is_none() && goal_only.json);
-    let with_guidance = run(&["--goal=Verify the export", "--", "--include schema"]);
-    assert_eq!(with_guidance.prompt.as_deref(), Some("--include schema"));
-    let saved = run(&["resume", "123-456", "--resume-goal", "Use the newer sample"]);
-    assert_eq!(saved.start, Start::Resume(Resume::Id("123-456".into())));
-    assert_eq!(saved.goal, Some(GoalStart::Resume));
-    assert_eq!(saved.prompt.as_deref(), Some("Use the newer sample"));
-    assert_eq!(
-        run(&["resume", "--last", "--resume-goal"]).goal,
-        Some(GoalStart::Resume)
-    );
-    assert!(run(&["resume", "--last", "A normal turn"]).goal.is_none());
-    assert!(error(&["resume", "--resume-goal"]).contains("SESSION_ID or --last"));
-    assert!(error(&["--resume-goal"]).contains("does not apply"));
-    assert!(error(&["resume", "--last", "--goal", "new"]).contains("does not apply"));
-    assert!(error(&["init", "--goal", "new"]).contains("does not apply"));
-    assert!(error(&["--goal"]).contains("requires OBJECTIVE"));
-    assert!(error(&["--goal=  "]).contains("non-empty"));
-    assert!(error(&["--goal=a", "--goal=b"]).contains("only be supplied once"));
-}
-
-#[test]
 fn help_is_contextual_and_never_runs_the_command() {
     assert!(help(&["--help"]).is_empty());
     assert!(help(&["-h"]).is_empty());
@@ -259,8 +233,7 @@ fn help_is_contextual_and_never_runs_the_command() {
     );
     for (path, expected) in [
         (vec![], "jecode COMMAND"),
-        (vec![], "--goal OBJECTIVE"),
-        (vec!["resume"], "--resume-goal"),
+        (vec!["resume"], "resume [OPTIONS] SESSION_ID"),
         (vec!["setup"], "jecode setup"),
         (vec!["settings"], "Keys: model, effort"),
         (vec!["providers"], "providers accounts openai|anthropic"),
@@ -271,6 +244,7 @@ fn help_is_contextual_and_never_runs_the_command() {
         (vec!["update"], "--check"),
     ] {
         let text = help::text(&path);
+        assert!(!text.to_ascii_lowercase().contains("goal"));
         assert!(text.contains(expected), "{path:?}: {text}");
     }
 }
@@ -363,6 +337,7 @@ fn completions_cover_every_command_and_option_in_each_shell() {
         let script = completions::script(shell);
         assert!(script.contains("inspect") && script.contains("full"));
         assert!(!script.contains("permissions"));
+        assert!(!script.contains("goal"));
         for command in grammar::ROOT.subcommands {
             assert!(script.contains(command.name), "{shell}: {}", command.name);
             for sub in command.subcommands {
@@ -376,8 +351,6 @@ fn completions_cover_every_command_and_option_in_each_shell() {
             "--cd",
             "--json",
             "--last",
-            "--goal",
-            "--resume-goal",
             "--account",
         ] {
             assert!(

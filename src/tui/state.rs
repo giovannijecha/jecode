@@ -123,9 +123,6 @@ pub struct State {
     pub ask_draft: Option<crate::ask::Draft>,
     /// The conversation mode beside the draft.
     pub mode: crate::mode::Mode,
-    pub goal: Option<crate::goal::Goal>,
-    pub goal_sheet: Option<usize>,
-    pub goal_confirmation: Option<super::goals::Confirmation>,
     pub todo_plan: Option<crate::todo::Plan>,
     pub todo_panel: Option<super::todo::Panel>,
     /// Decides which todo_list calls create a plan; only those have a row.
@@ -172,9 +169,6 @@ impl Default for State {
             ask_panel: None,
             ask_draft: None,
             mode: Default::default(),
-            goal: None,
-            goal_sheet: None,
-            goal_confirmation: None,
             todo_plan: None,
             todo_panel: None,
             todo_calls: Default::default(),
@@ -242,9 +236,6 @@ impl State {
         self.question = None;
         self.ask_panel = None;
         self.ask_draft = None;
-        self.goal = None;
-        self.goal_sheet = None;
-        self.goal_confirmation = None;
         self.todo_plan = None;
         self.todo_panel = None;
         self.todo_calls = Default::default();

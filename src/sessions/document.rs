@@ -40,7 +40,6 @@ pub struct Document {
     pub mode: Option<crate::mode::Mode>,
     /// Optional historical title. New conversations are identified locally.
     pub title: Option<String>,
-    pub goal: Option<crate::goal::Goal>,
 }
 
 impl Document {
@@ -82,7 +81,6 @@ impl Document {
             routing: Routing::Auto,
             mode: None,
             title: None,
-            goal: None,
         })
     }
 
@@ -106,22 +104,19 @@ impl Document {
             routing: self.routing.clone(),
             mode: self.mode,
             title: self.title.clone(),
-            goal: self.goal.clone(),
         }
     }
 
     pub fn meaningful(&self) -> bool {
-        self.goal.is_some()
-            || self.messages.iter().any(|message| {
-                matches!(
-                    message.get("role").and_then(Value::as_str),
-                    Some("user" | "assistant")
-                )
-            })
-            || self
-                .events
-                .iter()
-                .any(|event| event.get("type").and_then(Value::as_str) == Some("collaboration"))
+        self.messages.iter().any(|message| {
+            matches!(
+                message.get("role").and_then(Value::as_str),
+                Some("user" | "assistant")
+            )
+        }) || self
+            .events
+            .iter()
+            .any(|event| event.get("type").and_then(Value::as_str) == Some("collaboration"))
             || !self.input.attachment_ids().is_empty()
     }
 
@@ -138,9 +133,7 @@ impl Document {
             .and_then(|m| m.get("content"))
             .and_then(Value::as_str);
         let draft;
-        let text = if let Some(text) =
-            first.or_else(|| self.goal.as_ref().map(|g| g.objective.as_str()))
-        {
+        let text = if let Some(text) = first {
             text
         } else {
             draft = self.input.draft.prompt().display();
@@ -236,12 +229,6 @@ impl Document {
                 "title",
                 self.title.as_ref().map_or(Value::Null, Value::string),
             ),
-            (
-                "goal",
-                self.goal
-                    .as_ref()
-                    .map_or(Value::Null, crate::goal::Goal::value),
-            ),
         ])
     }
 
@@ -324,10 +311,6 @@ impl Document {
                         .and_then(crate::mode::Mode::parse)
                         .ok_or("Invalid saved mode: expected inspect or full")?,
                 ),
-            },
-            goal: match value.get("goal") {
-                None | Some(Value::Null) => None,
-                Some(goal) => Some(crate::goal::Goal::parse(goal)?),
             },
             title: match required(value, "title")? {
                 Value::Null => None,

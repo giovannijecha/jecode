@@ -3,7 +3,6 @@ mod ask;
 mod commands;
 mod composer;
 mod footer;
-mod goal;
 mod information;
 mod menus;
 pub(super) mod opening;
@@ -138,8 +137,6 @@ pub(super) fn panel_open(state: &State) -> bool {
         || state.agents_panel.is_some()
         || state.ask_panel.is_some()
         || state.todo_panel.is_some()
-        || state.goal_sheet.is_some()
-        || state.goal_confirmation.is_some()
         || state.selector.is_some()
         || state.information.is_some()
         || state.suggestions.panel
@@ -147,36 +144,10 @@ pub(super) fn panel_open(state: &State) -> bool {
 
 pub(super) fn chrome_height(state: &State) -> usize {
     if state.height >= 12 && panel_open(state) {
-        let cap = state.height * 2 / 3;
-        let columns = state.width.max(1);
-        if let Some(shown) = &state.goal_confirmation {
-            cap.max(goal::floor(shown, columns) + composer::kept_row(state, true))
-        } else {
-            cap
-        }
+        state.height * 2 / 3
     } else {
         state.height
     }
-}
-
-pub(super) fn goal_window(state: &State) -> Option<goal::Window> {
-    Some(goal::window(
-        state.goal_confirmation.as_ref()?,
-        state.width.max(1),
-        chrome_height(state)
-            .min(state.height)
-            .saturating_sub(composer::kept_row(state, true)),
-    ))
-}
-
-pub(super) fn goal_sheet_capacity(state: &State) -> usize {
-    composer::panel_room(state)
-}
-
-pub(super) fn goal_sheet_end(state: &State) -> usize {
-    goal::inspection(state.goal.as_ref(), panel::text_width(state.width.max(1)))
-        .len()
-        .saturating_sub(composer::panel_room(state))
 }
 
 #[cfg(test)]
@@ -208,8 +179,8 @@ pub(super) fn ask_window(state: &State) -> Option<ask::Window> {
     ask::window(state)
 }
 
-pub(super) fn todo_capacity(state: &State) -> usize {
-    composer::panel_room(state)
+pub(super) fn todo_dimensions(state: &State) -> (usize, usize) {
+    composer::panel_dimensions(state)
 }
 
 /// Rows of the collaborator conversation open in `/agents`, and the rows shown.

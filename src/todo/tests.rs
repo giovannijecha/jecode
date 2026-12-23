@@ -239,3 +239,53 @@ fn closed_agent_id_does_not_follow_a_reused_display_number() {
     let shown = task("pending", Some("AGENT 1"));
     assert_eq!(owner(&shown, &records), Some(&records[0]));
 }
+
+#[test]
+fn partial_updates_keep_order_and_omitted_fields_in_one_revision() {
+    let original = Plan::set(
+        &json::parse(
+            r#"{"title":"Build","tasks":[
+        {"id":"a","title":"Compile","status":"waiting","agent":"a2","note":"Logs"},
+        {"id":"b","title":"Run","status":"pending"},
+        {"id":"c","title":"Ship","status":"pending"}] }"#,
+        )
+        .unwrap(),
+        None,
+    )
+    .unwrap();
+    let changes = json::parse(
+        r#"{"action":"update","tasks":[
+        {"id":"b","status":"blocked","note":"No runner","agent":"a1"},
+        {"id":"a","title":"Build binaries"}]}"#,
+    )
+    .unwrap();
+    let next = original.clone().update(&changes).unwrap();
+    assert_eq!(next.revision, 2);
+    assert_eq!(next.title, original.title);
+    assert_eq!(
+        next.tasks[0],
+        Task {
+            title: "Build binaries".into(),
+            ..original.tasks[0].clone()
+        }
+    );
+    assert_eq!(next.tasks[2], original.tasks[2]);
+    assert_eq!(next.tasks[1].id, "b");
+    assert_eq!(next.tasks[1].note, "No runner");
+    let phase = Phase::of(
+        &next.tasks[1],
+        Some(&Value::object([("state", Value::string("returned"))])),
+    );
+    assert_eq!(phase, Phase::Blocked);
+    assert!(!phase.finished());
+    assert!(!creates(Some(&next), &changes));
+    let cleared = next
+        .update(
+            &json::parse(r#"{"tasks":[{"id":"b","agent":"","note":"","status":"in_progress"}]}"#)
+                .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(cleared.tasks[1].agent, None);
+    assert!(cleared.tasks[1].note.is_empty());
+    assert_eq!(cleared.revision, 3);
+}

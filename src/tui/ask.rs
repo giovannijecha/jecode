@@ -114,8 +114,6 @@ impl App {
         }
         self.state.selector = None;
         self.state.todo_panel = None;
-        self.state.goal_sheet = None;
-        self.back_from_goal_replacement();
         self.state.agents_panel = None;
         self.state.processes = None;
         self.state.information = None;

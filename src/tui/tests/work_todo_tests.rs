@@ -5,6 +5,8 @@ use crate::{
     tui::{keys::Decoded, line::Line, terminal::Key},
 };
 
+mod updates;
+
 fn key(code: u16) -> Key {
     Key {
         code,
@@ -422,7 +424,8 @@ fn the_menu_opens_above_the_first_unfinished_task_and_scrolls_without_a_cursor()
     let chat = app.state.editor.clone();
     app.open_todo();
     app.state.todo_plan = Some(long_plan());
-    let room = view::todo_capacity(&app.state);
+    let (total, room) = view::todo_dimensions(&app.state);
+    assert_eq!(total, 14);
     assert!(room < 14, "the long plan must overflow");
     let rows = shown(&app);
     assert_eq!(rows.len(), room);

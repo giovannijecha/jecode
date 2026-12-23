@@ -1,5 +1,5 @@
 use super::{
-    agents, ask, footer, goal, information, menus,
+    agents, ask, footer, information, menus,
     panel::{self, Part, Sheet},
     processes, status, todo,
 };
@@ -32,15 +32,6 @@ pub(super) fn render(
         .filter(|_| {
             state.quitting.is_none() && state.processes.is_none() && state.agents_panel.is_none()
         });
-    if let Some(shown) = state
-        .goal_confirmation
-        .as_ref()
-        .filter(|_| state.quitting.is_none() && question.is_none())
-    {
-        let room = height.saturating_sub(kept_row(state, true));
-        let rows = goal::confirmation(shown, status::row(state, columns, false), columns, room);
-        return above(state, rows, None, true, columns, height);
-    }
     let sheet = sheet(state, columns).filter(|_| question.is_none());
     // Only completion keeps the composer in view.
     let hidden = question.is_some() || sheet.as_ref().is_some_and(|sheet| !sheet.draft_caret);
@@ -73,7 +64,7 @@ pub(super) fn render(
 }
 
 /// The row a hidden draft holds back from the sheet. A short window lets it go first.
-pub(super) fn kept_row(state: &State, hidden: bool) -> usize {
+fn kept_row(state: &State, hidden: bool) -> usize {
     usize::from(hidden && state.height >= 12 && !state.editor.text.is_empty())
 }
 
@@ -108,8 +99,6 @@ fn sheet(state: &State, columns: usize) -> Option<Sheet<'_>> {
         Some(agents::sheet(state, panel, columns))
     } else if let Some(panel) = &state.todo_panel {
         Some(todo::sheet(state, panel, columns))
-    } else if let Some(offset) = state.goal_sheet {
-        Some(goal::sheet(state.goal.as_ref(), offset, columns))
     } else if let Some(info) = &state.information {
         Some(information::sheet(info, columns))
     } else if let Some(selector) = &state.selector {
@@ -181,18 +170,24 @@ fn room(state: &State, sheet: &Sheet, top: usize, height: usize) -> usize {
 
 /// The rows an open panel's body shows at once.
 pub(super) fn panel_room(state: &State) -> usize {
+    panel_dimensions(state).1
+}
+
+/// Total and visible body rows, including wrapped content.
+pub(super) fn panel_dimensions(state: &State) -> (usize, usize) {
     let columns = state.width.max(1);
-    sheet(state, columns).map_or(0, |sheet| {
+    sheet(state, columns).map_or((0, 0), |sheet| {
         let height = super::chrome_height(state).min(state.height);
         let kept = kept_row(state, !sheet.draft_caret);
-        measured(
+        let visible = measured(
             state,
             &sheet,
             Line::default(),
             columns,
             height.saturating_sub(kept),
         )
-        .1
+        .1;
+        (sheet.total.unwrap_or(visible), visible)
     })
 }
 

@@ -1,8 +1,7 @@
 # Questions and plans
 
-The agent can ask for a decision, share its work plan, and work toward a
-[Goal](#goals) you set. These are separate: an answer settles a question, a plan
-shows the steps, and a Goal names the result to reach.
+Use `/ask` to return to a question in the terminal interface and `/todo` to
+follow the agent's plan.
 
 ## Answer questions
 
@@ -47,6 +46,12 @@ such as `1,3` for multiple choice, or your own words; `/dismiss` skips. Each
 answer is saved before the next question. Single prompts and pipes cannot ask,
 and collaborators never ask you directly.
 
+After plain chat starts reading ahead for a process or collaborator, a question
+can show `Reply with PREFIX <reply>`. Include the displayed prefix and a
+space before the first reply, including `/dismiss`. Other lines are queued for
+chat, not treated as answers. If input closes before you answer, the question
+and queued text are saved for resume; the text is not sent automatically.
+
 ### Question format
 
 ```json
@@ -80,69 +85,48 @@ The result tells the model whether you answered, dismissed, stopped the turn or
 could not be asked. An answer lists, for each question ID, the chosen option IDs
 and any text you typed.
 
-## Goals
-
-Set a result you can verify, for example `/goal Fix the CSV importer and make
-its regression tests pass`. Jecode saves one Goal in the conversation and
-starts work. You can also explicitly tell the model to start a Goal in a normal
-message. A normal task without that request does not start one.
-
-| Command | What it does |
-| --- | --- |
-| `/goal` | Read the objective, state and latest report. It does not call the model. |
-| `/goal <text>` | Start the first Goal. If one already exists, compare the current text and the proposed text before replacing it. |
-| `/goal pause` | Stop work and pause an active Goal. Esc or Ctrl+C also pauses it when they interrupt a turn. |
-| `/goal resume` | Start work on a paused or blocked Goal. A completed Goal needs a new objective. |
-| `/goal clear` | Remove the Goal and stop its automatic continuations without deleting the conversation or interrupting the current turn. |
-
-To use `pause`, `resume` or `clear` as the objective itself, put `--` first:
-`/goal -- pause`.
-
-While the Goal is active, you can still send messages; they reach the agent
-before another automatic turn. Questions work as usual. The current [mode](MODES.md)
-still limits the tools available during automatic turns.
-The model may pause or ask to replace the objective, but only you can confirm a
-replacement, resume, or clear it. A model proposal waits for your decision in
-the same turn. Closing it keeps the current text. Confirming a replacement on a
-paused, blocked or completed Goal saves the new objective as paused.
-
-When a turn ends, the model can request another turn, report what it verified,
-or explain why it is blocked. Jecode does not run a separate evaluator. Without
-a decision to continue, it does not start a new Goal turn. `Done` is the outcome
-of a turn; `Goal complete` is the outcome reported for the objective.
-
-The Goal survives context compaction and stays attached to its own conversation.
-Reopening an active Goal leaves it paused. A regular message does not resume a
-paused Goal, and `/new` starts with none. No Goal work runs after Jecode closes.
-See [the CLI](CLI.md) for running or resuming a Goal from a shell.
-
 ## Plans
 
 The plan belongs to the model; to change it, ask in the conversation. When the
 model creates a plan, the conversation shows one `TODO` row with its title and
 task count. Later updates add no rows.
 
-`/todo` opens the current plan in place of the composer and updates live: the title,
-a progress bar, `N of M done`, and each task with its number, owner and state
-(`done`, `in progress`, `waiting`, `awaiting review`, `failed` or `cancelled`; a
-task not started shows no state). A task shows `◉` once done and `○`
-otherwise, colored by its state. Arrow keys scroll; Esc closes. It makes no
-model request. In `--plain`, `/todo` prints the same information.
+`/todo` opens the current plan in place of the composer and updates live. It
+shows the title, a progress bar, `N of M done` and each task's number, owner and
+state. Cancelled tasks don't count toward the total. If the bar would be too
+wide, only the count appears. A task shows `◉` once done and `○` otherwise.
+Arrow keys scroll; Esc closes. Opening the plan makes no model request.
+In `--plain`, `/todo` prints the plan instead.
+
+`waiting` means the agent expects a result, for example from a test run in
+progress. `blocked` means work cannot proceed without a change, for example
+because a test file is missing. `/todo` shows the task's note only when the
+task is blocked.
 
 A task can name the collaborator working on it, shown as an `AGENTS` badge
 followed by its display number, such as `#3`, outside the colored block.
-When that collaborator returns, the task shows `awaiting review` (or `failed`)
-until the main agent updates it; a collaborator's return never completes a task
-by itself. Collaborators keep their own plans.
+For a pending or in-progress task, a collaborator's return shows as
+`awaiting review` (or `failed`). Only the main agent marks the task done after
+review. Collaborators keep their own plans.
 
 The plan survives resume, compaction and model changes, and is included in
-exports. `/new` starts without one. It records the model's account of progress;
-Jecode does not enforce it.
+exports. `/new` starts without one. A plan records progress. Creating, updating
+or reopening it never starts work or schedules another turn. In the TUI, a
+[process finishing](TOOLS.md#processes) or a
+[collaborator returning](COLLABORATION.md#assignment-lifecycle) can still
+wake the agent independently of the plan.
 
 ### Plan format
 
-`{"action": "get"}` returns the current plan (revision 0 with no tasks if none
-exists). `set` replaces the whole plan:
+The model uses `todo_list` to read and change the plan. Each request carries a
+short view. `{"action": "get"}` returns the full plan without changing its
+revision (revision 0 with no tasks if none exists).
+
+Use `set` to replace the whole plan. Supply the plan title and the complete
+ordered list of tasks, each with a unique, stable `id`, a `title` and a `status`.
+IDs use ASCII letters, digits, `-` or `_`. Keep the same ID for the same task.
+An empty `tasks` array clears the list. A `set` after every task is done or
+cancelled starts a new plan.
 
 ```json
 {
@@ -156,11 +140,38 @@ exists). `set` replaces the whole plan:
 }
 ```
 
-Statuses are `pending`, `in_progress`, `waiting`, `done` and `cancelled`. `note`
-(visible only to the model) and `agent` (a collaborator such as `a1`) are
-optional. A plan holds any number of tasks; `/todo` scrolls, and its rule shows
-only `N of M done` when one cell per task would be too wide. Each request
-carries a short view of the plan, and `get` returns all of it. Each successful
-update returns the full
-plan with a new revision number; an invalid update leaves the previous plan
-unchanged. A `set` after every task is done or cancelled starts a new plan.
+Valid task statuses are `pending`, `in_progress`, `waiting`, `blocked`, `done` and
+`cancelled`. A task may also have an `agent` (a collaborator ID such as `a1`)
+and a `note`. For `blocked`, always explain the obstacle in `note`.
+
+Use `update` to change one or more existing tasks in place. List each `id`
+once with at least one field to change: `title`, `status`, `note` or `agent`.
+Omitted fields keep their values. An empty string clears `note` or `agent`.
+To rename the plan or add, remove or reorder tasks, use `set` instead.
+
+For example, after the `set` above, this marks implementation done and records
+why verification cannot start, keeping both task titles:
+
+```json
+{
+  "action": "update",
+  "tasks": [
+    {"id": "implement", "status": "done"},
+    {"id": "verify", "status": "blocked", "note": "The sample CSV file is missing"}
+  ]
+}
+```
+
+Once the file is available, a single-task update can clear the reason:
+
+```json
+{
+  "action": "update",
+  "tasks": [{"id": "verify", "status": "in_progress", "note": ""}]
+}
+```
+
+Each successful `set` or `update` increments the revision once and returns a
+complete snapshot. Earlier snapshots stay intact. Changes are atomic: if any
+task is invalid or an `update` names an unknown ID, neither the plan nor its
+revision changes.

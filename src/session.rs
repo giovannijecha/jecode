@@ -4,7 +4,6 @@ mod attach;
 pub mod commands;
 mod copy;
 pub(crate) mod delete;
-mod goal;
 mod lines;
 mod mode;
 mod persistence;
@@ -66,7 +65,6 @@ fn chat_with_resume(
         ChatStart {
             resume: Some(id),
             selection: selection.clone(),
-            resume_goal: false,
         },
     )
 }
@@ -75,7 +73,6 @@ fn chat_with_resume(
 pub(crate) struct ChatStart {
     pub resume: Option<Option<String>>,
     pub selection: crate::cli::Selection,
-    pub resume_goal: bool,
 }
 
 /// The terminal frontend owns stdin. Setup has released its reader before here.
@@ -132,17 +129,11 @@ fn chat_inner(
             output,
             status,
         )?;
-        if start.resume_goal {
-            goal::command(agent, "resume", input, output)?;
-        }
         if agent.has_pending_question() {
             process_resume = resume_question(agent, input, output, status)?;
         }
     } else {
         persistence::hint(agent, output)?;
-        if agent.can_continue_goal() {
-            writeln!(output, "Goal started.").map_err(|error| error.to_string())?;
-        }
     }
     attach::transfer(agent, previous.as_ref(), &mut staged)?;
     if !staged.is_empty() {
@@ -152,38 +143,33 @@ fn chat_inner(
         if agent.has_pending_question() {
             process_resume = resume_question(agent, input, output, status)?;
         }
+        if agent.questions().is_suspended() {
+            return agent.save_session();
+        }
         let next = match input.ready_line()? {
-            // Submitted input wins. A Goal turn can also deliver waiting
-            // collaborator reports and process outcomes in the same request.
+            // A submitted line takes priority over automatic continuations.
             Poll::Ready(line) => line,
-            Poll::Pending if agent.can_continue_goal() => {
-                let result = run_plain(agent, Work::Goal, input, output, status)
-                    .and_then(|()| agent.save_session());
-                if let Err(error) = result {
-                    process_resume = false;
-                    writeln!(status, "{}", agent.redact(&error))
-                        .map_err(|error| error.to_string())?;
-                    agent.goals().pause("Turn failed")?;
-                }
+            Poll::Pending
+                if agent.has_open_collaboration_report() && agent.can_continue_collaboration() =>
+            {
+                run_plain(agent, Work::Collaboration, input, output, status)?;
                 continue;
             }
             Poll::Pending => {
-                if agent.has_open_collaboration_report() {
-                    run_plain(agent, Work::Collaboration, input, output, status)?;
-                }
                 // Reading the next line blocks, so a process that ends while
                 // it waits continues here, after that line or an empty one.
-                if process_resume && !agent.can_continue_goal() && agent.can_continue_processes() {
+                if process_resume && agent.can_continue_processes() {
                     let result = run_plain(agent, Work::Processes, input, output, status)
                         .and_then(|()| agent.save_session());
+                    if agent.questions().is_suspended() {
+                        result?;
+                        continue;
+                    }
                     if let Err(error) = result {
                         process_resume = false;
                         writeln!(status, "{}", agent.redact(&error))
                             .map_err(|error| error.to_string())?;
                     }
-                }
-                if agent.can_continue_goal() {
-                    continue;
                 }
                 write!(output, "\n> ")
                     .and_then(|_| output.flush())
@@ -262,14 +248,6 @@ fn chat_inner(
             ("/process", _) => processes::print(agent, process_arguments, output),
             ("/agents", _) => agents::print(agent, arguments, output),
             ("/todo", "") => todo::print(agent, output),
-            ("/goal", _) => {
-                if matches!(crate::goal::command(arguments), crate::goal::Command::Pause)
-                    && agent.can_continue_goal()
-                {
-                    process_resume = false;
-                }
-                goal::command(agent, arguments, input, output)
-            }
             ("/tmp", _) => temporary::print(agent, arguments, output),
             ("/resume", _) => {
                 let previous = agent.sessions();
@@ -329,7 +307,6 @@ fn chat_inner(
         if let Err(error) = result {
             if runs_agent {
                 process_resume = false;
-                agent.goals().pause("Turn failed")?;
             }
             if line.starts_with('/') {
                 if direct_write {
@@ -339,8 +316,6 @@ fn chat_inner(
                         "error",
                         &[],
                     );
-                } else if name == "/goal" {
-                    agent.record_local_details("/goal", &error, "error", &[]);
                 } else {
                     agent.record_local_details(line, &error, "error", &[]);
                 }
@@ -370,7 +345,6 @@ fn resume_question(
 
 enum Work {
     Turn(Prompt),
-    Goal,
     Question,
     Collaboration,
     Processes,
@@ -384,19 +358,11 @@ fn run_plain(
     status: &mut impl Write,
 ) -> Result<(), String> {
     let questions = agent.questions();
-    let goals = agent.goals();
-    let active_goal = || {
-        goals
-            .current()
-            .is_some_and(|goal| goal.status == crate::goal::Status::Active)
-    };
-    if matches!(work, Work::Turn(_) | Work::Goal) && active_goal() {
+    if matches!(work, Work::Collaboration | Work::Processes) {
         input.prefetch()?;
     }
     let session = agent.sessions();
-    let redactor = agent.redactor();
     questions.set_available(true);
-    goals.set_available(true);
     let mut console = Console::new(output, status);
     let mut sink = |event: Event| -> Result<(), String> {
         if let Event::UserQuestion { request } = &event {
@@ -408,30 +374,20 @@ fn run_plain(
                 console.output(),
             );
         }
-        if let Event::GoalProposal { proposal } = &event {
-            return goal::answer(&goals, proposal, &redactor, input, console.output());
-        }
-        if matches!(&event, Event::ToolFinished { name, .. } if name == "goal") && active_goal() {
-            input.prefetch()?;
-        }
         console.emit(event)
     };
     let result = match work {
         Work::Turn(prompt) => agent.run_turn(prompt, &mut sink),
-        Work::Goal => agent.continue_goal(&mut sink).map(|_| ()),
         Work::Question => agent.continue_question(&mut sink).map(|_| ()),
         Work::Collaboration => agent.continue_collaboration(&mut sink).map(|_| ()),
         Work::Processes => agent.continue_processes(&mut sink).map(|_| ()),
     };
     questions.set_available(false);
-    goals.set_available(false);
     result
 }
 
 #[cfg(test)]
 mod ask_tests;
-#[cfg(test)]
-mod goal_tests;
 #[cfg(test)]
 mod persistence_tests;
 #[cfg(test)]

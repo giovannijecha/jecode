@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Breaking change: Goals removed.** The `goal` tool, `/goal`, `--goal`,
+  `--resume-goal` and the JSON field `result.goal` are gone. Send a prompt or use
+  `jecode resume --last "PROMPT"` to continue. Jecode no longer starts turns to
+  pursue a saved objective. Background processes and collaborator returns can
+  still prompt a follow-up in the TUI.
+- **Plans.** `todo_list` can now update several tasks by ID in one revision.
+  A `blocked` task needs a reason in `note`. Plans track progress without
+  starting work. See [Questions and plans](docs/usage/QUESTIONS_AND_PLANS.md#plans).
 - **Breaking change: collaborators work in the same project.** Git is not
   required. In Full, edits take effect immediately. Assign distinct scopes
   and check the current files before accepting work. Jecode does not manage

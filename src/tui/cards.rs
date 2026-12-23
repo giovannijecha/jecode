@@ -322,7 +322,6 @@ fn heading<'a>(tool: &Tool<'a>) -> (&'a str, String) {
 
 fn title_name(tool: &str) -> &str {
     match tool {
-        "goal" => "Goal",
         "read" => "Read",
         "list" => "List",
         "search" => "Search",

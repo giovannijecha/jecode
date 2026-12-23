@@ -6,7 +6,7 @@ use crate::{
 use std::io::Write;
 
 /// The `/todo` menu as text: the plan in order, each task with its owner and
-/// state, without a model request.
+/// state. Only blocked tasks show their note, to explain what prevents progress.
 pub(super) fn print(agent: &Agent, output: &mut impl Write) -> Result<(), String> {
     let text = match agent.todo_plan() {
         None => "No plan yet. The model writes one for multi-step work.".into(),
@@ -57,6 +57,10 @@ fn render(plan: &Plan, records: &[Value]) -> String {
             "\n{column}  {}",
             parts.copied().collect::<Vec<_>>().join("  ")
         ));
+        if phase == Phase::Blocked && !task.note.trim().is_empty() {
+            text.push_str("  ");
+            text.push_str(&task.note);
+        }
     }
     text
 }
@@ -87,6 +91,10 @@ mod tests {
                 task("t3", "pending", Some("a2")),
                 task("t4", "cancelled", None),
                 task("t5", "pending", None),
+                Task {
+                    note: "Missing sample data".into(),
+                    ..task("t6", "blocked", None)
+                },
             ],
         };
         let records = [
@@ -103,12 +111,13 @@ mod tests {
         ];
         assert_eq!(
             render(&plan, &records),
-            "Todo · CSV export · 1 of 4 done\n \
+            "Todo · CSV export · 1 of 5 done\n \
              1  Task t1  done\n \
              2  Task t2  AGENT 1  awaiting review\n \
              3  Task t3  AGENT 2  failed\n    \
              Task t4  cancelled\n \
-             4  Task t5  not started"
+             4  Task t5  not started\n \
+             5  Task t6  blocked  Missing sample data"
         );
         assert!(!render(&plan, &records).contains("notes stay"));
     }

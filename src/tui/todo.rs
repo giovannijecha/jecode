@@ -11,15 +11,16 @@ use crate::{
 /// the reader scrolls it.
 #[derive(Default)]
 pub struct Panel {
-    /// The first visible task once scrolled; `None` follows the plan.
+    /// The first visible row once scrolled; `None` follows the plan.
     pub offset: Option<usize>,
 }
 
 impl Panel {
     /// The first of `room` visible rows. It opens one task above the first
-    /// unfinished one.
-    pub fn start(&self, plan: &Plan, records: &[Value], room: usize) -> usize {
-        let end = plan.tasks.len().saturating_sub(room);
+    /// unfinished one. Only blocked tasks add reason rows, so every
+    /// preceding task still occupies exactly one row.
+    pub fn start(&self, plan: &Plan, records: &[Value], total: usize, room: usize) -> usize {
+        let end = total.saturating_sub(room);
         self.offset
             .unwrap_or_else(|| {
                 plan.tasks
@@ -43,6 +44,8 @@ impl Calls {
         todo::creates(self.plan.as_ref(), arguments)
     }
 
+    /// Both set and update return a complete snapshot. Never reconstruct
+    /// tasks from update arguments: they contain only the changed fields.
     pub fn finished(&mut self, result: &Value) {
         if result.get("error").is_none()
             && let Ok(plan) = Plan::parse(result)
@@ -107,12 +110,13 @@ impl App {
         if key.ctrl() || key.alt() {
             return;
         }
-        let room = super::view::todo_capacity(&self.state).max(1);
+        let (total, room) = super::view::todo_dimensions(&self.state);
+        let room = room.max(1);
         let (Some(panel), Some(plan)) = (&mut self.state.todo_panel, &self.state.todo_plan) else {
             return;
         };
-        let start = panel.start(plan, &self.state.collaboration, room);
-        let end = plan.tasks.len().saturating_sub(room);
+        let start = panel.start(plan, &self.state.collaboration, total, room);
+        let end = total.saturating_sub(room);
         panel.offset = Some(match key.code {
             38 => start.saturating_sub(1),
             40 => (start + 1).min(end),

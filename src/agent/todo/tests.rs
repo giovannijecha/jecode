@@ -134,7 +134,11 @@ fn saved_plan_survives_resume_and_context_projection() {
         ("content", Value::string("Build the export flow")),
     ]));
     record(&mut first, &set_call("saved", "Build export", "pending"));
-    record(&mut first, &set_call("updated", "Build export", "waiting"));
+    let change = crate::backend::ToolCall {
+        id: "updated".into(), name: "todo_list".into(),
+        arguments: r#"{"action":"update","tasks":[{"id":"t1","status":"blocked","note":"Need export format"}]}"#.into(),
+    };
+    record(&mut first, &change);
     first.context.from = first.messages.lock().unwrap().len();
     first.context.summary = "Earlier implementation compressed".into();
     first.save_session().unwrap();
@@ -144,7 +148,14 @@ fn saved_plan_survives_resume_and_context_projection() {
     resumed.resume(&id).unwrap();
     let plan = resumed.todo_plan().unwrap();
     assert_eq!(plan.revision, 2);
-    assert_eq!(plan.tasks[0].status, "waiting");
+    assert_eq!(plan.tasks[0].status, "blocked");
+    assert!(
+        resumed
+            .request_environment()
+            .contains("t1 [blocked] Inspect — Need export format")
+    );
+    assert!(!resumed.can_continue_processes());
+    assert!(!resumed.can_continue_collaboration());
     assert!(resumed.request_environment().contains("Build export"));
     let projected = resumed.transport_messages();
     assert!(
@@ -221,4 +232,38 @@ fn a_plan_past_the_former_caps_is_set_saved_and_resumed() {
     resumed.enable_sessions(home.path()).unwrap();
     resumed.resume(&id).unwrap();
     assert_eq!(resumed.todo_plan().unwrap(), plan);
+}
+
+#[test]
+fn invalid_updates_publish_nothing_even_after_valid_patches() {
+    let project = Directory::new();
+    let mut agent = agent(&project);
+    let update = |tasks: &str| crate::backend::ToolCall {
+        id: "patch".into(),
+        name: "todo_list".into(),
+        arguments: format!(r#"{{"action":"update","tasks":{tasks}}}"#),
+    };
+    let valid = update(r#"[{"id":"t1","status":"in_progress"}]"#);
+    assert!(record(&mut agent, &valid).get("error").is_some());
+    let original = record(&mut agent, &set_call("start", "Export", "pending"));
+    for input in [
+        "[]",
+        "null",
+        r#"[{"id":"t1"}]"#,
+        r#"[{"id":"t1","bad":true}]"#,
+        r#"[{"id":"t1","title":""}]"#,
+        r#"[{"id":"t1","status":"unknown"}]"#,
+        r#"[{"id":"t1","status":"blocked","note":"  "}]"#,
+        r#"[{"id":"t1","status":"done"},{"id":"missing","status":"blocked"}]"#,
+        r#"[{"id":"t1","status":"done"},{"id":"t1","title":"Twice"}]"#,
+    ] {
+        assert!(
+            record(&mut agent, &update(input)).get("error").is_some(),
+            "{input}"
+        );
+        assert_eq!(agent.todo_plan().unwrap().value(), original);
+    }
+    let result = record(&mut agent, &valid);
+    assert_eq!(result.get("revision"), Some(&Value::number(2)));
+    assert_eq!(agent.todo_plan().unwrap().value(), result);
 }

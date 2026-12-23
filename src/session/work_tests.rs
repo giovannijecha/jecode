@@ -6,7 +6,12 @@ use crate::{
     test_support::{Directory, HttpFixture, completion, tool_call},
     tools::Tools,
 };
-use std::io::Cursor;
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    io::{self, Cursor, Read},
+    rc::Rc,
+};
 
 fn agent(project: &Directory, endpoint: &str) -> Agent {
     Agent::new(
@@ -17,7 +22,7 @@ fn agent(project: &Directory, endpoint: &str) -> Agent {
 
 fn config(home: &Directory) -> SessionConfig {
     SessionConfig {
-        store: Store::new(home.path().join("config.json")),
+        store: Store::new(home.path().to_path_buf()),
         settings: Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap(),
     }
 }
@@ -92,23 +97,27 @@ fn plain_question_accepts_explicit_choice_free_text_and_dismissal() {
 fn plain_todo_reads_persisted_plan_without_a_model_request() {
     let project = Directory::new();
     let home = Directory::new();
-    let plan = Value::object([
-        ("action", Value::string("set")),
-        ("title", Value::string("CSV export")),
-        (
-            "tasks",
-            Value::Array(vec![Value::object([
-                ("id", Value::string("t1")),
-                ("title", Value::string("Inspect report")),
-                ("status", Value::string("done")),
-                ("note", Value::string("Filters verified.")),
-            ])]),
-        ),
-    ]);
+    let plan = json::parse(
+        r#"{"action":"set","title":"CSV export","tasks":[
+            {"id":"t1","title":"Inspect report","status":"done","note":"Filters verified."},
+            {"id":"t2","title":"Verify export","status":"pending"}
+        ]}"#,
+    )
+    .unwrap();
+    let update = json::parse(
+        r#"{"action":"update","tasks":[
+            {"id":"t2","status":"blocked","note":"Missing sample data"}
+        ]}"#,
+    )
+    .unwrap();
     let fixture = HttpFixture::new(vec![
         (
             200,
             completion("", vec![tool_call("todo-1", "todo_list", plan)]),
+        ),
+        (
+            200,
+            completion("", vec![tool_call("todo-2", "todo_list", update)]),
         ),
         (200, completion("The export plan is recorded.", vec![])),
     ]);
@@ -124,10 +133,14 @@ fn plain_todo_reads_persisted_plan_without_a_model_request() {
     )
     .unwrap();
     let output = String::from_utf8(output).unwrap();
-    assert!(output.contains("Todo · CSV export · 1 of 1 done\n 1  Inspect report  done"));
+    let expected = "Todo · CSV export · 1 of 2 done\n 1  Inspect report  done\n 2  Verify export  blocked  Missing sample data";
+    assert!(output.contains(expected), "{output}");
+    let updated = first.todo_plan().unwrap();
+    assert_eq!(updated.revision, 2);
+    assert_eq!(tool_result(&first, "todo-2"), updated.value());
     assert!(
         !output.contains("Filters verified."),
-        "notes stay for the model"
+        "ordinary notes stay for the model"
     );
     let id = first.sessions().unwrap().id();
     drop(first);
@@ -144,7 +157,249 @@ fn plain_todo_reads_persisted_plan_without_a_model_request() {
         &Default::default(),
     )
     .unwrap();
-    assert_eq!(resumed.todo_plan().unwrap().revision, 1);
-    assert!(String::from_utf8(output).unwrap().contains("CSV export"));
+    assert_eq!(resumed.todo_plan().unwrap(), updated);
+    assert!(String::from_utf8(output).unwrap().contains(expected));
+    assert_eq!(fixture.finish().len(), 3);
+}
+
+#[derive(Clone, Default)]
+struct Captured(Rc<RefCell<Vec<u8>>>);
+
+impl Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+enum InputLine {
+    Raw(&'static str),
+    Marked(&'static str),
+}
+
+struct InlineInput {
+    raw: VecDeque<InputLine>,
+    line: Cursor<Vec<u8>>,
+    output: Captured,
+    queued: Option<VecDeque<String>>,
+}
+
+impl ChatInput for InlineInput {
+    fn prefetch(&mut self) -> Result<(), String> {
+        self.queued.get_or_insert_with(VecDeque::new);
+        Ok(())
+    }
+
+    fn chat_queue(&mut self) -> Option<&mut VecDeque<String>> {
+        self.queued.as_mut()
+    }
+}
+
+impl Read for InlineInput {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let len = self.fill_buf()?.read(buffer)?;
+        self.consume(len);
+        Ok(len)
+    }
+}
+
+impl BufRead for InlineInput {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if self.line.position() == self.line.get_ref().len() as u64 {
+            let bytes = match self.raw.pop_front() {
+                Some(InputLine::Raw(line)) => line.as_bytes().to_vec(),
+                Some(InputLine::Marked(line)) => {
+                    let output = self.output.0.borrow();
+                    let prefix = std::str::from_utf8(&output)
+                        .unwrap()
+                        .lines()
+                        .rev()
+                        .find_map(|line| line.strip_prefix("Reply with ")?.split_once(' '))
+                        .expect("a dialog needs to print the prefix before reading")
+                        .0;
+                    format!("{prefix} {line}").into_bytes()
+                }
+                None => Vec::new(),
+            };
+            self.line = Cursor::new(bytes);
+        }
+        self.line.fill_buf()
+    }
+
+    fn consume(&mut self, amount: usize) {
+        self.line.consume(amount);
+    }
+}
+
+#[test]
+fn plain_resume_prioritizes_submitted_input_and_delivers_the_open_report_once() {
+    const REPORT: &str = "Fixture result from the collaborator";
+    const MESSAGE: &str = "Check the latest report";
+    for submitted in [true, false] {
+        let home = Directory::new();
+        let project = Directory::new();
+        let fixture = HttpFixture::new(vec![(200, completion("Report checked", vec![]))]);
+        let mut original = agent(&project, &fixture.endpoint);
+        original.enable_sessions(home.path()).unwrap();
+        let id = original.sessions().unwrap().id();
+        let record = Value::object([
+            ("id", Value::string("a1")),
+            ("number", Value::number(1)),
+            ("title", Value::string("Read the fixture")),
+            ("state", Value::string("returned")),
+            ("sent_version", Value::number(1)),
+            ("received_version", Value::number(1)),
+            ("log", Value::Array(vec![])),
+            (
+                "report",
+                Value::object([
+                    ("version", Value::number(1)),
+                    ("text", Value::string(REPORT)),
+                ]),
+            ),
+        ]);
+        let archive = original.archive();
+        let after = archive.messages.lock().unwrap().len();
+        archive.events.lock().unwrap().push(Value::object([
+            ("type", Value::string("collaboration")),
+            ("kind", Value::string("returned")),
+            ("id", Value::string("a1")),
+            ("sequence", Value::number(1)),
+            ("after_message", Value::number(after)),
+            ("records", Value::Array(vec![record])),
+        ]));
+        original.save_session().unwrap();
+        drop(original);
+
+        let mut resumed = agent(&project, &fixture.endpoint);
+        resumed.enable_sessions(home.path()).unwrap();
+        let mut output = Captured::default();
+        let mut input = InlineInput {
+            raw: VecDeque::from([InputLine::Raw("/exit\n")]),
+            line: Cursor::default(),
+            output: output.clone(),
+            queued: submitted.then(|| VecDeque::from([format!("{MESSAGE}\n")])),
+        };
+        chat_inner(
+            &mut resumed,
+            &mut config(&home),
+            &mut input,
+            &mut output,
+            &mut Vec::new(),
+            Vec::new(),
+            ChatStart {
+                resume: Some(Some(id)),
+                ..ChatStart::default()
+            },
+        )
+        .unwrap();
+        let requests = fixture.finish();
+        assert_eq!(requests.len(), 1);
+        let body = requests[0].body.encode();
+        assert_eq!(body.matches(REPORT).count(), 1);
+        assert_eq!(body.contains(MESSAGE), submitted);
+        assert!(input.queued.is_some(), "automatic work reads ahead");
+    }
+}
+
+#[test]
+fn plain_question_uses_fresh_replies_not_pending_chat_lines() {
+    use InputLine::{Marked, Raw};
+    let home = Directory::new();
+    let project = Directory::new();
+    let questions = json::parse(
+        r#"{"questions":[
+        {"id":"title","title":"Title","question":"What is the title?"},
+        {"id":"body","title":"Body","question":"What is the body?"}
+    ]}"#,
+    )
+    .unwrap();
+    let fixture = HttpFixture::new(vec![
+        (
+            200,
+            completion("", vec![tool_call("ask", "ask_user", questions)]),
+        ),
+        (200, completion("Report updated", vec![])),
+    ]);
+    let mut agent = agent(&project, &fixture.endpoint);
+    agent.enable_sessions(home.path()).unwrap();
+    let mut output = Captured::default();
+    let mut input = InlineInput {
+        raw: VecDeque::from([
+            Raw("queued chat\n"),
+            Raw("/todo\n"),
+            Marked("Fresh title\n"),
+            Raw("Fresh body\n"),
+        ]),
+        line: Cursor::default(),
+        output: output.clone(),
+        queued: Some(VecDeque::new()),
+    };
+    run_plain(
+        &mut agent,
+        Work::Turn(Prompt::plain("Update the report")),
+        &mut input,
+        &mut output,
+        &mut Vec::new(),
+    )
+    .unwrap();
+    let result = tool_result(&agent, "ask").encode();
+    assert!(result.contains("Fresh title") && result.contains("Fresh body"));
+    assert!(!result.contains("queued chat") && !result.contains("/todo"));
+    for line in ["queued chat\n", "/todo\n"] {
+        assert_eq!(input.ready_line().unwrap(), Poll::Ready(Some(line.into())));
+    }
+    assert_eq!(input.ready_line().unwrap(), Poll::Pending);
     assert_eq!(fixture.finish().len(), 2);
+}
+
+#[test]
+fn eof_during_a_prefixed_question_preserves_prior_chat_as_unsent_text() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let ask =
+        json::parse(r#"{"questions":[{"id":"title","title":"Title","question":"What title?"}]}"#)
+            .unwrap();
+    let fixture = HttpFixture::new(vec![(
+        200,
+        completion("", vec![tool_call("ask", "ask_user", ask)]),
+    )]);
+    let mut parent = agent(&project, &fixture.endpoint);
+    parent.enable_sessions(home.path()).unwrap();
+    let mut output = Captured::default();
+    let mut input = InlineInput {
+        raw: VecDeque::from([InputLine::Raw("queued chat\n")]),
+        line: Cursor::default(),
+        output: output.clone(),
+        queued: Some(VecDeque::new()),
+    };
+    run_plain(
+        &mut parent,
+        Work::Turn(Prompt::plain("Start")),
+        &mut input,
+        &mut output,
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert!(parent.has_pending_question());
+    assert!(input.queued_line().is_none());
+    let id = parent.sessions().unwrap().id();
+    drop(parent);
+    let mut resumed = agent(&project, &fixture.endpoint);
+    resumed.enable_sessions(home.path()).unwrap();
+    resumed.resume(&id).unwrap();
+    assert!(resumed.has_pending_question());
+    let saved = resumed.sessions().unwrap().snapshot();
+    assert_eq!(saved.input.paused.unwrap().text, "queued chat");
+    assert!(
+        !saved
+            .messages
+            .iter()
+            .any(|message| message.get("content").and_then(Value::as_str) == Some("queued chat"))
+    );
+    assert_eq!(fixture.finish().len(), 1);
 }

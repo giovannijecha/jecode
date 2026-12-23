@@ -217,8 +217,6 @@ impl App {
                 self.state.selector = None;
                 self.state.activity = None;
                 self.state.information = None;
-                self.state.goal_sheet = None;
-                self.state.goal_confirmation = None;
                 self.state.clear_notice();
                 // The last outcome belonged to the conversation just left.
                 self.state.ending = None;
@@ -426,31 +424,15 @@ impl App {
                 let pending_question = agent.has_pending_question();
                 self.restore_staged();
                 self.refresh_question();
-                self.refresh_goal();
                 self.refresh_todo();
                 self.local_start(&format!("/resume {id}"));
                 self.refresh_mode();
                 let mode = self.state.mode.name();
-                let reopened = self.state.goal.as_ref().is_some_and(|goal| {
-                    goal.status == crate::goal::Status::Paused
-                        && goal
-                            .detail
-                            .as_deref()
-                            .is_some_and(|detail| detail.eq_ignore_ascii_case("session reopened"))
-                });
-                if reopened {
-                    let notice = format!(
-                        "Resumed {label} · Goal paused · /goal resume continues · {status} · {mode}"
-                    );
-                    self.local_finish_quiet(Kind::Notice, &notice, vec![]);
-                    self.goal_notice(Kind::Notice, notice);
-                } else {
-                    self.local_finish(
-                        Kind::Notice,
-                        &format!("Resumed {label} · {status} · {mode}"),
-                        vec![],
-                    );
-                }
+                self.local_finish(
+                    Kind::Notice,
+                    &format!("Resumed {label} · {status} · {mode}"),
+                    vec![],
+                );
                 self.refresh_context();
                 if pending_question {
                     self.state.begin_tool_turn();

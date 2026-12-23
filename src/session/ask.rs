@@ -22,6 +22,17 @@ pub(super) fn answer(
             Flow::Dismissed => questions.dismiss(&request.id),
             Flow::Closed => {
                 questions.suspend();
+                // No answer arrived. Keep earlier chat lines as an unsent draft,
+                // never as answers or commands to execute on resume.
+                if let Some(queue) = input.chat_queue().filter(|queue| !queue.is_empty()) {
+                    let mut saved = session.snapshot().input;
+                    saved.queued.extend(queue.drain(..).map(|line| {
+                        crate::attachments::Prompt::plain(line.trim_end_matches(['\r', '\n']))
+                    }));
+                    saved.recover();
+                    session.input(saved);
+                    session.flush()?;
+                }
                 return Ok(());
             }
         };

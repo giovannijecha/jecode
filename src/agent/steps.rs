@@ -24,7 +24,7 @@ pub(super) struct Chain {
 }
 
 impl Chain {
-    /// A plan set earlier in this call, which history does not hold yet.
+    /// A plan created or updated earlier in this call, which history does not hold yet.
     pub(super) fn plan(&self) -> Option<crate::todo::Plan> {
         self.results
             .iter()
@@ -100,7 +100,7 @@ impl Agent {
                     .ok_or("Each step needs a tool name")?;
                 // Backends that namespace tools show them to the model as jecode.read.
                 let tool = tool.strip_prefix("jecode.").unwrap_or(tool);
-                if matches!(tool, "steps" | "ask_user" | "goal") {
+                if matches!(tool, "steps" | "ask_user") {
                     return Err(format!("{tool} cannot run as a step"));
                 }
                 if !self.offered(tool) {

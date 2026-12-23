@@ -175,11 +175,7 @@ impl Agent {
         let mut reports = environment
             .reports
             .iter()
-            .filter(|(marker, _)| {
-                !context
-                    .visible_states()
-                    .any(|state| !state.is_snapshot() && state.text.contains(marker.as_str()))
-            })
+            .filter(|(_, entry)| !reports::in_state(context, entry))
             .map(|(_, entry)| entry.as_str())
             .collect::<Vec<_>>();
         if !reports.is_empty() {

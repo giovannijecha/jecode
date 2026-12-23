@@ -35,6 +35,27 @@ pub(super) fn compact_review_receipt(context: &Context, messages: &[Value], rece
     }
 }
 
+/// A plan note or task title can quote a report marker. Only a complete
+/// entry in the report section counts as delivery, never a mention elsewhere.
+pub(super) fn in_state(context: &Context, preview: &str) -> bool {
+    let entry = format!("\n{preview}");
+    context
+        .visible_states()
+        .filter(|state| !state.is_snapshot())
+        .any(|state| {
+            let Some(start) = super::section_start(&state.text, &[super::REPORTS]) else {
+                return false;
+            };
+            let section = &state.text[start..];
+            let end = super::section_start(section, &[super::ROOTS, super::PROCESSES])
+                .unwrap_or(section.len());
+            section[..end].match_indices(&entry).any(|(pos, _)| {
+                let tail = &section[pos + entry.len()..];
+                tail.is_empty() || tail.starts_with('\n')
+            })
+        })
+}
+
 fn report_is_visible(context: &Context, messages: &[Value], record: &Value) -> bool {
     let Some(report) = record.get("report") else {
         return false;
@@ -46,17 +67,8 @@ fn report_is_visible(context: &Context, messages: &[Value], record: &Value) -> b
         return false;
     };
     let full_preview = preview.len() == marker.len() + 1 + text.len();
-    if full_preview {
-        let entry = format!("\n{preview}");
-        if context.visible_states().any(|state| {
-            !state.is_snapshot()
-                && state.text.match_indices(&entry).any(|(start, _)| {
-                    let tail = &state.text[start + entry.len()..];
-                    tail.is_empty() || tail.starts_with('\n')
-                })
-        }) {
-            return true;
-        }
+    if full_preview && in_state(context, &preview) {
+        return true;
     }
     let mut found = false;
     visit_tool_records(context, messages, |previous| {
@@ -125,4 +137,23 @@ fn visit_records(receipt: &Value, visit: &mut impl FnMut(&Value)) {
         .and_then(Value::as_array)
         .unwrap_or_else(|| std::slice::from_ref(receipt));
     records.iter().for_each(visit);
+}
+
+#[test]
+fn a_plan_note_cannot_suppress_a_collaborator_report() {
+    let mut context = Context::default();
+    let entry = "a1 report v1: verified CSV";
+    context.anchor_state(
+        1,
+        format!(
+            "Current conversation plan, revision 2: CSV.\nt1 [blocked] Export — Waiting for {entry}"
+        ),
+    );
+    assert!(!in_state(&context, entry));
+    context.anchor_state(
+        2,
+        format!("Active collaborators\n\n{}\n{entry}", super::REPORTS),
+    );
+    assert!(in_state(&context, entry));
+    assert!(!in_state(&context, "a1 report v1: verified"));
 }

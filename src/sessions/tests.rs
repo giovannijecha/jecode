@@ -487,3 +487,29 @@ fn opening_a_session_redacts_saved_context_text() {
     let resumed = store.fixture_load(&id).unwrap();
     assert_eq!(resumed.context.states, saved.context.states);
 }
+
+#[test]
+fn retired_objective_metadata_is_inert_and_new_checkpoints_omit_it() {
+    let directory = Directory::new();
+    let mut doc = Document::new(
+        directory.path().to_path_buf(),
+        "fixture/model".into(),
+        Effort::Default,
+    )
+    .unwrap();
+    doc.messages = vec![
+        message("system", "Fixture"),
+        message("user", "Read the notes"),
+    ];
+    let mut value = doc.value();
+    if let Value::Object(fields) = &mut value {
+        assert!(!fields.contains_key("goal"));
+        fields.insert(
+            "goal".into(),
+            json::parse(r#"{"status":"active","objective":"Retired objective"}"#).unwrap(),
+        );
+    }
+    let reopened = Document::parse(&value).unwrap();
+    assert_eq!(reopened.messages, doc.messages);
+    assert_eq!(reopened.value(), doc.value());
+}

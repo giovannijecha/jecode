@@ -250,7 +250,6 @@ impl Agent {
             instructions: join([
                 access.into(),
                 self.temporary_instructions(),
-                self.goal_instructions(),
                 collaboration_instructions(&records),
             ]),
             reports: collaboration_reports(&records),
@@ -271,16 +270,6 @@ impl Agent {
         ])
     }
 
-    fn goal_instructions(&self) -> String {
-        if self.child {
-            return String::new();
-        }
-        self.goals.current().map_or_else(
-            || "Current conversation goal: none.".into(),
-            |goal| format!("Current conversation goal: {}", goal.state().encode()),
-        )
-    }
-
     fn todo_instructions(messages: &[Value], context: &crate::context::Context) -> String {
         let Some(receipt) = crate::todo::latest_receipt(messages) else {
             return String::new();
@@ -295,27 +284,40 @@ impl Agent {
                 plan.revision
             );
         }
+        fn short(text: &str, chars: usize) -> String {
+            match text.char_indices().nth(chars) {
+                Some((end, _)) => format!("{}…", &text[..end]),
+                None => text.to_owned(),
+            }
+        }
+        // Once the receipt leaves the model window, surface obstacles and
+        // current work first, even on a long plan. History keeps the full notes.
         let mut text = format!(
-            "Current conversation plan, revision {}: {}. The model owns updates through todo_list action=set; action=get retrieves the full plan.\n",
-            plan.revision, plan.title
+            "Current conversation plan, revision {}: {}. Use todo_list action=get for the full plan.\n",
+            plan.revision,
+            short(&plan.title, 240)
         );
-        for task in &plan.tasks {
-            let row = format!(
-                "{} [{}] {}{}\n",
-                task.id,
-                task.status,
-                task.title,
-                task.agent
-                    .as_ref()
-                    .map_or(String::new(), |agent| format!(" ({agent})"))
-            );
-            if text.len() + row.len() > 4_000 {
-                text.push_str(
-                    "Further tasks omitted here; call todo_list action=get for the full plan.\n",
-                );
+        let mut tasks: Vec<_> = plan.tasks.iter().collect();
+        tasks.sort_by_key(|task| match task.status.as_str() {
+            "blocked" => 0,
+            "in_progress" | "waiting" => 1,
+            "pending" => 2,
+            _ => 3,
+        });
+        for task in tasks {
+            let mut row = format!("{} [{}] {}", task.id, task.status, short(&task.title, 240));
+            if let Some(agent) = &task.agent {
+                row.push_str(&format!(" ({})", short(agent, 60)));
+            }
+            if !task.note.is_empty() {
+                row.push_str(&format!(" — {}", short(&task.note, 240)));
+            }
+            if text.len() + row.len() > 3950 {
+                text.push_str("Further tasks omitted.\n");
                 break;
             }
             text.push_str(&row);
+            text.push('\n');
         }
         text
     }

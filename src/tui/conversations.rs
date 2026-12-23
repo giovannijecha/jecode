@@ -63,7 +63,6 @@ impl App {
         self.question_observer.set_available(true);
         self.refresh_mode();
         self.refresh_question();
-        self.refresh_goal();
         self.refresh_todo();
         self.reset_agents_observer();
         self.refresh_context();

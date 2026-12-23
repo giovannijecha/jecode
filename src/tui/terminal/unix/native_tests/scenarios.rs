@@ -83,7 +83,6 @@ fn launch(path: &Path, fixture: &HttpFixture) {
         Default::default(),
         None,
         Default::default(),
-        false,
     )
     .unwrap();
 }
@@ -171,7 +170,6 @@ fn terminal_probe_conversation(path: &Path) {
         Default::default(),
         None,
         Default::default(),
-        false,
     )
     .unwrap();
     let requests = fixture.finish();

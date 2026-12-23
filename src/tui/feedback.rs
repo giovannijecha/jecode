@@ -42,8 +42,6 @@ pub(super) struct Feedback {
     pub until: Option<Instant>,
     /// The turn ending this notice reports, if any.
     pub ending: Option<Ending>,
-    /// A Goal notice stands in for its tag and yields to a pending request.
-    pub about_goal: bool,
     lifetime: Lifetime,
 }
 
@@ -60,7 +58,6 @@ impl Feedback {
             action: None,
             until: None,
             ending: None,
-            about_goal: false,
             lifetime: match kind {
                 Kind::Error => Lifetime::Send,
                 Kind::Warning => Lifetime::Action,
@@ -103,11 +100,6 @@ impl Feedback {
 
     pub fn change(mut self) -> Self {
         self.change = true;
-        self
-    }
-
-    pub fn about_goal(mut self) -> Self {
-        self.about_goal = true;
         self
     }
 

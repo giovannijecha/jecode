@@ -374,9 +374,31 @@ fn multiple_live_tools_show_a_count_until_only_one_remains() {
 fn waiting_uses_the_status_row_geometry_without_a_warning() {
     let label = "Waiting for you";
     for width in [40, 80, 120] {
-        let row = waiting(label, width, None, None);
+        let row = waiting(label, width, None);
         assert!(row.plain().starts_with(&format!("?  {label}")));
         assert_eq!(style_of(&row, "?"), Some(crate::tui::theme::ACCENT.bold()));
         assert!(text::cells(&row.plain()) <= width);
+    }
+}
+
+#[test]
+fn a_question_kept_for_later_has_an_answer_key_even_when_narrow() {
+    let arguments = crate::json::parse(
+        r#"{"questions":[{
+        "id":"q", "title":"Archive", "question":"Which archive?",
+        "options":[{"id":"all","label":"All"},{"id":"one","label":"Latest"}]
+    }]}"#,
+    )
+    .unwrap();
+    let state = State {
+        question: Some(crate::ask::Request::parse("call", &arguments).unwrap()),
+        ..State::default()
+    };
+    for width in [40, 44, 80, 120] {
+        let visible = row(&state, width, true).plain();
+        assert!(
+            visible.starts_with("?  Waiting for you") && visible.ends_with("/ask answer"),
+            "{visible}"
+        );
     }
 }

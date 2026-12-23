@@ -52,9 +52,6 @@ mod native_active_history;
 #[path = "native_auth_panels.rs"]
 mod native_auth_panels;
 
-#[path = "native_goal.rs"]
-mod native_goal;
-
 #[path = "native_processes.rs"]
 mod native_processes;
 
@@ -375,12 +372,6 @@ fn native_console_fixture() {
         println!("NATIVE_AUTH_PANELS_VERIFIED");
         return;
     }
-    if scenario == "goal-flow" {
-        native_goal::console(&path);
-        restored(&path);
-        println!("NATIVE_GOAL_RESTORED");
-        return;
-    }
     if scenario == "process-panels" {
         native_processes::console();
         restored(&path);
@@ -442,7 +433,6 @@ fn native_console_fixture() {
             Default::default(),
             None,
             Default::default(),
-            false,
         )
         .unwrap();
         restored(&path);
@@ -533,7 +523,6 @@ fn native_console_fixture() {
         Default::default(),
         None,
         Default::default(),
-        false,
     )
     .unwrap();
     restored(&path);

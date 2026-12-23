@@ -122,7 +122,6 @@ pub(super) fn console(path: &Path) {
         Default::default(),
         None,
         Default::default(),
-        false,
     )
     .unwrap();
     let store = crate::sessions::Store::new(home, path).unwrap();

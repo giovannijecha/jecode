@@ -11,8 +11,9 @@ pub const GROUPS: [&str; 4] = ["Conversation", "Model", "Workspace", "Jecode"];
 impl Command {
     pub fn group(&self) -> &'static str {
         match self.name {
-            "/new" | "/resume" | "/copy" | "/export" | "/agents" | "/ask" | "/todo" | "/goal"
-            | "/exit" => GROUPS[0],
+            "/new" | "/resume" | "/copy" | "/export" | "/agents" | "/ask" | "/todo" | "/exit" => {
+                GROUPS[0]
+            }
             "/model" | "/effort" | "/routing" | "/mode" => GROUPS[1],
             "/settings" | "/help" => GROUPS[3],
             _ => GROUPS[2],
@@ -28,7 +29,7 @@ impl Command {
     }
 }
 
-pub const COMMANDS: [Command; 19] = [
+pub const COMMANDS: [Command; 18] = [
     Command {
         name: "/new",
         description: "Start a new conversation",
@@ -130,12 +131,6 @@ pub const COMMANDS: [Command; 19] = [
         description: "Inspect this conversation's current plan",
         tui_usage: "/todo",
         plain_usage: Some("/todo"),
-    },
-    Command {
-        name: "/goal",
-        description: "Inspect, start, pause, resume or clear the conversation Goal",
-        tui_usage: "/goal [OBJECTIVE|pause|resume|clear]",
-        plain_usage: Some("/goal [OBJECTIVE|pause|resume|clear]"),
     },
     Command {
         name: "/exit",
@@ -354,10 +349,10 @@ mod tests {
                     .any(|entry| COMMANDS[entry.index].name == command.name)
             );
         }
-        for alias in ["/quit", "/clear", "/setup"] {
-            assert!(!COMMANDS.iter().any(|command| command.name == alias));
-            assert!(!help(true).contains(alias));
-            assert!(!help(false).contains(alias));
+        for hidden in ["/quit", "/clear", "/setup", "/goal"] {
+            assert!(!COMMANDS.iter().any(|command| command.name == hidden));
+            assert!(!help(true).contains(hidden));
+            assert!(!help(false).contains(hidden));
         }
         assert_eq!(canonical("/QUIT"), "/exit");
         assert_eq!(canonical("/CLEAR"), "/new");
@@ -367,6 +362,9 @@ mod tests {
         assert!(help(true).contains("Alt+V"));
         assert!(help(true).contains("/skills"));
         assert!(help(false).contains("/skills"));
+        for tui in [false, true] {
+            assert_eq!(help(tui).matches("/todo ").count(), 1);
+        }
     }
 
     #[test]

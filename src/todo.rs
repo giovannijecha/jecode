@@ -1,4 +1,4 @@
-//! Conversation plans. Successful set results are immutable snapshots in tool history.
+//! Conversation plans. Successful plan changes are immutable snapshots in tool history.
 
 use crate::json::{self, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,17 +24,47 @@ impl Task {
         let status = required_text(value, "status")?;
         if !matches!(
             status.as_str(),
-            "pending" | "in_progress" | "waiting" | "done" | "cancelled"
+            "pending" | "in_progress" | "waiting" | "blocked" | "done" | "cancelled"
         ) {
             return Err(format!("Invalid task status: {status}"));
+        }
+        let note = optional_text(value, "note")?.unwrap_or_default();
+        if status == "blocked" && note.trim().is_empty() {
+            return Err("A blocked task needs a reason in note".into());
         }
         Ok(Self {
             id,
             title: required_text(value, "title")?,
             status,
-            note: optional_text(value, "note")?.unwrap_or_default(),
+            note,
             agent: optional_text(value, "agent")?,
         })
+    }
+
+    fn patch(&mut self, change: &Value) -> Result<(), String> {
+        let Value::Object(fields) = change else {
+            return Err("Expected a task object".into());
+        };
+        if fields.len() < 2 {
+            return Err("Include at least one task field to change".into());
+        }
+        let mut merged = self.value();
+        if let Value::Object(values) = &mut merged {
+            for (key, value) in fields {
+                match key.as_str() {
+                    "id" => continue,
+                    "agent" if value.as_str() == Some("") => {
+                        values.remove(key);
+                        continue;
+                    }
+                    "title" | "status" | "note" | "agent" if value.as_str().is_some() => {}
+                    _ => return Err(format!("Invalid task field or value: {key}")),
+                }
+                values.insert(key.clone(), value.clone());
+            }
+        }
+        *self = Self::parse(&merged)?;
+        Ok(())
     }
 
     pub fn value(&self) -> Value {
@@ -111,6 +141,36 @@ impl Plan {
         ])
     }
 
+    /// Patch an owned copy from history. A rejected patch drops the whole
+    /// candidate, so a tool result can only publish one complete revision.
+    pub fn update(mut self, arguments: &Value) -> Result<Self, String> {
+        if arguments.get("title").is_some() {
+            return Err("Use set to change the plan title".into());
+        }
+        let changes = arguments
+            .get("tasks")
+            .and_then(Value::as_array)
+            .filter(|items| !items.is_empty())
+            .ok_or("update requires one or more task changes")?;
+        let mut tasks: BTreeMap<_, _> = self
+            .tasks
+            .iter_mut()
+            .map(|task| (task.id.clone(), task))
+            .collect();
+        for change in changes {
+            let id = required_text(change, "id")?;
+            let task = tasks
+                .remove(&id)
+                .ok_or_else(|| format!("Unknown or duplicate task id: {id}"))?;
+            task.patch(change)?;
+        }
+        self.revision = self
+            .revision
+            .checked_add(1)
+            .ok_or("Plan revision limit reached")?;
+        Ok(self)
+    }
+
     /// Every task is done or cancelled; the next set starts a new plan.
     pub fn finished(&self) -> bool {
         self.tasks
@@ -134,6 +194,7 @@ pub enum Phase {
     NotStarted,
     InProgress,
     Waiting,
+    Blocked,
     AwaitingReview,
     Failed,
     Done,
@@ -148,6 +209,7 @@ impl Phase {
             ("done", _) => Self::Done,
             ("cancelled", _) => Self::Cancelled,
             ("waiting", _) => Self::Waiting,
+            ("blocked", _) => Self::Blocked,
             ("pending" | "in_progress", Some("returned")) => Self::AwaitingReview,
             ("pending" | "in_progress", Some("failed")) => Self::Failed,
             ("in_progress", _) => Self::InProgress,
@@ -161,6 +223,7 @@ impl Phase {
             Self::NotStarted => "",
             Self::InProgress => "in progress",
             Self::Waiting => "waiting",
+            Self::Blocked => "blocked",
             Self::AwaitingReview if narrow => "review",
             Self::AwaitingReview => "awaiting review",
             Self::Failed => "failed",
@@ -284,7 +347,7 @@ fn plan_in_steps(result: &Value) -> Option<Plan> {
         .find_map(|entry| plan_in(entry.get("result")?))
 }
 
-/// Find the newest successful set result, including results removed from model context.
+/// Find the newest successful plan change, including results removed from model context.
 pub fn latest(messages: &[Value]) -> Option<Plan> {
     latest_receipt(messages).map(|receipt| receipt.plan)
 }
@@ -314,7 +377,10 @@ pub(crate) fn latest_receipt(messages: &[Value]) -> Option<PlanReceipt> {
                             "steps" => plan_in_steps,
                             "todo_list"
                                 if json::parse(&call.arguments).ok().is_some_and(|args| {
-                                    args.get("action").and_then(Value::as_str) == Some("set")
+                                    matches!(
+                                        args.get("action").and_then(Value::as_str),
+                                        Some("set" | "update")
+                                    )
                                 }) =>
                             {
                                 plan_in

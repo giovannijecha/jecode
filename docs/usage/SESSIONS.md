@@ -75,7 +75,7 @@ Use the full ID for a permanent reference or if a code cannot be distinguished.
 `created_at_unix_ms`, `updated_at_unix_ms`, `prompts` and `preview`. The
 `title` field contains an existing saved title or the displayed code.
 The preview normalizes whitespace and shows up to 100 characters of the first
-request, falling back to the Goal or draft if there is no request. Treat it as
+request, falling back to the draft if there is no request. Treat it as
 conversation content when sharing output. `sessions show` and `sessions export`
 also accept codes. Use full IDs for `sessions delete` and temporary file commands.
 
@@ -105,8 +105,6 @@ If Jecode stops unexpectedly, resuming shows exactly what is known:
   retrying.
 - Calls that had not started are marked **not executed**.
 - Partially streamed text is kept as incomplete.
-- An active [Goal](QUESTIONS_AND_PLANS.md#goals) is restored as paused. Reopening
-  or sending a normal message does not resume it; use `/goal resume` when ready.
 
 A background process reported by `process_id` may still be running; check
 before assuming it finished. A forced exit can lose the latest unsaved draft

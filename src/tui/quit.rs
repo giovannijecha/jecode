@@ -52,7 +52,7 @@ impl App {
         if plain && key.code == 13 || key.ctrl() && key.code == 81 {
             self.state.quitting = None;
             if self.state.question.is_none() {
-                self.stop_turn(None);
+                self.stop();
             }
             return true;
         }

@@ -28,7 +28,6 @@ pub(super) fn fixture(path: &Path) {
         Default::default(),
         None,
         Default::default(),
-        false,
     )
     .unwrap();
     assert!(
@@ -71,7 +70,6 @@ pub(super) fn scroll_fixture(path: &Path) {
         Default::default(),
         None,
         Default::default(),
-        false,
     )
     .unwrap();
     assert!(

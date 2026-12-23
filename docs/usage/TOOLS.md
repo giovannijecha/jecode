@@ -26,9 +26,9 @@ and limits.
 
 ## Available tools
 
-This table covers Full. [Inspect](MODES.md#inspect) offers a smaller set for
-analysis: no `write`, `edit`, `bash`, `exec` or `browser`, and fewer actions for
-`agent`, `web` and `process`.
+The main agent has 14 tools in Full when `browser` is available, 13 without it.
+[Inspect](MODES.md#inspect) offers 9 tools: it omits `write`, `edit`, `bash`,
+`exec` and `browser` and limits the actions for `agent`, `web` and `process`.
 
 | Tool | What it does |
 | --- | --- |
@@ -45,11 +45,10 @@ analysis: no `write`, `edit`, `bash`, `exec` or `browser`, and fewer actions for
 | `agent` | Delegate work to [collaborators](COLLABORATION.md). Main agent only. |
 | `ask_user` | Ask you one or more [questions](QUESTIONS_AND_PLANS.md) and wait for answers. Main agent only. |
 | `todo_list` | Keep a [plan](QUESTIONS_AND_PLANS.md#plans) for the conversation. |
-| `goal` | Manage the conversation [Goal](QUESTIONS_AND_PLANS.md#goals). Main agent only. |
 | `steps` | Run several of these tools in order with [one call](../reference/TOOL_REFERENCE.md#steps). |
 
-Within each mode, collaborators get the same tools except `agent`, `ask_user`
-and `goal`. They work in the same project as the main agent. In Inspect, the
+Within each mode, collaborators get the same tools except `agent` and
+`ask_user`. They work in the same project as the main agent. In Inspect, the
 main agent can delegate analysis and review reports, but cannot stop or close
 active collaborators or stop their processes. It can close idle assignments
 only when they have no active processes.

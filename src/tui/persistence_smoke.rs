@@ -77,7 +77,6 @@ fn sessions_windows_smoke() {
         Default::default(),
         None,
         Default::default(),
-        false,
     )
     .unwrap();
     let home = directory.path().join(".jecode");
@@ -114,7 +113,6 @@ fn sessions_windows_smoke() {
         Default::default(),
         None,
         Default::default(),
-        false,
     )
     .unwrap();
     assert_eq!(fixture.finish().len(), 3);

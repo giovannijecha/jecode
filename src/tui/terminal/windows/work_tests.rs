@@ -144,7 +144,7 @@ type Row = (&'static str, &'static str, Option<&'static str>);
 /// Successive `/todo` states: every phase, then completion reopened and given,
 /// a reviewed task completed, retitled and newly cancelled tasks, then fewer
 /// rows, all done. The collaborator lifecycles follow each task list.
-const STAGES: [(&[Row], &[&str]); 3] = [
+const STAGES: [(&[Row], &[&str]); 4] = [
     (
         &[
             ("Inspect the report", "done", None),
@@ -172,6 +172,13 @@ const STAGES: [(&[Row], &[&str]); 3] = [
     (
         &[
             ("Inspect the report", "done", None),
+            ("Write the exporter", "blocked", None),
+        ],
+        &[],
+    ),
+    (
+        &[
+            ("Inspect the report", "done", None),
             ("Write the exporter", "done", None),
             ("Cover edge cases", "done", Some("a1")),
             ("Benchmark large files again", "done", Some("a2")),
@@ -192,7 +199,7 @@ fn stage(state: &mut State, tasks: &[Row], lifecycles: &[&str]) {
                 id: format!("t{index}"),
                 title: (*title).into(),
                 status: (*status).into(),
-                note: String::new(),
+                note: "Missing CSV fixture".into(),
                 agent: agent.map(Into::into),
             })
             .collect(),
@@ -245,6 +252,12 @@ fn todo_frame(state: &State, renderer: &mut Renderer, width: usize, height: usiz
             let before = row.trim_end().strip_suffix(word);
             words.push(text::cells(before.unwrap_or_else(|| panic!("{row:?}"))));
         }
+    }
+    if plan.tasks.iter().any(|task| task.status == "blocked") {
+        assert!(shown.iter().any(|row| row.contains("blocked")));
+        assert!(shown.iter().any(|row| row.trim() == "Missing CSV fixture"));
+    } else {
+        assert!(!shown.iter().any(|row| row.contains("Missing CSV fixture")));
     }
     assert!(words.windows(2).all(|pair| pair[0] == pair[1]), "{rows:?}");
     paint(renderer, frame.live, width, height);

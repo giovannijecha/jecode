@@ -391,8 +391,6 @@ impl App {
             }
         } else if name.eq_ignore_ascii_case("/mode") {
             self.open_mode(arguments);
-        } else if name.eq_ignore_ascii_case("/goal") {
-            self.goal_command(submitted, arguments);
         } else if name.eq_ignore_ascii_case("/todo") {
             if arguments.is_empty() {
                 self.open_todo();
@@ -408,11 +406,9 @@ impl App {
 
 /// Commands that run at once, even while a turn is busy.
 pub(super) fn immediate(name: &str) -> bool {
-    [
-        "/copy", "/process", "/agents", "/ask", "/todo", "/goal", "/mode",
-    ]
-    .iter()
-    .any(|command| name.eq_ignore_ascii_case(command))
+    ["/copy", "/process", "/agents", "/ask", "/todo", "/mode"]
+        .iter()
+        .any(|command| name.eq_ignore_ascii_case(command))
 }
 
 /// Commands that open a menu over a running turn instead of waiting for it.

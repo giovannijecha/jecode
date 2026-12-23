@@ -59,7 +59,7 @@ fn a_late_prefetch_and_extra_cooked_lines_are_chat_not_replies() {
             queued: Some(VecDeque::from(["already queued\n".into()])),
             ..Terminal::default()
         },
-        console: Cursor::new("2\r\n/goal pause\nfresh 3\nsecond answer\n"),
+        console: Cursor::new("2\r\n/todo\nfresh 3\nsecond answer\n"),
     };
     assert_eq!(
         input.ready_line().unwrap(),
@@ -84,7 +84,7 @@ fn a_late_prefetch_and_extra_cooked_lines_are_chat_not_replies() {
             .as_deref(),
         Some("second answer\n")
     );
-    for line in ["1\n", "2\r\n", "/goal pause\n"] {
+    for line in ["1\n", "2\r\n", "/todo\n"] {
         assert_eq!(input.ready_line().unwrap(), Poll::Ready(Some(line.into())));
     }
     assert_eq!(input.ready_line().unwrap(), Poll::Pending);
@@ -126,7 +126,7 @@ fn guarded_reply_does_not_accept_a_partial_final_line() {
 }
 
 #[test]
-fn goal_boundary_can_observe_eof_without_a_new_read() {
+fn continuation_can_observe_eof_without_a_new_read() {
     let (send, receive) = mpsc::channel();
     let mut input = Terminal {
         reading: Some(receive),

@@ -20,8 +20,7 @@ fn headed(glyph: Line, label: Line) -> Line {
     line.append(label)
 }
 
-/// The label, then as many facts as fit before the key and Goal tag.
-/// Facts yield first, then the tag, then the action key.
+/// The label, then as many facts as fit before the optional action key.
 /// A long label yields room to the first fact down to half the row, so a
 /// cause stays readable; a lone first fact is shortened rather than dropped
 /// while it can be read.
@@ -30,7 +29,6 @@ pub(super) fn fitted(
     label: Line,
     facts: Vec<Line>,
     key: Option<Line>,
-    tag: Option<&Line>,
     columns: usize,
 ) -> Line {
     let joined = |kept: &[Line]| {
@@ -44,22 +42,9 @@ pub(super) fn fitted(
         line
     };
     let label_cells = panel::cells(&label);
-    let key = key.as_ref();
-    let candidates = [(key, tag), (key, None), (None, tag), (None, None)];
-    for (key, tag) in candidates {
+    for key in [key.as_ref(), None] {
         let key_room = key.map_or(0, |key| panel::cells(key) + 2);
-        let tag_room = tag.map_or(0, |tag| {
-            panel::cells(tag) + if key.is_some() { 3 } else { 2 }
-        });
-        let room = columns.saturating_sub(2 + key_room + tag_room);
-        let minimum = if key.is_some() && facts.is_empty() {
-            label_cells
-        } else {
-            LABEL_MIN.min(label_cells)
-        };
-        if tag.is_some() && room < GLYPH_CHROME + minimum {
-            continue;
-        }
+        let room = columns.saturating_sub(2 + key_room);
         let wanted = facts.first().map_or(0, |first| {
             GLYPH_CHROME + label_cells + 2 + panel::cells(first)
         });
@@ -75,9 +60,6 @@ pub(super) fn fitted(
         } else {
             headed(glyph.clone(), label.clone())
         };
-        if tag.is_some() && panel::cells(&row) > room {
-            row = headed(glyph.clone(), label.shortened(room - GLYPH_CHROME));
-        }
         let used = panel::cells(&row);
         if key.is_some() && used > room {
             continue;
@@ -94,20 +76,15 @@ pub(super) fn fitted(
             row.push("  ", BODY);
             row = row.append(first.shortened(space));
         }
-        let right = columns.saturating_sub(2);
         if let Some(key) = key {
-            let end = right - tag.map_or(0, |tag| panel::cells(tag) + 3);
-            row = with_trailing(row, key, end);
-        }
-        if let Some(tag) = tag {
-            row = with_trailing(row, tag, right);
+            row = with_trailing(row, key, columns.saturating_sub(2));
         }
         return row.shortened(columns);
     }
     headed(glyph, label).shortened(columns)
 }
 
-pub(super) fn with_trailing(mut row: Line, trailing: &Line, end: usize) -> Line {
+fn with_trailing(mut row: Line, trailing: &Line, end: usize) -> Line {
     let gap = end.saturating_sub(panel::cells(&row) + panel::cells(trailing));
     row.push(&" ".repeat(gap), BODY);
     row.append(trailing.clone())

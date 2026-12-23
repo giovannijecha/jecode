@@ -66,7 +66,6 @@ fn long_work_windows_smoke() {
         Default::default(),
         None,
         Default::default(),
-        false,
     )
     .unwrap();
     let requests = fixture.finish();
