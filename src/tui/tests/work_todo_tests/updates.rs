@@ -75,6 +75,43 @@ fn a_partial_update_restores_the_full_snapshot_without_a_second_card() {
 }
 
 #[test]
+fn a_finished_step_updates_the_sheet_before_the_batch_enters_history() {
+    let directory = Directory::new();
+    let fixture = HttpFixture::new(vec![]);
+    let mut app = app(&directory, &fixture);
+    app.open_todo();
+    let mut plan = None;
+    call(
+        &mut app.state,
+        &mut plan,
+        "batch_s1",
+        set("Build", &[("a", "pending")]),
+    );
+    let patch =
+        json::parse(r#"{"action":"update","tasks":[{"id":"a","status":"waiting"}]}"#).unwrap();
+    let updated = plan.unwrap().update(&patch).unwrap();
+    app.state.event(Event::ToolStarted {
+        id: "batch_s2".into(),
+        name: "todo_list".into(),
+        arguments: patch,
+    });
+    app.state.event(Event::ToolFinished {
+        id: "batch_s2".into(),
+        name: "todo_list".into(),
+        summary: String::new(),
+        result: updated.value(),
+    });
+    // The following step is still running, so there is no combined receipt.
+    assert!(app.refresh_todo());
+    assert!(!app.refresh_todo(), "no redraw for an unchanged plan");
+    assert_eq!(app.state.todo_plan.as_ref(), Some(&updated));
+    assert_eq!(todo_rows(&app.state).len(), 1);
+    let frame = view::composer_frame(&app.state, "fixture", "folder");
+    assert!(frame.live.iter().any(|row| row.plain().contains("waiting")));
+    assert!(fixture.finish().is_empty());
+}
+
+#[test]
 fn only_blockers_show_reasons_and_the_last_wrapped_line_is_reachable() {
     let (mut plan, records) = delegated_plan();
     let task = plan.tasks.last_mut().unwrap();

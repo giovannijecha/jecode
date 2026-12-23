@@ -47,34 +47,41 @@ impl Calls {
     /// Both set and update return a complete snapshot. Never reconstruct
     /// tasks from update arguments: they contain only the changed fields.
     pub fn finished(&mut self, result: &Value) {
-        if result.get("error").is_none()
-            && let Ok(plan) = Plan::parse(result)
-            && plan.revision > 0
-        {
+        if let Some(plan) = todo::plan_in(result) {
             self.plan = Some(plan);
         }
     }
 }
 
 impl App {
-    /// Reads the latest plan when the history grew. A checkpoint copying the
-    /// history holds it briefly; the next loop pass reads it then.
+    /// A step finishes live before the batch publishes its combined receipt.
+    /// Keep that snapshot visible even while a later step is still running.
     pub(super) fn refresh_todo(&mut self) -> bool {
+        let live = self.state.todo_calls.plan.as_ref();
+        let shown = self.state.todo_plan.as_ref();
         let messages = match self.archive.messages.try_lock() {
             Ok(messages) => messages,
             Err(std::sync::TryLockError::WouldBlock) => return false,
             Err(std::sync::TryLockError::Poisoned(error)) => panic!("{error}"),
         };
-        if messages.len() == self.todo_message_len {
-            return false;
-        }
-        self.todo_message_len = messages.len();
-        let plan = crate::todo::latest(&messages);
+        // History may also be ahead of events when the worker finishes a batch.
+        let saved = if messages.len() != self.todo_message_len {
+            self.todo_message_len = messages.len();
+            crate::todo::latest(&messages)
+        } else {
+            None
+        };
         drop(messages);
-        if plan == self.state.todo_plan {
+        let latest = saved
+            .as_ref()
+            .into_iter()
+            .chain(live)
+            .max_by_key(|plan| plan.revision);
+        let Some(plan) = latest.filter(|plan| shown.is_none_or(|old| old.revision < plan.revision))
+        else {
             return false;
-        }
-        self.state.todo_plan = plan;
+        };
+        self.state.todo_plan = Some(plan.clone());
         self.state.changed();
         true
     }
