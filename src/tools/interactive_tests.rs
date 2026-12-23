@@ -382,7 +382,25 @@ fn resize_command() -> (&'static Path, Vec<&'static str>, &'static str, &'static
             "-NoLogo",
             "-NoProfile",
             "-Command",
-            "[Console]::WriteLine('READY'); [Console]::ReadLine() | Out-Null; [Console]::WriteLine(('SIZE1:{0}x{1}' -f [Console]::WindowWidth, [Console]::WindowHeight)); [Console]::ReadLine() | Out-Null; [Console]::WriteLine(('SIZE2:{0}x{1}' -f [Console]::WindowWidth, [Console]::WindowHeight)); [Console]::WriteLine('WAITING'); while ($true) { Start-Sleep -Milliseconds 100 }",
+            // ConPTY can deliver Enter before the resize becomes visible to
+            // the child. Wait for both dimensions to change; collect_until
+            // bounds the wait and checks the actual values independently.
+            r#"
+            $width = [Console]::WindowWidth
+            $height = [Console]::WindowHeight
+            [Console]::WriteLine('READY')
+            foreach ($step in 1, 2) {
+                [Console]::ReadLine() | Out-Null
+                while ([Console]::WindowWidth -eq $width -or [Console]::WindowHeight -eq $height) {
+                    Start-Sleep -Milliseconds 10
+                }
+                $width = [Console]::WindowWidth
+                $height = [Console]::WindowHeight
+                [Console]::WriteLine(('SIZE{0}:{1}x{2}' -f $step, $width, $height))
+            }
+            [Console]::WriteLine('WAITING')
+            while ($true) { Start-Sleep -Milliseconds 100 }
+            "#,
         ],
         "SIZE1:101x37",
         "SIZE2:107x41",
