@@ -4,7 +4,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -32,8 +32,8 @@ impl Home {
         self.0.join("project")
     }
 
-    fn run(&self, arguments: &[&str], input: &str) -> Output {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_jecode"))
+    fn spawn(&self, arguments: &[&str]) -> Child {
+        Command::new(env!("CARGO_BIN_EXE_jecode"))
             .args(arguments)
             .current_dir(self.project())
             .env("JECODE_HOME", self.home())
@@ -44,7 +44,11 @@ impl Home {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .unwrap();
+            .unwrap()
+    }
+
+    fn run(&self, arguments: &[&str], input: &str) -> Output {
+        let mut child = self.spawn(arguments);
         child
             .stdin
             .take()
@@ -149,6 +153,32 @@ fn retired_login_rejects_piped_input_without_starting_a_run() {
     assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
     assert!(output.stdout.is_empty());
     assert!(!text(&output.stderr).contains("fixture-token"));
+    assert_eq!(home.entries(), 0);
+}
+
+#[test]
+fn retired_commands_exit_without_waiting_for_stdin() {
+    use std::time::{Duration, Instant};
+
+    let home = Home::new();
+    for name in ["lsp", "mcp"] {
+        let mut child = home.spawn(&[name]);
+        // wait_with_output normally closes stdin, masking an accidental read.
+        let _open = child.stdin.take().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("jecode {name} did not exit with stdin open");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{name}");
+        assert!(output.stdout.is_empty());
+        assert!(text(&output.stderr).contains(&format!("jecode -- {name}")));
+    }
     assert_eq!(home.entries(), 0);
 }
 
