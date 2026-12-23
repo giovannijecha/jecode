@@ -382,13 +382,7 @@ fn run_plain(
         Work::Processes => agent.continue_processes(&mut sink).map(|_| ()),
     };
     questions.set_available(false);
-    if let Some(summary) = agent.take_charge_summary() {
-        let shown = writeln!(status, "[{summary}]")
-            .and_then(|_| status.flush())
-            .map_err(|error| error.to_string());
-        return result.and(shown);
-    }
-    result
+    console.finish(result, agent.take_charge_summary())
 }
 
 #[cfg(test)]

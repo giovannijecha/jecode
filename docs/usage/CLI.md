@@ -41,6 +41,8 @@ never runs the command, starts setup or contacts a provider. See also
 
 The TUI needs both stdin and stdout to be a terminal. With redirected stdout,
 or with `TERM=dumb`, use `--plain` or a single prompt instead.
+In plain chat and single prompts without `--json`, the serving provider and
+charges reported by OpenRouter go to stderr, even if the turn fails.
 
 ## Run options
 

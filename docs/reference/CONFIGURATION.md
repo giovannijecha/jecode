@@ -133,8 +133,8 @@ Choose OpenRouter, a model and a reasoning effort. OpenRouter chooses the
 serving endpoint and handles fallbacks according to your account settings.
 Jecode sends a conversation ID for cache affinity, not an endpoint preference.
 When OpenRouter reports the serving provider or a charge, the TUI includes
-those facts in the turn status and `--plain` writes them to standard error.
-This includes billed responses even if the turn fails.
+those facts in the turn status. Plain chat and single prompts without `--json`
+write them to standard error. This includes billed responses even if the turn fails.
 
 **Previous endpoint pins no longer apply**, even when you resume a conversation.
 If you need to restrict which providers can receive your requests, check your
