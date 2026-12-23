@@ -52,6 +52,11 @@ content; Jecode does not inspect or redact secrets inside them.
   environment variables. Credentials supplied to Jecode's HTTP adapter travel
   on stdin, not in process arguments.
 
+If you used MCP, `mcp.json` in your Jecode home may still contain tokens and
+client secrets. Jecode no longer loads this file or masks credentials from it.
+Keep it private. Removing the client does not revoke access: revoke unused
+tokens at the issuing service.
+
 ## Local data
 
 The [local file reference](docs/reference/FILES.md) lists the Jecode home,

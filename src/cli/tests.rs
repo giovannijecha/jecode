@@ -72,6 +72,27 @@ fn default_prompt_and_literal_prompts_are_preserved() {
 }
 
 #[test]
+fn retired_command_is_not_an_implicit_prompt() {
+    for args in [
+        &["mcp"][..],
+        &["--json", "mcp", "list"],
+        &["-C", ".", "mcp", "login", "example"],
+    ] {
+        assert!(error(args).contains("removed"));
+    }
+    assert_eq!(run(&["--", "mcp"]).prompt.as_deref(), Some("mcp"));
+    assert_eq!(run(&["mcp login"]).prompt.as_deref(), Some("mcp login"));
+    assert_eq!(
+        run(&["explain", "mcp"]).prompt.as_deref(),
+        Some("explain mcp")
+    );
+    assert_eq!(
+        run(&["resume", "--last", "mcp"]).prompt.as_deref(),
+        Some("mcp")
+    );
+}
+
+#[test]
 fn run_options_are_validated_before_anything_runs() {
     let chosen = run(&[
         "--provider",

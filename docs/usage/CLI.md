@@ -113,11 +113,13 @@ More precisely:
 ## Grammar
 
 - The first argument that exactly matches a command name selects that command.
-  Anything else starts the prompt, so `jecode fix the parser` sends
+  Other words normally start the prompt, so `jecode fix the parser` sends
   `fix the parser`. A longer prompt can be quoted as one argument
   (`jecode "update the README"`). Use `--` for a prompt that is exactly a
   command name (`jecode -- resume`); quoting that name alone does not change
   the argument Jecode receives.
+- The removed `jecode mcp` command exits with status 2 before reading stdin.
+  To send `mcp` as a prompt, use `jecode -- mcp`.
 - Options precede the prompt. For other commands they may appear anywhere
   after the command name. An argument starting with `-` after the prompt has
   begun is an error; put `--` before a prompt that contains one.

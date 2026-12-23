@@ -250,20 +250,25 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Invocation
             values.push((option, value));
             continue;
         }
-        if !literal
-            && positionals.is_empty()
-            && let Some(sub) = command.subcommand(token)
-        {
-            command = sub;
-            path.push(sub.name);
-            continue;
-        }
-        if !literal && positionals.is_empty() && !command.subcommands.is_empty() && !command.prompt
-        {
-            return Err(Usage::new(
-                format!("unknown command '{token}' for 'jecode {}'", path.join(" ")),
-                &path,
-            ));
+        if !literal && positionals.is_empty() {
+            // A piped login token must never become part of a model prompt.
+            if path.is_empty() && token == "mcp" {
+                return Err(Usage::new(
+                    "'jecode mcp' was removed. Use 'jecode -- mcp' for a literal prompt.",
+                    &path,
+                ));
+            }
+            if let Some(sub) = command.subcommand(token) {
+                command = sub;
+                path.push(sub.name);
+                continue;
+            }
+            if !command.subcommands.is_empty() && !command.prompt {
+                return Err(Usage::new(
+                    format!("unknown command '{token}' for 'jecode {}'", path.join(" ")),
+                    &path,
+                ));
+            }
         }
         positionals.push(token.clone());
     }
