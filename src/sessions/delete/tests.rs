@@ -329,7 +329,14 @@ fn launch_lookalikes_are_not_owned_by_the_session() {
     for (path, data) in files.iter().zip(contents) {
         fs::write(path, data).unwrap();
     }
-    let report = store.delete(&document.id).unwrap();
+    // Identifying unrelated files must not require permission to append to them.
+    let writable = fs::metadata(&files[1]).unwrap().permissions();
+    let mut readonly = writable.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&files[1], readonly).unwrap();
+    let result = store.delete(&document.id);
+    fs::set_permissions(&files[1], writable).unwrap();
+    let report = result.unwrap();
     for (path, data) in files.iter().zip(contents) {
         assert!(report.kept.contains(path), "removed {path:?}");
         assert_eq!(fs::read_to_string(path).unwrap(), data);
@@ -477,15 +484,18 @@ fn special_sidecar_blocks_all_cleanup_and_ancillary_failure_keeps_journal() {
 }
 
 #[test]
-fn fresh_session_can_remove_an_owned_temporary_tree() {
+fn fresh_session_removes_temporary_files_written_during_shutdown() {
     let (_home, _project, store, document) = fixture();
-    let _lease = store.acquire(&document.id).unwrap();
     let area = store.temporary_area(&document.id).unwrap();
-    area.ensure().unwrap();
-    let owned = area.path().join("orphan.txt");
-    fs::write(&owned, "orphan").unwrap();
-    let report = store.removal(&document).unwrap().remove().unwrap();
-    assert_eq!(report.files, 2);
+    let root = area.ensure().unwrap();
+    fs::write(root.join("orphan.txt"), "orphan").unwrap();
+    let handle = crate::sessions::Handle::new(store, document, crate::redact::Redactor::empty());
+    let report = handle
+        .delete(&BTreeSet::new(), || {
+            fs::write(root.join("last.log"), "stopped").unwrap();
+        })
+        .unwrap();
+    assert_eq!(report.files, 3);
     assert_eq!(report.directories, 1);
     assert!(!area.path().exists());
 }

@@ -67,11 +67,14 @@ impl Panel {
                 changed = true;
             }
         }
-        if let Some(confirm) = &mut self.confirm_stop
-            && let Some(current) = processes.iter().find(|process| process.id == confirm.id)
-        {
-            changed |= confirm != current;
-            *confirm = current.clone();
+        if let Some(confirm) = &self.confirm_stop {
+            // Legacy records can disappear or change between refreshes. Never
+            // leave a stop prompt over a different application.
+            let current = processes
+                .iter()
+                .find(|process| process.id == confirm.id && process.command == confirm.command);
+            changed |= current != Some(confirm);
+            self.confirm_stop = current.cloned();
         }
         let selected = self.processes.get(self.selected).map(|p| p.id.clone());
         self.selected = selected
@@ -103,7 +106,7 @@ impl App {
             return;
         }
         if let Some(id) = crate::session::commands::process_stop_id(id) {
-            self.stop_process(id);
+            self.stop_process(id, None);
             return;
         }
         if id.is_empty() {

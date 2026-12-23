@@ -34,16 +34,16 @@ fn identity(path: &Path) -> Result<String, String> {
     Ok(format!("jecode.launch.v1 {session} {id}\n"))
 }
 
-/// Opens a record for reading and appending a stop request. It must be an
-/// ordinary file, never a link to something else.
-fn open(path: &Path) -> Result<File, String> {
+/// Only a stop request needs append access. A read-only lookalike should
+/// not block the rest of the session's deletion.
+fn open(path: &Path, append: bool) -> Result<File, String> {
     let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
     if !metadata.is_file() || disk::linked(&metadata) {
         return Err("Invalid legacy application record".into());
     }
     fs::OpenOptions::new()
         .read(true)
-        .append(true)
+        .append(append)
         .open(path)
         .map_err(|e| e.to_string())
 }
@@ -58,11 +58,14 @@ fn held(file: &File) -> Result<bool, String> {
     }
 }
 
-/// The launch while its guardian runs. An ended launch's record is only a
-/// file, so it is not parsed: a damaged one cannot block listing or deletion.
+/// Hold the same handle through validation and the stop request.
 pub(super) fn live(path: &Path) -> Result<Option<Application>, String> {
     inspect(path.parent().ok_or("Missing session directory")?)?;
-    let file = open(path)?;
+    locked_application(path, true)
+}
+
+fn locked_application(path: &Path, append: bool) -> Result<Option<Application>, String> {
+    let file = open(path, append)?;
     if !held(&file)? {
         return Ok(None);
     }
@@ -79,9 +82,13 @@ pub(crate) enum Record {
 /// record, read only the identity, not a possibly damaged application name.
 /// A crash between create_new and the first write can leave an empty record.
 pub(crate) fn for_deletion(path: &Path) -> Result<Record, String> {
-    let mut file = open(path)?;
-    if held(&file)? {
-        return Application::parse(path, file).map(Record::Live);
+    let mut file = open(path, false)?;
+    // Recheck the lock on the handle we will actually signal. If the guardian
+    // exited in between, classify the inactive record as usual.
+    if held(&file)?
+        && let Some(app) = live(path)?
+    {
+        return Ok(Record::Live(app));
     }
     let expected = identity(path)?;
     let mut prefix = Vec::new();
@@ -198,7 +205,7 @@ pub(super) fn running(session: &Path, redactor: &crate::redact::Redactor) -> Vec
     let mut processes: Vec<_> = entries
         .flatten()
         .filter(|entry| entry.file_name().to_str().is_some_and(is_record))
-        .filter_map(|entry| live(&entry.path()).ok().flatten())
+        .filter_map(|entry| locked_application(&entry.path(), false).ok().flatten())
         .map(|app| app.process(redactor))
         .collect();
     processes.sort_unstable_by(|a, b| a.id.cmp(&b.id));

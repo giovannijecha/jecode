@@ -13,7 +13,7 @@ impl App {
             } else if key.code == 13 && !key.ctrl() && !key.alt() && !key.shift() {
                 let process = panel.confirm_stop.take().unwrap();
                 if process.active() {
-                    self.stop_process(&process.id);
+                    self.stop_process(&process.id, Some(&process.command));
                 }
             }
             return true;
@@ -26,12 +26,12 @@ impl App {
     }
 
     /// Requests the selected runtime's stop without waiting or consuming output.
-    pub(super) fn stop_process(&mut self, id: &str) {
+    pub(super) fn stop_process(&mut self, id: &str, confirmed: Option<&str>) {
         if id.is_empty() {
             self.warn("Usage: /process stop PROCESS_ID");
             return;
         }
-        match self.process_observer.request_stop(id) {
+        match self.process_observer.request_stop_matching(id, confirmed) {
             Ok(process) => {
                 let status = if process.active() {
                     "Stop requested".into()

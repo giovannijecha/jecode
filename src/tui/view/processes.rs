@@ -242,17 +242,7 @@ fn notes(panel: &Panel, logs: &Logs, columns: usize) -> Vec<Line> {
     {
         let (label, tone) = if process.active() {
             // The header already names the live state. Keep room for what remains.
-            let code = root
-                .exit_code
-                .map_or_else(|| "without code".into(), |code| code.to_string());
-            let waiting = root.remaining.as_ref().map_or_else(
-                || "output still open".into(),
-                |remaining| format!("{} running", text::counted(remaining.count, "descendant")),
-            );
-            (
-                format!("root exited {code} · {waiting}"),
-                status_style(process),
-            )
+            (Process::root_detail(root), status_style(process))
         } else {
             match root.exit_code {
                 Some(code) => (

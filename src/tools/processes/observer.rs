@@ -99,12 +99,7 @@ impl Process {
         if self.active()
             && let Some(root) = &self.root
         {
-            let code = root.exit_code.map_or_else(
-                || "root exited without code".to_string(),
-                |code| format!("root exited {code}"),
-            );
-            let remaining = root_remaining(root);
-            return format!("{} · {code} · {remaining}", self.status);
+            return format!("{} · {}", self.status, Self::root_detail(root));
         }
         match (self.status, self.exit_code) {
             ("exited", Some(code)) => format!("exited {code}"),
@@ -113,13 +108,19 @@ impl Process {
             (status, _) => status.into(),
         }
     }
-}
 
-fn root_remaining(root: &crate::process::RootExit) -> String {
-    root.remaining.as_ref().map_or_else(
-        || "output still open".into(),
-        |remaining| format!("{} descendants running", remaining.count),
-    )
+    /// Both local interfaces show the root separately from the live tree state.
+    pub(crate) fn root_detail(root: &crate::process::RootExit) -> String {
+        let code = root
+            .exit_code
+            .map_or_else(|| "without code".into(), |code| code.to_string());
+        let waiting = match &root.remaining {
+            None => "output still open".into(),
+            Some(remaining) if remaining.count == 1 => "1 descendant running".into(),
+            Some(remaining) => format!("{} descendants running", remaining.count),
+        };
+        format!("root exited {code} · {waiting}")
+    }
 }
 
 /// A bounded byte range of a saved stream.
@@ -332,11 +333,22 @@ impl Observer {
     /// Requests a stop without waiting for supervision or reading model output.
     /// A finished process returns its final state unchanged.
     pub fn request_stop(&self, id: &str) -> Result<Process, String> {
+        self.request_stop_matching(id, None)
+    }
+
+    pub(crate) fn request_stop_matching(
+        &self,
+        id: &str,
+        confirmed: Option<&str>,
+    ) -> Result<Process, String> {
         let scope = self.scope.upgrade().ok_or(ENDED)?;
         if legacy::is_record(id) {
             let session = scope.session.lock().unwrap();
             let path = session.as_ref().ok_or(ENDED)?.join(id);
             let mut app = legacy::live(&path)?.ok_or("Legacy application is no longer running")?;
+            if confirmed.is_some_and(|command| command != app.process(&self.redactor).command) {
+                return Err("Legacy application changed before stop".into());
+            }
             app.stop()?;
             return Ok(app.process(&self.redactor));
         }

@@ -288,9 +288,10 @@ a question come first. See
 To stop an application launched with `persistent` by an older version, resume
 its original conversation. Open `/process` and look for the `Legacy ·` prefix.
 Only legacy launches with an active guardian appear. Save your work in the
-application, then enter `/process stop ID` with the ID from the list. These
-entries have no saved output. The model's `process` tool cannot list, poll
-or stop them.
+application, then enter `/process stop ID` with the ID from the list. In the
+panel, Ctrl+D followed by Enter also works. If the entry disappears or its
+command changes, the confirmation no longer applies. These entries have no
+saved output. The model's `process` tool cannot list, poll or stop them.
 
 Switching conversations or quitting Jecode does not stop legacy launches.
 [Deleting the original conversation](SESSIONS.md#delete-a-conversation) does.

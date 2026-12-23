@@ -102,6 +102,15 @@ fn only_local_controls_in_the_original_session_can_stop_a_legacy_application() {
     assert_eq!(apps.len(), 1);
     assert!(apps[0].legacy());
     assert_eq!(apps[0].command, "Legacy · app.exe");
+    let changed = original.replace("app.exe", "new.exe");
+    overwrite(&changed);
+    assert!(
+        local
+            .request_stop_matching(ID, Some(&apps[0].command))
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), changed);
+    overwrite(&original);
     let listed = tools.execute("process", r#"{"action":"list"}"#);
     assert_eq!(listed.get("processes"), Some(&Value::Array(vec![])));
     for action in ["poll", "stop"] {
@@ -152,6 +161,36 @@ fn a_foreign_guardian_is_never_signalled_or_owned_by_deletion() {
     drop(lock);
     assert!(matches!(for_deletion(&path), Ok(Record::Foreign)));
     assert_eq!(fs::read_to_string(&path).unwrap(), other);
+}
+
+#[test]
+fn a_guardian_found_only_after_shutdown_blocks_removal_before_any_files_are_deleted() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let store = Store::new(home.path().to_owned(), project.path()).unwrap();
+    let document = crate::sessions::Document::new(
+        project.path().to_owned(),
+        "fixture/model".into(),
+        crate::effort::Effort::Default,
+    )
+    .unwrap();
+    let area = store.temporary_area(&document.id).unwrap();
+    let log = area.ensure().unwrap().join("output");
+    fs::write(&log, "preserve").unwrap();
+    let path = store.session_directory(&document.id).join(ID);
+    let record = format!("jecode.launch.v1 {} {ID}\napp.exe", document.id);
+    fs::write(&path, &record).unwrap();
+    let handle = crate::sessions::Handle::new(store, document, Redactor::empty());
+    let mut lock = None;
+    let error = handle
+        .delete(&Default::default(), || lock = Some(guardian(&path)))
+        .unwrap_err();
+    assert!(error.contains("still running"), "{error}");
+    assert_eq!(fs::read_to_string(&log).unwrap(), "preserve");
+    assert_eq!(fs::read_to_string(&path).unwrap(), record);
+    drop(lock);
+    handle.delete(&Default::default(), || {}).unwrap();
+    assert!(!log.exists() && !path.exists());
 }
 
 #[test]

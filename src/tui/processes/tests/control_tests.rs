@@ -149,6 +149,31 @@ fn stopping_from_a_paused_log_preserves_the_draft_and_the_active_turn() {
 }
 
 #[test]
+fn a_legacy_confirmation_does_not_follow_a_missing_or_replaced_application() {
+    let app = Process {
+        id: "persistent-1-2-3".into(),
+        command: "Legacy · app.exe".into(),
+        status: "running",
+        started: Instant::now(),
+        exit_code: None,
+        error: None,
+        finished: None,
+        awaited: false,
+        root: None,
+    };
+    for id in ["persistent-4-5-6", "persistent-1-2-3"] {
+        let mut panel = Panel::new(vec![app.clone()]);
+        panel.confirm_stop = Some(app.clone());
+        assert!(panel.update(vec![Process {
+            id: id.into(),
+            command: "Legacy · other.exe".into(),
+            ..app.clone()
+        }]));
+        assert!(panel.confirm_stop.is_none());
+    }
+}
+
+#[test]
 fn a_finished_confirmation_never_stops_the_next_process() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![

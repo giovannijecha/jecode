@@ -58,24 +58,26 @@ impl Store {
         }
         let _lease = self.acquire(id)?;
         let (document, _) = self.load(id)?;
-        self.delete_locked(&document, || {}, &BTreeSet::new())
+        self.delete_locked(&document, None::<fn()>, &BTreeSet::new())
     }
 
-    /// All callers hold the exclusive lease. Preflight before signalling any
-    /// running legacy guardian, then inventory again once they all exit.
+    /// All callers hold the exclusive lease. Check ownership before stopping
+    /// anything, then inventory again after the last writer has stopped.
     pub(super) fn delete_locked(
         &self,
         document: &Document,
-        stop_runtime: impl FnOnce(),
+        stop_runtime: Option<impl FnOnce()>,
         live: &BTreeSet<String>,
     ) -> Result<DeleteReport, String> {
         let mut plan = self.removal(document)?;
-        if !plan.launches.is_empty() {
+        if stop_runtime.is_some() || !plan.launches.is_empty() {
             legacy::stop_all(&mut plan.launches)?;
             drop(plan);
+            if let Some(stop) = stop_runtime {
+                stop();
+            }
             plan = self.removal(document)?;
         }
-        stop_runtime();
         plan.remove_with_live(live)
     }
 
@@ -175,13 +177,15 @@ impl Removal {
         self,
         live_attachments: &BTreeSet<String>,
     ) -> Result<DeleteReport, String> {
+        if !self.launches.is_empty() {
+            return Err("A legacy application is still running; session was not deleted".into());
+        }
         let mut report = DeleteReport::default();
         if let Some(collaboration) = &self.collaboration {
             inspect_owned(&self.home, &collaboration.directory)?;
             collaboration.save()?;
             report.retained_collaboration = Some(collaboration.directory.clone());
         }
-        drop(self.launches);
         if let Some(scratch) = self.scratch {
             let (files, directories) = scratch.remove().map_err(incomplete)?;
             report.files += files;

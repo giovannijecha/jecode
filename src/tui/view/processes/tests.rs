@@ -103,10 +103,14 @@ fn a_stopping_process_after_its_root_exit_keeps_a_short_state() {
         exit_code: Some(7),
         elapsed: std::time::Duration::from_millis(85),
         remaining: Some(crate::process::Remaining {
-            count: 2,
-            processes: vec![(41, "child.exe".into()), (42, "java.exe".into())],
+            count: 1,
+            processes: vec![(41, "child.exe".into())],
         }),
     });
+    assert_eq!(
+        stopping.label(),
+        "stopping · root exited 7 · 1 descendant running"
+    );
     let mut panel = Panel::new(vec![stopping.clone()]);
     let shown = plain(&panel, 80, 24);
     assert!(
@@ -120,7 +124,10 @@ fn a_stopping_process_after_its_root_exit_keeps_a_short_state() {
     });
     let output = plain(&panel, 80, 24);
     assert!(output.contains("stopping · "), "{output}");
-    assert!(output.contains("root exited 7"), "{output}");
+    assert!(
+        output.contains("root exited 7 · 1 descendant running"),
+        "{output}"
+    );
 }
 
 #[test]
