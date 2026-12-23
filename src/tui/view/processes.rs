@@ -241,7 +241,8 @@ fn notes(panel: &Panel, logs: &Logs, columns: usize) -> Vec<Line> {
         && process.status != "exited"
     {
         let (label, tone) = if process.active() {
-            (process.label(), status_style(process))
+            // The header already names the live state. Keep room for what remains.
+            (Process::root_detail(root), status_style(process))
         } else {
             match root.exit_code {
                 Some(code) => (
@@ -298,7 +299,7 @@ fn output<'a>(panel: &'a Panel, logs: &'a Logs, columns: usize) -> Sheet<'a> {
     let view = &logs.views[logs.stream];
     let title = process.map_or_else(|| "Process".into(), |process| single_line(&process.command));
     let mut aside = match process {
-        Some(process) if process.active() => Line::new("running", MUTED),
+        Some(process) if process.active() => Line::new(process.status, MUTED),
         Some(process) => Line::new(&display_status(process), status_style(process)),
         None => Line::new("unavailable", BAD),
     };

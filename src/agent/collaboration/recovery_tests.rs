@@ -181,7 +181,7 @@ fn closed_assignment_leaves_history_but_not_active_context_after_resume() {
 }
 
 #[test]
-fn closing_idle_child_stops_its_persistent_process() {
+fn closing_idle_child_stops_its_background_process() {
     let project = Directory::new();
     let home = Directory::new();
     let fixture = HttpFixture::new(vec![

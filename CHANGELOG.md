@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking change: commands belong to the conversation.** Remove `persistent`
+  from `exec` calls, even when set to `false`. Use `wait_ms: 0` to start a GUI,
+  server or watcher, then check readiness. Switching conversations or quitting
+  Jecode stops these processes and their supervised descendants. To stop a
+  [legacy launch](docs/usage/INTERFACE.md#legacy-launches), use `/process stop ID`
+  yourself in the original conversation.
 - **Breaking change: Goals removed.** The `goal` tool, `/goal`, `--goal`,
   `--resume-goal` and the JSON field `result.goal` are gone. Send a prompt or use
   `jecode resume --last "PROMPT"` to continue. Jecode no longer starts turns to

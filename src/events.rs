@@ -304,20 +304,6 @@ fn outcome_summary(name: &str, result: &Value) -> String {
             status => status.into(),
         };
     }
-    if name == "exec" && result.get("launch").and_then(Value::as_str) == Some("persistent") {
-        let pid = result
-            .get("pid")
-            .map_or_else(|| "unknown".into(), Value::encode);
-        return match result.get("application").and_then(Value::as_str) {
-            Some("exited") => format!(
-                "launched pid {pid}; exited with code {}",
-                result
-                    .get("exit_code")
-                    .map_or_else(|| "unknown".into(), Value::encode)
-            ),
-            _ => format!("launched pid {pid}; running, not owned by Jecode"),
-        };
-    }
     if matches!(name, "bash" | "exec") {
         let mut summary = if result.get("cancelled") == Some(&Value::Bool(true)) {
             "cancelled".into()
@@ -371,7 +357,7 @@ pub fn not_run(result: &Value) -> Option<&str> {
     }
 }
 
-/// The status of a persistent process result, if it is one.
+/// The status of a managed process result, if it is one.
 pub fn process_status(result: &Value) -> Option<&str> {
     result
         .get("process_id")

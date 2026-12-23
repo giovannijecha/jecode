@@ -288,7 +288,7 @@ fn delete(context: &Context, store: &Store, id: &str, yes: bool) -> Result<Repor
     if !confirm(
         yes,
         &format!(
-            "Delete {title} · {id}?\nThe conversation, its owned tool outputs and temporary files will be removed. Persistent processes will stop."
+            "Delete {title} · {id}?\nThe conversation, its owned tool outputs and temporary files will be removed. Processes owned by this session will stop."
         ),
         "delete",
     )? {

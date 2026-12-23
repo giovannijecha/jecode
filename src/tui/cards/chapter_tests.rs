@@ -50,35 +50,34 @@ fn labels_are_trimmed_and_skill_reads_stay_outside_chapters() {
 }
 
 #[test]
-fn compact_work_distinguishes_persistent_launches_from_early_exits() {
+fn a_saved_launch_without_an_outcome_is_not_live_or_done() {
+    let args = object([("executable", "worker.exe"), ("work", "Start helpers")]);
+    let result = object([("launch", "persistent"), ("application", "running")]);
+    for expanded in [false, true] {
+        let shown = Presentation {
+            expanded,
+            ..Presentation::default()
+        };
+        let call = tool("exec", &args, Some(&result), &shown);
+        let rows = lines(&card(call, 44, false)).join("\n");
+        assert_eq!(rows.matches("Outcome unknown").count(), 1, "{rows}");
+        assert!(
+            !rows.contains("Done") && !rows.contains("running"),
+            "{rows}"
+        );
+    }
     let shown = Presentation::default();
-    let launch_args = Value::object([
-        ("executable", Value::string("worker.exe")),
-        ("persistent", Value::Bool(true)),
-        ("work", Value::string("Start helpers")),
-    ]);
-    let launched = Value::object([
-        ("launch", Value::string("persistent")),
-        ("application", Value::string("running")),
-        ("pid", Value::number(41)),
-    ]);
-    let exited = Value::object([
-        ("launch", Value::string("persistent")),
-        ("application", Value::string("exited")),
-        ("exit_code", Value::number(9)),
-        ("pid", Value::number(42)),
-    ]);
+    let failed = Value::object([("exit_code", Value::number(9))]);
     let calls = [
-        tool("exec", &launch_args, Some(&launched), &shown),
-        tool("exec", &launch_args, Some(&exited), &shown),
+        tool("exec", &args, Some(&result), &shown),
+        tool("exec", &args, Some(&failed), &shown),
     ];
-    let card = chapter::header(&calls, 80, false);
-    let rows = lines(&card).join("\n");
-    assert!(rows.contains("Launched · pid 41"), "{rows}");
-    assert!(rows.contains("Exited 9 · pid 42"), "{rows}");
-    assert!(rows.contains("1 failed"), "{rows}");
-    assert!(card.rows.len() <= 8);
-    assert!(card.rows.iter().all(|row| text::cells(&row.plain()) <= 80));
+    let rows = lines(&chapter::header(&calls, 80, false)).join("\n");
+    assert!(rows.contains("outcome unknown"), "{rows}");
+    assert!(
+        rows.contains("exit 9") && rows.contains("1 failed"),
+        "{rows}"
+    );
 }
 
 #[test]

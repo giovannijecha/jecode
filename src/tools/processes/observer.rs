@@ -5,12 +5,12 @@
 //! The handle is weak: it neither extends processes nor survives the
 //! conversation that owned them.
 
-use super::{Completion, Entry, Registry, RootNotice, Scope, complete_prefix, tracking};
+use super::{Completion, Entry, Registry, RootNotice, Scope, complete_prefix, legacy};
 use crate::redact::Redactor;
 use crate::tools::OUTPUT_LIMIT;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,7 @@ const STREAMS: [&str; 2] = ["stdout", "stderr"];
 #[derive(Clone)]
 pub struct Observer {
     scope: Weak<Scope>,
+    session: Option<PathBuf>,
     redactor: Redactor,
 }
 
@@ -40,6 +41,19 @@ impl Notice {
 }
 
 impl Registry {
+    /// A local handle that never extends the conversation's processes.
+    pub(in crate::tools) fn observer(
+        &self,
+        redactor: Redactor,
+        session: Option<&Path>,
+    ) -> Observer {
+        Observer {
+            scope: Arc::downgrade(&self.scope.lock().unwrap()),
+            session: session.map(Path::to_owned),
+            redactor,
+        }
+    }
+
     /// One ordered view of news still owed to the model. Holding the list
     /// lock keeps a newer final outcome from passing an earlier root exit.
     pub(in crate::tools) fn pending_notices(&self, redactor: &Redactor) -> Vec<Notice> {
@@ -83,9 +97,9 @@ impl Process {
         matches!(self.status, "running" | "stopping")
     }
 
-    /// A persistent launch, which survives quitting and mode changes.
-    pub fn persistent(&self) -> bool {
-        tracking::is_record(&self.id)
+    /// A surviving application from an older build, not a runtime process.
+    pub fn legacy(&self) -> bool {
+        legacy::is_record(&self.id)
     }
 
     /// How long it ran, or has been running.
@@ -99,12 +113,7 @@ impl Process {
         if self.active()
             && let Some(root) = &self.root
         {
-            let code = root.exit_code.map_or_else(
-                || "root exited without code".to_string(),
-                |code| format!("root exited {code}"),
-            );
-            let remaining = root_remaining(root);
-            return format!("{} · {code} · {remaining}", self.status);
+            return format!("{} · {}", self.status, Self::root_detail(root));
         }
         match (self.status, self.exit_code) {
             ("exited", Some(code)) => format!("exited {code}"),
@@ -113,13 +122,19 @@ impl Process {
             (status, _) => status.into(),
         }
     }
-}
 
-fn root_remaining(root: &crate::process::RootExit) -> String {
-    root.remaining.as_ref().map_or_else(
-        || "output still open".into(),
-        |remaining| format!("{} descendants running", remaining.count),
-    )
+    /// Both local interfaces show the root separately from the live tree state.
+    pub(crate) fn root_detail(root: &crate::process::RootExit) -> String {
+        let code = root
+            .exit_code
+            .map_or_else(|| "without code".into(), |code| code.to_string());
+        let waiting = match &root.remaining {
+            None => "output still open".into(),
+            Some(remaining) if remaining.count == 1 => "1 descendant running".into(),
+            Some(remaining) => format!("{} descendants running", remaining.count),
+        };
+        format!("root exited {code} · {waiting}")
+    }
 }
 
 /// A bounded byte range of a saved stream.
@@ -150,12 +165,6 @@ pub struct Observation {
     pub notices: Vec<Notice>,
     pub updates: Vec<crate::json::Value>,
     pub deadline: Option<Instant>,
-}
-
-impl Scope {
-    pub(super) fn launches(&self) -> Result<Vec<tracking::Launch>, String> {
-        tracking::running(self.session.lock().unwrap().as_deref())
-    }
 }
 
 impl Observer {
@@ -234,13 +243,9 @@ impl Observer {
         self.terminal(id)?.resize_direct(size)
     }
 
-    pub(super) fn new(scope: Weak<Scope>, redactor: Redactor) -> Self {
-        Self { scope, redactor }
-    }
-
     /// Whether both handles observe the same conversation runtime.
     pub fn same(&self, other: &Self) -> bool {
-        Weak::ptr_eq(&self.scope, &other.scope)
+        Weak::ptr_eq(&self.scope, &other.scope) && self.session == other.session
     }
 
     /// Active processes in launch order, then finished ones, the latest
@@ -250,8 +255,8 @@ impl Observer {
         let entries = scope.entries.lock().unwrap();
         let mut processes: Vec<_> = entries.iter().map(|entry| self.process(entry)).collect();
         drop(entries);
-        if let Ok(launches) = scope.launches() {
-            processes.extend(launches.iter().map(|launch| launch.process(&self.redactor)));
+        if let Some(session) = self.session.as_deref() {
+            processes.extend(legacy::running(session, &self.redactor));
         }
         processes.sort_by_key(|process| (!process.active(), std::cmp::Reverse(process.finished)));
         Some(processes)
@@ -338,14 +343,23 @@ impl Observer {
     /// Requests a stop without waiting for supervision or reading model output.
     /// A finished process returns its final state unchanged.
     pub fn request_stop(&self, id: &str) -> Result<Process, String> {
+        self.request_stop_matching(id, None)
+    }
+
+    pub(crate) fn request_stop_matching(
+        &self,
+        id: &str,
+        confirmed: Option<&str>,
+    ) -> Result<Process, String> {
         let scope = self.scope.upgrade().ok_or(ENDED)?;
-        if tracking::is_record(id) {
-            let mut launch = tracking::lookup(scope.session.lock().unwrap().as_deref(), id)?;
-            if !launch.active()? {
-                return Err("Persistent process is no longer running".into());
+        if legacy::is_record(id) {
+            let path = self.session.as_ref().ok_or(ENDED)?.join(id);
+            let mut app = legacy::live(&path)?.ok_or("Legacy application is no longer running")?;
+            if confirmed.is_some_and(|command| command != app.process(&self.redactor).command) {
+                return Err("Legacy application changed before stop".into());
             }
-            launch.stop()?;
-            return Ok(launch.process(&self.redactor));
+            app.stop()?;
+            return Ok(app.process(&self.redactor));
         }
         let entry = scope
             .entries
@@ -365,9 +379,9 @@ impl Observer {
 
     /// Reads `window` of stream 0 (stdout) or 1 (stderr).
     pub fn read(&self, id: &str, stream: usize, window: Window) -> Result<Page, String> {
-        if tracking::is_record(id) {
+        if legacy::is_record(id) {
             return Ok(Page {
-                text: "Persistent processes do not save output.".into(),
+                text: "Legacy applications have no saved output.".into(),
                 ..Page::default()
             });
         }

@@ -38,8 +38,8 @@ pub(super) fn line(tool: &Tool<'_>, status: Status, change: Option<&Change>) -> 
         }
         return line;
     }
-    if let Some(launch) = persistent(tool, result) {
-        return launch;
+    if status == Status::Unknown {
+        return outcome::line("Outcome unknown", status);
     }
     if let Some(root) = root::line(tool, result) {
         return root;
@@ -129,30 +129,6 @@ pub(super) fn line(tool: &Tool<'_>, status: Status, change: Option<&Change>) -> 
         "browser" => browser(result, tool.summary),
         _ => Line::new(tool.summary, DIM),
     }
-}
-
-/// A persistent exec reports the launched application's observed state, not
-/// completion of a conversation-owned command.
-pub(super) fn persistent(tool: &Tool<'_>, result: &Value) -> Option<Line> {
-    if tool.name != "exec" || field(result, "launch") != "persistent" {
-        return None;
-    }
-    let pid = result.get("pid").and_then(Value::as_usize)?;
-    let application = field(result, "application");
-    let (label, style) = match application {
-        "running" => ("Launched".to_owned(), DIM),
-        "exited" => match result.get("exit_code") {
-            Some(code) if *code != Value::Null => (
-                format!("Exited {}", code.encode()),
-                if *code == Value::number(0) { DIM } else { BAD },
-            ),
-            _ => ("Exited".to_owned(), BAD),
-        },
-        _ => return None,
-    };
-    let mut line = Line::new(&label, style);
-    line.push(&format!(" · pid {pid}"), DIM);
-    Some(line)
 }
 
 fn read_line(value: &str) -> Line {

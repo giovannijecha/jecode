@@ -163,7 +163,7 @@ fn output_between_polls_and_immediately_before_exit_is_retained() {
     release(&directory, "two");
     // The process exits between polls; its final output remains readable.
     wait_for(|| {
-        let listed = tools.processes.list(&Redactor::empty(), &[]);
+        let listed = tools.processes.list(&Redactor::empty());
         listed
             .get("processes")
             .and_then(Value::as_array)
@@ -240,7 +240,7 @@ fn wait_expiry_keeps_the_process_and_the_execution_timeout_needs_no_polling() {
     wait_for(|| {
         tools
             .processes
-            .list(&Redactor::empty(), &[])
+            .list(&Redactor::empty())
             .encode()
             .contains("timed_out")
     });

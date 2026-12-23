@@ -3,7 +3,6 @@
 use super::{Terminal, probe, wait_for_width};
 use crate::{
     context::Status,
-    events::Event,
     json::Value,
     process::{Remaining, RootExit},
     tools::processes::{Completion, Page, Process},
@@ -66,13 +65,11 @@ pub(super) fn console() {
                     "2 descendants running",
                 );
                 paint(columns, sheet(columns, root_output()), "tail.exe");
-                paint(columns, persistent_receipt(columns), "Launched · pid 4123");
-                let persistent =
-                    process("persistent-1-2-3", "Persistent · app.exe", "running", None);
+                let legacy = process("persistent-1-2-3", "Legacy · app.exe", "running", None);
                 paint(
                     columns,
-                    sheet(columns, Panel::new(vec![persistent])),
-                    "Persistent · app.exe",
+                    sheet(columns, Panel::new(vec![legacy])),
+                    "Legacy · app.exe",
                 );
             }
             // Narrower, the aside gives way to the breadcrumb, as every sheet's does.
@@ -182,35 +179,6 @@ fn root_output() -> Panel {
         input_mode: false,
     });
     panel
-}
-
-fn persistent_receipt(columns: usize) -> State {
-    let mut state = State {
-        width: columns,
-        height: 30,
-        ..State::default()
-    };
-    state.message(Kind::User, "Launch the app.");
-    state.event(Event::ToolStarted {
-        id: "persistent-app".into(),
-        name: "exec".into(),
-        arguments: Value::object([
-            ("executable", Value::string("app.exe")),
-            ("args", Value::Array(vec![])),
-            ("persistent", Value::Bool(true)),
-        ]),
-    });
-    state.event(Event::ToolFinished {
-        id: "persistent-app".into(),
-        name: "exec".into(),
-        summary: "app.exe launched".into(),
-        result: Value::object([
-            ("launch", Value::string("persistent")),
-            ("pid", Value::number(4123)),
-            ("application", Value::string("running")),
-        ]),
-    });
-    state
 }
 
 /// A long command with a real process ID, which must not cost it its outcome.

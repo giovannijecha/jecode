@@ -297,27 +297,6 @@ fn unstructured_diagnostics_and_refusal_paths_never_receive_state_ink() {
 }
 
 #[test]
-fn an_expanded_persistent_exit_reports_its_outcome_once_on_the_closing_row() {
-    let arguments = Value::object([("executable", Value::string("helper.exe"))]);
-    for (code, marker) in [(Value::number(7), "Exited 7"), (Value::Null, "Exited")] {
-        let result = Value::object([
-            ("launch", Value::string("persistent")),
-            ("application", Value::string("exited")),
-            ("pid", Value::number(4123)),
-            ("exit_code", code),
-        ]);
-        let rows = draw("exec", &arguments, &result, 80, true);
-        let plain = rows.iter().map(Line::plain).collect::<Vec<_>>().join("\n");
-        assert_eq!(plain.matches(marker).count(), 1);
-        assert_eq!(colored(&rows, BAD), marker);
-        assert_eq!(
-            rows.last().unwrap().plain(),
-            format!("  └ {marker} · pid 4123 · 6.0s")
-        );
-    }
-}
-
-#[test]
 fn an_unknown_agent_marks_the_outcome_and_keeps_the_recovery_instruction_quiet() {
     let arguments = Value::object([("label", Value::string("AGENT 2"))]);
     let result = Value::object([("kind", Value::string("unknown"))]);

@@ -110,15 +110,29 @@ of it.
 
 ### Processes
 
-In Inspect, the model can only list and poll existing processes. Switching out
-of Full does not stop them. You can still control them from `/process`.
+Every `bash` and `exec` process belongs to the conversation that started it.
+This includes interactive terminals (`tty: true`), GUI applications, servers,
+watchers and their supervised descendants. They can keep running between turns,
+through model or mode changes and during compaction. Jecode stops them when you
+use `/new`, successfully switch to another conversation, delete the conversation
+or quit. Save any work in those applications first.
 
-If a command is still running after its initial wait, 10 seconds unless the model
-chooses another, the call returns a process ID and the command keeps running, so
-the model can get on with independent work. Reaching the wait never stops a
-command: only a timeout the model set, a stop, or the end of the conversation
-does. The model can read output in both modes. Only Full lets it send input
-to an interactive program, interrupt or stop it.
+Use `/process` to find a process ID and `/process stop ID` to stop it yourself.
+In Inspect, the model can only list and poll processes. Only Full lets it send
+input to an interactive program, interrupt or stop it. See
+[Terminal interface](INTERFACE.md#processes) for the controls and
+[legacy launches](INTERFACE.md#legacy-launches) for applications started by
+older versions.
+
+By default, interactive `exec` returns a process ID immediately and other
+commands wait up to 10 seconds. If still running, they return a process ID so the model
+can continue with independent work. The wait is not a timeout.
+
+For a GUI, server or watcher, the model can use
+`wait_ms: 0` to return immediately, then check that the window opened, request a
+page or look for the watcher's ready message. A live process or empty output
+alone does not establish readiness. Builds, tests, generation and exports need
+a final outcome before dependent work or a claim of success.
 
 When a process ends, the model is told once at its next request, with the outcome
 and references to the saved output, so it does not have to keep checking. An idle
@@ -143,18 +157,11 @@ A `PROC` row shows the number of updates and the latest message. Jecode groups
 lines for 500 ms from the first match; Ctrl+O shows up to the last five messages.
 The full log stays available in `/process`, where you can also stop the monitor.
 These rows stay in the conversation but do not start a model turn or replace the
-final process result. Plain chat, single prompts and persistent launches do not
-support live alerts.
-
-The model decides what depends on what. Builds, tests, generation and exports
-need their outcome before dependent work or a claim of success; servers and
-watchers need a real readiness check, and a live process or empty output does not
-establish one. Ordinary processes last until they finish, are stopped, or the
-conversation is closed, switched or deleted, and are never restarted.
+final process result. Plain chat and single prompts do not support live alerts.
 
 On Windows, the supervised boundary includes the command and all its descendants
-in its Job Object. On Unix, it follows the process group and retained command output;
-a descendant that starts a separate session can escape that boundary. When the
+in its Job Object. On Linux, stopping a command covers its private session;
+[a descendant that starts a separate session](PLATFORMS.md) can escape it. When the
 command's root exits while the boundary stays open, the result shows the root's exit
 code and, on Windows, which programs remain. A poll ends early after a short settling
 period. If no call reported the root exit, it is announced once after 500 ms, using
@@ -162,24 +169,10 @@ the same idle-continuation rules as final process outcomes. `/process` shows the
 outcome and remaining programs too. Managed programs still end with the boundary's
 timeout, stop or conversation cleanup.
 
-To open an application you want to keep, such as a desktop program, the model can
-use `exec` with `persistent: true` in Full. The result says whether the application
-was still running after a short observation or had already exited. It survives
-conversation changes and Jecode exit, with no timeout or saved output.
-Resume the conversation and use `/process` to see or
-stop its persistent launches, including descendants left behind by a launcher.
-Deleting the conversation also stops them. If Windows prevents an independent
-launch, Jecode reports the error without starting the application. See
-[Persistent launches](../reference/TOOL_REFERENCE.md#persistent-launches).
-
-To see, stop or background processes yourself, use `/process`: it lists the
-conversation's running and recent processes and shows their output without adding
-anything to the conversation. See
-[Terminal interface](INTERFACE.md#processes).
-
-Saved completion rows remain available after reopening a conversation, including
-in plain chat. The model can read `history:processes` to recover a recorded outcome
-when its original process ID is no longer live. This never restarts the command.
+Resuming a conversation does not restart its commands. Saved completion rows
+remain available, including in plain chat. The model can read saved output
+through its `output:` references and recorded outcomes through `history:processes`
+even when the original process ID is no longer live.
 
 ## Web and browser
 

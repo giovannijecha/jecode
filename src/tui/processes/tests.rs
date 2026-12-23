@@ -89,8 +89,8 @@ fn frame(app: &App) -> Vec<String> {
         .collect()
 }
 
-fn bash(id: &str, command: &str, persistent: bool) -> Value {
-    let arguments = if persistent {
+fn bash(id: &str, command: &str, background: bool) -> Value {
+    let arguments = if background {
         Value::object([
             ("command", Value::string(command)),
             ("wait_ms", Value::number(0)),

@@ -54,7 +54,7 @@ enum Status {
     Background,
     Stopped,
     Failed,
-    /// A collaborator's outcome is not confirmed, such as after a restart.
+    /// The recorded result does not confirm an outcome.
     Unknown,
     Done,
 }
@@ -71,6 +71,7 @@ impl Status {
             return Self::Stopped;
         }
         let process = crate::events::process_status(result);
+        let legacy = tool.name == "exec" && field(result, "launch") == "persistent";
         if matches!(process, Some("running" | "stopping")) {
             Self::Background
         } else if flag(result, "cancelled")
@@ -86,13 +87,12 @@ impl Status {
                     .get("exit_code")
                     .is_some_and(|code| code != &Value::number(0) && code != &Value::Null)
             // A process that exited with no code was killed by a signal.
-            || process == Some("exited") && result.get("exit_code") == Some(&Value::Null)
-            || tool.name == "exec"
-                && result.get("launch").and_then(Value::as_str) == Some("persistent")
-                && result.get("application").and_then(Value::as_str) == Some("exited")
-                && result.get("exit_code") == Some(&Value::Null)
+            || (process == Some("exited") || legacy) && result.get("exit_code") == Some(&Value::Null)
         {
             Self::Failed
+        } else if legacy && result.get("exit_code").is_none() {
+            // A saved launch observation is neither live status nor a completed command.
+            Self::Unknown
         } else {
             Self::Done
         }

@@ -18,6 +18,10 @@ fn fixture() -> &'static Path {
 use std::io::Read;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("mark-launch") {
+        std::fs::write("launched", b"started").unwrap();
+        return;
+    }
     let mut input = String::new();
     std::io::stdin().read_to_string(&mut input).unwrap();
     println!("args={args:?}");
@@ -117,6 +121,79 @@ fn command_label_matches_the_event_target_and_exact_arguments() {
             expected_args
         );
     }
+}
+
+#[test]
+fn full_rejects_any_persistent_key_before_logged_or_terminal_exec() {
+    let directory = Directory::new();
+    let home = Directory::new();
+    let store = crate::sessions::Store::new(home.path().to_owned(), directory.path()).unwrap();
+    let area = store.temporary_area("123-45-6").unwrap();
+    let temporary = area.path().to_owned();
+    let mut tools = crate::tools::Tools::new(directory.path()).unwrap();
+    tools.configure_temporary(area);
+    let command = Value::object([
+        ("executable", Value::string(fixture().to_string_lossy())),
+        ("args", Value::Array(vec![Value::string("mark-launch")])),
+    ]);
+    let marker = directory.path().join("launched");
+    for tty in [false, true] {
+        for value in [
+            Value::Bool(true),
+            Value::Bool(false),
+            Value::string("true"),
+            Value::Null,
+        ] {
+            let mut arguments = command.clone();
+            if let Value::Object(fields) = &mut arguments {
+                fields.insert("persistent".into(), value);
+                if tty {
+                    fields.insert("tty".into(), Value::Bool(true));
+                }
+            }
+            let result = tools
+                .execute_in(
+                    crate::mode::Mode::Full,
+                    "exec",
+                    &arguments.encode(),
+                    &Cancellation::default(),
+                )
+                .result;
+            let error = result
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            assert!(
+                error.contains("persistent") && error.contains("nothing was launched"),
+                "{arguments:?}: {result:?}"
+            );
+            assert!(result.get("process_id").is_none());
+            assert!(!marker.exists(), "{arguments:?} started the fixture");
+        }
+    }
+    let shell = tools.execute("bash", r#"{"command":"touch launched","persistent":false}"#);
+    assert!(
+        shell
+            .get("error")
+            .and_then(Value::as_str)
+            .is_some_and(|e| e.contains("persistent"))
+    );
+    let listed = tools.execute("process", r#"{"action":"list"}"#);
+    assert_eq!(listed.get("processes"), Some(&Value::Array(vec![])));
+    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+    assert!(
+        !temporary.exists(),
+        "rejected exec created its temporary area"
+    );
+
+    // Without the retired key the same command must actually reach the fixture.
+    let result = tools.execute("exec", &command.encode());
+    assert_eq!(
+        result.get("exit_code"),
+        Some(&Value::number(0)),
+        "{result:?}"
+    );
+    assert!(marker.exists());
 }
 
 #[test]
@@ -288,7 +365,7 @@ fn session_temporary_environment_is_consistent_on_every_platform() {
 }
 
 #[test]
-fn persistent_exec_receives_stdin_until_eof_and_preserves_saved_output() {
+fn background_exec_receives_stdin_until_eof_and_preserves_saved_output() {
     let directory = Directory::new();
     let outputs = Store::new(directory.path().join("logs"), Redactor::empty());
     let processes = Registry::default();

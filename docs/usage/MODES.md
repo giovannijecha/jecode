@@ -76,8 +76,8 @@ already running in Full or stop a process it started. The warning counts active
 processes of the main agent and live collaborators. You can still use
 [`/process`](INTERFACE.md#processes) yourself in Inspect to control the main
 agent's processes. It does not list collaborators' processes.
-[Persistent applications](../reference/TOOL_REFERENCE.md#persistent-launches)
-can even survive Jecode exit.
+The model cannot access [legacy launches](INTERFACE.md#legacy-launches)
+through the `process` tool in either mode.
 
 Earlier notes describe the mode at the time, not the current tool set. Data
 already read, including results from Full, stays in the conversation and can

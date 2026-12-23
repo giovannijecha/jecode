@@ -91,7 +91,7 @@ fn sessions() -> Vec<Summary> {
         ("b", "Fix the Windows console resize flicker", 3 * 3600),
         (
             "c",
-            "Add persistent processes and local controls",
+            "Add background processes and local controls",
             2 * 86_400,
         ),
     ]
