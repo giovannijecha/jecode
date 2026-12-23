@@ -13,18 +13,22 @@ if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
 Push-Location -LiteralPath $PSScriptRoot
 try {
     $hostInfo = @(& rustc -vV)
-    if ($LASTEXITCODE -ne 0 -or $env:CARGO_BUILD_TARGET -or
-        -not ($hostInfo -match '^host: x86_64-pc-windows-(gnu|gnullvm|msvc)$')) {
+    $hosts = @($hostInfo -cmatch '^host: x86_64-pc-windows-(gnu|gnullvm|msvc)$')
+    if ($LASTEXITCODE -ne 0 -or $env:CARGO_BUILD_TARGET -or $hosts.Count -ne 1) {
         throw 'Packaging requires native Windows x64 Rust with CARGO_BUILD_TARGET unset.'
     }
-    & cargo build --release --locked --offline
-    if ($LASTEXITCODE -ne 0) { throw 'The release build failed.' }
-    $targetRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $PSScriptRoot 'target' }
-    $targetRoot = [IO.Path]::GetFullPath($targetRoot)
-    $binary = Join-Path $targetRoot 'release/jecode.exe'
-    if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw 'The native Windows release executable was not produced.' }
+    $triple = $hosts[0].Substring(6)
+    $targetRoot = if ($env:CARGO_TARGET_DIR) {
+        $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:CARGO_TARGET_DIR)
+    } else { Join-Path $PSScriptRoot 'target' }
     $package = Join-Path $targetRoot 'package/jecode-windows-x86_64'
     if (Test-Path -LiteralPath $package) { throw "Package destination already exists: $package" }
+
+    # Override Cargo configuration so the copied file is the one just built.
+    & cargo build --release --locked --offline --target $triple --target-dir $targetRoot
+    if ($LASTEXITCODE -ne 0) { throw 'The release build failed.' }
+    $binary = Join-Path $targetRoot "$triple/release/jecode.exe"
+    if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw 'The native Windows release executable was not produced.' }
 
     $docsRoot = Join-Path $PSScriptRoot 'docs'
     $documents = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'tools/package-docs.txt'))

@@ -576,8 +576,9 @@ guide and any linked files under `docs/` to this list when they should ship in
 the standalone package. Entries are paths relative to `docs/`, one per line.
 
 Run `node --test tools/package.test.mjs` to check packaging with stub build
-commands. The fixture checks the documentation inventory, links between the
-included guides and refusal of an existing output directory.
+commands. The fixtures check platform and toolchain rejection, selection of the
+native executable, the documentation inventory, links between the included
+guides and refusal of an existing output directory.
 
 ## npm distribution checks
 

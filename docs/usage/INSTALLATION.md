@@ -150,8 +150,12 @@ that helps tell builds apart.
 The installers copy a packaged executable into a per-user directory. They never
 build source, so prepare a package first. Both package scripts refuse an existing
 output directory; move or remove an earlier package before preparing a new one.
-Both scripts select the distributed documents from `tools/package-docs.txt`
-in the source checkout.
+Use a native x64 Rust toolchain (GNU on Linux) and leave `CARGO_BUILD_TARGET`
+unset. Both scripts build for the Rust host triple, even if Cargo's configuration
+sets a different default target. They select documents from `tools/package-docs.txt`.
+The paths below assume the default output directory, `target`. If you set
+`CARGO_TARGET_DIR`, use that directory instead (relative paths start at the
+repository root).
 
 #### Windows
 
