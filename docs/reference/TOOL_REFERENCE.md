@@ -26,7 +26,7 @@ Neither changes what the call does.
 | `list` | — | `path`, `recursive`, `pattern`, `exclude`, `include_hidden`, `include_ignored`, `offset`, `limit` |
 | `search` | `query` | `path`, `pattern`, `case_sensitive`, `context`, `include_hidden`, `include_ignored`, `offset`, `limit` |
 | `bash` | `command` | `timeout_seconds`, `wait_ms`, `output_limit_bytes` |
-| `exec` | `executable` | `args`, `cwd`, `env`, `stdin`, `tty`, `cols`, `rows`, `wait_ms`, `timeout_seconds`, `output_limit_bytes`, `persistent` |
+| `exec` | `executable` | `args`, `cwd`, `env`, `stdin`, `tty`, `cols`, `rows`, `wait_ms`, `timeout_seconds`, `output_limit_bytes` |
 | `process` | `action` | `process_id`, `text`, `key`, `cols`, `rows`, `wait_ms`, `output_limit_bytes`, `output_mode` |
 | `web` | `action`; `url` for `fetch` and `download`; `urls` or `crawl_id` for `crawl` | `method`, `headers`, `body`, `timeout_seconds`, `max_bytes`, `max_pages`, `max_depth`, `same_origin` |
 | `browser` | `action`; `url` for `navigate`; `key` for `press`; `text` for `fill`/`type`; `expression` for `evaluate`; `method` for `cdp` | `url`, `visible`, `profile`, `browser_id`, `tab_id`, `selector`, `text`, `key`, `modifiers`, `params`, `timeout_ms`, `x`, `y`, `delta_y`, `width`, `height`, `filter`, `limit`, `cursor` |
@@ -264,7 +264,11 @@ temporary path is an error that points to `read` and `search`.
 ## bash and exec
 
 Both tools require Full. The OS user's access applies outside the launch
-directory too.
+directory too. Every launch, including `exec` with `tty: true`, belongs to the
+[conversation](../usage/TOOLS.md#processes). To start a GUI, server or watcher
+without waiting, set `wait_ms: 0`, then verify readiness. For example, request
+the server's health endpoint and check its response. A process ID alone does
+not establish readiness.
 
 | Argument | Behavior |
 | --- | --- |
@@ -285,11 +289,10 @@ leaves it running. `moved_to_background: true` means the user released the wait
 from `/process`. See [Steps](#steps) for how yielded commands, backgrounded
 waits and an explicit `wait_ms` affect the rest of a batch.
 
-A command's process is its root plus every descendant it starts, and it ends
-only when all of them have ended. When the root exits first, for example a
-launcher that starts an application or a build that leaves a daemon, the waiting
-call returns once the rest of the tree is still running half a second later, as a
-`running` result with `yielded: true` and these native facts:
+A command includes its root and [supervised descendants](../usage/PLATFORMS.md).
+The root can exit first, for example when a launcher starts an application.
+If descendants still keep the command open half a second later, the waiting
+call returns a `running` result with `yielded: true` and these native facts:
 
 | Field | Meaning |
 | --- | --- |
@@ -297,11 +300,10 @@ call returns once the rest of the tree is still running half a second later, as 
 | `waiting_for` | What keeps the process open: `supervised descendant processes` on Windows; on Unix, `command output held open by descendant processes`. |
 | `descendants` | Windows only: `running`, the Job Object's process count, and up to 16 `processes` with `pid` and `image`. Console hosts end with their console clients and are not counted; a job left with only console hosts reports no root exit. |
 
-Nothing about ownership changes: the descendants stay supervised, and the
-process still ends at its `timeout_seconds`, on `process stop`, on interruption
-and when the conversation ends, stopping them. A process that then times out or
-is stopped keeps `root_process` in its result and completion report. Jecode
-never infers completion from output text.
+A root exit does not release the descendants. A timeout, `process stop` or
+conversation cleanup still stops them. A process that times out or is stopped
+keeps `root_process` in its result and completion report. Jecode never infers
+completion from output text.
 
 **bash** runs the [command language](SHELL.md) with closed stdin and a fresh
 state per call. Its environment drops `BASH_ENV`, `ENV` and provider
@@ -323,37 +325,14 @@ quoting or expansion. Details:
   `process_id`. Its stdout combines the program's stdout and stderr. `cols` and
   `rows` default to 80 by 24 (1–1000). `stdin` cannot be combined with `tty`;
   use `process write`. Requires Full.
-- `persistent: true` launches an application the user wants to keep running;
-  see below. Requires Full.
 
 ### Persistent launches
 
-An ordinary `exec` belongs to the conversation, like every command. `persistent:
-true` is the explicit exception for an application such as a desktop program:
-
-| | Behavior |
-| --- | --- |
-| Mode | Full only. |
-| Launch | Windows starts the program detached from Jecode's console, in its own process group and outside the host's job. If the host refuses an independent launch, nothing is started and the call reports the error. Unix starts it in a new session through the owned guardian helper. |
-| Result | `launch: "persistent"`, `process_id`, `pid`, `observed_ms` and `application`: `running` when the program was still running at the end of the observation, or `exited` with `exit_code` when it ended first. A launcher that hands off to another instance and exits reports `exited`. |
-| Observation | Up to `wait_ms`, default 2,000 ms, at most 60,000 ms; it ends as soon as the program exits. |
-| Output | stdin, stdout and stderr are the null device; nothing is saved. Use the application's own logs. |
-| Ownership | The saved session owns the launch. Switching conversations or quitting Jecode does not stop it. Use `process list`, `poll` (status only) or, in Full, `stop` after resume. Deleting the session stops its launches before removing files. |
-| Cancellation | Before the launch, nothing runs. During the observation it only ends the wait (`wait_cancelled: true`); the program keeps running. |
-| Refused arguments | `tty`, `stdin`, `timeout_seconds` and `output_limit_bytes`, which describe an owned process. |
-
-The process ID identifies the supervised group, not just its original program.
-A launcher can report `exited` while its descendants still appear in the list.
-Windows uses a private Job Object. Linux checks the private process group and
-session. Programs that detach into a different session or hand off to an
-existing application can run outside that boundary.
-
-Windows checks the launch adapter and the suspended application for Job Object
-membership before allowing application code to run. A lost native confirmation
-can instead leave the launch outcome unknown; inspect any reported PID before
-retrying, because the application may already have started.
-A confirmed launch without an observation verdict reports `application: "unknown"`
-with its PID instead of claiming that the application is running.
+`exec` rejects the retired `persistent` argument, even `persistent: false`.
+Omit it entirely. Setting `wait_ms: 0` changes only the wait, not ownership.
+The model's `process` tool cannot list, poll or stop legacy launches. Use the
+[manual controls](../usage/INTERFACE.md#legacy-launches) in the original
+conversation.
 
 ## process
 

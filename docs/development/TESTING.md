@@ -233,24 +233,19 @@ context serialization and projection before spending live model calls. It does
 not establish model quality, provider cache behavior or ten-hour live
 performance.
 
-## Persistent application launch fixtures
+## Conversation process checks
 
-The normal suite tests persistent launch refusals and ordinary managed-process
-cleanup. The Windows successful-launch, early-exit, cancellation, stop, owner
-exit, session deletion and nested-job integration fixtures require a host that
-permits independent process creation.
-They are opt-in because a harness or CI launcher can correctly forbid breakaway
-from its own Job Object. Run them from a permitting Windows host:
+Use disposable commands and session data. Check that `exec` refuses both
+`persistent: true` and `persistent: false` before starting a program. For
+`bash`, `exec` and interactive `exec`, check that a ready background process
+survives a turn, a model or mode change and compaction. Verify that manual stop,
+`/new`, a successful conversation switch, deletion and exit stop its supervised
+descendants too. Resume should show saved results without restarting commands.
 
-```text
-cargo test --locked --offline tools::launch::tests -- --ignored --nocapture --test-threads=1
-```
-
-Check the reported test count. The fixtures use disposable original programs,
-bounded heartbeats and stop markers; they need no real desktop application or
-user data. Unix launch fixtures run in the normal suite. A refusal inside a
-restrictive Windows host is the expected production behavior, not evidence that
-the successful-launch path ran.
+For a [legacy record](../reference/FILES.md#locks) with an active guardian,
+check that only the original conversation's manual `/process` controls expose
+it as `Legacy ·`. Check manual stop and session deletion separately from exit:
+exit must leave it running.
 
 ## Native terminal fixtures
 

@@ -21,10 +21,12 @@ error.
 
 ## Locks
 
-Each `persistent-<id>` file beside the journal identifies one persistent launch.
-It contains the session and launch IDs and executable name, not arguments or
-output. The supervisor holds a lock while its group runs. Stop requests are
-appended here. Deleting the conversation removes these records too.
+Older versions left `persistent-<id>` records beside the journal. Each holds
+the session and launch IDs and executable name, not arguments or output.
+A guardian holds a lock while its group runs. Jecode appends stop requests to
+the validated record rather than signaling a saved PID. Use the
+[legacy launch controls](../usage/INTERFACE.md#legacy-launches) instead of
+editing these files. Deleting the original conversation removes its records.
 
 The `session.lock` file coordinates access to a conversation across Jecode
 processes. Account updates and token refresh use `accounts/openai/.lock`

@@ -262,7 +262,7 @@ remain `DIM`, including paths in failed entries. Line-change counts remain
 An unstructured diagnostic without a short outcome gets `Failed` or `Not run`
 before its quiet original text. Expanded command and non-shell errors keep
 their complete diagnostic once in the body and a short marker in the closing
-row; failed persistent EXEC receipts keep their exit and pid there once.
+row.
 
 Collaboration creation, sent/received assignments, returned reports, review and
 closure use immutable chronological receipts. Every collaborator badge reads

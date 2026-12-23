@@ -37,8 +37,7 @@ impl App {
             return;
         }
         self.refresh_mode();
-        // Inspect only affects new calls. Persistent launches count here too,
-        // even though they don't count towards confirmation on quit.
+        // Inspect affects new calls only. Even legacy apps keep their permissions.
         let active = if mode == Mode::Inspect {
             self.sync_process_observer();
             self.process_observer.active_count()

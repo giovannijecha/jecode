@@ -354,7 +354,10 @@ fn oversized_ended_launch_does_not_block_deletion() {
         ),
     )
     .unwrap();
-    assert!(tracking::running(Some(&dir)).unwrap().is_empty());
+    assert!(matches!(
+        legacy::for_deletion(&path),
+        Ok(legacy::Record::Ended)
+    ));
     store.delete(&document.id).unwrap();
     assert!(!path.exists() && !store.journal_path(&document.id).exists());
 }

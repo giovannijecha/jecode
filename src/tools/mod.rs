@@ -8,7 +8,7 @@ pub(crate) mod edit;
 mod exec;
 mod files;
 mod interactive;
-pub(crate) mod launch;
+pub(crate) mod legacy;
 mod network;
 pub mod processes;
 pub(crate) mod schema;
@@ -145,6 +145,9 @@ impl Tools {
                 if !mode.allows(name, &arguments) {
                     return Ok((Mode::unavailable(name), None));
                 }
+                if matches!(name, "exec" | "bash") && arguments.get("persistent").is_some() {
+                    return Err("The persistent option was removed; nothing was launched. Omit it to run in this conversation.".into());
+                }
                 let named = arguments.get("path").and_then(Value::as_str);
                 let outside = match name {
                     "list" | "search" => named.and_then(|path| self.outside_base(path, true)),
@@ -247,15 +250,7 @@ impl Tools {
                                 cancellation,
                                 self.outputs.redactor(),
                             ),
-                            _ => match launch::requested(&arguments) {
-                                Err(error) => Err(error),
-                                Ok(true) => launch::execute(
-                                    &self.root,
-                                    temporary.as_deref(),
-                                    &arguments,
-                                    cancellation,
-                                ),
-                                Ok(false) => match arguments.get("tty") {
+                            _ => match arguments.get("tty") {
                                     None | Some(Value::Bool(false)) => {
                                         exec::execute(context, &arguments, cancellation)
                                     }
@@ -263,7 +258,6 @@ impl Tools {
                                         interactive::execute(context, &arguments, cancellation)
                                     }
                                     _ => Err("tty must be a boolean".into()),
-                                },
                             },
                         }
                         .unwrap_or_else(|error| Value::object([("error", Value::string(error))]));

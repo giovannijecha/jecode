@@ -149,7 +149,7 @@ impl Agent {
         }
     }
 
-    /// Observes this conversation's persistent processes while a worker owns the agent.
+    /// Observes this conversation's processes while a worker owns the agent.
     pub fn processes(&self) -> crate::tools::processes::Observer {
         self.tools.observe_processes(self.redactor.clone())
     }

@@ -44,10 +44,11 @@ Resume restores the history, tool results, provider, model, effort, routing,
 a saved mode resumes in Inspect, even if your default is Full, unless you
 explicitly override it. Historical notes do not grant access. Resume uses the
 current credentials for that provider. Interrupted requests and tool calls are
-not replayed. Ordinary processes from the earlier run are gone (saved output
-stays readable); [persistent launches](TOOLS.md#processes) can survive. A
-conversation open in another Jecode process cannot be resumed or deleted until
-that process exits.
+not replayed. Resume does not restart or reattach commands. Saved output and
+recorded outcomes (`history:processes`) remain readable. For applications left
+running by older versions, see [Legacy launches](INTERFACE.md#legacy-launches).
+A conversation open in another Jecode process cannot be resumed or deleted
+until that process exits.
 
 Explicit CLI options replace the corresponding saved choices. If the old
 provider is no longer configured, an explicit `--provider` and a usable model
@@ -106,9 +107,9 @@ If Jecode stops unexpectedly, resuming shows exactly what is known:
 - Calls that had not started are marked **not executed**.
 - Partially streamed text is kept as incomplete.
 
-A background process reported by `process_id` may still be running; check
-before assuming it finished. A forced exit can lose the latest unsaved draft
-edit or streamed text.
+A saved `process_id` alone does not establish success. Check saved output and
+the effects of the command before running it again. A forced exit can lose the
+latest unsaved draft edit or streamed text.
 
 If the initial save fails, Jecode does not contact the provider or run tools.
 Fix the storage problem and send the work again. A damaged final save is
@@ -134,11 +135,12 @@ then Enter to confirm; Esc or Ctrl+C cancels. The picker stays open. In
 confirm. From a terminal, `jecode sessions delete SESSION_ID` asks for the same
 confirmation; add `--yes` when there is no terminal.
 
-The same confirmation stops persistent applications started by that conversation,
-even after restarting Jecode. Save work in those applications first: stopping a
-process can discard unsaved changes. Jecode waits for its supervisors to release
-their files before removal. It never stops an unrelated program just because it
-has a file open.
+Save your work in any applications the conversation started before confirming.
+Deletion stops the conversation's processes and their supervised descendants.
+It also stops [legacy launches](INTERFACE.md#legacy-launches) from that session,
+even after restarting Jecode. Jecode checks the records, asks the active
+guardians to stop their groups and waits for them to release their locks before
+rechecking the files for removal. It never signals a program by a saved PID.
 
 Deleting removes the conversation's saved history, recovery copies, complete
 command output and [temporary files](TEMPORARY.md). Attachments are removed when

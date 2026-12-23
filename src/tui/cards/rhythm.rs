@@ -231,21 +231,16 @@ fn expanded_card(tool: Tool<'_>, columns: usize, status: Status, mut rows: Vec<L
                 "    ",
                 DIM,
             ));
-        } else if let Some(launch) = summary::persistent(&tool, result) {
-            if status != Status::Failed {
-                rows.extend(line_rows(&launch, columns, 2, "    ", "    ", DIM));
-            }
-        } else if let Some(root) = super::root::line(&tool, result) {
-            rows.extend(line_rows(&root, columns, 2, "    ", "    ", DIM));
-            rows.extend(content::render(&tool, result, status, columns, true).rows);
         } else {
+            if let Some(root) = super::root::line(&tool, result) {
+                rows.extend(line_rows(&root, columns, 2, "    ", "    ", DIM));
+            }
             rows.extend(content::render(&tool, result, status, columns, true).rows);
         }
         rows.extend(content::notices(tool.name, result, columns, true));
         // A failed command closes on its exit row; other unsuccessful calls
         // close on their summary outcome.
-        let command = matches!(tool.name, "bash" | "exec" | "process")
-            && field(result, "launch") != "persistent";
+        let command = matches!(tool.name, "bash" | "exec" | "process");
         let raw = crate::events::not_run(result)
             .or_else(|| result.get("error").and_then(crate::json::Value::as_str));
         let mut footer = if let Some(raw) = raw {

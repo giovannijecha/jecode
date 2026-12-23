@@ -1,5 +1,5 @@
 use super::{Document, Store, generated_id, layout, same_directory, valid_id};
-use crate::tools::launch::tracking;
+use crate::tools::legacy;
 use crate::{json::Value, output, scratch};
 use std::collections::BTreeSet;
 use std::fs;
@@ -26,7 +26,7 @@ pub(crate) struct Removal {
     session: PathBuf,
     attachment_bucket: PathBuf,
     ancillary: Vec<PathBuf>,
-    launches: Vec<tracking::Launch>,
+    launches: Vec<legacy::Application>,
     durable: Option<PathBuf>,
     output: output::Removal,
     scratch: Option<scratch::Removal>,
@@ -62,7 +62,7 @@ impl Store {
     }
 
     /// All callers hold the exclusive lease. Preflight before signalling any
-    /// running persistent guardian, then inventory again once they all exit.
+    /// running legacy guardian, then inventory again once they all exit.
     pub(super) fn delete_locked(
         &self,
         document: &Document,
@@ -70,12 +70,12 @@ impl Store {
         live: &BTreeSet<String>,
     ) -> Result<DeleteReport, String> {
         let mut plan = self.removal(document)?;
-        stop_runtime();
         if !plan.launches.is_empty() {
-            tracking::stop_all(&mut plan.launches)?;
+            legacy::stop_all(&mut plan.launches)?;
             drop(plan);
             plan = self.removal(document)?;
         }
+        stop_runtime();
         plan.remove_with_live(live)
     }
 
@@ -111,11 +111,11 @@ impl Store {
                 // The lock stays for other lockers; the owned folders are
                 // inspected by their own removals below.
                 layout::LOCK | layout::OUTPUTS | layout::TEMPORARY | layout::COLLABORATION => {}
-                _ if tracking::is_record(&name) => {
-                    match tracking::for_deletion(&path)? {
-                        tracking::Record::Live(launch) => launches.push(launch),
-                        tracking::Record::Ended => (),
-                        tracking::Record::Foreign => {
+                _ if legacy::is_record(&name) => {
+                    match legacy::for_deletion(&path)? {
+                        legacy::Record::Live(launch) => launches.push(launch),
+                        legacy::Record::Ended => (),
+                        legacy::Record::Foreign => {
                             kept.push(path);
                             continue;
                         }
@@ -197,14 +197,14 @@ impl Removal {
             if path
                 .file_name()
                 .and_then(|name| name.to_str())
-                .is_some_and(tracking::is_record)
+                .is_some_and(legacy::is_record)
                 && !matches!(
-                    tracking::for_deletion(&path).map_err(incomplete)?,
-                    tracking::Record::Ended
+                    legacy::for_deletion(&path).map_err(incomplete)?,
+                    legacy::Record::Ended
                 )
             {
                 return Err(incomplete(
-                    "A persistent launch record changed during deletion",
+                    "A legacy application record changed during deletion",
                 ));
             }
             fs::remove_file(&path).map_err(|error| {

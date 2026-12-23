@@ -162,19 +162,6 @@ fn switching_during_a_stream_applies_to_the_next_tool_call() {
 
 #[test]
 fn inspect_warns_about_a_running_process_and_manual_stop_still_works() {
-    switch_with_process(false);
-}
-
-#[test]
-#[cfg_attr(
-    windows,
-    ignore = "requires a host permitting independent process creation"
-)]
-fn inspect_warns_about_a_persistent_launch_and_manual_stop_still_works() {
-    switch_with_process(true);
-}
-
-fn switch_with_process(persistent: bool) {
     let directory = Directory::new();
     let (program, args) = if cfg!(windows) {
         (
@@ -193,7 +180,6 @@ fn switch_with_process(persistent: bool) {
                 "args",
                 Value::Array(args.into_iter().map(Value::string).collect()),
             ),
-            ("persistent", Value::Bool(persistent)),
             ("wait_ms", Value::number(300)),
         ]),
     );
@@ -213,7 +199,7 @@ fn switch_with_process(persistent: bool) {
     assert!(
         panel
             .selected_process()
-            .is_some_and(|p| p.persistent() == persistent && p.active()),
+            .is_some_and(|p| !p.legacy() && p.active()),
         "{warning}"
     );
     key(&mut app, 68, 4);

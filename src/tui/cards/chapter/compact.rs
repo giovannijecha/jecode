@@ -1,6 +1,6 @@
 //! The bounded WORK view. Selection is by outcome; display stays in call order.
 
-use super::super::{Card, Status, Tool, badge, heading, summary};
+use super::super::{Card, Status, Tool, badge, heading, root};
 use super::{facts::Outcomes, facts::facts, facts::rows as pack_facts, facts::running, label};
 use crate::tui::{
     activity as timer,
@@ -115,9 +115,7 @@ fn rank(status: Status) -> u8 {
 
 fn member(tool: &Tool<'_>, columns: usize) -> Line {
     let status = Status::of(tool);
-    let receipt = tool.result.and_then(|result| {
-        summary::persistent(tool, result).or_else(|| super::super::root::line(tool, result))
-    });
+    let receipt = tool.result.and_then(|result| root::line(tool, result));
     // A receipt keeps its own tones, as on its full card.
     let detail = receipt.unwrap_or_else(|| {
         let text = match status {

@@ -206,14 +206,20 @@ each interface's cursor stays independent of delivery to the model. Separate
 `process_root_exited` records keep both outcomes recoverable without replaying
 commands; idle continuation uses the existing process-resume policy. The Watch state
 and listener registration share one lock, and callbacks run after releasing it.
-`exec` with `persistent: true` bypasses this path entirely (`tools/launch.rs`): it
-starts the program outside the boundary and keeps no handle once its observation
-ends. Every other `bash` and `exec` launch is an
+
+Every `bash` and `exec` launch, including interactive `exec`, has an
 entry in the conversation's `tools/processes.rs` registry, with a monitor thread and
 a stop token; the launching call only waits for it. `/process` observes the registry
 through a weak handle with its own output cursors, so it cannot keep a process
-alive. Conversation switches, deletion of the live session and agent drop stop and
-join registered processes.
+alive. Starting a new conversation, successfully switching conversations,
+deleting the live session or dropping the agent stops and joins registered
+processes. Turn completion, model or mode changes and compaction do not.
+
+[Legacy launch records](../reference/FILES.md#locks) are separate from that
+registry. Only the user's `/process` controls expose active legacy guardians,
+not the model's `process` tool. Exit leaves those groups running. Session
+deletion validates the records, requests a stop through each guardian and
+checks the files again after the guardians release their locks.
 
 A terminal transition is reported exactly once under the entry's state lock. A
 process ending while a call waits belongs to that call's result, because the call
@@ -371,8 +377,7 @@ They call OS APIs directly; the Rust code uses no `unsafe` and no FFI.
 | Boundary | Implementation |
 | --- | --- |
 | Windows processes | A C# supervisor creates commands inside Win32 Job Objects and reports completion through a private named pipe once the job is empty. When the root process exits first, the same pipe first carries its exit code and the job's remaining process IDs and image names, again whenever they change. Console hosts are left out of that count, so a job holding only them reports no root exit. A separate stop channel keeps cancellation independent of blocking reads. |
-| Unix processes | A C guardian owns a process group, watches a private owner pipe and cleans up descendants on cancellation, timeout or owner loss. Commands with supplied stdin use one extra relay process to forward the private FIFO into an anonymous pipe; reopening `/dev/stdin` then preserves data and EOF. The relay shares the command's process group and holds no owner-control or capture pipe. A separate `launch` mode starts a persistent application in a new session with null streams; it reports a failed start on a close-on-exec copy of its status pipe, so a successful `exec` reaches the owner as end of file. |
-| Interactive terminals | Windows uses ConPTY with current-user named pipes; Unix uses POSIX PTYs with private Unix-domain sockets. Input and control use separate connections. |
+| Unix processes | A C guardian owns a process group, watches a private owner pipe and cleans up descendants on cancellation, timeout or owner loss. Commands with supplied stdin use one extra relay process to forward the private FIFO into an anonymous pipe; reopening `/dev/stdin` then preserves data and EOF. The relay shares the command's process group and holds no owner-control or capture pipe. |
 | HTTPS and cryptography | Windows uses WinHTTP and .NET cryptography; Linux uses sockets with the system libssl and libcrypto. Request bodies and tokens travel to the adapter on stdin, never in arguments or files. On Windows, account cryptography and owner-only ACL changes share one helper per process, which exits after 10 idle seconds. Requests support cancellation and a 15-second I/O deadline; an interrupted request discards the helper before another can use it. The HTTP adapter stays alive between requests, one process per request in flight, so all HTTP traffic skips process startup and reuses open connections; it exits after 5 idle minutes or with Jecode, and cancellation discards it. WinHTTP manages its connections; Linux uses an owned HTTP parser and a cache of up to four connections, checked before reuse. Linux uses system OpenSSL for TLS, including certificate and hostname checks. Only GET and HEAD may be resent transparently after a reused connection fails before response headers; POST failures are returned to the caller because the server may already have applied them. OpenAI conversations use one more adapter in socket mode: WinHTTP on Windows and `native/linux_http_socket.h` on Linux. |
 | Terminal input | Windows reads `CONIN$` through a C# adapter; Unix uses `termios` and `/dev/tty` with a guardian that restores terminal modes. |
 | Clipboard and images | Windows PowerShell on Windows and WSL, or the X11/Wayland and GdkPixbuf adapter on Linux desktops; see [Attachments](../usage/ATTACHMENTS.md#platform-requirements). |

@@ -79,8 +79,9 @@ last change. Find out why and fix it."* The agent works in the same window:
   see [Long-running work](docs/usage/LONG_WORK.md);
 - `/todo` shows the agent's [plan](docs/usage/QUESTIONS_AND_PLANS.md#plans),
   including tasks that are waiting or blocked;
-- `/process` lets you inspect running commands; see
-  [Processes](docs/usage/INTERFACE.md#processes).
+- `/process` lets you inspect and stop [running commands](docs/usage/INTERFACE.md#processes).
+  They can keep running between turns, but stop when you switch conversations
+  or quit Jecode.
 
 When you quit, Jecode prints a summary and the command to continue later:
 

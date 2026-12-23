@@ -38,6 +38,30 @@ fn logs(stream: usize) -> Logs {
 }
 
 #[test]
+fn a_legacy_app_keeps_manual_stop_without_background_or_input_controls() {
+    let legacy = Process {
+        id: "persistent-1-2-3".into(),
+        command: "Legacy · app.exe".into(),
+        ..process("running")
+    };
+    assert!(legacy.legacy());
+    let mut panel = Panel::new(vec![legacy.clone()]);
+    let list = plain(&panel, 100, 24);
+    assert!(
+        list.contains(&legacy.command) && list.contains(&legacy.id),
+        "{list}"
+    );
+    assert!(list.contains("Ctrl+D stop"), "{list}");
+    assert!(
+        !list.contains("background") && !list.contains("input"),
+        "{list}"
+    );
+    panel.confirm_stop = Some(legacy);
+    let confirm = plain(&panel, 44, 24);
+    assert!(confirm.contains("Stop this process?"), "{confirm}");
+}
+
+#[test]
 fn a_root_exit_keeps_the_running_descendants_visible() {
     let mut output = logs(0);
     let running = output.process.as_mut().unwrap();
@@ -54,8 +78,10 @@ fn a_root_exit_keeps_the_running_descendants_visible() {
     panel.logs = Some(output);
     for width in [44, 80, 100] {
         let text = plain(&panel, width, 24);
-        assert!(text.contains("root exited 7"), "{text}");
-        assert!(text.contains("2 descendants"), "{text}");
+        assert!(
+            text.contains("root exited 7 · 2 descendants running"),
+            "{text}"
+        );
         assert!(
             text.contains("child.exe") && text.contains("java.exe"),
             "{text}"
@@ -81,13 +107,20 @@ fn a_stopping_process_after_its_root_exit_keeps_a_short_state() {
             processes: vec![(41, "child.exe".into()), (42, "java.exe".into())],
         }),
     });
-    let panel = Panel::new(vec![stopping]);
+    let mut panel = Panel::new(vec![stopping.clone()]);
     let shown = plain(&panel, 80, 24);
     assert!(
         shown.contains("stopping") && shown.contains("printf catalog"),
         "{shown}"
     );
     assert!(!shown.contains("descendants"), "{shown}");
+    panel.logs = Some(Logs {
+        process: Some(stopping),
+        ..logs(0)
+    });
+    let output = plain(&panel, 80, 24);
+    assert!(output.contains("stopping · "), "{output}");
+    assert!(output.contains("root exited 7"), "{output}");
 }
 
 #[test]
