@@ -92,8 +92,8 @@ impl Pipe {
     ) -> JoinHandle<io::Result<()>> {
         drop(self.reader.take());
         let mut writer = self.writer.take().unwrap();
-        // The target has opened the FIFO. Unlink it before sending any input.
-        self.unlink();
+        // The target has opened the FIFO. Drop unlinks it before the writer starts.
+        drop(self);
         thread::spawn(move || {
             let mut remaining = bytes.as_slice();
             while !remaining.is_empty()
@@ -113,15 +113,11 @@ impl Pipe {
             Ok(())
         })
     }
-
-    fn unlink(&self) {
-        let _ = fs::remove_file(self.path());
-        let _ = fs::remove_dir(&self.directory);
-    }
 }
 
 impl Drop for Pipe {
     fn drop(&mut self) {
-        self.unlink();
+        let _ = fs::remove_file(self.path());
+        let _ = fs::remove_dir(&self.directory);
     }
 }
