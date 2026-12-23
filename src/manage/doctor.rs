@@ -140,18 +140,6 @@ fn checks(context: &Context) -> Vec<Check> {
         }
         Err(error) => checks.push(check("providers", Status::Error, error)),
     }
-    checks.push(match crate::mcp::Store::new(context.home.clone()).list() {
-        Ok(connections) => check(
-            "mcp",
-            Status::Ok,
-            format!(
-                "{} connections, {} enabled · not contacted",
-                connections.len(),
-                connections.iter().filter(|item| item.enabled).count()
-            ),
-        ),
-        Err(error) => check("mcp", Status::Error, error.message),
-    });
     checks.push(match crate::lsp::Store::new(context.home.clone()).load() {
         Ok(servers) => check(
             "lsp",

@@ -3,16 +3,7 @@ use crate::json::Value;
 pub fn description(name: &str, arguments: &Value) -> String {
     if matches!(
         name,
-        "read"
-            | "list"
-            | "search"
-            | "bash"
-            | "exec"
-            | "process"
-            | "web"
-            | "browser"
-            | "mcp"
-            | "lsp"
+        "read" | "list" | "search" | "bash" | "exec" | "process" | "web" | "browser" | "lsp"
     ) && let Some(label) = arguments.get("description").and_then(Value::as_str)
         && !label.trim().is_empty()
     {
@@ -34,19 +25,6 @@ pub fn target(name: &str, arguments: &Value) -> String {
             .and_then(Value::as_str)
             .unwrap_or("status");
         return format!("{server} › {action}");
-    }
-    if name == "mcp" {
-        let connection = arguments
-            .get("connection_name")
-            .or_else(|| arguments.get("connection"))
-            .and_then(Value::as_str)
-            .unwrap_or("MCP");
-        let action = arguments
-            .get("tool")
-            .or_else(|| arguments.get("action"))
-            .and_then(Value::as_str)
-            .unwrap_or("list");
-        return format!("{connection} › {action}");
     }
     if name == "ask_user"
         && let Ok(request) = crate::ask::Request::parse("", arguments)

@@ -42,7 +42,7 @@ and shutdown stop the old conversation's instances.
 
 ## Execution scope
 
-Like MCP enablement, LSP enablement is independent of Read / Workspace / Full.
+LSP enablement is independent of Read / Workspace / Full.
 The selected executable runs as your user with its configured environment and
 toolchain behavior, including any subprocesses it starts. The selected root
 is analysis context; it does not confine filesystem or network access. The

@@ -399,12 +399,6 @@ impl App {
             } else {
                 self.warn("Usage: /todo");
             }
-        } else if name.eq_ignore_ascii_case("/mcp") {
-            if arguments.is_empty() {
-                self.open_mcp(false);
-            } else {
-                self.warn("Usage: /mcp");
-            }
         } else if name.eq_ignore_ascii_case("/lsp") {
             if arguments.is_empty() {
                 self.open_lsp(false);
@@ -428,7 +422,6 @@ pub(super) fn immediate(name: &str) -> bool {
         "/todo",
         "/goal",
         "/permissions",
-        "/mcp",
         "/lsp",
     ]
     .iter()

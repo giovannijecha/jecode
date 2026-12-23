@@ -19,7 +19,7 @@ conversation. Later model changes in the main conversation do not affect
 collaborators that already exist.
 
 Collaborators have every tool the main agent has except `agent` and `ask_user`,
-including `mcp`, `lsp` and `steps`, and follow the same permission level and
+including `lsp` and `steps`, and follow the same permission level and
 approvals. They cannot delegate further and cannot ask you questions; they
 report questions to the main agent. Each collaborator has its own processes,
 browsers, temporary files and history. Within one conversation `tmp:` and

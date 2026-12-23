@@ -68,17 +68,11 @@ fn read_only_inspection_needs_no_configuration_and_writes_nothing() {
     let report = settings::run(&context, &command("settings", "show", &[])).unwrap();
     assert!(report.text.contains("not configured"), "{}", report.text);
     assert_eq!(report.value.get("configured"), Some(&Value::Bool(false)));
-    for (family, action) in [
-        ("providers", "list"),
-        ("skills", "list"),
-        ("mcp", "list"),
-        ("lsp", "list"),
-    ] {
+    for (family, action) in [("providers", "list"), ("skills", "list"), ("lsp", "list")] {
         let manage = command(family, action, &[]);
         match family {
             "providers" => providers::run(&context, &manage),
             "skills" => skills::run(&context, &manage),
-            "mcp" => mcp::run(&context, &manage),
             _ => lsp::run(&context, &manage),
         }
         .unwrap();
@@ -419,35 +413,9 @@ fn unsupported_saved_sessions_are_reported_and_left_unchanged() {
 }
 
 #[test]
-fn mcp_and_lsp_management_share_stores_and_mask_credentials() {
+fn lsp_management_uses_the_shared_store_and_masks_credentials() {
     let directory = Directory::new();
     let context = Context::at(directory.path());
-    let mut connection =
-        crate::mcp::Connection::draft("Docs", "https://example.test/mcp?key=query-secret");
-    connection.method = crate::mcp::AuthMethod::Token;
-    connection.token = "isolated-mcp-token-value".into();
-    let saved = crate::mcp::Store::new(directory.path().to_path_buf())
-        .save(&connection)
-        .unwrap();
-    for action in ["list", "show"] {
-        let operands: &[&str] = if action == "show" { &["docs"] } else { &[] };
-        let shown = printed(&mcp::run(&context, &command("mcp", action, operands)).unwrap());
-        assert!(
-            !shown.contains("isolated-mcp-token-value") && !shown.contains("query-secret"),
-            "{shown}"
-        );
-        assert!(shown.contains("Docs"));
-    }
-    mcp::run(&context, &command("mcp", "disable", &["Docs"])).unwrap();
-    let store = crate::mcp::Store::new(directory.path().to_path_buf());
-    assert!(!store.list().unwrap()[0].enabled);
-    mcp::run(&context, &command("mcp", "enable", &[&saved.id])).unwrap();
-    assert!(store.list().unwrap()[0].enabled);
-    let (_, message) = failure(mcp::run(&context, &command("mcp", "show", &["missing"])));
-    assert!(message.contains("No MCP connection"));
-    mcp::run(&context, &command("mcp", "remove", &["docs"])).unwrap();
-    assert!(store.list().unwrap().is_empty());
-
     let mut add = command("lsp", "add", &["rust-analyzer"]);
     add.values
         .push(("executable", Some("missing-rust-analyzer-fixture".into())));

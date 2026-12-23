@@ -30,9 +30,8 @@ Task guides in `usage/`:
 | [Permissions](usage/PERMISSIONS.md) | Read, Workspace and Full; approvals; platform limits. |
 | [Project instructions](usage/PROJECT_INSTRUCTIONS.md) | `AGENTS.md` files and `/init`. |
 | [Personal skills](usage/SKILLS.md) | Reusable procedures in `~/.jecode/skills`. |
-| [Tools](usage/TOOLS.md) | Files, search, commands, processes, web, browser and MCP. |
+| [Tools](usage/TOOLS.md) | Files, search, commands, processes, web, browser and language servers. |
 | [Tool activity](usage/TOOL_ACTIVITY.md) | Reading tool cards, Work chapters, diffs and Ctrl+O. |
-| [MCP connections](usage/MCP.md) | Global HTTP connections, tokens, browser sign-in and remote tool permissions. |
 | [Language servers](usage/LSP.md) | Enabled local servers, semantic navigation, diagnostics and execution scope. |
 | [Saved conversations](usage/SESSIONS.md) | Resuming, recovering and deleting conversations. |
 | [Attachments](usage/ATTACHMENTS.md) | Files and clipboard images. |
@@ -78,8 +77,6 @@ Operations in `maintainers/` that require maintainer accounts or permissions:
 | Runbook | Contents |
 | --- | --- |
 | [Releasing](maintainers/RELEASING.md) | Preparing, verifying and publishing native and npm release artifacts. |
-| [GitHub MCP App](maintainers/GITHUB_MCP_APP.md) | App registration, device sign-in and the public manifest. |
-| [Vercel MCP client](maintainers/VERCEL_MCP_CLIENT.md) | Public OAuth metadata, hosting and client setup. |
 
 ## Reports
 
@@ -93,4 +90,3 @@ host details.
 | [Agent benchmarks, November 2026](reports/AGENT_BENCHMARK_2026-11.md) | Historical comparisons, methods, quality misses and per-run CSV. |
 | [Context screening, November 2026](reports/CONTEXT_SCREENING_2026-11.md) | Offline replay, live screens and review checks on earlier builds. |
 | [Historical performance results](reports/PERFORMANCE_RESULTS.md) | Dated transport, UI, parsing, file-edit and storage measurements. |
-| [MCP OAuth checks, 2026-11-03](reports/MCP_OAUTH_2026-11-03.md) | Recorded authorization, refresh and discovery results. |

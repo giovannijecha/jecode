@@ -86,8 +86,6 @@ mod crash_tests;
 mod journal_tests;
 #[cfg(test)]
 mod layout_tests;
-#[cfg(test)]
-mod mcp_tests;
 #[cfg(all(test, windows))]
 mod measurement_tests;
 #[cfg(test)]

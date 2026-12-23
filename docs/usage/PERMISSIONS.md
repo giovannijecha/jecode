@@ -5,13 +5,7 @@ may do. You choose the level; the model cannot raise it or approve its own
 requests. Jecode enforces the level on file and command calls, web requests
 other than GET or HEAD, browser control and collaborator integration.
 
-[MCP](MCP.md) calls are not governed by Read, Workspace or Full. Each
-connection's global enabled or suspended state, and the permissions granted at
-the service, govern its calls at every level, including Read. Suspend a
-connection in Settings → **MCP** in the TUI, or in `~/.jecode/mcp.json`, to
-block future calls globally. Server hints do not grant permissions.
-
-[LSP](LSP.md) calls likewise follow explicit global server enablement at every
+[LSP](LSP.md) calls follow explicit global server enablement at every
 local level. Enabled language servers run as your user with their configured
 runtime/toolchain behavior. Their root is analysis context, not filesystem or
 network confinement. Turn Off in Settings → LSP blocks new requests and stops

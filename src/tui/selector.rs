@@ -7,7 +7,6 @@ use crate::{
 
 mod commands;
 mod lsp;
-mod mcp;
 mod permissions;
 mod providers;
 mod references;
@@ -25,7 +24,6 @@ pub enum Setting {
     PromptCache,
     Theme,
     Providers,
-    Mcp,
     Lsp,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,7 +55,6 @@ pub enum Choice {
     Command(usize),
     Remembered,
     Grant(usize),
-    Mcp(usize, Option<super::mcp::Health>),
     Lsp(usize),
     /// A skill or file row by its place in the selector's rows.
     Reference(usize),
@@ -148,7 +145,6 @@ pub enum Purpose {
         display: Vec<crate::permissions::Grant>,
         paused: Option<crate::permissions::Level>,
     },
-    Mcp(super::mcp::Panel),
     Lsp(super::lsp::Panel),
     /// `Ctrl+G`: `later` marks the rows that wait for the running work.
     Commands {
@@ -401,10 +397,7 @@ impl Selector {
         self.searchable
             || matches!(
                 self.purpose,
-                Purpose::Key(_)
-                    | Purpose::AutoCompact
-                    | Purpose::Mcp(super::mcp::Panel::Field(_))
-                    | Purpose::Lsp(super::lsp::Panel::Field(_))
+                Purpose::Key(_) | Purpose::AutoCompact | Purpose::Lsp(super::lsp::Panel::Field(_))
             )
     }
     pub fn refresh(&mut self) {

@@ -174,13 +174,13 @@ mod tests {
     use super::*;
     use crate::json::Value;
     #[test]
-    fn mcp_results_cannot_emit_control_sequences_in_plain_status() {
+    fn tool_results_cannot_emit_control_sequences_in_plain_status() {
         let mut output = Vec::new();
         let mut status = Vec::new();
         Console::new(&mut output, &mut status)
             .emit(Event::ToolFinished {
-                id: "mcp-result".into(),
-                name: "mcp".into(),
+                id: "web-result".into(),
+                name: "web".into(),
                 summary: "Done\x1b]52;fixture\x07".into(),
                 result: crate::json::Value::object([]),
             })

@@ -8,7 +8,6 @@ use super::{
 use crate::tui::{
     line::Line,
     lsp::Panel as LspPanel,
-    mcp::{Field as McpField, Panel as McpPanel},
     motion,
     selector::{Badge, Choice, Hit, Purpose, Selector},
     text,
@@ -27,16 +26,6 @@ pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
         &menu.title
     };
     let head = match &menu.purpose {
-        // The state leads in its own ink; the endpoint follows.
-        Purpose::Mcp(McpPanel::Detail(health)) => menu
-            .message
-            .lines()
-            .enumerate()
-            .map(|(index, value)| {
-                let style = if index == 0 { health.style() } else { MUTED };
-                panel::indent(Line::new(value, style), columns)
-            })
-            .collect(),
         Purpose::Lsp(LspPanel::Detail | LspPanel::Form | LspPanel::Instance) => menu
             .message
             .lines()
@@ -64,36 +53,20 @@ pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
         _ => Vec::new(),
     };
     let body: panel::Body = match menu.purpose {
-        Purpose::Key(_)
-        | Purpose::AutoCompact
-        | Purpose::Mcp(McpPanel::Field(_))
-        | Purpose::Lsp(LspPanel::Field(_)) => Box::new(|_| Vec::new()),
+        Purpose::Key(_) | Purpose::AutoCompact | Purpose::Lsp(LspPanel::Field(_)) => {
+            Box::new(|_| Vec::new())
+        }
         // The message wraps so a sign-in link stays whole.
-        Purpose::Loading | Purpose::Mcp(McpPanel::Loading) | Purpose::Lsp(LspPanel::Checking) => {
-            Box::new(move |_| {
-                let frame = motion::frame();
-                let mut line = motion::caret(frame, None);
-                line.push(" ", MUTED);
-                line = line.append(motion::shimmer(&menu.message, frame, false));
-                line.wrap(width, true)
-                    .into_iter()
-                    .map(|row| (panel::indent(row, columns), Part::Keep))
-                    .collect()
-            })
-        }
-        Purpose::Mcp(McpPanel::List | McpPanel::Methods) if menu.options.is_empty() => {
-            Box::new(move |_| {
-                menu.message
-                    .split('·')
-                    .map(|piece| {
-                        (
-                            panel::indent(Line::new(piece.trim(), MUTED), columns),
-                            Part::Keep,
-                        )
-                    })
-                    .collect()
-            })
-        }
+        Purpose::Loading | Purpose::Lsp(LspPanel::Checking) => Box::new(move |_| {
+            let frame = motion::frame();
+            let mut line = motion::caret(frame, None);
+            line.push(" ", MUTED);
+            line = line.append(motion::shimmer(&menu.message, frame, false));
+            line.wrap(width, true)
+                .into_iter()
+                .map(|row| (panel::indent(row, columns), Part::Keep))
+                .collect()
+        }),
         Purpose::Lsp(LspPanel::List) if menu.options.is_empty() => Box::new(move |_| {
             menu.message
                 .split('·')
@@ -180,8 +153,6 @@ fn aside(menu: &Selector) -> Line {
         Purpose::AutoCompact | Purpose::Context => "this and new conversations".into(),
         Purpose::PromptCache => "Claude models".into(),
         Purpose::Theme => "this and new conversations".into(),
-        Purpose::Mcp(McpPanel::List) => menu.message.clone(),
-        Purpose::Mcp(McpPanel::Tools) => count("tool"),
         Purpose::Lsp(LspPanel::List) => menu.message.clone(),
         _ => String::new(),
     };
@@ -253,19 +224,6 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
         ],
         Purpose::Key(_) => vec![key("Enter", "validate and save"), close[0]],
         Purpose::AutoCompact => vec![key("Enter", "save"), close[0]],
-        Purpose::Mcp(McpPanel::Field(McpField::Endpoint)) => vec![key("Enter", "check"), close[0]],
-        Purpose::Mcp(McpPanel::Field(_)) => vec![key("Enter", "done"), close[0]],
-        Purpose::Mcp(McpPanel::ConfirmRemove) => {
-            return panel::confirm(
-                "Remove this connection and saved sign-in?",
-                &[key("Enter", "remove"), key("Esc", "cancel")],
-                width,
-            );
-        }
-        Purpose::Mcp(McpPanel::List) if menu.options.is_empty() => {
-            vec![key("Enter", "open settings"), close[0]]
-        }
-        Purpose::Mcp(McpPanel::Loading) => close.to_vec(),
         Purpose::Lsp(LspPanel::Field(_)) => vec![key("Enter", "done"), close[0]],
         Purpose::Lsp(LspPanel::ConfirmRemove) => {
             return panel::confirm(
@@ -452,10 +410,6 @@ fn option(menu: &Selector, hit: &Hit, on: bool, names: usize, columns: usize) ->
     // Saved settings read as values; other facts describe the option.
     let tone = match &menu.purpose {
         Purpose::Settings | Purpose::Context => BODY,
-        Purpose::Mcp(McpPanel::List) => match value.choice {
-            Choice::Mcp(_, Some(health)) => health.style(),
-            _ => MUTED,
-        },
         Purpose::Lsp(LspPanel::List) => match value.fact.as_str() {
             "Ready" | "Starting" | "Request in progress" => LIT,
             "Executable not found"

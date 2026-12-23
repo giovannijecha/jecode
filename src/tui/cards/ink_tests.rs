@@ -256,12 +256,6 @@ fn unstructured_diagnostics_and_refusal_paths_never_receive_state_ink() {
             WARNING,
         ),
         (
-            "mcp",
-            Value::object([("error", Value::string("src/private.rs: remote error"))]),
-            "Failed",
-            BAD,
-        ),
-        (
             "lsp",
             Value::object([
                 ("status", Value::string("failed")),

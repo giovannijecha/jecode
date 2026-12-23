@@ -294,9 +294,8 @@ fn after_compaction_the_current_snapshot_overrides_rules_a_summary_still_mention
         .unwrap();
     assert_eq!(agent.context.latest_state(true).unwrap().before, 2);
     let budget = threshold(CAPACITY, AUTO_COMPACT_DEFAULT);
-    fill_context(&agent, budget);
     fs::remove_file(&path).unwrap();
-    agent.run_turn("Continue.", &mut |_| Ok(())).unwrap();
+    run_compacting_turn(&mut agent, "Continue.", budget);
 
     let requests = fixture.finish();
     assert_eq!(requests.len(), 3);
@@ -355,8 +354,7 @@ fn withdrawn_instructions_and_catalog_survive_resume_and_repeated_compaction() {
     fs::remove_file(path).unwrap();
     fs::remove_dir_all(home.path().join("skills/audit")).unwrap();
     let budget = threshold(CAPACITY, AUTO_COMPACT_DEFAULT);
-    fill_context(&first, budget);
-    first.run_turn("Continue.", &mut |_| Ok(())).unwrap();
+    run_compacting_turn(&mut first, "Continue.", budget);
     let first_boundary = first.context.from;
     assert!(first_boundary > 2);
     let id = first.sessions().unwrap().id();
@@ -370,8 +368,7 @@ fn withdrawn_instructions_and_catalog_survive_resume_and_repeated_compaction() {
     resumed
         .run_turn("Continue after resume.", &mut |_| Ok(()))
         .unwrap();
-    fill_context(&resumed, budget);
-    resumed.run_turn("Finish.", &mut |_| Ok(())).unwrap();
+    run_compacting_turn(&mut resumed, "Finish.", budget);
     assert!(resumed.context.from > first_boundary);
     let original = resumed.messages.lock().unwrap();
     let restored = crate::context::Context::parse(Some(&resumed.context.value())).unwrap();
@@ -406,16 +403,28 @@ fn withdrawn_instructions_and_catalog_survive_resume_and_repeated_compaction() {
     assert_eq!(after[..before.len()], *before);
 }
 
-fn fill_context(agent: &Agent, budget: usize) {
+fn run_compacting_turn(agent: &mut Agent, prompt: &str, budget: usize) {
+    // Measure with the next user message. An assistant tail can add a longer
+    // continuation note that disappears when the real prompt arrives.
+    let environment = agent.environment();
+    let mut messages = agent.messages.lock().unwrap();
+    messages.push(crate::attachments::Prompt::from(prompt).message());
     let mut index = 0;
-    while agent.locked_estimate() < budget {
-        agent.messages.lock().unwrap().push(Value::object([
-            ("role", Value::string("assistant")),
-            (
-                "content",
-                Value::string(format!("Step {index}: {}", "progress ".repeat(400))),
-            ),
-        ]));
+    while agent.context_estimate(&environment, &messages) < budget {
+        let before_prompt = messages.len() - 1;
+        messages.insert(
+            before_prompt,
+            Value::object([
+                ("role", Value::string("assistant")),
+                (
+                    "content",
+                    Value::string(format!("Step {index}: {}", "progress ".repeat(400))),
+                ),
+            ]),
+        );
         index += 1;
     }
+    messages.pop();
+    drop(messages);
+    agent.run_turn(prompt, &mut |_| Ok(())).unwrap();
 }

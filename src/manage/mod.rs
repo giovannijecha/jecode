@@ -1,12 +1,11 @@
 //! Management commands: the command-line face of Settings, providers,
-//! models, saved conversations, skills, MCP and LSP. Each uses the same
+//! models, saved conversations, skills and LSP. Each uses the same
 //! stores, validation and redaction as the TUI and plain chat. Inspection
 //! never opens a conversation, asks a model, starts a language server or
 //! signs in.
 
 pub mod doctor;
 mod lsp;
-pub(crate) mod mcp;
 mod models;
 mod providers;
 mod sessions;
@@ -30,7 +29,6 @@ pub fn run(command: Manage) -> Result<(), Failure> {
         "models" => models::run(&context, &command)?,
         "sessions" => sessions::run(&context, &command, &mut output)?,
         "skills" => skills::run(&context, &command)?,
-        "mcp" => mcp::run(&context, &command)?,
         "lsp" => lsp::run(&context, &command)?,
         family => unreachable!("unknown management family {family}"),
     };

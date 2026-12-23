@@ -3,7 +3,6 @@
 use super::{super::panel::Field, noun};
 use crate::tui::{
     lsp::{Field as LspField, Panel as LspPanel},
-    mcp::{Field as McpField, Panel as McpPanel},
     selector::{Purpose, Selector},
 };
 
@@ -13,14 +12,6 @@ pub(super) fn render(menu: &Selector) -> Option<Field> {
     let (label, placeholder, suffix) = match &menu.purpose {
         Purpose::Key(_) => ("Paste your key".to_string(), "", ""),
         Purpose::AutoCompact => ("Threshold".into(), "1–99", "% of usable input"),
-        Purpose::Mcp(McpPanel::Field(field)) => match field {
-            McpField::Name => ("Shown in /mcp and tool cards".into(), "", ""),
-            McpField::Endpoint => ("Server address".into(), "https://…", ""),
-            McpField::Token => ("Paste your token".into(), "", ""),
-            McpField::Timeout => ("Per call".into(), "1–600", " seconds"),
-            McpField::Header => ("Name: value · Name: removes".into(), "Name: value", ""),
-            McpField::ClientId => ("Public OAuth client ID".into(), "", ""),
-        },
         Purpose::Lsp(LspPanel::Field(field)) => match field {
             LspField::Name => ("Shown in /lsp and tool cards".into(), "", ""),
             LspField::Executable => ("User-selected executable or absolute path".into(), "", ""),
@@ -59,9 +50,7 @@ pub(super) fn render(menu: &Selector) -> Option<Field> {
         usize::MAX,
         matches!(
             menu.purpose,
-            Purpose::Key(_)
-                | Purpose::Mcp(McpPanel::Field(McpField::Token | McpField::Header))
-                | Purpose::Lsp(LspPanel::Field(LspField::Environment))
+            Purpose::Key(_) | Purpose::Lsp(LspPanel::Field(LspField::Environment))
         ),
     );
     Some(Field {

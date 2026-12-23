@@ -42,7 +42,7 @@ fn labels_are_trimmed_and_skill_reads_stay_outside_chapters() {
     let skill = object([("path", "skill:review/SKILL.md")]);
     assert!(!chapter::groupable(&tool("read", &skill, None, &shown)));
     for name in [
-        "read", "list", "search", "bash", "exec", "process", "web", "browser", "mcp", "lsp",
+        "read", "list", "search", "bash", "exec", "process", "web", "browser", "lsp",
     ] {
         assert!(chapter::groupable(&tool(name, &read, None, &shown)));
     }
@@ -122,7 +122,7 @@ fn long_facts_use_two_rows_and_show_the_folded_ellipsis() {
     let shown = Presentation::default();
     let result = Value::object([]);
     let names = [
-        "read", "list", "search", "web", "browser", "bash", "process", "mcp", "lsp", "agent",
+        "read", "list", "search", "web", "browser", "bash", "process", "lsp", "agent",
     ];
     let args: Vec<_> = names
         .iter()
@@ -157,13 +157,13 @@ fn priority_overflow_precedes_recent_done_across_families() {
         ("stderr", Value::string("diagnostic secret")),
     ]);
     let stopped = Value::object([("cancelled", Value::Bool(true))]);
-    let unknown = Value::object([("outcome", Value::string("unknown"))]);
-    let mcp_args = object([("description", "run-3"), ("work", "Inspect")]);
+    let unknown = Value::object([("kind", Value::string("unknown"))]);
+    let agent_args = object([("label", "Agent 3"), ("work", "Inspect")]);
     let calls = [
         tool("bash", &args[0], Some(&done), &shown),
         tool("bash", &args[1], Some(&fail), &shown),
         tool("bash", &args[2], Some(&stopped), &shown),
-        tool("mcp", &mcp_args, Some(&unknown), &shown),
+        tool("collaboration", &agent_args, Some(&unknown), &shown),
         tool("bash", &args[4], None, &shown),
         tool("bash", &args[5], Some(&fail), &shown),
         tool("bash", &args[6], Some(&done), &shown),
@@ -176,7 +176,9 @@ fn priority_overflow_precedes_recent_done_across_families() {
     let snapshot = rows.join("\n");
     assert!(rows.len() <= 8, "{rows:?}");
     assert!(
-        snapshot.contains("run-1") && snapshot.contains("run-3") && snapshot.contains("run-5"),
+        snapshot.contains("run-1")
+            && snapshot.contains("outcome unknown")
+            && snapshot.contains("run-5"),
         "{snapshot}"
     );
     assert!(
@@ -288,12 +290,6 @@ fn failed_members_only_show_real_exit_codes() {
     let done = Value::object([]);
     let read_args = object([("path", "src/done.rs"), ("work", "Inspect")]);
     let read = tool("read", &read_args, Some(&done), &shown);
-    let mcp_args = object([
-        ("connection", "source"),
-        ("tool", "inspect"),
-        ("work", "Inspect"),
-    ]);
-    let mcp_failure = Value::object([("error", Value::string("mcp diagnostic"))]);
     let lsp_args = object([
         ("server", "rust"),
         ("action", "references"),
@@ -309,11 +305,6 @@ fn failed_members_only_show_real_exit_codes() {
         ),
     ]);
     for (call, name, diagnostic) in [
-        (
-            tool("mcp", &mcp_args, Some(&mcp_failure), &shown),
-            "MCP CALL",
-            "mcp diagnostic",
-        ),
         (
             tool("lsp", &lsp_args, Some(&lsp_failure), &shown),
             "LSP CALL",

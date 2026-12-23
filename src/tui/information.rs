@@ -178,7 +178,7 @@ mod tests {
             "jecode update",
             "jecode doctor",
             "jecode sessions",
-            "jecode mcp",
+            "jecode lsp",
         ] {
             assert!(
                 shell.details.iter().any(|(name, _)| name == command),

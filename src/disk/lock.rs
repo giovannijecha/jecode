@@ -43,10 +43,6 @@ impl Exclusive {
         Ok(Self(file))
     }
 
-    pub fn acquire_cancellable(path: &Path, cancellation: &Cancellation) -> std::io::Result<Self> {
-        Self::from_file_cancellable(open(path)?, cancellation)
-    }
-
     pub fn from_file_cancellable(file: File, cancellation: &Cancellation) -> std::io::Result<Self> {
         lock_cancellable(&file, cancellation)?;
         Ok(Self(file))

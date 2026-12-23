@@ -230,8 +230,6 @@ impl App {
                 // they follow its record.
                 let mut running = Vec::new();
                 let mut waiting_processes = Vec::new();
-                // MCP names come from one read of the connections, on demand.
-                let mut connections: Option<Vec<crate::mcp::Connection>> = None;
                 for record in document.records() {
                     let call_row = matches!(&record, Record::Tool { name, arguments, .. }
                         if name != "agent" || !super::agents::receipt_replaces_tool(arguments));
@@ -267,32 +265,11 @@ impl App {
                         Record::Tool {
                             id,
                             name,
-                            mut arguments,
+                            arguments,
                             summary,
                             result,
                             change,
                         } => {
-                            if name == "mcp"
-                                && let Some(label) = crate::mcp::connection_name(
-                                    connections.get_or_insert_with(|| {
-                                        self.config
-                                            .store
-                                            .path()
-                                            .parent()
-                                            .and_then(|home| {
-                                                crate::mcp::Store::new(home.into()).list().ok()
-                                            })
-                                            .unwrap_or_default()
-                                    }),
-                                    &arguments,
-                                )
-                                && let crate::json::Value::Object(fields) = &mut arguments
-                            {
-                                fields.insert(
-                                    "connection_name".into(),
-                                    crate::json::Value::string(self.archive.redactor.text(&label)),
-                                );
-                            }
                             if name == "agent" && super::agents::receipt_replaces_tool(&arguments) {
                                 if result
                                     .get("error")

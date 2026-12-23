@@ -10,7 +10,6 @@ mod files;
 mod interactive;
 pub(crate) mod launch;
 mod lsp;
-mod mcp;
 mod network;
 pub mod processes;
 pub(crate) mod schema;
@@ -103,9 +102,6 @@ pub struct Tools {
     browsers: crate::browser::Registry,
     browser_profiles: Option<PathBuf>,
     session_home: Option<PathBuf>,
-    mcp_home: Option<PathBuf>,
-    mcp_redactor: crate::redact::Redactor,
-    mcp_runtime: crate::mcp::Runtime,
     lsp_home: Option<PathBuf>,
     lsp_runtime: crate::lsp::Runtime,
     lsp_redactor: crate::redact::Redactor,
@@ -132,9 +128,6 @@ impl Tools {
             browsers: crate::browser::Registry::default(),
             browser_profiles: None,
             session_home: None,
-            mcp_home: None,
-            mcp_redactor: crate::redact::Redactor::empty(),
-            mcp_runtime: crate::mcp::Runtime::default(),
             lsp_home: None,
             lsp_runtime: crate::lsp::Runtime::default(),
             lsp_redactor: crate::redact::Redactor::empty(),
@@ -346,17 +339,6 @@ impl Tools {
                         Ok((result, None))
                     }
                     "lsp" => Ok((self.lsp(&arguments, cancellation), None)),
-                    "mcp" => Ok((
-                        crate::mcp::execute_with(
-                            &self.mcp_runtime,
-                            self.mcp_home.as_deref(),
-                            &arguments,
-                            cancellation,
-                            &self.mcp_redactor,
-                            Some(&self.outputs),
-                        ),
-                        None,
-                    )),
                     "web" => crate::web::execute(self.temporary()?, &arguments, cancellation)
                         .map(|value| (value, None)),
                     "browser" => self

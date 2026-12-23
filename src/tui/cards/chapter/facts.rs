@@ -56,7 +56,6 @@ pub(super) fn facts(tools: &[Tool<'_>], outcomes: &Outcomes) -> Vec<String> {
     let mut browser = 0;
     let mut commands = 0;
     let mut processes = 0;
-    let mut mcp_calls = 0;
     let mut lsp_calls = 0;
     let mut agent_calls = 0;
     let mut agent_events = 0;
@@ -109,7 +108,6 @@ pub(super) fn facts(tools: &[Tool<'_>], outcomes: &Outcomes) -> Vec<String> {
             "list" => listings += 1,
             "search" => searches += 1,
             "process" => processes += 1,
-            "mcp" => mcp_calls += 1,
             "lsp" => lsp_calls += 1,
             "web" => web += 1,
             "agent" => agent_calls += 1,
@@ -143,7 +141,6 @@ pub(super) fn facts(tools: &[Tool<'_>], outcomes: &Outcomes) -> Vec<String> {
         (browser, "browser action"),
         (commands, "command"),
         (processes, "process call"),
-        (mcp_calls, "MCP call"),
         (lsp_calls, "LSP call"),
         (agent_calls, "agent call"),
         (agent_events, "agent event"),

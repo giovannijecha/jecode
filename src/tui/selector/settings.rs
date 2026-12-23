@@ -47,7 +47,6 @@ impl Selector {
                 ),
                 setting("Theme", theme.name().into(), Setting::Theme),
                 setting("Providers", String::new(), Setting::Providers),
-                setting("MCP", String::new(), Setting::Mcp),
                 setting("LSP", String::new(), Setting::Lsp),
             ],
         );

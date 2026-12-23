@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) static COMMANDS: [Command; 15] = [
+pub(super) static COMMANDS: [Command; 14] = [
     Command {
         name: "resume",
         summary: "Continue a saved conversation from this folder",
@@ -262,82 +262,6 @@ pub(super) static COMMANDS: [Command; 15] = [
         operands: (0, 0),
         prompt: false,
         details: "",
-    },
-    Command {
-        name: "mcp",
-        summary: "Inspect and manage MCP connections",
-        usage: &[
-            "mcp [list] [--json]",
-            "mcp show CONNECTION [--json]",
-            "mcp tools CONNECTION [--json]",
-            "mcp add NAME URL [--auth none|token|oauth]",
-            "mcp login CONNECTION",
-            "mcp enable|disable CONNECTION",
-            "mcp remove CONNECTION [--yes]",
-        ],
-        options: JSON_ONLY,
-        subcommands: &[
-            leaf(
-                "list",
-                "List configured connections without contacting them",
-                &["mcp list [--json]"],
-                JSON_ONLY,
-                (0, 0),
-            ),
-            leaf(
-                "show",
-                "Show one connection's configuration",
-                &["mcp show CONNECTION [--json]"],
-                JSON_ONLY,
-                (1, 1),
-            ),
-            leaf(
-                "tools",
-                "Connect and list the server's tools",
-                &["mcp tools CONNECTION [--json]"],
-                JSON_ONLY,
-                (1, 1),
-            ),
-            leaf(
-                "add",
-                "Check and save a new connection",
-                &["mcp add NAME URL [--auth none|token|oauth]"],
-                &[&AUTH, &JSON],
-                (2, 2),
-            ),
-            leaf(
-                "login",
-                "Sign in again, or replace a connection's token",
-                &["mcp login CONNECTION"],
-                JSON_ONLY,
-                (1, 1),
-            ),
-            leaf(
-                "enable",
-                "Allow calls to a connection",
-                &["mcp enable CONNECTION"],
-                JSON_ONLY,
-                (1, 1),
-            ),
-            leaf(
-                "disable",
-                "Suspend a connection",
-                &["mcp disable CONNECTION"],
-                JSON_ONLY,
-                (1, 1),
-            ),
-            leaf(
-                "remove",
-                "Remove a connection and its credentials",
-                &["mcp remove CONNECTION [--yes]"],
-                &[&YES, &JSON],
-                (1, 1),
-            ),
-        ],
-        default: Some("list"),
-        operands: (0, 0),
-        prompt: false,
-        details: "CONNECTION is an ID or a name. MCP access follows this enablement,\nindependently of the Read, Workspace and Full levels.",
     },
     Command {
         name: "lsp",

@@ -143,6 +143,31 @@ fn invalid_usage_exits_2_with_stderr_only_before_any_side_effect() {
 }
 
 #[test]
+fn retired_login_rejects_piped_input_without_starting_a_run() {
+    let home = Home::new();
+    let output = home.run(&["mcp", "login", "example"], "fixture-token\n");
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+    assert!(output.stdout.is_empty());
+    assert!(!text(&output.stderr).contains("fixture-token"));
+    assert_eq!(home.entries(), 0);
+}
+
+#[test]
+fn inspection_ignores_retired_connection_files() {
+    let home = Home::new();
+    let path = home.home().join("mcp.json");
+    fs::write(&path, "{broken").unwrap();
+    for args in [&["doctor", "--json"][..], &["lsp", "list", "--json"]] {
+        let output = home.run(args, "");
+        assert!(output.status.success(), "{}", text(&output.stderr));
+        assert!(output.stderr.is_empty());
+        assert!(!text(&output.stdout).contains("\"mcp\""));
+    }
+    assert_eq!(fs::read_to_string(path).unwrap(), "{broken");
+    assert_eq!(home.entries(), 1);
+}
+
+#[test]
 fn read_only_commands_work_without_model_credentials() {
     let home = Home::new();
     for arguments in [
@@ -154,7 +179,6 @@ fn read_only_commands_work_without_model_credentials() {
         vec!["sessions"],
         vec!["sessions", "tmp", "--json"],
         vec!["skills"],
-        vec!["mcp"],
         vec!["lsp"],
         vec!["doctor"],
         vec!["completions", "powershell"],
