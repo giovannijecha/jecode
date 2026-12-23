@@ -279,6 +279,8 @@ fn partial_updates_keep_order_and_omitted_fields_in_one_revision() {
     assert_eq!(phase, Phase::Blocked);
     assert!(!phase.finished());
     assert!(!creates(Some(&next), &changes));
+    let erase_reason = json::parse(r#"{"tasks":[{"id":"b","note":""}]}"#).unwrap();
+    assert!(next.clone().update(&erase_reason).is_err());
     let cleared = next
         .update(
             &json::parse(r#"{"tasks":[{"id":"b","agent":"","note":"","status":"in_progress"}]}"#)

@@ -150,10 +150,19 @@ fn a_plan_note_cannot_suppress_a_collaborator_report() {
         ),
     );
     assert!(!in_state(&context, entry));
-    context.anchor_state(
-        2,
-        format!("Active collaborators\n\n{}\n{entry}", super::REPORTS),
-    );
-    assert!(in_state(&context, entry));
-    assert!(!in_state(&context, "a1 report v1: verified"));
+    for separator in ["\n\n", "\n\n\n"] {
+        let mut context = Context::default();
+        let process = format!("{}\ncommand finished", super::PROCESSES);
+        let plan = "Current conversation plan, revision 2: CSV.\nt1 [waiting] Export";
+        let state = format!(
+            "{plan}{separator}{}\n{entry}{separator}{process}",
+            super::REPORTS
+        );
+        assert_eq!(super::lasting_state(&state), plan);
+        assert_eq!(super::process_section(&state), Some(process.as_str()));
+        context.anchor_state(2, state);
+        assert!(in_state(&context, entry));
+        assert!(!in_state(&context, "a1 report v1: verified"));
+        assert!(!in_state(&context, "command finished"));
+    }
 }

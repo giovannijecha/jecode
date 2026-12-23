@@ -293,7 +293,7 @@ impl Agent {
         // Once the receipt leaves the model window, surface obstacles and
         // current work first, even on a long plan. History keeps the full notes.
         let mut text = format!(
-            "Current conversation plan, revision {}: {}. Use todo_list action=get for the full plan.\n",
+            "Current conversation plan, revision {}: {}. Use todo_list action=get for the full plan.",
             plan.revision,
             short(&plan.title, 240)
         );
@@ -305,7 +305,12 @@ impl Agent {
             _ => 3,
         });
         for task in tasks {
-            let mut row = format!("{} [{}] {}", task.id, task.status, short(&task.title, 240));
+            let mut row = format!(
+                "\n{} [{}] {}",
+                short(&task.id, 80),
+                task.status,
+                short(&task.title, 240)
+            );
             if let Some(agent) = &task.agent {
                 row.push_str(&format!(" ({})", short(agent, 60)));
             }
@@ -313,11 +318,10 @@ impl Agent {
                 row.push_str(&format!(" — {}", short(&task.note, 240)));
             }
             if text.len() + row.len() > 3950 {
-                text.push_str("Further tasks omitted.\n");
+                text.push_str("\nFurther tasks omitted.");
                 break;
             }
             text.push_str(&row);
-            text.push('\n');
         }
         text
     }

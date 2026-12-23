@@ -235,6 +235,31 @@ fn a_plan_past_the_former_caps_is_set_saved_and_resumed() {
 }
 
 #[test]
+fn a_long_id_cannot_hide_blockers_or_active_work_after_compaction() {
+    let project = Directory::new();
+    let mut agent = agent(&project);
+    let long_id = "a".repeat(5000);
+    let call = crate::backend::ToolCall {
+        id: "plan".into(),
+        name: "todo_list".into(),
+        arguments: format!(
+            r#"{{"action":"set","title":"Ship","tasks":[
+            {{"id":"first","title":"Inspect","status":"done"}},
+            {{"id":"work","title":"Build","status":"in_progress"}},
+            {{"id":"{long_id}","title":"Verify","status":"blocked","note":"Missing fixture"}}
+        ]}}"#
+        ),
+    };
+    record(&mut agent, &call);
+    agent.context.from = agent.messages.lock().unwrap().len();
+    let state = agent.request_environment();
+    let blocked = state.find("[blocked] Verify — Missing fixture").unwrap();
+    let active = state.find("work [in_progress] Build").unwrap();
+    assert!(blocked < active && active < state.find("first [done]").unwrap());
+    assert_eq!(agent.todo_plan().unwrap().tasks[2].id, long_id);
+}
+
+#[test]
 fn invalid_updates_publish_nothing_even_after_valid_patches() {
     let project = Directory::new();
     let mut agent = agent(&project);
@@ -253,6 +278,10 @@ fn invalid_updates_publish_nothing_even_after_valid_patches() {
         r#"[{"id":"t1","bad":true}]"#,
         r#"[{"id":"t1","title":""}]"#,
         r#"[{"id":"t1","status":"unknown"}]"#,
+        r#"[{"id":"t1","note":null}]"#,
+        r#"[{"id":"t1","agent":null}]"#,
+        r#"[{"id":"t1","note":"two\nlines"}]"#,
+        r#"[{"id":"t1","agent":42}]"#,
         r#"[{"id":"t1","status":"blocked","note":"  "}]"#,
         r#"[{"id":"t1","status":"done"},{"id":"missing","status":"blocked"}]"#,
         r#"[{"id":"t1","status":"done"},{"id":"t1","title":"Twice"}]"#,

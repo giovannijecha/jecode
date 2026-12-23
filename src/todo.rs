@@ -21,24 +21,25 @@ impl Task {
         {
             return Err("Task id must use letters, digits, '-' or '_'".into());
         }
-        let status = required_text(value, "status")?;
-        if !matches!(
-            status.as_str(),
-            "pending" | "in_progress" | "waiting" | "blocked" | "done" | "cancelled"
-        ) {
-            return Err(format!("Invalid task status: {status}"));
-        }
-        let note = optional_text(value, "note")?.unwrap_or_default();
-        if status == "blocked" && note.trim().is_empty() {
-            return Err("A blocked task needs a reason in note".into());
-        }
-        Ok(Self {
-            id,
-            title: required_text(value, "title")?,
-            status,
-            note,
+        let task = Self {
+            id: id.into(),
+            title: required_text(value, "title")?.into(),
+            status: required_text(value, "status")?.into(),
+            note: optional_text(value, "note")?.unwrap_or_default(),
             agent: optional_text(value, "agent")?,
-        })
+        };
+        task.check_status()?;
+        Ok(task)
+    }
+
+    fn check_status(&self) -> Result<(), String> {
+        match self.status.as_str() {
+            "blocked" if self.note.trim().is_empty() => {
+                Err("A blocked task needs a reason in note".into())
+            }
+            "pending" | "in_progress" | "waiting" | "blocked" | "done" | "cancelled" => Ok(()),
+            status => Err(format!("Invalid task status: {status}")),
+        }
     }
 
     fn patch(&mut self, change: &Value) -> Result<(), String> {
@@ -48,23 +49,20 @@ impl Task {
         if fields.len() < 2 {
             return Err("Include at least one task field to change".into());
         }
-        let mut merged = self.value();
-        if let Value::Object(values) = &mut merged {
-            for (key, value) in fields {
-                match key.as_str() {
-                    "id" => continue,
-                    "agent" if value.as_str() == Some("") => {
-                        values.remove(key);
-                        continue;
-                    }
-                    "title" | "status" | "note" | "agent" if value.as_str().is_some() => {}
-                    _ => return Err(format!("Invalid task field or value: {key}")),
+        for (key, value) in fields {
+            match key.as_str() {
+                "id" => continue,
+                "title" => self.title = required_text(change, key)?.into(),
+                "status" => self.status = required_text(change, key)?.into(),
+                "note" => self.note = single_line(value, key)?,
+                "agent" => {
+                    let agent = single_line(value, key)?;
+                    self.agent = (!agent.is_empty()).then_some(agent);
                 }
-                values.insert(key.clone(), value.clone());
+                _ => return Err(format!("Invalid task field or value: {key}")),
             }
         }
-        *self = Self::parse(&merged)?;
-        Ok(())
+        self.check_status()
     }
 
     pub fn value(&self) -> Value {
@@ -109,7 +107,7 @@ impl Plan {
         {
             String::new()
         } else {
-            required_text(value, "title")?
+            required_text(value, "title")?.into()
         };
         Ok(Self {
             title,
@@ -124,7 +122,7 @@ impl Plan {
             .checked_add(1)
             .ok_or("Plan revision limit reached")?;
         Ok(Self {
-            title: required_text(arguments, "title")?,
+            title: required_text(arguments, "title")?.into(),
             revision,
             tasks: parse_tasks(arguments)?,
         })
@@ -152,17 +150,21 @@ impl Plan {
             .and_then(Value::as_array)
             .filter(|items| !items.is_empty())
             .ok_or("update requires one or more task changes")?;
-        let mut tasks: BTreeMap<_, _> = self
-            .tasks
-            .iter_mut()
-            .map(|task| (task.id.clone(), task))
-            .collect();
+        // Index only the patch, not every task in a potentially large plan.
+        let mut patches = BTreeMap::new();
         for change in changes {
             let id = required_text(change, "id")?;
-            let task = tasks
-                .remove(&id)
-                .ok_or_else(|| format!("Unknown or duplicate task id: {id}"))?;
-            task.patch(change)?;
+            if patches.insert(id, change).is_some() {
+                return Err(format!("Duplicate task id: {id}"));
+            }
+        }
+        for task in &mut self.tasks {
+            if let Some(change) = patches.remove(task.id.as_str()) {
+                task.patch(change)?;
+            }
+        }
+        if let Some((id, _)) = patches.first_key_value() {
+            return Err(format!("Unknown task id: {id}"));
         }
         self.revision = self
             .revision
@@ -292,7 +294,7 @@ fn agent_number(agent: &str) -> Option<usize> {
         .flatten()
 }
 
-fn required_text(value: &Value, key: &str) -> Result<String, String> {
+fn required_text<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
     let text = value
         .get(key)
         .and_then(Value::as_str)
@@ -300,13 +302,19 @@ fn required_text(value: &Value, key: &str) -> Result<String, String> {
     if text.trim().is_empty() || text.chars().any(char::is_control) {
         return Err(format!("{key} must be nonempty, single-line text"));
     }
-    Ok(text.to_owned())
+    Ok(text)
 }
 
 fn optional_text(value: &Value, key: &str) -> Result<Option<String>, String> {
     match value.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) if !text.chars().any(char::is_control) => Ok(Some(text.clone())),
+        Some(value) => single_line(value, key).map(Some),
+    }
+}
+
+fn single_line(value: &Value, key: &str) -> Result<String, String> {
+    match value {
+        Value::String(text) if !text.chars().any(char::is_control) => Ok(text.clone()),
         _ => Err(format!("{key} must be single-line text")),
     }
 }
