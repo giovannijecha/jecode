@@ -36,8 +36,6 @@ pub struct Agent {
     charges: Mutex<crate::backend::Charges>,
     collaboration: crate::collaboration::Observer,
     questions: crate::ask::Observer,
-    goals: crate::goal::Observer,
-    goal_turn: goal::Turn,
     modes: crate::mode::Modes,
     child: bool,
     process_resume: processes::Resume,
@@ -121,8 +119,6 @@ impl Agent {
             charges: Mutex::default(),
             collaboration,
             questions: crate::ask::Observer::default(),
-            goals: crate::goal::Observer::default(),
-            goal_turn: goal::Turn::default(),
             modes: crate::mode::Modes::default(),
             child: false,
             process_resume: processes::Resume::Automatic,
@@ -280,7 +276,7 @@ impl Agent {
             self.prepare_turn(prompt)?;
         }
         self.prepared = None;
-        self.drive_turn(events)
+        self.drive_requests(events)
     }
 
     fn drive_requests(&mut self, events: &mut impl EventSink) -> Result<(), String> {
@@ -336,18 +332,12 @@ impl Agent {
             }
             if completion.calls.is_empty() {
                 // A process that ended meanwhile is news the answer did not have.
-                if self.accept_input(events)?
-                    || self.can_continue_processes()
-                    || (self.goal_turn.revision.is_some() && self.can_continue_collaboration())
-                {
+                if self.accept_input(events)? || self.can_continue_processes() {
                     continue;
                 }
                 return Ok(());
             }
             self.execute_calls(&completion.calls, events)?;
-            if self.goal_turn.reported {
-                return Ok(());
-            }
         }
     }
 
@@ -453,8 +443,6 @@ mod compaction;
 mod continuation;
 mod environment;
 mod execution;
-mod goal;
-pub(crate) use goal::goal_summary;
 mod history;
 mod input;
 mod lifecycle;

@@ -177,11 +177,6 @@ joined by ` · ` and dropped from the right, then an optional key ending two
 cells from the edge, which drops after the facts. The key is bold `STRONG` with
 its label in `DIM`.
 
-A Goal adds `Goal` in `MUTED` and its state in the matching state ink at the
-right, without a new row, glyph or surface. On narrow screens details leave
-first, then the Goal tag, then the action key. A notice about the Goal takes the
-tag's place; `Done` still reports the turn, not the Goal.
-
 | State | Glyph | Label | Facts |
 | --- | --- | --- | --- |
 | Idle | — | empty row | — |
@@ -437,8 +432,9 @@ Multiple choice keeps its Space toggle and Enter send/next keys.
 `/todo` task rows use the same circles and have no cursor: `◉` once the main
 agent marks a task done, `○` in every other state, each one cell and one
 following space before the title. The mark takes the state colour: `GOOD` done,
-bold `ACCENT` in progress, bold `BAD` failed, `MUTED` waiting, awaiting review
-and not started, `FAINT` cancelled, whose title is struck in `DIM`. A
+bold `ACCENT` in progress, bold `WARNING` blocked, bold `BAD` failed, `MUTED`
+waiting, awaiting review and not started, `FAINT` cancelled, whose title is
+struck in `DIM`. A
 collaborator's return shows `awaiting review` with an open circle. The rule's
 `▰`/`▱` strip is separate.
 
@@ -463,15 +459,6 @@ The commands sheet that `Ctrl+G` opens is titled `Commands` and has a `Filter`
 field. It lists the same groups and order as `/`. While a turn runs, a command
 that must wait for its end stays listed in `DIM` with `after this turn` as its
 fact, and cannot be selected.
-
-### Goal sheets
-
-`/goal` uses the read-only sheet: a wrapping objective, then state, the latest
-report and available commands. Changing an objective compares `Current` and
-`Proposed` in the same dock. Unchanged text needs no mark; removals are struck
-and additions are bold. Longer comparisons open on `Proposed` and scroll without
-losing the choices. No choice starts selected. Model proposals use the Ask
-arrival protection and neither path consumes a kept draft.
 
 ## Reading back and exit
 

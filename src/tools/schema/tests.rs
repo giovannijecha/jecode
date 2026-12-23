@@ -360,7 +360,6 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
             "web",
             "browser",
             "exec",
-            "goal",
             "list",
             "search",
             "agent",

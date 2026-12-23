@@ -115,7 +115,6 @@ impl Mode {
                     | "process"
                     | "agent"
                     | "steps"
-                    | "goal"
                     | "todo_list"
                     | "ask_user"
             )

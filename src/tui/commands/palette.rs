@@ -42,9 +42,7 @@ impl App {
             || state.processes.is_some()
             || state.agents_panel.is_some()
             || state.ask_panel.is_some()
-            || state.todo_panel.is_some()
-            || state.goal_sheet.is_some()
-            || state.goal_confirmation.is_some();
+            || state.todo_panel.is_some();
         if !self.from_commands || open {
             return;
         }

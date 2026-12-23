@@ -95,7 +95,6 @@ impl Agent {
         self.clear_with_system(system);
         self.persistence = next;
         self.bind_modes();
-        self.bind_goals();
         self.sync_conversation();
         self.collaboration
             .bind(self.archive(), self.persistence.clone())?;
@@ -234,7 +233,6 @@ impl Agent {
         self.cancellation.reset();
         self.persistence = Some(handle);
         self.bind_modes();
-        self.bind_goals();
         self.sync_conversation();
         self.collaboration.adopt_restored(restored);
         self.questions
@@ -307,7 +305,6 @@ impl Agent {
         self.cancellation.reset();
         self.persistence = Some(next);
         self.bind_modes();
-        self.bind_goals();
         self.sync_conversation();
         self.collaboration
             .bind(self.archive(), self.persistence.clone())?;

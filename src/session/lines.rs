@@ -1,6 +1,6 @@
 //! Plain chat uses cooked terminal input. Read at most one line ahead while
-//! Goal work runs. Its next boundary can take a submitted line without waiting
-//! for one; otherwise keep the ordinary synchronous stdin path.
+//! a collaborator or process continuation runs. Otherwise keep the ordinary
+//! synchronous stdin path.
 
 use crate::input::read_line;
 use std::collections::{VecDeque, hash_map::RandomState};

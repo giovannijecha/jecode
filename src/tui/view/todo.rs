@@ -10,7 +10,7 @@ use crate::{
         line::Line,
         state::State,
         text,
-        theme::{ACCENT, BAD, BODY, DIM, FAINT, GOOD, MUTED, STRONG, Style},
+        theme::{ACCENT, BAD, BODY, DIM, FAINT, GOOD, MUTED, STRONG, Style, WARNING},
         todo::Panel,
     },
 };
@@ -35,6 +35,7 @@ fn look(phase: Phase) -> Look {
         Phase::Done => (GOOD, MUTED, GOOD, Some(("▰", GOOD))),
         Phase::InProgress => (ACCENT.bold(), STRONG.bold(), ACCENT, Some(("▰", ACCENT))),
         Phase::Waiting | Phase::AwaitingReview => (MUTED, STRONG, MUTED, Some(("▰", MUTED))),
+        Phase::Blocked => (WARNING.bold(), STRONG, WARNING, Some(("▰", WARNING))),
         Phase::Failed => (BAD.bold(), STRONG, BAD, Some(("▰", BAD))),
         Phase::NotStarted => (MUTED, BODY, MUTED, Some(("▱", FAINT))),
         Phase::Cancelled => (FAINT, DIM.strike(), DIM, None),
@@ -106,34 +107,47 @@ pub(in crate::tui) fn rows(plan: &Plan, records: &[Value], columns: usize) -> Ve
     // Numbers align right in at least two cells, wider for 100 tasks or more.
     let digits = plan.tasks.len().to_string().len().max(2);
     let mut number = 0;
-    tasks
-        .into_iter()
-        .map(|(task, phase, badge)| {
-            let look = look(phase);
-            let mut left = Line::new("  ", MUTED);
-            if !narrow {
-                let column = if phase == Phase::Cancelled {
-                    " ".repeat(digits + 2)
-                } else {
-                    number += 1;
-                    format!("{number:>digits$}  ")
-                };
-                left.push(&column, DIM);
+    let mut rows = Vec::with_capacity(tasks.len());
+    for (task, phase, badge) in tasks {
+        let look = look(phase);
+        let mut left = Line::new("  ", MUTED);
+        if !narrow {
+            let column = if phase == Phase::Cancelled {
+                " ".repeat(digits + 2)
+            } else {
+                number += 1;
+                format!("{number:>digits$}  ")
+            };
+            left.push(&column, DIM);
+        }
+        left.push(look.mark.0, look.mark.1);
+        left.push(&text::clean(&task.title), look.title);
+        let mut tail = Line::default();
+        if owners > 0 {
+            let badge = badge.unwrap_or_default();
+            let gap = owners - panel::cells(&badge) + 2;
+            tail = badge;
+            tail.push(&" ".repeat(gap), MUTED);
+        }
+        tail.push(phase.word(narrow), look.word);
+        let row = panel::fit(left.shortened(room.saturating_sub(2)), room, None).append(tail);
+        rows.push(panel::fit(row, end, None));
+        // A blocker explains why work cannot continue. Other notes are
+        // model context, not part of this read-only sheet.
+        if phase == Phase::Blocked && !task.note.trim().is_empty() {
+            let depth = (if narrow { 4 } else { digits + 6 }).min(end.saturating_sub(1));
+            let prefix = " ".repeat(depth);
+            for line in text::clean(&task.note).lines() {
+                rows.extend(
+                    Line::new(line, DIM)
+                        .wrap((end - depth).max(1), true)
+                        .into_iter()
+                        .map(|line| line.indent(&prefix, DIM)),
+                );
             }
-            left.push(look.mark.0, look.mark.1);
-            left.push(&text::clean(&task.title), look.title);
-            let mut tail = Line::default();
-            if owners > 0 {
-                let badge = badge.unwrap_or_default();
-                let gap = owners - panel::cells(&badge) + 2;
-                tail = badge;
-                tail.push(&" ".repeat(gap), MUTED);
-            }
-            tail.push(phase.word(narrow), look.word);
-            let row = panel::fit(left.shortened(room.saturating_sub(2)), room, None).append(tail);
-            panel::fit(row, end, None)
-        })
-        .collect()
+        }
+    }
+    rows
 }
 
 pub(super) fn sheet<'a>(state: &'a State, panel_state: &'a Panel, columns: usize) -> Sheet<'a> {
@@ -155,7 +169,7 @@ pub(super) fn sheet<'a>(state: &'a State, panel_state: &'a Panel, columns: usize
         draft_caret: false,
         head: Vec::new(),
         body: Box::new(move |room| {
-            let start = panel_state.start(plan, records, room);
+            let start = panel_state.start(plan, records, total, room);
             let shown = rows
                 .iter()
                 .skip(start)

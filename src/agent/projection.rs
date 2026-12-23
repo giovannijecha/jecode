@@ -13,17 +13,19 @@ const PROCESSES: &str = "Processes that finished, each shown once:";
 /// Starts the section for roots that exited while descendants remain supervised.
 const ROOTS: &str = "Process roots that exited, each shown once:";
 
-/// Runtime headings occupy a whole line at a paragraph boundary. The same
-/// words inside an objective or other payload do not start a section.
+/// Runtime headings occupy a whole line after one or more blank lines.
+/// A preceding plan or report may already end with a newline.
 fn section_start(text: &str, headings: &[&str]) -> Option<usize> {
-    std::iter::once(0)
-        .chain(text.match_indices("\n\n").map(|(index, _)| index + 2))
-        .find(|&start| {
-            text[start..]
-                .lines()
-                .next()
-                .is_some_and(|line| headings.contains(&line))
-        })
+    let mut start = 0;
+    let mut boundary = true;
+    for line in text.split('\n') {
+        if boundary && headings.contains(&line) {
+            return Some(start);
+        }
+        boundary = line.is_empty();
+        start += line.len() + 1;
+    }
+    None
 }
 
 /// A state update without the sections shown only once.
@@ -175,11 +177,7 @@ impl Agent {
         let mut reports = environment
             .reports
             .iter()
-            .filter(|(marker, _)| {
-                !context
-                    .visible_states()
-                    .any(|state| !state.is_snapshot() && state.text.contains(marker.as_str()))
-            })
+            .filter(|(_, entry)| !reports::in_state(context, entry))
             .map(|(_, entry)| entry.as_str())
             .collect::<Vec<_>>();
         if !reports.is_empty() {

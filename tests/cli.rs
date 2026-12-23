@@ -113,6 +113,10 @@ fn invalid_usage_exits_2_with_stderr_only_before_any_side_effect() {
     for arguments in [
         vec!["--plain", "setup"],
         vec!["--frobnicate"],
+        vec!["--goal", "task"],
+        vec!["--goal=task", "--json"],
+        vec!["resume", "123-456", "--resume-goal"],
+        vec!["resume", "--last", "--resume-goal"],
         vec!["--mode", "workspace", "task"],
         vec!["--permissions", "full", "task"],
         vec!["--effort", "extreme", "task"],

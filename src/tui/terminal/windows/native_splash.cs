@@ -40,6 +40,23 @@ public sealed partial class JecodeTestPty {
         Send("\x1b");
         WaitFast("Ctrl+G commands", returned);
         WaitFast("burst draft", returned);
+
+        // A read-only sheet opened from Commands goes back one level at a time.
+        int menu = Mark();
+        Send("\x07");
+        WaitFast("Filter", menu);
+        int inspection = Mark();
+        Send("todo");
+        WaitFast("1 of JECODE_COMMAND_COUNT commands", inspection);
+        Send("\r");
+        WaitFast("No plan yet", inspection);
+        int back = Mark();
+        Send("\x1b");
+        WaitFast("Filter", back);
+        int draft = Mark();
+        Send("\x1b");
+        WaitFast("burst draft", draft);
+        WaitFast("Ctrl+G commands", draft);
         Send("\x15");
         Thread.Sleep(150);
 

@@ -129,9 +129,6 @@ fn build_definitions(delegation: bool, browser: bool, mode: Mode) -> Value {
     if !browser {
         tools.retain(|tool| tool.get("name").and_then(Value::as_str) != Some("browser"));
     }
-    if delegation {
-        tools.push(work::goal());
-    }
     tools.extend(super::discovery::definitions());
     if delegation {
         tools.push(collaboration::definition());

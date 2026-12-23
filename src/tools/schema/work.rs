@@ -23,7 +23,7 @@ pub(super) fn steps(tools: &[Value]) -> Value {
     let names = tools
         .iter()
         .filter_map(|tool| tool.get("name").and_then(Value::as_str))
-        .filter(|name| !matches!(*name, "steps" | "ask_user" | "goal"))
+        .filter(|name| !matches!(*name, "steps" | "ask_user"))
         .map(Value::string)
         .collect();
     let step = object(
@@ -61,7 +61,7 @@ pub(super) fn steps(tools: &[Value]) -> Value {
                 "A command that yields from the default wait, or a wait the user moves to the background, also leaves the rest not_run. ",
                 "The process keeps running and the wait itself is not an error. An explicit wait_ms, even 0, lets later independent steps run ",
                 "if the command simply returns a running process ID. Check its outcome before dependent work. ",
-                "ask_user, goal and steps cannot be steps; media files need a read of their own."
+                "ask_user and steps cannot be steps; media files need a read of their own."
             )),
         ),
         (
@@ -87,9 +87,16 @@ pub(super) fn todo() -> Value {
         (
             "enum",
             Value::Array(
-                ["pending", "in_progress", "waiting", "done", "cancelled"]
-                    .map(Value::string)
-                    .into(),
+                [
+                    "pending",
+                    "in_progress",
+                    "waiting",
+                    "blocked",
+                    "done",
+                    "cancelled",
+                ]
+                .map(Value::string)
+                .into(),
             ),
         ),
     ]);
@@ -97,36 +104,33 @@ pub(super) fn todo() -> Value {
         Value::object([
             (
                 "id",
-                string(
-                    "Stable task ID across revisions, such as t1. Do not reuse an ID for different work.",
-                ),
+                string("Stable task ID, e.g. t1; never reuse for different work."),
             ),
-            ("title", string("Short action title.")),
+            (
+                "title",
+                string("Short action. Required for set, like status."),
+            ),
             ("status", status),
             (
                 "note",
-                string("Optional short context, outcome or reason for waiting/cancellation."),
+                string("Brief outcome or reason. Required when blocked."),
             ),
             (
                 "agent",
                 string(
-                    "Optional collaborator ID, such as a1, that works on this task. Its return shows the task as awaiting your review and its failure as failed until you mark the task; a returned report never completes it.",
+                    "Collaborator ID, e.g. a1. A return needs review; it never completes a task.",
                 ),
             ),
         ]),
-        &["id", "title", "status"],
+        &["id"],
     );
     super::tool(
         "todo_list",
         concat!(
-            "Own the current conversation's plan, which the user reads in /todo. ",
-            "Skip it when you can finish in a few calls. For longer work, put set and the next tool call ",
-            "in the same steps call when that tool needs no result from set. A standalone set takes a model round trip. ",
-            "Update when a task finishes or the plan changes. get reads it. ",
-            "set atomically replaces the full task list and records a chronological snapshot. ",
-            "Keep existing task IDs when changing title, status or note. Use cancelled for work removed by a decision. ",
-            "Only the main agent marks its plan and decides when a task is done, after reviewing any collaborator's returned work. ",
-            "Collaborators keep their own plans. Calls run in order even with parallel:true."
+            "Own the plan shown in /todo. Skip for short work. Put set or update and the next independent tool in the same steps call. ",
+            "get reads it. set replaces it. update patches existing tasks by ID; omit unchanged fields, clear note or agent with an empty string. ",
+            "Changes are atomic and ordered, even with parallel:true. Update on progress. Use blocked with a note for obstacles, cancelled for removed work. ",
+            "Only the main agent marks its plan done after reviewing delegated work. Collaborators have separate plans."
         ),
         Value::object([
             (
@@ -135,7 +139,7 @@ pub(super) fn todo() -> Value {
                     ("type", Value::string("string")),
                     (
                         "enum",
-                        Value::Array(["get", "set"].map(Value::string).into()),
+                        Value::Array(["get", "set", "update"].map(Value::string).into()),
                     ),
                 ]),
             ),
@@ -148,44 +152,11 @@ pub(super) fn todo() -> Value {
                     (
                         "description",
                         Value::string(
-                            "Complete replacement list; required for set. An empty list clears the current tasks.",
+                            "set: full list (empty clears). update: one or more task patches.",
                         ),
                     ),
                 ]),
             ),
-        ]),
-        &["action"],
-    )
-}
-
-pub(super) fn goal() -> Value {
-    super::tool(
-        "goal",
-        "Manage the current conversation's verifiable outcome, distinct from todo_list. Use create with objective only when the user explicitly requests starting a goal and none exists. Use propose with objective and optional reason to ask the user to confirm a replacement; never infer confirmation. For an active goal, end a turn with continue and the concrete next step in reason, completed and the verification in reason, blocked and what is missing, or pause when asked to wait. Give any user-facing prose in the same response before this last call. A decision ends the turn; continue requests the next turn without user input. Do not request continue just to wait for input. Only the user can resume or clear. Call directly, not in steps.",
-        Value::object([
-            (
-                "action",
-                Value::object([
-                    ("type", Value::string("string")),
-                    (
-                        "enum",
-                        Value::Array(
-                            [
-                                "create",
-                                "propose",
-                                "continue",
-                                "completed",
-                                "blocked",
-                                "pause",
-                            ]
-                            .map(Value::string)
-                            .into(),
-                        ),
-                    ),
-                ]),
-            ),
-            ("objective", super::string()),
-            ("reason", super::string()),
         ]),
         &["action"],
     )
@@ -345,7 +316,7 @@ mod tests {
         };
         assert!(names(true).contains(&"ask_user"));
         assert!(!names(false).contains(&"ask_user"));
-        assert!(names(true).contains(&"goal"));
+        assert!(!names(true).contains(&"goal"));
         assert!(!names(false).contains(&"goal"));
         assert!(names(false).contains(&"todo_list"));
     }

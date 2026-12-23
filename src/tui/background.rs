@@ -65,10 +65,6 @@ impl Probe {
         }
     }
 
-    pub fn holding_input(&self) -> bool {
-        !self.pending.is_empty()
-    }
-
     pub fn wait(&self) -> Option<Duration> {
         let window = self
             .active

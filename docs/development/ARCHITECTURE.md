@@ -249,11 +249,12 @@ names the original tool call, and submitting or dismissing appends a durable
 `user_answer` before the waiting worker consumes it. Collaborators and headless
 runs receive an unavailable result.
 
-Each successful `todo_list set` result contains the whole numbered plan; there is
-no second persisted copy. `todo::latest` pairs results with their assistant
-batch so reused provider call IDs cannot select an unrelated result. The request
-environment projects the current plan from original history, including after
-compaction.
+For `todo_list`, `set` replaces the plan and `update` changes existing tasks by ID.
+Each successful write records the full plan at the next revision in its tool
+result. No replay of partial changes or second persisted copy is needed.
+`todo::latest` pairs results with their assistant batch so reused provider call
+IDs cannot select an unrelated result. The request environment projects the
+current plan from original history, including after compaction.
 
 User contract: [Questions and plans](../usage/QUESTIONS_AND_PLANS.md).
 
@@ -264,7 +265,7 @@ records, append-only receipts and worker handles. Each collaborator runs an
 ordinary `Agent` on its own thread with an independent backend, tool resources,
 input queue and saved conversation. It receives focused instructions instead of
 the parent conversation, and keeps the model, effort and routing it was created
-with. Collaborator tool catalogs omit `agent`, `ask_user` and `goal`. Dispatch
+with. Collaborator tool catalogs omit `agent` and `ask_user`. Dispatch
 rejects delegation from a collaborator independently of the provider.
 
 Assignment updates are versioned and delivered through the input queue at model

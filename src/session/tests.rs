@@ -223,7 +223,7 @@ fn model_command_preserves_context_and_does_not_change_saved_defaults() {
         settings: Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap(),
     };
     let mut input =
-        Cursor::new("First task\n/help\n/unknown\n/model fixture/new\nSecond task\n/exit\n");
+        Cursor::new("First task\n/help\n/goal\n/model fixture/new\nSecond task\n/exit\n");
     let mut output = Vec::new();
     chat(
         &mut agent,

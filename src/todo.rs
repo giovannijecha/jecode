@@ -1,4 +1,4 @@
-//! Conversation plans. Successful set results are immutable snapshots in tool history.
+//! Conversation plans. Successful plan changes are immutable snapshots in tool history.
 
 use crate::json::{self, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,20 +21,48 @@ impl Task {
         {
             return Err("Task id must use letters, digits, '-' or '_'".into());
         }
-        let status = required_text(value, "status")?;
-        if !matches!(
-            status.as_str(),
-            "pending" | "in_progress" | "waiting" | "done" | "cancelled"
-        ) {
-            return Err(format!("Invalid task status: {status}"));
-        }
-        Ok(Self {
-            id,
-            title: required_text(value, "title")?,
-            status,
+        let task = Self {
+            id: id.into(),
+            title: required_text(value, "title")?.into(),
+            status: required_text(value, "status")?.into(),
             note: optional_text(value, "note")?.unwrap_or_default(),
             agent: optional_text(value, "agent")?,
-        })
+        };
+        task.check_status()?;
+        Ok(task)
+    }
+
+    fn check_status(&self) -> Result<(), String> {
+        match self.status.as_str() {
+            "blocked" if self.note.trim().is_empty() => {
+                Err("A blocked task needs a reason in note".into())
+            }
+            "pending" | "in_progress" | "waiting" | "blocked" | "done" | "cancelled" => Ok(()),
+            status => Err(format!("Invalid task status: {status}")),
+        }
+    }
+
+    fn patch(&mut self, change: &Value) -> Result<(), String> {
+        let Value::Object(fields) = change else {
+            return Err("Expected a task object".into());
+        };
+        if fields.len() < 2 {
+            return Err("Include at least one task field to change".into());
+        }
+        for (key, value) in fields {
+            match key.as_str() {
+                "id" => continue,
+                "title" => self.title = required_text(change, key)?.into(),
+                "status" => self.status = required_text(change, key)?.into(),
+                "note" => self.note = single_line(value, key)?,
+                "agent" => {
+                    let agent = single_line(value, key)?;
+                    self.agent = (!agent.is_empty()).then_some(agent);
+                }
+                _ => return Err(format!("Invalid task field or value: {key}")),
+            }
+        }
+        self.check_status()
     }
 
     pub fn value(&self) -> Value {
@@ -79,7 +107,7 @@ impl Plan {
         {
             String::new()
         } else {
-            required_text(value, "title")?
+            required_text(value, "title")?.into()
         };
         Ok(Self {
             title,
@@ -94,7 +122,7 @@ impl Plan {
             .checked_add(1)
             .ok_or("Plan revision limit reached")?;
         Ok(Self {
-            title: required_text(arguments, "title")?,
+            title: required_text(arguments, "title")?.into(),
             revision,
             tasks: parse_tasks(arguments)?,
         })
@@ -109,6 +137,40 @@ impl Plan {
                 Value::Array(self.tasks.iter().map(Task::value).collect()),
             ),
         ])
+    }
+
+    /// Patch an owned copy from history. A rejected patch drops the whole
+    /// candidate, so a tool result can only publish one complete revision.
+    pub fn update(mut self, arguments: &Value) -> Result<Self, String> {
+        if arguments.get("title").is_some() {
+            return Err("Use set to change the plan title".into());
+        }
+        let changes = arguments
+            .get("tasks")
+            .and_then(Value::as_array)
+            .filter(|items| !items.is_empty())
+            .ok_or("update requires one or more task changes")?;
+        // Index only the patch, not every task in a potentially large plan.
+        let mut patches = BTreeMap::new();
+        for change in changes {
+            let id = required_text(change, "id")?;
+            if patches.insert(id, change).is_some() {
+                return Err(format!("Duplicate task id: {id}"));
+            }
+        }
+        for task in &mut self.tasks {
+            if let Some(change) = patches.remove(task.id.as_str()) {
+                task.patch(change)?;
+            }
+        }
+        if let Some((id, _)) = patches.first_key_value() {
+            return Err(format!("Unknown task id: {id}"));
+        }
+        self.revision = self
+            .revision
+            .checked_add(1)
+            .ok_or("Plan revision limit reached")?;
+        Ok(self)
     }
 
     /// Every task is done or cancelled; the next set starts a new plan.
@@ -134,6 +196,7 @@ pub enum Phase {
     NotStarted,
     InProgress,
     Waiting,
+    Blocked,
     AwaitingReview,
     Failed,
     Done,
@@ -148,6 +211,7 @@ impl Phase {
             ("done", _) => Self::Done,
             ("cancelled", _) => Self::Cancelled,
             ("waiting", _) => Self::Waiting,
+            ("blocked", _) => Self::Blocked,
             ("pending" | "in_progress", Some("returned")) => Self::AwaitingReview,
             ("pending" | "in_progress", Some("failed")) => Self::Failed,
             ("in_progress", _) => Self::InProgress,
@@ -161,6 +225,7 @@ impl Phase {
             Self::NotStarted => "",
             Self::InProgress => "in progress",
             Self::Waiting => "waiting",
+            Self::Blocked => "blocked",
             Self::AwaitingReview if narrow => "review",
             Self::AwaitingReview => "awaiting review",
             Self::Failed => "failed",
@@ -229,7 +294,7 @@ fn agent_number(agent: &str) -> Option<usize> {
         .flatten()
 }
 
-fn required_text(value: &Value, key: &str) -> Result<String, String> {
+fn required_text<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
     let text = value
         .get(key)
         .and_then(Value::as_str)
@@ -237,13 +302,19 @@ fn required_text(value: &Value, key: &str) -> Result<String, String> {
     if text.trim().is_empty() || text.chars().any(char::is_control) {
         return Err(format!("{key} must be nonempty, single-line text"));
     }
-    Ok(text.to_owned())
+    Ok(text)
 }
 
 fn optional_text(value: &Value, key: &str) -> Result<Option<String>, String> {
     match value.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) if !text.chars().any(char::is_control) => Ok(Some(text.clone())),
+        Some(value) => single_line(value, key).map(Some),
+    }
+}
+
+fn single_line(value: &Value, key: &str) -> Result<String, String> {
+    match value {
+        Value::String(text) if !text.chars().any(char::is_control) => Ok(text.clone()),
         _ => Err(format!("{key} must be single-line text")),
     }
 }
@@ -284,7 +355,7 @@ fn plan_in_steps(result: &Value) -> Option<Plan> {
         .find_map(|entry| plan_in(entry.get("result")?))
 }
 
-/// Find the newest successful set result, including results removed from model context.
+/// Find the newest successful plan change, including results removed from model context.
 pub fn latest(messages: &[Value]) -> Option<Plan> {
     latest_receipt(messages).map(|receipt| receipt.plan)
 }
@@ -314,7 +385,10 @@ pub(crate) fn latest_receipt(messages: &[Value]) -> Option<PlanReceipt> {
                             "steps" => plan_in_steps,
                             "todo_list"
                                 if json::parse(&call.arguments).ok().is_some_and(|args| {
-                                    args.get("action").and_then(Value::as_str) == Some("set")
+                                    matches!(
+                                        args.get("action").and_then(Value::as_str),
+                                        Some("set" | "update")
+                                    )
                                 }) =>
                             {
                                 plan_in

@@ -70,7 +70,7 @@ impl Agent {
         }
         self.refresh_project_instructions()?;
         self.refresh_skills();
-        let result = self.drive_turn(events);
+        let result = self.drive_requests(events);
         if self.questions.is_suspended() {
             return self.checkpoint(Stage::Preserve).map(|()| true);
         }

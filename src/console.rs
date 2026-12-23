@@ -115,7 +115,6 @@ impl<O: Write, E: Write> EventSink for Console<'_, O, E> {
             | Event::BackendFailure { .. }
             | Event::RequestDiscarded
             | Event::Accepted { .. }
-            | Event::GoalProposal { .. }
             | Event::UserQuestion { .. }
             | Event::Context(_)
             | Event::Generated { .. } => return Ok(()),

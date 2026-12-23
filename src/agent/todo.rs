@@ -17,7 +17,13 @@ impl Agent {
                 let previous = self.todo_plan();
                 Ok(Plan::set(arguments, previous.as_ref())?.value())
             }
-            _ => Err("action must be get or set".into()),
+            Some("update") => {
+                let plan = self
+                    .todo_plan()
+                    .ok_or("Create a plan with set before using update")?;
+                Ok(plan.update(arguments)?.value())
+            }
+            _ => Err("action must be get, set or update".into()),
         }
     }
 }

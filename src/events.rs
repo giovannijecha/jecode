@@ -5,9 +5,6 @@ pub enum Event {
     UserQuestion {
         request: crate::ask::Request,
     },
-    GoalProposal {
-        proposal: crate::goal::Proposal,
-    },
     Collaboration {
         event: Value,
     },
@@ -110,9 +107,6 @@ fn outcome_summary(name: &str, result: &Value) -> String {
     }
     if let Some(error) = result.get("error").and_then(Value::as_str) {
         return format!("error: {error}");
-    }
-    if name == "goal" {
-        return crate::agent::goal_summary(result);
     }
     if name == "ask_user" {
         return match result.get("outcome").and_then(Value::as_str) {

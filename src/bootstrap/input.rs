@@ -1,5 +1,5 @@
 //! Piped stdin for single runs. Without a prompt argument stdin is the task;
-//! with a prompt or Goal, stdin is data. Input is never truncated or dropped:
+//! with a prompt, stdin is data. Input is never truncated or dropped:
 //! an oversized or non-UTF-8 stream is an error.
 
 use std::io::Read;
@@ -31,15 +31,6 @@ pub fn compose(prompt: Option<String>, data: Option<String>) -> Result<String, S
             Err("No task: piped stdin was empty. Supply a PROMPT or pipe a task".into())
         }
         (None, None) => Err("No task: supply a PROMPT or pipe a task on stdin".into()),
-    }
-}
-
-/// A Goal supplies the task, so empty guidance needs no user message at all.
-pub fn compose_goal(prompt: Option<String>, data: Option<String>) -> String {
-    let prompt = prompt.unwrap_or_default();
-    match data {
-        Some(data) if !data.is_empty() => with_data(prompt, &data),
-        _ => prompt,
     }
 }
 
@@ -86,21 +77,6 @@ mod tests {
                 .contains("empty")
         );
         assert!(compose(None, None).is_err());
-    }
-
-    #[test]
-    fn a_goal_accepts_no_guidance_and_always_treats_the_pipe_as_data() {
-        assert_eq!(compose_goal(None, None), "");
-        assert_eq!(compose_goal(None, Some(String::new())), "");
-        assert_eq!(compose_goal(Some("guidance".into()), None), "guidance");
-        assert_eq!(
-            compose_goal(None, Some("piped data".into())),
-            "<stdin>\npiped data\n</stdin>"
-        );
-        assert_eq!(
-            compose_goal(Some("guidance".into()), Some(" \n".into())),
-            "guidance\n\n<stdin>\n \n</stdin>"
-        );
     }
 
     #[test]

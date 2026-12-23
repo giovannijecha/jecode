@@ -157,6 +157,37 @@ fn the_list_shares_its_groups_and_order_with_the_slash_menu_until_a_filter_drops
 }
 
 #[test]
+fn todo_from_commands_keeps_the_draft_attachment_and_caret() {
+    let (home, project) = (Directory::new(), Directory::new());
+    let mut app = drafted(&home, &project);
+    let pool = app.persistence.as_ref().unwrap().store().attachments();
+    let attachment = pool
+        .import_bytes("fixture.png", &crate::attachments::tests::png(2, 2))
+        .unwrap();
+    app.state.editor.attach(attachment);
+    app.state.editor.cursor = 4;
+    let draft = app.state.editor.clone();
+    key(&mut app, CTRL_G, CTRL);
+    text(&mut app, "todo");
+    key(&mut app, ENTER, 0);
+    assert!(app.state.todo_panel.is_some());
+    let frame = view::composer_frame(&app.state, "fixture/model", "project");
+    assert!(frame.cursor.is_none());
+    assert!(
+        frame
+            .live
+            .iter()
+            .any(|row| row.plain().contains("draft kept"))
+    );
+    text(&mut app, "1");
+    key(&mut app, ESC, 0);
+    assert!(commands_open(&app));
+    key(&mut app, ESC, 0);
+    assert_eq!(app.state.editor, draft);
+    assert!(app.worker.is_none());
+}
+
+#[test]
 fn a_menu_opens_over_the_draft_esc_goes_back_one_level_and_a_choice_goes_home() {
     let (home, project) = (Directory::new(), Directory::new());
     let mut app = drafted(&home, &project);

@@ -46,7 +46,6 @@ impl Agent {
             self.context.reset_projection();
             self.persistence = Some(Handle::new(store, document, self.redactor.clone()));
             self.bind_modes();
-            self.bind_goals();
             self.sync_conversation();
             self.collaboration
                 .bind(self.archive(), self.persistence.clone())?;

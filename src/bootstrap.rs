@@ -1,6 +1,6 @@
 use crate::agent::Agent;
 use crate::attachments::Prompt;
-use crate::cli::{Failure, GoalStart, Resume, Run, Selection, Start, usage};
+use crate::cli::{Failure, Resume, Run, Selection, Start, usage};
 use crate::config::{self, Settings, Store};
 use crate::session::{self, SessionConfig};
 use crate::{setup, tools::Tools};
@@ -27,17 +27,12 @@ pub fn configure() -> Result<(), String> {
 }
 
 /// Opens the TUI or plain chat. A prompt argument, piped stdin, `init` or
-/// `--json` instead run headless: one turn, or a Goal with its continuations.
+/// `--json` instead run a single headless turn.
 pub fn run(run: Run) -> Result<(), Failure> {
     let store = Store::discover()?;
     let stdin_terminal = io::stdin().is_terminal();
     let single = run.prompt.is_some() || !stdin_terminal || run.start == Start::Init || run.json;
-    if run.json
-        && run.prompt.is_none()
-        && run.goal.is_none()
-        && stdin_terminal
-        && run.start != Start::Init
-    {
+    if run.json && run.prompt.is_none() && stdin_terminal && run.start != Start::Init {
         return Err(usage(
             "--json needs a PROMPT or piped stdin: it prints one run as JSON Lines",
         ));
@@ -98,11 +93,7 @@ pub fn run(run: Run) -> Result<(), Failure> {
             Start::Init => Some(crate::session::commands::INIT_PROMPT.to_owned()),
             _ => run.prompt.clone(),
         };
-        if run.goal.is_some() {
-            input::compose_goal(prompt, data)
-        } else {
-            input::compose(prompt, data)?
-        }
+        input::compose(prompt, data)?
     } else {
         String::new()
     };
@@ -179,18 +170,11 @@ pub fn run(run: Run) -> Result<(), Failure> {
         return Ok(single::run(
             &mut agent,
             prompt,
-            run.goal.as_ref(),
             run.json,
             &mut output,
             &mut status,
         )?);
     }
-    // A fresh frontend gets an Agent that already owns its Goal. A resume
-    // must apply the opt-in *after* restoring that frontend's saved state.
-    if let Some(GoalStart::Create(objective)) = &run.goal {
-        agent.goals().create(objective)?;
-    }
-    let resume_goal = run.goal == Some(GoalStart::Resume);
     let mut session_config = SessionConfig { store, settings };
     if tui {
         drop(input);
@@ -203,7 +187,6 @@ pub fn run(run: Run) -> Result<(), Failure> {
             Prompt::new(String::new(), attachments),
             notice,
             run.selection,
-            resume_goal,
         )?);
     }
     drop(input);
@@ -216,7 +199,6 @@ pub fn run(run: Run) -> Result<(), Failure> {
         session::ChatStart {
             resume,
             selection: run.selection,
-            resume_goal,
         },
     )?)
 }

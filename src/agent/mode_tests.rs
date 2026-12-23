@@ -218,7 +218,8 @@ fn inspect_catalog_restricts_nested_actions_and_respects_delegation() {
         ] {
             assert!(find(name).is_some());
         }
-        for name in ["agent", "ask_user", "goal"] {
+        assert!(find("goal").is_none());
+        for name in ["agent", "ask_user"] {
             assert_eq!(find(name).is_some(), main);
         }
         for name in ["exec", "write", "edit", "bash", "browser"] {

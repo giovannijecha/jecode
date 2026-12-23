@@ -98,7 +98,6 @@ pub fn event(event: Event) -> Option<Value> {
             ],
         ),
         Event::UserQuestion { .. }
-        | Event::GoalProposal { .. }
         | Event::Preparing
         | Event::Waiting { .. }
         | Event::Reasoning

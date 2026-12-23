@@ -114,7 +114,6 @@ fn interactive_windows_smoke() {
         Default::default(),
         None,
         Default::default(),
-        false,
     )
     .unwrap();
     assert_eq!(fixture.finish().len(), 7);
@@ -209,7 +208,6 @@ fn work_tools_windows_smoke() {
         Default::default(),
         None,
         Default::default(),
-        false,
     )
     .unwrap();
     assert_eq!(fixture.finish().len(), 3);

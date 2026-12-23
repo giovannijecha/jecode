@@ -7,7 +7,6 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 mod autosave;
-mod goal;
 mod receipts;
 mod save;
 
@@ -138,7 +137,6 @@ impl Handle {
             .question
             .map(|draft| draft.redacted(&redactor));
         context::validate(&document)?;
-        let goal_paused = goal::reopen(&mut document, &redactor);
         let interrupted = document.recover();
         // The lost tail might have lowered authority. Persist a safe recovery
         // before any further calls, even if the previous checkpoint was Full.
@@ -170,7 +168,7 @@ impl Handle {
         Ok((
             handle,
             format!(
-                "{}{}{}",
+                "{}{}",
                 if damaged {
                     "Recovered the last valid checkpoint in Inspect. "
                 } else {
@@ -182,11 +180,6 @@ impl Handle {
                     "Interrupted work recovered; ready for a new request."
                 } else {
                     "Ready for a new request."
-                },
-                if goal_paused {
-                    " Goal paused; /goal resume continues."
-                } else {
-                    ""
                 },
             ),
         ))

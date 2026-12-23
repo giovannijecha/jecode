@@ -7,7 +7,7 @@ writing [skills](../usage/SKILLS.md).
 
 This reference covers the full catalog. [Inspect](../usage/MODES.md#inspect)
 limits tools and actions, including inside `steps`. Collaborators use the same
-mode but never have `agent`, `ask_user` or `goal`.
+mode but never have `agent` or `ask_user`.
 
 ## Arguments
 
@@ -32,8 +32,7 @@ Neither changes what the call does.
 | `browser` | `action`; `url` for `navigate`; `key` for `press`; `text` for `fill`/`type`; `expression` for `evaluate`; `method` for `cdp` | `url`, `visible`, `profile`, `browser_id`, `tab_id`, `selector`, `text`, `key`, `modifiers`, `params`, `timeout_ms`, `x`, `y`, `delta_y`, `width`, `height`, `filter`, `limit`, `cursor` |
 | `agent` | `action` | See [Collaborating agents](../usage/COLLABORATION.md#agent-actions). |
 | `ask_user` | `questions` | See [Questions and plans](../usage/QUESTIONS_AND_PLANS.md#question-format). |
-| `todo_list` | `action` | See [Questions and plans](../usage/QUESTIONS_AND_PLANS.md#plan-format). |
-| `goal` | `action`: `create`, `propose`, `continue`, `completed`, `blocked` or `pause`; `objective` for `create` and `propose` | `reason`. Main agent only; call directly, not in `steps`. See [Goals](../usage/QUESTIONS_AND_PLANS.md#goals). |
+| `todo_list` | `action`: `get`, `set` or `update`; `title` and `tasks` for `set`; `tasks` for `update` | See [Plan format](../usage/QUESTIONS_AND_PLANS.md#plan-format) for task fields and examples. |
 | `steps` | `steps` | See [below](#steps). |
 
 ## Steps
@@ -58,7 +57,7 @@ the same effect. If a command just returns a running process ID after an
 explicit `wait_ms` (including `0`), later independent steps may run. Check the
 process outcome before doing work that depends on its success.
 
-`ask_user`, `goal` and `steps` cannot be steps. Media files need a `read` of their
+`ask_user` and `steps` cannot be steps. Media files need a `read` of their
 own, because the model is shown them only after a single read. A browser
 `screenshot` step still saves its PNG and returns the `reference` to read. If
 Jecode closes during the call, its outcome is unknown and the model is told to

@@ -19,7 +19,6 @@ mod effort;
 mod events;
 mod export;
 mod file_change;
-mod goal;
 mod http;
 mod identity;
 mod inbox;

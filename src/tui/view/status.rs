@@ -1,11 +1,9 @@
 //! The status row: one row above the dock's owner for every turn state and notice, as
 //! text. The two-cell glyph, one space, the label, `dim` facts joined by ` · ` and
 //! dropped from the right, then an optional key ending two cells from the edge, which
-//! drops after the facts. The Goal tag is the last right-hand item, and yields
-//! to the action key. The glyph carries the state, so a failure reads by its colour.
+//! drops after the facts. The glyph carries the state, so a failure reads by its colour.
 use super::panel;
 use crate::{
-    goal::Status,
     json::Value,
     tui::{
         activity,
@@ -14,10 +12,10 @@ use crate::{
         motion,
         state::{Item, Kind, State},
         text,
-        theme::{ACCENT, BAD, DIM, GOOD, MUTED, STRONG, WARNING},
+        theme::{ACCENT, BAD, DIM, GOOD, STRONG, WARNING},
     },
 };
-use layout::{fitted, with_trailing};
+use layout::fitted;
 use std::time::Instant;
 
 mod layout;
@@ -26,28 +24,20 @@ mod layout;
 /// panel or a draft edit holds it.
 pub(super) fn row(state: &State, columns: usize, escape: bool) -> Line {
     let frame = motion::frame();
-    let goal_tag = state.goal.as_ref().map(|goal| goal_tag(goal.status));
-    let tag = goal_tag.as_ref();
     let stopping = state
         .activity
         .as_ref()
         .is_some_and(|activity| activity.stopping);
-    let model_confirmation = !stopping
-        && state
-            .goal_confirmation
-            .as_ref()
-            .is_some_and(|shown| shown.is_model());
-    let question = state.question.is_some() && !stopping;
-    if !model_confirmation && let Some(notice) = shown_notice(state, question) {
-        return notice_row(notice, columns, tag.filter(|_| !notice.about_goal));
+    if let Some(notice) = shown_notice(state) {
+        return notice_row(notice, columns);
     }
-    if question || model_confirmation {
-        let hint = (question && state.ask_panel.is_none() && !model_confirmation).then(|| {
+    if state.question.is_some() && !stopping {
+        let hint = state.ask_panel.is_none().then(|| {
             let mut hint = panel::keycap("/ask");
             hint.push(" answer", DIM);
             hint
         });
-        return waiting("Waiting for you", columns, hint, tag);
+        return waiting("Waiting for you", columns, hint);
     }
     let running = state
         .activity
@@ -62,10 +52,6 @@ pub(super) fn row(state: &State, columns: usize, escape: bool) -> Line {
         facts.push(Line::new("Esc interrupt", DIM));
     }
     facts.extend(time.as_deref().map(|time| Line::new(time, DIM)));
-    let stopping = state
-        .activity
-        .as_ref()
-        .is_some_and(|activity| activity.stopping);
     if let Some(recovery) = state.recovery.as_ref().filter(|_| !stopping) {
         // `Rate limited · attempt 2 · cause` reads `attempt 2 · Rate limited · cause`.
         let (subject, mut rest) = split(&recovery.text);
@@ -79,7 +65,6 @@ pub(super) fn row(state: &State, columns: usize, escape: bool) -> Line {
             label,
             facts,
             None,
-            tag,
             columns,
         );
     }
@@ -110,7 +95,6 @@ pub(super) fn row(state: &State, columns: usize, escape: bool) -> Line {
             motion::shimmer(&label, frame, false),
             facts,
             None,
-            tag,
             columns,
         );
     }
@@ -121,46 +105,30 @@ pub(super) fn row(state: &State, columns: usize, escape: bool) -> Line {
             motion::shimmer(&subject, frame, false),
             rest,
             None,
-            tag,
             columns,
         );
     }
     if let Some(ending) = &state.ending {
-        return ending_row(state, ending, columns, tag);
+        return ending_row(state, ending, columns);
     }
-    let mut row = Line::default();
-    if let Some(tag) = tag.filter(|tag| panel::cells(tag) + 2 <= columns) {
-        row = with_trailing(row, tag, columns - 2);
-    }
-    row
-}
-
-fn goal_tag(status: Status) -> Line {
-    let mut tag = Line::new("Goal ", MUTED);
-    tag.push(
-        &status.label().to_ascii_lowercase(),
-        super::goal::ink(status),
-    );
-    tag
+    Line::default()
 }
 
 /// The last turn outcome. It outlasts its paused draft once Up takes the
 /// draft back, so that fact shows only while the draft is still paused.
-fn ending_row(state: &State, ending: &Feedback, columns: usize, tag: Option<&Line>) -> Line {
+fn ending_row(state: &State, ending: &Feedback, columns: usize) -> Line {
     let (subject, mut facts) = facts(ending);
     if state.queue.paused.is_none() {
         facts.retain(|fact| fact.plain() != DRAFT_PAUSED);
     }
-    outcome_row(ending, subject, facts, columns, tag)
+    outcome_row(ending, subject, facts, columns)
 }
 
 /// The result, warning or error on screen: the more severe of the two
 /// slots, the copy slot on a tie.
-fn shown_notice(state: &State, waiting: bool) -> Option<&Feedback> {
-    let settled = [&state.notice, &state.copy_notice].map(|slot| {
-        slot.as_ref()
-            .filter(|notice| !(notice.in_progress() || waiting && notice.about_goal))
-    });
+fn shown_notice(state: &State) -> Option<&Feedback> {
+    let settled = [&state.notice, &state.copy_notice]
+        .map(|slot| slot.as_ref().filter(|notice| !notice.in_progress()));
     match (settled[0], settled[1]) {
         (Some(notice), Some(copy)) if rank(notice) > rank(copy) => Some(notice),
         (notice, copy) => copy.or(notice),
@@ -175,19 +143,13 @@ fn rank(notice: &Feedback) -> u8 {
     }
 }
 
-fn notice_row(notice: &Feedback, columns: usize, tag: Option<&Line>) -> Line {
+fn notice_row(notice: &Feedback, columns: usize) -> Line {
     let (subject, facts) = facts(notice);
-    outcome_row(notice, subject, facts, columns, tag)
+    outcome_row(notice, subject, facts, columns)
 }
 
 /// A result `✓`, warning `▲`, error `✕`, or a turn ending.
-fn outcome_row(
-    notice: &Feedback,
-    subject: String,
-    facts: Vec<Line>,
-    columns: usize,
-    tag: Option<&Line>,
-) -> Line {
+fn outcome_row(notice: &Feedback, subject: String, facts: Vec<Line>, columns: usize) -> Line {
     let glyph = match (notice.ending, notice.kind) {
         (Some(Ending::Done), _) => Line::new(">_", GOOD.bold()),
         (Some(Ending::Stopped), _) => Line::new("■ ", WARNING),
@@ -200,18 +162,17 @@ fn outcome_row(
         line.push(&format!(" {label}"), DIM);
         line
     });
-    fitted(glyph, Line::new(&subject, STRONG), facts, key, tag, columns)
+    fitted(glyph, Line::new(&subject, STRONG), facts, key, columns)
 }
 
 /// A static waiting state uses the same two-cell glyph and geometry as
 /// the turn states. The optional command is an action hint, not a status fact.
-fn waiting(label: &str, columns: usize, hint: Option<Line>, tag: Option<&Line>) -> Line {
+fn waiting(label: &str, columns: usize, hint: Option<Line>) -> Line {
     fitted(
         Line::new("? ", ACCENT.bold()),
         Line::new(label, STRONG),
         Vec::new(),
         hint,
-        tag,
         columns,
     )
 }
@@ -411,7 +372,5 @@ pub(super) fn style_of(line: &Line, value: &str) -> Option<crate::tui::theme::St
         .map(|span| span.style)
 }
 
-#[cfg(test)]
-mod goal_tests;
 #[cfg(test)]
 mod tests;

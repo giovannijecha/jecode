@@ -181,7 +181,6 @@ fn single_process_fixture() {
     let result = run(
         &mut agent,
         Prompt::new(prompt, vec![]),
-        None,
         std::env::var("JECODE_SINGLE_JSON").unwrap() == "true",
         &mut Output {
             inner: std::io::stdout().lock(),

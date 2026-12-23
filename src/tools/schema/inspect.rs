@@ -55,6 +55,6 @@ pub(super) fn limit(tools: &mut Vec<Value>) {
 
 pub(super) fn describe_steps(steps: &mut Value) {
     *field(steps, "description") = Value::string(
-        "Run several tools in order, for example read then search. Each step uses the current mode. Failure stops later steps. Call ask_user, goal and media reads separately. Do not nest steps.",
+        "Run several tools in order, for example read then search. Each step uses the current mode. Failure stops later steps. Call ask_user and media reads separately. Do not nest steps.",
     );
 }

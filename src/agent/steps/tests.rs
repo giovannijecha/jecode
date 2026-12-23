@@ -499,3 +499,37 @@ fn a_session_with_steps_and_file_changes_resumes() {
         "second"
     );
 }
+
+#[test]
+fn a_partial_update_in_steps_survives_a_later_rejection_without_an_extra_turn() {
+    let project = Directory::new();
+    let patch = |id| {
+        step(
+            "todo_list",
+            Value::object([
+                ("action", Value::string("update")),
+                (
+                    "tasks",
+                    Value::Array(vec![Value::object([
+                        ("id", Value::string(id)),
+                        ("status", Value::string("blocked")),
+                        ("note", Value::string("Missing input")),
+                    ])]),
+                ),
+            ]),
+        )
+    };
+    let fixture = fixture(vec![
+        plan("pending"),
+        patch("t1"),
+        patch("unknown"),
+        plan("done"),
+    ]);
+    let mut agent = agent(&project, &fixture);
+    agent.run_turn("Plan", &mut |_| Ok(())).unwrap();
+    let current = agent.todo_plan().unwrap();
+    assert_eq!(current.revision, 2);
+    assert_eq!(current.tasks[0].title, "Build");
+    assert_eq!(current.tasks[0].status, "blocked");
+    assert_eq!(fixture.finish().len(), 2);
+}

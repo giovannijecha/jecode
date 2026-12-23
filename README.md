@@ -77,6 +77,8 @@ last change. Find out why and fix it."* The agent works in the same window:
 - Auto, Dark and Light themes keep your terminal's own background;
 - long conversations keep their original history available after compaction;
   see [Long-running work](docs/usage/LONG_WORK.md);
+- `/todo` shows the agent's [plan](docs/usage/QUESTIONS_AND_PLANS.md#plans),
+  including tasks that are waiting or blocked;
 - `/process` lets you inspect running commands; see
   [Processes](docs/usage/INTERFACE.md#processes).
 
