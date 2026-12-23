@@ -61,13 +61,8 @@ fn review_and_close_keeps_claims_distinct_from_observed_work_without_git() {
         Some(&parse(r#"["other.txt","claim.txt"]"#).unwrap())
     );
     assert_eq!(
-        record
-            .get("executed_checks")
-            .unwrap()
-            .as_array()
-            .unwrap()
-            .len(),
-        1
+        record.get("executed_checks"),
+        Some(&parse(r#"["bash echo second > other.txt → exit 0"]"#).unwrap())
     );
     assert!(record.get("workspace").is_none());
     assert_eq!(
@@ -100,6 +95,38 @@ fn review_and_close_keeps_claims_distinct_from_observed_work_without_git() {
         .collect();
     assert!(kinds.ends_with(&["reviewed", "closed"]));
     assert_eq!(fixture.finish().len(), 3);
+}
+
+#[test]
+fn inspect_cannot_interrupt_a_queued_assignment() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let mut parent = Agent::new(
+        OpenRouter::fixture("http://127.0.0.1:1".into()),
+        Tools::new(project.path()).unwrap(),
+    );
+    parent.enable_sessions(home.path()).unwrap();
+    parent.modes().set(crate::mode::Mode::Inspect).unwrap();
+    let observer = parent.collaboration();
+    observer
+        .create(
+            project.path(),
+            Spec {
+                title: "Queued".into(),
+                instructions: "Inspect".into(),
+                context: String::new(),
+            },
+            |root| parent.new_child(root),
+        )
+        .unwrap();
+    for action in ["stop", "close"] {
+        let result = parent
+            .agent_tool(&super::recovery_tests::action(action))
+            .unwrap();
+        assert_eq!(result.get("outcome"), Some(&Value::string("unavailable")));
+    }
+    assert_eq!(observer.slot_stats().1, ["a1"]);
+    observer.abort_created(&["a1".into()]);
 }
 
 #[test]

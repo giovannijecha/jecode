@@ -145,11 +145,12 @@ fn failed_closed_receipt_keeps_record_visible_for_retry() {
     );
     parent.enable_sessions(home.path()).unwrap();
     let observer = parent.collaboration();
-    let closed = Value::object([
+    let returned = Value::object([
         ("id", Value::string("a1")),
         ("number", Value::number(1)),
-        ("state", Value::string("stopped")),
-        ("closed", Value::Bool(true)),
+        ("state", Value::string("returned")),
+        ("closed", Value::Bool(false)),
+        ("reviewed", Value::Bool(true)),
         ("received_version", Value::number(3)),
         ("log", Value::Array(vec![])),
     ]);
@@ -159,13 +160,17 @@ fn failed_closed_receipt_keeps_record_visible_for_retry() {
         .lock()
         .unwrap()
         .records
-        .push(Tracked::new(Record::from_value(&closed).unwrap()));
+        .push(Tracked::new(Record::from_value(&returned).unwrap()));
     let parent_binding = observer.0.parent.lock().unwrap().take();
     assert_eq!(
         observer.close("a1").unwrap_err(),
         "Session storage is unavailable"
     );
-    assert_eq!(observer.snapshot().len(), 1);
+    let records = observer.snapshot();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].get("closed"), Some(&Value::Bool(false)));
+    assert_eq!(records[0].get("reviewed"), Some(&Value::Bool(true)));
+    assert_eq!(observer.0.state.lock().unwrap().free_number(), 2);
     assert!(observer.events_since(0).1.is_empty());
     *observer.0.parent.lock().unwrap() = parent_binding;
     assert_eq!(

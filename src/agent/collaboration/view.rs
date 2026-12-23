@@ -3,13 +3,15 @@
 //! the report and short evidence lines, so a return never floods its context.
 //! A collaborator's full work stays in its own conversation.
 
-use crate::json::Value;
+use crate::{
+    collaboration::evidence::{clip, tool_line},
+    json::Value,
+};
 
 const FILES: usize = 40;
 const CHECKS: usize = 12;
 const TOOLS: usize = 12;
 const UPDATES: usize = 3;
-const LINE: usize = 160;
 const TEXT: usize = 1500;
 
 /// Maps an agent tool result to the model view. `inspect` adds recent work.
@@ -120,41 +122,6 @@ pub(super) fn record(record: &Value, detail: bool) -> Value {
             .map(|(key, value)| (key.to_owned(), value))
             .collect(),
     )
-}
-
-/// One line per tool call: name, target and the summary recorded when it
-/// finished, or its state until then, so a timed-out or partly failed call
-/// never reads as a success.
-fn tool_line(tool: &Value) -> String {
-    let field = |key| tool.get(key).and_then(Value::as_str).unwrap_or("");
-    let name = match field("name") {
-        "" => "tool",
-        name => name,
-    };
-    let target = tool
-        .get("arguments")
-        .map(|arguments| crate::events::target(name, arguments))
-        .unwrap_or_default();
-    let outcome = match field("text") {
-        "" => field("state"),
-        text => text,
-    };
-    clip(
-        &format!("{name} {} → {outcome}", clip(&target, LINE / 2))
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" "),
-        LINE,
-    )
-}
-
-fn clip(text: &str, limit: usize) -> String {
-    if text.chars().count() <= limit {
-        return text.to_owned();
-    }
-    let mut clipped = text.chars().take(limit).collect::<String>();
-    clipped.push('…');
-    clipped
 }
 
 #[cfg(test)]

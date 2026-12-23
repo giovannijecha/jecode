@@ -97,6 +97,7 @@ fn observer_and_journal_mask_credentials_in_assignments_and_reports() {
         && let Some(Value::Array(tasks)) = fields.get_mut("tasks")
         && let Value::Object(task) = &mut tasks[0]
     {
+        task.insert("title".into(), Value::string("Check private-key"));
         task.insert(
             "instructions".into(),
             Value::string("Inspect private-key source"),
@@ -111,6 +112,10 @@ fn observer_and_journal_mask_credentials_in_assignments_and_reports() {
             &crate::cancel::Cancellation::default(),
         )
         .unwrap();
+    let waited = parent
+        .agent_tool(&super::recovery_tests::action("wait"))
+        .unwrap();
+    assert!(!waited.encode().contains("private-key"));
     let snapshot = Value::Array(observer.snapshot()).encode();
     assert!(!snapshot.contains("private-key"));
     assert!(snapshot.contains("[redacted]"));

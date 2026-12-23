@@ -132,6 +132,17 @@ fn resumed_diff_reads_the_child_journal_not_the_current_file() {
     assert!(text.contains("-original\n"), "{text}");
     assert!(text.contains("+child edit\n"), "{text}");
     assert!(!text.contains("later edit"), "{text}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "later edit\n");
+
+    // Counts remain in the parent even if the child's history becomes unavailable.
+    let handle = resumed.sessions().unwrap();
+    let child =
+        crate::sessions::Store::new(handle.store().collaborator_home(&id), project.path()).unwrap();
+    let records = resumed.collaboration().snapshot();
+    let session = records[0].get("child_session").unwrap().as_str().unwrap();
+    fs::remove_file(child.fixture_journal(session)).unwrap();
+    let error = resumed.agent_tool(&request("notes.txt")).unwrap_err();
+    assert!(error.contains("unavailable"), "{error}");
     assert_eq!(fs::read_to_string(path).unwrap(), "later edit\n");
     assert_eq!(fixture.finish().len(), 2);
 }

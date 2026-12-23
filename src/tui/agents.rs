@@ -57,7 +57,7 @@ pub(super) fn failed_check(record: &Value) -> Option<&str> {
         let Some(result) = tool.get("result") else {
             continue;
         };
-        if failed_command(result) {
+        if crate::events::not_run(result).is_none() && failed_command(result) {
             return Some(value(tool, "text"))
                 .filter(|summary| !summary.is_empty())
                 .or_else(|| result.get("error").and_then(Value::as_str))

@@ -36,6 +36,16 @@ pub(super) fn reported_files(report: &str) -> Vec<String> {
     files
 }
 
+impl State {
+    fn persistence_failed(&mut self, id: &str, error: String) {
+        if let Some(record) = self.record(id) {
+            record.state = "unknown";
+            record.error = Some(format!("Could not save collaborator receipt: {error}"));
+            record.activity = "Outcome could not be confirmed".into();
+        }
+    }
+}
+
 impl Observer {
     pub(crate) fn create(
         &self,
@@ -194,26 +204,16 @@ impl Observer {
             }
             Ok(())
         });
-        if self
-            .0
-            .state
-            .lock()
-            .unwrap()
-            .records
-            .iter()
-            .any(|record| record.id == id && record.state == "unknown")
-        {
-            return;
-        }
         // Decoding an escaped JSON path can reconstruct a masked credential.
         // Sanitize again before storing the declaration or returning it via wait.
         let paths = reported_files(&report)
             .iter()
             .map(|path| child.redact(path))
             .collect();
+        // A review must not overtake its return or observe an unsaved outcome.
+        let mut state = self.0.state.lock().unwrap();
         let (kind, version, title, details) = {
-            let mut state = self.0.state.lock().unwrap();
-            let Some(record) = state.record(id) else {
+            let Some(record) = state.record(id).filter(|record| record.state != "unknown") else {
                 return;
             };
             if record.state == "stopping" {
@@ -252,8 +252,10 @@ impl Observer {
                 )
             }
         };
-        if let Err(error) = self.receipt(kind, Some(id), version, &title, details) {
-            self.persistence_failed(id, error);
+        if let Err(error) =
+            self.receipt_locked(&mut state, kind, Some(id), version, &title, details)
+        {
+            state.persistence_failed(id, error);
         }
         self.0.changed.notify_all();
     }
@@ -308,12 +310,7 @@ impl Observer {
     }
 
     pub(super) fn persistence_failed(&self, id: &str, error: String) {
-        let mut state = self.0.state.lock().unwrap();
-        if let Some(record) = state.record(id) {
-            record.state = "unknown";
-            record.error = Some(format!("Could not save collaborator receipt: {error}"));
-            record.activity = "Outcome could not be confirmed".into();
-        }
+        self.0.state.lock().unwrap().persistence_failed(id, error);
         self.0.changed.notify_all();
     }
 
@@ -369,13 +366,14 @@ impl Observer {
         let mut state = self.0.state.lock().unwrap();
         if let Some(record) = state.record(id) {
             record.activity = format!("{name}: {summary}");
-            if let Some(Value::Object(tool)) = record
+            if let Some(tool) = record
                 .tools
                 .iter_mut()
                 .rev()
                 .find(|tool| tool.get("id").and_then(Value::as_str) == Some(call_id))
+                && let Value::Object(fields) = tool
             {
-                tool.insert(
+                fields.insert(
                     "state".into(),
                     Value::string(if result.get("error").is_some() {
                         "failed"
@@ -383,15 +381,15 @@ impl Observer {
                         "done"
                     }),
                 );
-                tool.insert("text".into(), Value::string(summary));
-                tool.insert("result".into(), result.clone());
-            }
-            // A rejected request is still in the tool log, not an executed check.
-            if matches!(name, "bash" | "exec")
-                && result.get("error").is_none()
-                && (result.get("exit_code").is_some() || result.get("process_id").is_some())
-            {
-                record.checks.push(format!("{name}: {summary}"));
+                fields.insert("text".into(), Value::string(summary));
+                fields.insert("result".into(), result.clone());
+                // A rejected request is still in the tool log, not an executed check.
+                if matches!(name, "bash" | "exec")
+                    && result.get("error").is_none()
+                    && (result.get("exit_code").is_some() || result.get("process_id").is_some())
+                {
+                    record.checks.push(super::evidence::tool_line(tool));
+                }
             }
             self.0.changed.notify_all();
         }

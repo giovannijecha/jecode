@@ -396,6 +396,11 @@ fn retired_assignment_options_are_rejected_before_starting_any_children() {
         let error = parent.agent_tool(&request).unwrap_err();
         assert!(error.contains("workspace"), "{error}");
     }
+    let mut group = create();
+    if let Value::Object(fields) = &mut group {
+        fields.insert("workspace".into(), Value::string("isolated"));
+    }
+    assert!(parent.agent_tool(&group).unwrap_err().contains("workspace"));
     let error = parent.agent_tool(&action("integrate")).unwrap_err();
     assert!(error.contains("Unknown agent action"), "{error}");
     assert!(parent.collaboration().snapshot().is_empty());

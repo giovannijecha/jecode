@@ -24,6 +24,10 @@ impl Agent {
                 "This collaborator operation",
             ));
         }
+        // Never redirect a request for a private copy to real project files.
+        if arguments.get("workspace").is_some() {
+            return Err(RETIRED_WORKSPACE.into());
+        }
         let close_after = match arguments.get("close") {
             None => false,
             Some(Value::Bool(close)) if action == "review" => *close,
@@ -38,7 +42,7 @@ impl Agent {
                 "Cancelling a busy collaborator or stopping its processes",
             ));
         }
-        self.agent_action(arguments).map(|value| {
+        self.agent_action(arguments, close_after).map(|value| {
             let mut view = view::result(action, id, value);
             if action == "review" {
                 // The view keeps only the reviewed record, so the visible
@@ -49,7 +53,7 @@ impl Agent {
         })
     }
 
-    fn agent_action(&self, arguments: &Value) -> Result<Value, String> {
+    fn agent_action(&self, arguments: &Value, close_after: bool) -> Result<Value, String> {
         if self.child {
             return Err("Collaborators cannot delegate or manage agents".into());
         }
@@ -82,12 +86,8 @@ impl Agent {
                         let title = required(task, "title")?.to_owned();
                         let instructions = required(task, "instructions")?.to_owned();
                         let context = optional_text(task, "context")?.unwrap_or("").to_owned();
-                        // Never silently run an old copy-based assignment against real files.
                         if task.get("workspace").is_some() {
-                            return Err(
-                                "Remove workspace: collaborators work directly in this project"
-                                    .into(),
-                            );
+                            return Err(RETIRED_WORKSPACE.into());
                         }
                         Ok(Spec {
                             title,
@@ -107,28 +107,19 @@ impl Agent {
                         }
                     }
                 }
-                if !created.is_empty() {
-                    let titles = created
-                        .iter()
-                        .filter_map(|value| value.get("id").and_then(Value::as_str))
-                        .map(str::to_owned)
-                        .collect();
-                    if let Err(error) = observer.receipt("created", None, 0, "Agents", titles) {
-                        let ids = created
-                            .iter()
-                            .filter_map(|value| value.get("id").and_then(Value::as_str))
-                            .map(str::to_owned)
-                            .collect::<Vec<_>>();
-                        observer.abort_created(&ids);
-                        return Err(error);
-                    }
-                }
                 let ids = created
                     .iter()
                     .filter_map(|value| value.get("id").and_then(Value::as_str))
                     .map(str::to_owned)
                     .collect::<Vec<_>>();
-                observer.release_created(&ids);
+                if !ids.is_empty() {
+                    if let Err(error) = observer.receipt("created", None, 0, "Agents", ids.clone())
+                    {
+                        observer.abort_created(&ids);
+                        return Err(error);
+                    }
+                    observer.release_created(&ids);
+                }
                 if let Some(error) = failure {
                     if created.is_empty() {
                         return Err(error);
@@ -153,14 +144,7 @@ impl Agent {
                 "records",
                 Value::Array(observer.snapshot()),
             )])),
-            "inspect" => {
-                let id = id()?;
-                observer
-                    .snapshot()
-                    .into_iter()
-                    .find(|record| record.get("id").and_then(Value::as_str) == Some(id))
-                    .ok_or("Unknown collaborator".into())
-            }
+            "inspect" => observer.snapshot_one(id()?),
             "wait" => {
                 let timeout = optional_number(arguments, "timeout_ms")?.unwrap_or(60_000);
                 if timeout > 60_000 {
@@ -189,7 +173,7 @@ impl Agent {
                     return Err("review needs an assessment in note".into());
                 }
                 let mut receipt = observer.review(id, version, note.into())?;
-                if arguments.get("close") == Some(&Value::Bool(true)) {
+                if close_after {
                     observer.close(id).map_err(|error| {
                         format!("Review recorded for {id} v{version}; close failed: {error}")
                     })?;
@@ -244,6 +228,8 @@ impl Agent {
         Ok(child)
     }
 }
+
+const RETIRED_WORKSPACE: &str = "Remove workspace: collaborators work directly in this project";
 
 fn required<'a>(value: &'a Value, name: &str) -> Result<&'a str, String> {
     value

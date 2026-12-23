@@ -32,7 +32,7 @@ Attachments are shared: the main agent can pass an `attachment:ID` in an
 assignment, and files a collaborator imports are readable by the main agent.
 
 In **Inspect**, the main agent can delegate analysis and review reports. It
-cannot stop or close an active collaborator or stop its processes. It can
+cannot stop or close a queued or running collaborator or stop its processes. It can
 close an idle assignment only when no processes are active, even when closing
 as part of a review.
 
@@ -69,14 +69,17 @@ The model receives three kinds of evidence alongside the report:
   report, for example `Reported files: ["src/foo.rs"]`.
 - `recorded_edits` lists files for which Jecode recorded edits. A file can
   appear here even if the collaborator did not name it in the report.
-- `executed_checks` summarizes commands Jecode observed. It does not certify
-  that the right checks ran, passed or covered the current files.
+- `executed_checks` pairs a short command preview with the outcome Jecode
+  observed. A background start is not a pass. Refused calls remain in the tool
+  history but do not count as executed checks.
 
 `diff` shows **recorded edit history**, not necessarily the complete or current
 state of the project. With `path`, it pages through recorded hunks in call
 order, including multi-file edits. Command changes and later writes may be
 absent, and an edit is omitted when a provider reused its call ID for other
-files. A path with no recorded edit is refused.
+files. A path with no recorded edit is refused. If the child history is
+unavailable, the file list can still show recorded paths, but requesting their
+hunks returns an error.
 
 ### Agent actions
 
@@ -88,7 +91,7 @@ Only the main agent can call the `agent` tool.
 | `update` | `id` and `instructions` and/or `context` | Sends a new version; omitted fields keep their last values. Also starts follow-up work on a returned collaborator. Work not received during the active turn joins the end of the queue when that turn finishes. |
 | `list` | — | Open assignments. |
 | `inspect` | `id` | Activity, assignment versions and report evidence. |
-| `wait` | optional `id`, `timeout_ms` (0–60,000) | Waits for running work; stays cancellable. |
+| `wait` | optional `id`, `timeout_ms` (0–60,000) | Waits for the selected collaborator or, without `id`, all collaborators. Returns current records on timeout; stays cancellable. |
 | `stop` | `id` | Requests cancellation. Inspect cannot stop active work. |
 | `review` | `id`, `report_version`, `note`; optional `close` | Records the main agent's assessment of the latest report. Set `close: true` to close afterwards under the same rules as `close`. |
 | `diff` | `id`; optional `path`, `offset`, `limit` | Lists files with recorded edits. Specify a path for edit history. Use the returned path and `next_offset` for subsequent pages. Pages default to 16,384 bytes, at most 65,536. |

@@ -94,7 +94,7 @@ pub(super) fn definition() -> Value {
                     (
                         "description",
                         Value::string(
-                            "Maximum wait time; returns sooner when a collaborator's state changes.",
+                            "Maximum wait time; returns sooner when the selected collaborator (or all collaborators without id) finishes.",
                         ),
                     ),
                 ]),

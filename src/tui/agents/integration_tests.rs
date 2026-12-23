@@ -62,7 +62,7 @@ fn nonzero_child_command_marks_failed_check() {
     assert_eq!(fixture.finish().len(), 2);
     assert_eq!(
         records[0].get("checks").unwrap().encode(),
-        r#"["bash: exit 1"]"#
+        r#"["bash exit 1 → exit 1"]"#
     );
     let state = State {
         width: 100,

@@ -22,6 +22,7 @@ fn command_record(result: Value, summary: &str) -> Value {
 #[test]
 fn structured_command_outcomes_classify_checks() {
     let cases = [
+        (crate::mode::Mode::unavailable("bash"), false),
         (Value::object([("exit_code", Value::number(0))]), false),
         (Value::object([("exit_code", Value::number(1))]), true),
         (

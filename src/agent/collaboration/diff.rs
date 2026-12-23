@@ -14,11 +14,7 @@ pub(super) fn recorded(
     offset: usize,
     limit: usize,
 ) -> Result<Value, String> {
-    let record = observer
-        .snapshot()
-        .into_iter()
-        .find(|record| record.get("id").and_then(Value::as_str) == Some(id))
-        .ok_or("Unknown collaborator")?;
+    let record = observer.snapshot_one(id)?;
     let mut result = Value::object([
         ("source", Value::string("recorded_tool_changes")),
         ("complete", Value::Bool(false)),
@@ -67,6 +63,9 @@ pub(super) fn recorded(
                 "{call}: {path}: edit omitted because this call ID was reused for other files; read the current file."
             );
         }
+    }
+    if text.is_empty() {
+        return Err("Recorded edit history is unavailable for this path; read the current file to verify it".into());
     }
     let start = text.ceil_char_boundary(offset.min(text.len()));
     let end = text.floor_char_boundary(start.saturating_add(limit).min(text.len()));

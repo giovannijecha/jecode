@@ -1,6 +1,7 @@
 //! Session-scoped collaborator receipts and live workers.
 
 mod changes;
+pub(crate) mod evidence;
 mod log;
 #[cfg(test)]
 mod numbering_tests;
@@ -405,14 +406,7 @@ impl Observer {
                 })
                 .collect::<Vec<_>>()
         };
-        let redactor = self
-            .0
-            .parent
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|(archive, _)| archive.redactor.clone());
-        let Some(redactor) = redactor else {
+        let Some(redactor) = self.redactor() else {
             return Some(records);
         };
         Some(
@@ -421,6 +415,15 @@ impl Observer {
                 .map(|(key, value)| (key, value.map(|value| redactor.value(&value))))
                 .collect(),
         )
+    }
+
+    fn redactor(&self) -> Option<crate::redact::Redactor> {
+        self.0
+            .parent
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|(archive, _)| archive.redactor.clone())
     }
 
     pub fn events_since(&self, cursor: usize) -> (usize, Vec<Value>) {
