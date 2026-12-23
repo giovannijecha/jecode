@@ -1,11 +1,9 @@
 //! Management commands: the command-line face of Settings, providers,
-//! models, saved conversations, skills and LSP. Each uses the same
+//! models, saved conversations and skills. Each uses the same
 //! stores, validation and redaction as the TUI and plain chat. Inspection
-//! never opens a conversation, asks a model, starts a language server or
-//! signs in.
+//! never opens a conversation, asks a model or signs in.
 
 pub mod doctor;
-mod lsp;
 mod models;
 mod providers;
 mod sessions;
@@ -29,7 +27,6 @@ pub fn run(command: Manage) -> Result<(), Failure> {
         "models" => models::run(&context, &command)?,
         "sessions" => sessions::run(&context, &command, &mut output)?,
         "skills" => skills::run(&context, &command)?,
-        "lsp" => lsp::run(&context, &command)?,
         family => unreachable!("unknown management family {family}"),
     };
     report.print(command.json(), &mut output)
@@ -112,40 +109,6 @@ impl Report {
             .write_all(text.as_bytes())
             .and_then(|()| output.flush())
             .map_err(|error| Failure::Error(format!("Could not write output: {error}")))
-    }
-}
-
-/// The entry whose ID is `target`, else the only one with that name. Names
-/// may repeat, so several matches fail and list their IDs instead of acting
-/// on one of them. Entries are `(id, name, item)`.
-fn resolve<T>(
-    entries: impl IntoIterator<Item = (String, String, T)>,
-    target: &str,
-    kind: &str,
-    family: &str,
-) -> Result<T, Failure> {
-    let mut named = Vec::new();
-    for (id, name, item) in entries {
-        if id == target {
-            return Ok(item);
-        }
-        if name.eq_ignore_ascii_case(target) {
-            named.push((id, item));
-        }
-    }
-    match named.len() {
-        0 => Err(Failure::Error(format!(
-            "No {kind} named {target}; list them with jecode {family} list"
-        ))),
-        1 => Ok(named.pop().unwrap().1),
-        _ => Err(Failure::Error(format!(
-            "Several {kind}s are named {target}; use one of their IDs: {}",
-            named
-                .iter()
-                .map(|(id, _)| id.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ))),
     }
 }
 

@@ -30,9 +30,8 @@ Task guides in `usage/`:
 | [Permissions](usage/PERMISSIONS.md) | Read, Workspace and Full; approvals; platform limits. |
 | [Project instructions](usage/PROJECT_INSTRUCTIONS.md) | `AGENTS.md` files and `/init`. |
 | [Personal skills](usage/SKILLS.md) | Reusable procedures in `~/.jecode/skills`. |
-| [Tools](usage/TOOLS.md) | Files, search, commands, processes, web, browser and language servers. |
+| [Tools](usage/TOOLS.md) | Files, search, commands, processes, web and browser. |
 | [Tool activity](usage/TOOL_ACTIVITY.md) | Reading tool cards, Work chapters, diffs and Ctrl+O. |
-| [Language servers](usage/LSP.md) | Enabled local servers, semantic navigation, diagnostics and execution scope. |
 | [Saved conversations](usage/SESSIONS.md) | Resuming, recovering and deleting conversations. |
 | [Attachments](usage/ATTACHMENTS.md) | Files and clipboard images. |
 | [Collaborating agents](usage/COLLABORATION.md) | Delegated assignments, isolated workspaces and review. |

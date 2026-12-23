@@ -38,7 +38,6 @@ pub(super) fn console(terminal: &Terminal) {
                     ("web", "HTTP"),
                     ("browser", "BROWSE"),
                     ("read", "SKILLS"),
-                    ("lsp", "LSP CALL"),
                     ("steps", "SEQUENCE"),
                 ] {
                     let arguments = Value::object([

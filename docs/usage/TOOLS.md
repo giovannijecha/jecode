@@ -39,17 +39,13 @@ of them. Exact arguments and limits are in the
 | `process` | Check, control or stop commands left running in the background. |
 | `web` | Fetch, download or crawl web pages over HTTP(S). |
 | `browser` | Control an installed Chrome or Edge browser. |
-| `lsp` | Query definitions, references and document diagnostics through enabled [language servers](LSP.md). |
 | `agent` | Delegate work to [collaborators](COLLABORATION.md). Main agent only. |
 | `ask_user` | Ask you one or more [questions](QUESTIONS_AND_PLANS.md) and wait for answers. Main agent only. |
 | `todo_list` | Keep a [plan](QUESTIONS_AND_PLANS.md#plans) for the conversation. |
+| `goal` | Manage the conversation [Goal](QUESTIONS_AND_PLANS.md#goals). Main agent only. |
 | `steps` | Run several of these tools in order with [one call](../reference/TOOL_REFERENCE.md#steps). |
 
-Collaborators get every tool except `agent` and `ask_user`.
-
-LSP follows the user's server enablement at all local levels. Its
-selected executable runs as the user, and a root is analysis context rather
-than confinement. Each conversation owns and reuses its own server instances.
+Collaborators get every tool except `agent`, `ask_user` and `goal`.
 
 ## Files
 

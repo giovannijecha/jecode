@@ -236,6 +236,24 @@ fn new_file_preview_keeps_syntax_while_its_title_and_facts_are_quiet() {
 }
 
 #[test]
+fn server_messages_are_diagnostics_not_tool_outcomes() {
+    let arguments = Value::object([("url", Value::string("https://example.test"))]);
+    for message in ["Server error", "Server exited", "Not restarted"] {
+        let error = format!("{message} · connection closed");
+        let result = Value::object([("error", Value::string(&error))]);
+        for expanded in [false, true] {
+            let rows = draw("web", &arguments, &result, 120, expanded);
+            assert_eq!(
+                colored(&rows, BAD),
+                "Failed",
+                "{message}, expanded={expanded}"
+            );
+            assert_eq!(colored(&rows, DIM).matches(&error).count(), 1);
+        }
+    }
+}
+
+#[test]
 fn unstructured_diagnostics_and_refusal_paths_never_receive_state_ink() {
     let arguments = Value::object([("path", Value::string("src/private.rs"))]);
     let reason = "Not available at the Read permission level: editing src/private.rs";
@@ -255,15 +273,6 @@ fn unstructured_diagnostics_and_refusal_paths_never_receive_state_ink() {
             "Not run",
             WARNING,
         ),
-        (
-            "lsp",
-            Value::object([
-                ("status", Value::string("failed")),
-                ("error", Value::string("src/private.rs: server error")),
-            ]),
-            "Failed",
-            BAD,
-        ),
     ] {
         for expanded in [false, true] {
             let rows = draw(name, &arguments, &result, 120, expanded);
@@ -272,10 +281,10 @@ fn unstructured_diagnostics_and_refusal_paths_never_receive_state_ink() {
                 expected,
                 "{name}, expanded={expanded}"
             );
-            if name == "lsp" && expanded {
+            if name == "steps" && expanded {
                 let plain = rows.iter().map(Line::plain).collect::<Vec<_>>().join("\n");
-                assert_eq!(plain.matches("src/private.rs: server error").count(), 1);
-                assert_eq!(rows.last().unwrap().plain(), "  └ Failed");
+                assert_eq!(plain.matches("src/private.rs: invalid step").count(), 1);
+                assert_eq!(rows.last().unwrap().plain(), "  └ Failed · 6.0s");
             }
             assert!(
                 rows.iter()

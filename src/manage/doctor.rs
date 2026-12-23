@@ -1,5 +1,5 @@
 //! `jecode doctor`: read-only diagnostics. It reads files only: no model
-//! request, sign-in, token refresh, language server, network or write.
+//! request, sign-in, token refresh, network or write.
 
 use super::{Context, Report};
 use crate::cli::Failure;
@@ -140,18 +140,6 @@ fn checks(context: &Context) -> Vec<Check> {
         }
         Err(error) => checks.push(check("providers", Status::Error, error)),
     }
-    checks.push(match crate::lsp::Store::new(context.home.clone()).load() {
-        Ok(servers) => check(
-            "lsp",
-            Status::Ok,
-            format!(
-                "{} servers, {} on · none started",
-                servers.len(),
-                servers.iter().filter(|server| server.enabled).count()
-            ),
-        ),
-        Err(error) => check("lsp", Status::Error, error),
-    });
     let mut library = crate::skills::Library::at(Some(context.home.join("skills")));
     library.refresh();
     checks.push(check(

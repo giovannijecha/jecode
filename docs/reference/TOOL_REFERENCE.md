@@ -8,7 +8,7 @@ writing [skills](../usage/SKILLS.md).
 ## Arguments
 
 Every tool except `steps` accepts an optional boolean `parallel`. The routine tools `read`,
-`list`, `search`, `bash`, `exec`, `process`, `web`, `browser` and `lsp` also
+`list`, `search`, `bash`, `exec`, `process`, `web` and `browser` also
 accept two display-only strings: `work`, a short label that groups related calls
 into a [Work chapter](../usage/TOOL_ACTIVITY.md#work-chapters), and
 `description`, a caption for the call's card. `agent` accepts `work` too.
@@ -26,7 +26,6 @@ Neither changes what the call does.
 | `process` | `action` | `process_id`, `text`, `key`, `cols`, `rows`, `wait_ms`, `output_limit_bytes`, `output_mode` |
 | `web` | `action`; `url` for `fetch` and `download`; `urls` or `crawl_id` for `crawl` | `method`, `headers`, `body`, `timeout_seconds`, `max_bytes`, `max_pages`, `max_depth`, `same_origin` |
 | `browser` | `action`; `url` for `navigate`; `key` for `press`; `text` for `fill`/`type`; `expression` for `evaluate`; `method` for `cdp` | `url`, `visible`, `profile`, `browser_id`, `tab_id`, `selector`, `text`, `key`, `modifiers`, `params`, `timeout_ms`, `x`, `y`, `delta_y`, `width`, `height`, `filter`, `limit`, `cursor` |
-| `lsp` | `action`: `status`, `definition`, `references` or `diagnostics`; `path` except for status; `line` and `column` for positional actions | `server`, `include_declaration` |
 | `agent` | `action` | See [Collaborating agents](../usage/COLLABORATION.md#agent-actions). |
 | `ask_user` | `questions` | See [Questions and plans](../usage/QUESTIONS_AND_PLANS.md#question-format). |
 | `todo_list` | `action` | See [Questions and plans](../usage/QUESTIONS_AND_PLANS.md#plan-format). |
@@ -46,8 +45,7 @@ The call has one result, a `steps` array in the same order. Each entry names its
 `tool` and has its `result`, or `outcome: "not_run"` if the sequence stopped
 before reaching it. A step fails on an `error`, a refused or unknown `outcome`,
 a timeout, a cancellation, a non-zero exit or, for `edit`, any file that failed;
-a multi-file `read` reports each path and goes on. LSP statuses other than
-`ready` stop the rest.
+a multi-file `read` reports each path and goes on.
 
 When `bash` or `exec` yields from the default wait, it reports `yielded: true`
 and a `process_id`. The process keeps running and later steps are `not_run`,

@@ -155,14 +155,12 @@ impl App {
                     Setting::Providers => {
                         self.state.selector = Some(Selector::providers_settings())
                     }
-                    Setting::Lsp => self.open_lsp(true),
                 }
             }
             (Choice::Retention(retention), Purpose::PromptCache) => {
                 self.save_prompt_cache(retention)
             }
             (Choice::Theme(theme), Purpose::Theme) => self.save_theme(theme),
-            (Choice::Lsp(index), Purpose::Lsp(panel)) => self.choose_lsp(*panel, index),
             (
                 _,
                 Purpose::Permissions { .. }

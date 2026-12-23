@@ -75,7 +75,6 @@ Check the reported count: a command that matched no tests verified nothing. Use
 | --- | --- |
 | Agent loop, context and backends | `agent::backend_tests` drives two synthetic protocols through tools, compaction, save and resume. `backend::openrouter`, `backend::openai` and `backend::anthropic` use loopback servers for their adapters. |
 | Accounts | `auth::openai`, `auth::anthropic`, `auth::accounts`. |
-| LSP | `lsp::` uses an original child-process server for framing, synchronization, capabilities and lifecycle. `agent::lsp_tests` covers model dispatch at all local permission levels; `process::duplex` covers persistent I/O and descendant cleanup. `tui::lsp` and card tests cover the LSP panels and cards. |
 | Routing | `agent::routing_tests`, `backend::openrouter`. |
 | Tool scheduling | `agent::execution::scheduling`, `agent::execution::declared`, `sessions::tool_batch_tests`. |
 | Files and discovery | `tools::discovery`, `path_filter`, `agent::discovery_tests`; `tui::references` covers the `$` and `@` sheets, the file browser and reference text. |
@@ -83,7 +82,7 @@ Check the reported count: a command that matched no tests verified nothing. Use
 | Collaboration | `agent::collaboration`, `collaboration::workspace`, `session::agents`, `tui::agents`. |
 | Sessions and attachments | `sessions`, `attachments`. |
 | Conversation Goals | `agent::goal`, `agent::compaction::persistence_tests`, `bootstrap::single::goal_tests`, `session::goal_tests`, `tui::goals`, and the Windows ConPTY `native_windows_goal_flow` fixture. |
-| Command line | `cli::` parses grammar, help, literal prompts and invalid input; `selection::` covers run-option precedence on new and resumed conversations; `bootstrap::` covers prompt-and-stdin composition and JSON Lines; `manage::` covers settings, providers, sessions, skills and LSP commands with isolated homes. `tests/cli.rs` runs the built executable for exit codes, stream separation and read-only commands. |
+| Command line | `cli::` parses grammar, help, literal prompts and invalid input; `selection::` covers run-option precedence on new and resumed conversations; `bootstrap::` covers prompt-and-stdin composition and JSON Lines; `manage::` covers settings, providers, sessions and skills with isolated homes. `tests/cli.rs` runs the built executable for exit codes, stream separation and read-only commands. |
 | Installation lifecycle | `install::` covers provenance, registry metadata, gzip, tar, SHA-512, staged replacement, failure recovery and owned-file removal. |
 | TUI | State, layout and VT screen tests under `tui`, plus the native terminal fixture for your platform. |
 | Browser | `browser` uses loopback DevTools fixtures; installed-browser checks are below. |
@@ -302,7 +301,6 @@ checks transcript rebuilding and cancellation; compaction uses separate fixtures
 ```text
 cargo test --locked --offline tui::terminal::windows::native_tests::native_windows_fullscreen_controls_and_terminal_lifetime -- --exact --ignored --nocapture --test-threads=1
 cargo test --locked --offline tui::terminal::windows::native_tests::native_direct_input::native_windows_direct_input -- --exact --ignored --nocapture --test-threads=1
-cargo test --locked --offline tui::terminal::windows::native_tests::native_lsp::native_windows_lsp_panels -- --exact --ignored --nocapture --test-threads=1
 cargo test --locked --offline tui::terminal::windows::native_tests::native_processes::native_windows_process_panels -- --exact --ignored --nocapture --test-threads=1
 cargo test --locked --offline tui::terminal::windows::native_tests::native_references::native_windows_reference_sheets -- --exact --ignored --nocapture --test-threads=1
 cargo test --locked --offline tui::terminal::windows::native_tests::native_active_history::native_windows_escape_during_active_long_history -- --exact --ignored --nocapture --test-threads=1
@@ -346,7 +344,7 @@ only declares the 256-colour palette while speaking the keyboard protocol:
 cargo test --locked --offline tui::terminal::unix::native_tests::scenarios::native_unix -- --ignored --nocapture --test-threads=1
 ```
 
-The tool card, authentication and LSP panels have no Unix fixture of their own.
+Tool cards and authentication panels have no Unix fixture of their own.
 Their Windows fixtures read cells back from the console to check ConPTY's translation,
 which Unix terminals do not have; the shared rendering tests cover their content.
 
@@ -368,38 +366,6 @@ On Linux, `cc` builds the interactive `exec` helper during the Cargo build, and 
 test suite uses it again for strict-warning and PTY contract checks. Under test the
 helper installs to `.tmp/native-tests`. Job-control cleanup uses `/proc`. Interrupt
 probes also use the system `stty` and `od`, and owner-loss tests use `ps`.
-
-## Opt-in language-server interoperability
-
-Ordinary LSP tests compile an original Rust fixture server and require no
-installed language server. The ignored interoperability tests use executables
-explicitly selected by the developer, never download them and never read the
-user's LSP configuration. They create isolated projects and configuration.
-
-For example, in PowerShell after the normal toolchain setup:
-
-```powershell
-$env:JECODE_LSP_RUST = 'C:\Tools\rust-analyzer.exe'
-$env:JECODE_LSP_CLANGD = 'C:\Tools\clangd.exe'
-cargo test --locked --offline tools::lsp::live_tests -- --ignored --nocapture --test-threads=1
-```
-
-On Unix set the same two environment variables to the selected executables.
-Use rust-analyzer compatible with the pinned Rust 1.100.1 toolchain. An official
-toolchain component may need its compiler library directory on the server's
-PATH; `JECODE_LSP_RUST_PATH` overrides PATH for that test server only.
-`JECODE_LSP_RUST_TOOLCHAIN` selects the test server's Cargo toolchain, default
-`1.100.1`. These variables do not configure Jecode's application defaults.
-
-The Rust fixture disables sysroot source loading, build scripts and proc macros
-and uses offline Cargo checks; it does not install rust-src. Cargo diagnostics
-and analyzer diagnostics may arrive through different push/pull channels.
-The C++ fixture supplies explicit compile commands and disables background
-indexing. Both tests cover navigation, references, an introduced and updated
-error, a warning, clearing diagnostics, external edits and unopened dependencies,
-spaces, non-BMP text,
-CRLF and instance reuse. Their timings describe these small fixtures only.
-Record actual server versions and executed platforms when reporting results.
 
 ## Command confinement
 
@@ -672,8 +638,9 @@ directly under the sysroot's `ld.so` instead.
 
 [`CI.yml`](https://github.com/giovannijecha/jecode/blob/main/.github/workflows/CI.yml)
 runs formatting, the offline build, all-target Clippy and the test suite, then
-the platform's native checks: fullscreen, active-history Esc, direct-input, process and LSP
-panel fixtures on Windows, and the PTY fixture and native conversations on Linux.
+the platform's native checks: fullscreen, active-history Esc, direct-input and
+process panel fixtures on Windows, and the PTY fixture and native conversations
+on Linux.
 It also builds a release executable, tests npm packaging and the
 install/update/uninstall lifecycle, and runs the opt-in native terminal fixture
 through the npm launcher. The required checks are

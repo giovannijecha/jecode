@@ -5,12 +5,6 @@ may do. You choose the level; the model cannot raise it or approve its own
 requests. Jecode enforces the level on file and command calls, web requests
 other than GET or HEAD, browser control and collaborator integration.
 
-[LSP](LSP.md) calls follow explicit global server enablement at every
-local level. Enabled language servers run as your user with their configured
-runtime/toolchain behavior. Their root is analysis context, not filesystem or
-network confinement. Turn Off in Settings → LSP blocks new requests and stops
-owned instances. Local file and command tools retain the level's policy.
-
 ## Levels
 
 The working folder is the directory you started Jecode in, with all its

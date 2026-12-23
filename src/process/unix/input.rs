@@ -84,21 +84,6 @@ impl Pipe {
         &self.path
     }
 
-    /// Keep stdin open after the guardian's handshake. The temporary reader
-    /// makes opening the blocking writer safe even if the target just exited.
-    pub(super) fn into_writer(mut self) -> Result<File, RunError> {
-        let writer = OpenOptions::new()
-            .write(true)
-            .open(&self.path)
-            .map_err(|error| {
-                before_start(format!("Could not retain process input pipe: {error}"))
-            })?;
-        drop(self.reader.take());
-        drop(self.writer.take());
-        self.unlink();
-        Ok(writer)
-    }
-
     pub(super) fn send(
         mut self,
         bytes: Vec<u8>,
@@ -107,8 +92,8 @@ impl Pipe {
     ) -> JoinHandle<io::Result<()>> {
         drop(self.reader.take());
         let mut writer = self.writer.take().unwrap();
-        // The target has opened the FIFO. Unlink it before sending any input.
-        self.unlink();
+        // The target has opened the FIFO. Drop unlinks it before the writer starts.
+        drop(self);
         thread::spawn(move || {
             let mut remaining = bytes.as_slice();
             while !remaining.is_empty()
@@ -128,15 +113,11 @@ impl Pipe {
             Ok(())
         })
     }
-
-    fn unlink(&self) {
-        let _ = fs::remove_file(self.path());
-        let _ = fs::remove_dir(&self.directory);
-    }
 }
 
 impl Drop for Pipe {
     fn drop(&mut self) {
-        self.unlink();
+        let _ = fs::remove_file(self.path());
+        let _ = fs::remove_dir(&self.directory);
     }
 }

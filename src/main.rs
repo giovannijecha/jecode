@@ -26,7 +26,6 @@ mod inbox;
 mod input;
 mod install;
 mod json;
-mod lsp;
 mod manage;
 mod native;
 mod output;

@@ -6,7 +6,6 @@ use crate::{
 };
 
 mod commands;
-mod lsp;
 mod permissions;
 mod providers;
 mod references;
@@ -24,7 +23,6 @@ pub enum Setting {
     PromptCache,
     Theme,
     Providers,
-    Lsp,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProviderGroup {
@@ -55,7 +53,6 @@ pub enum Choice {
     Command(usize),
     Remembered,
     Grant(usize),
-    Lsp(usize),
     /// A skill or file row by its place in the selector's rows.
     Reference(usize),
 }
@@ -145,7 +142,6 @@ pub enum Purpose {
         display: Vec<crate::permissions::Grant>,
         paused: Option<crate::permissions::Level>,
     },
-    Lsp(super::lsp::Panel),
     /// `Ctrl+G`: `later` marks the rows that wait for the running work.
     Commands {
         later: Vec<bool>,
@@ -394,11 +390,7 @@ impl Selector {
     }
     /// Whether typed text goes to this panel's input row.
     pub fn accepts_text(&self) -> bool {
-        self.searchable
-            || matches!(
-                self.purpose,
-                Purpose::Key(_) | Purpose::AutoCompact | Purpose::Lsp(super::lsp::Panel::Field(_))
-            )
+        self.searchable || matches!(self.purpose, Purpose::Key(_) | Purpose::AutoCompact)
     }
     pub fn refresh(&mut self) {
         self.cancel_delete();

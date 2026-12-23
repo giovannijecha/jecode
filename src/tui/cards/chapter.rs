@@ -30,7 +30,7 @@ pub fn groupable(tool: &Tool<'_>) -> bool {
     }
     matches!(
         tool.name,
-        "read" | "list" | "search" | "bash" | "exec" | "process" | "web" | "browser" | "lsp"
+        "read" | "list" | "search" | "bash" | "exec" | "process" | "web" | "browser"
     ) && !(tool.name == "read" && field(tool.arguments, "path").starts_with("skill:"))
 }
 

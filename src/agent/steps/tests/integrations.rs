@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn provider_marks_partial_edits_and_unavailable_lsp_as_errors() {
+fn provider_marks_partial_edits_but_not_partial_reads_as_errors() {
     let files = Value::object([(
         "files",
         Value::Array(vec![
@@ -11,10 +11,6 @@ fn provider_marks_partial_edits_and_unavailable_lsp_as_errors() {
     )]);
     assert!(result_failed("edit", &files));
     assert!(!result_failed("read", &files));
-
-    let lsp = |status| Value::object([("status", Value::string(status))]);
-    assert!(result_failed("lsp", &lsp("unavailable")));
-    assert!(!result_failed("lsp", &lsp("ready")));
 }
 
 #[test]
@@ -103,43 +99,6 @@ fn json_text_arguments_keep_the_same_cards_after_resume() {
         restored, live,
         "resume must show the calls that actually ran"
     );
-}
-
-#[test]
-fn an_unavailable_lsp_query_stops_the_rest() {
-    let project = Directory::new();
-    let home = Directory::new();
-    fs::write(project.path().join("sample.rs"), "fn sample() {}\n").unwrap();
-    let fixture = fixture(vec![
-        step(
-            "lsp",
-            Value::object([
-                ("action", Value::string("definition")),
-                ("path", Value::string("sample.rs")),
-                ("line", Value::number(1)),
-                ("column", Value::number(1)),
-            ]),
-        ),
-        write("after.txt", "no"),
-    ]);
-    let mut agent = agent(&project, &fixture);
-    agent.configure_lsp(home.path()).unwrap();
-    agent.run_turn("Do it", &mut |_| Ok(())).unwrap();
-    let results = results(&agent);
-    let steps = entries(&results[0].1);
-    assert_eq!(
-        steps[0]
-            .get("result")
-            .unwrap()
-            .get("status")
-            .and_then(Value::as_str),
-        Some("unavailable")
-    );
-    assert_eq!(
-        steps[1].get("outcome").and_then(Value::as_str),
-        Some("not_run")
-    );
-    assert!(!project.path().join("after.txt").exists());
 }
 
 #[test]

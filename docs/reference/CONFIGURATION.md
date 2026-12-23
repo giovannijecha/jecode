@@ -29,7 +29,6 @@ Most settings have two scopes:
 | **Context** | **Auto-compact at** and **Prompt cache**; both apply immediately, including to the current conversation. |
 | **Theme** | Which inks the interface uses: **Auto**, **Dark** or **Light**. Applies at once, to the current conversation and to new ones; see [Theme](#theme). |
 | **Providers** | API keys and account sign-in; see [Providers](../usage/PROVIDERS.md). |
-| **LSP** | Global, explicitly enabled local language servers; see [Language servers](../usage/LSP.md). |
 
 In `jecode --plain`, `/settings` runs the guided setup instead of a menu.
 
@@ -52,8 +51,7 @@ save as `/settings`:
 
 `provider` is shown with the model and is read only. Changing a value needs an
 existing configuration: run `jecode setup` first. API keys and accounts are
-managed with `jecode providers` and language servers
-with `jecode lsp`. Output never includes a credential.
+managed with `jecode providers`. Output never includes a credential.
 
 ## Models and effort
 

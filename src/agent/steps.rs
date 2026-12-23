@@ -182,17 +182,11 @@ fn step_failed(tool: &str, result: &Value) -> bool {
 
 fn tool_reported_failure(tool: &str, result: &Value) -> bool {
     result.get("error").is_some()
-        || match tool {
-            "lsp" => result
-                .get("status")
-                .and_then(Value::as_str)
-                .is_some_and(|status| status != "ready"),
-            "edit" => result
+        || (tool == "edit"
+            && result
                 .get("files")
                 .and_then(Value::as_array)
-                .is_some_and(|files| files.iter().any(|file| file.get("error").is_some())),
-            _ => false,
-        }
+                .is_some_and(|files| files.iter().any(|file| file.get("error").is_some())))
 }
 
 /// Whether a top-level tool result is marked as an error in history and on

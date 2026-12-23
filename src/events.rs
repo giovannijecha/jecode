@@ -118,9 +118,6 @@ fn outcome_summary(name: &str, result: &Value) -> String {
             .unwrap_or_default();
         return format!("{} · {last}", counted(count, "update"));
     }
-    if name == "lsp" {
-        return lsp::summary(result);
-    }
     if let Some(error) = result.get("error").and_then(Value::as_str) {
         return format!("error: {error}");
     }
@@ -400,10 +397,8 @@ pub fn process_status(result: &Value) -> Option<&str> {
 
 mod batch;
 mod description;
-mod lsp;
 pub use batch::file_changed;
 pub use description::{description, edited, target};
-pub(crate) use lsp::diagnostic_counts;
 
 #[cfg(test)]
 mod discovery_tests;

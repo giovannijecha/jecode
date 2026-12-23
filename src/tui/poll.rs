@@ -76,7 +76,6 @@ impl App {
     pub(super) fn poll_with_goal(&mut self, schedule_goal: bool) -> Result<bool, String> {
         let mut dirty = self.state.expire_feedback(Instant::now());
         dirty |= self.poll_auth_updates();
-        dirty |= self.poll_lsp();
         dirty |= self.poll_job()?;
         dirty |= self.poll_imports();
         dirty |= self.poll_references();

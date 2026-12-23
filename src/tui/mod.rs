@@ -24,7 +24,6 @@ mod jobs;
 mod key_settings;
 mod keys;
 mod line;
-mod lsp;
 mod markdown;
 mod motion;
 mod permission;
@@ -113,7 +112,6 @@ struct App {
     deletion_job: Option<delete::Job>,
     imports: Vec<attach::Import>,
     settings_parent: Option<selector::Setting>,
-    lsp: lsp::Ui,
     /// Reads the current conversation's processes, including while a worker owns the agent.
     process_observer: crate::tools::processes::Observer,
     /// The completions this interface has shown.
@@ -150,15 +148,6 @@ struct App {
 
 impl App {
     fn new(mut agent: Agent, config: SessionConfig, terminal: Option<Terminal>) -> Self {
-        let lsp_error = agent
-            .configure_lsp(
-                config
-                    .store
-                    .path()
-                    .parent()
-                    .expect("configuration directory"),
-            )
-            .err();
         let skills = agent.skills().map_or(0, |skills| skills.len());
         let agents = agent.archive().directory.join("AGENTS.md").is_file();
         let needs_model = !config.settings.has_model() || !agent.has_model();
@@ -228,7 +217,6 @@ impl App {
             deletion_job: None,
             imports: Vec::new(),
             settings_parent: None,
-            lsp: lsp::Ui::default(),
             #[cfg(test)]
             copied_text: None,
             #[cfg(test)]
@@ -246,9 +234,6 @@ impl App {
         app.refresh_permission();
         app.refresh_todo();
         app.refresh_context();
-        if let Some(error) = lsp_error {
-            app.warn(&error);
-        }
         app
     }
 

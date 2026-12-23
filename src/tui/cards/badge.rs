@@ -140,8 +140,8 @@ mod tests {
     use super::*;
 
     const NAMES: &[&str] = &[
-        "HTTP", "LSP call", "Read", "List", "Bash", "Save", "Search", "Update", "Proc", "Browse",
-        "Skills", "Sequence", "Agents", "Todo", "Goal", "Ask user", "Work", "Exec", "Main",
+        "HTTP", "Read", "List", "Bash", "Save", "Search", "Update", "Proc", "Browse", "Skills",
+        "Sequence", "Agents", "Todo", "Goal", "Ask user", "Work", "Exec", "Main",
     ];
 
     const STATES: [Status; 6] = [
@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn quiet_surfaces_read_strong_and_family_surfaces_keep_their_label() {
-        for name in ["LSP call", "Work", "Unknown"] {
+        for name in ["Work", "Unknown"] {
             let line = badge(name, Status::Done);
             assert_eq!(line.spans[0].background, Some(BADGE_IDLE), "{name}");
             assert_eq!(line.spans[0].style, STRONG.bold(), "{name}");

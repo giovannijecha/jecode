@@ -454,7 +454,6 @@ pub(crate) use goal::goal_summary;
 mod history;
 mod input;
 mod lifecycle;
-mod lsp;
 mod naming;
 mod permission;
 #[cfg(test)]
@@ -507,8 +506,6 @@ mod large_request_tests;
 mod local_read_tests;
 #[cfg(test)]
 mod long_work_tests;
-#[cfg(test)]
-mod lsp_tests;
 #[cfg(test)]
 mod multi_edit_tests;
 #[cfg(test)]

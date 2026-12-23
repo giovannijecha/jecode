@@ -12,7 +12,6 @@ mod unix;
 mod windows;
 
 mod capture;
-pub(crate) mod duplex;
 mod root;
 mod supervise;
 #[cfg(all(test, unix))]
@@ -264,7 +263,6 @@ fn start(
         stdout: child_stdout,
         writer,
         owner,
-        stdin: _,
     } = unix::spawn(command, input, cancellation)?;
     #[cfg(windows)]
     let windows::Spawned {
@@ -274,7 +272,6 @@ fn start(
         completion,
         control,
         target_pid,
-        stdin: _,
         watch,
     } = if options.leaf {
         windows::spawn_leaf(command, input)?

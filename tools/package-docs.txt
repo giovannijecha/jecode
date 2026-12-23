@@ -28,7 +28,6 @@ usage/COPY_AND_EXPORT.md
 usage/INSTALLATION.md
 usage/INTERFACE.md
 usage/LONG_WORK.md
-usage/LSP.md
 usage/PERMISSIONS.md
 usage/PLATFORMS.md
 usage/PROJECT_INSTRUCTIONS.md

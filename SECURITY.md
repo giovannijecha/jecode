@@ -46,8 +46,6 @@ content; Jecode does not inspect or redact secrets inside them.
   authenticate requests; refresh tokens are sent only to the issuing provider
   to renew them, and for ChatGPT to revoke them at sign-out. The verified
   ChatGPT ID token stays in the local record.
-- **Language-server environment values** are stored in plain JSON in
-  `~/.jecode/lsp.json`, readable only by your user.
 - Commands the agent runs do not inherit Jecode's registered provider credential
   environment variables. Credentials supplied to Jecode's HTTP adapter travel
   on stdin, not in process arguments.
@@ -56,6 +54,11 @@ If you used MCP, `mcp.json` in your Jecode home may still contain tokens and
 client secrets. Jecode no longer loads this file or masks credentials from it.
 Keep it private. Removing the client does not revoke access: revoke unused
 tokens at the issuing service.
+
+If you used LSP, `lsp.json` in your Jecode home may still contain secrets in
+language server environment values. Keep it private. Jecode no longer loads
+the file or registers those values for masking. It does not migrate or delete
+the file or change any installed tools.
 
 ## Local data
 
@@ -80,10 +83,8 @@ OS-enforced filesystem policy (Process Security Environment on Windows or Landlo
 on Linux). Without that support, commands require Full and run unconfined.
 Full commands run with your normal user permissions.
 
-LSP calls are independent of permission levels. Enabled language servers run
-unconfined as your user, even in Read, and receive the text of files opened for them.
-Permissions do not isolate the whole Jecode process, language servers, remote
-services or everything a browser does.
+Permissions do not isolate the whole Jecode process, remote services or
+everything a browser does.
 
 The `web` tool uses Jecode's native HTTP support with operating-system TLS and
 certificate verification. The `browser` tool controls an installed browser

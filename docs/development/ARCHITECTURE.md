@@ -16,7 +16,7 @@ Paths are relative to `src/`.
 | --- | --- |
 | Entry and setup | `main.rs`, `cli/` (grammar, parser, help, completions), `bootstrap.rs`, `bootstrap/` (startup, piped input, JSON Lines), `setup/` |
 | Run selection | `selection.rs`: provider, model, effort and permission choices shared by single runs, resume, plain chat and the TUI launch |
-| Management commands | `manage/`: `settings`, `providers`, `models`, `sessions`, `skills`, `lsp` and `doctor`, over the same stores as the interfaces |
+| Management commands | `manage/`: `settings`, `providers`, `models`, `sessions`, `skills` and `doctor`, over the same stores as the interfaces |
 | Installation lifecycle | `install/`: provenance, registry metadata, gzip and tar reading, SHA-512, standalone and package-manager update and removal |
 | Settings, credentials and effort | `config/`, `auth/accounts.rs`, `auth/openai/`, `auth/anthropic/`, `auth/landing.rs`, `effort.rs`, `identity.rs` |
 | Agent loop, conversation and context | `agent.rs`, `agent/`, `conversation/`, `context.rs`, `context/`, `events.rs`, `events/` |
@@ -28,7 +28,6 @@ Paths are relative to `src/`.
 | Command language and processes | `shell.rs`, `shell/`, `process.rs`, `process/`, `pty.rs`, `pty/` |
 | File discovery and path filtering | `tools/discovery/`, `path_filter.rs`, `path_filter/` |
 | Web and browser | `http.rs`, `http/`, `web/`, `browser/` |
-| Language servers | `lsp/`, `process/duplex.rs`, `tools/lsp.rs`, `agent/lsp.rs`, `tui/lsp/` |
 | Personal skills | `skills.rs`, `skills/`, `agent/skills.rs` |
 | Saved conversations | `sessions/`, `agent/persistence.rs` |
 | Temporary working files | `scratch/`, `agent/temporary.rs` |
@@ -266,7 +265,7 @@ records, append-only receipts and worker handles. Each collaborator runs an
 ordinary `Agent` on its own thread with an independent backend, tool resources,
 input queue and saved conversation. It receives focused instructions instead of
 the parent conversation, and keeps the model, effort and routing it was created
-with. Collaborator tool catalogs omit `agent` and `ask_user`, and dispatch
+with. Collaborator tool catalogs omit `agent`, `ask_user` and `goal`. Dispatch
 rejects delegation from a collaborator independently of the provider.
 
 Assignment updates are versioned and delivered through the input queue at model

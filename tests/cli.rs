@@ -4,7 +4,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -32,8 +32,8 @@ impl Home {
         self.0.join("project")
     }
 
-    fn run(&self, arguments: &[&str], input: &str) -> Output {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_jecode"))
+    fn spawn(&self, arguments: &[&str]) -> Child {
+        Command::new(env!("CARGO_BIN_EXE_jecode"))
             .args(arguments)
             .current_dir(self.project())
             .env("JECODE_HOME", self.home())
@@ -44,7 +44,11 @@ impl Home {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .unwrap();
+            .unwrap()
+    }
+
+    fn run(&self, arguments: &[&str], input: &str) -> Output {
+        let mut child = self.spawn(arguments);
         child
             .stdin
             .take()
@@ -153,18 +157,48 @@ fn retired_login_rejects_piped_input_without_starting_a_run() {
 }
 
 #[test]
-fn inspection_ignores_retired_connection_files() {
+fn retired_commands_exit_without_waiting_for_stdin() {
+    use std::time::{Duration, Instant};
+
     let home = Home::new();
-    let path = home.home().join("mcp.json");
-    fs::write(&path, "{broken").unwrap();
-    for args in [&["doctor", "--json"][..], &["lsp", "list", "--json"]] {
-        let output = home.run(args, "");
-        assert!(output.status.success(), "{}", text(&output.stderr));
-        assert!(output.stderr.is_empty());
-        assert!(!text(&output.stdout).contains("\"mcp\""));
+    for name in ["lsp", "mcp"] {
+        let mut child = home.spawn(&[name]);
+        // wait_with_output normally closes stdin, masking an accidental read.
+        let _open = child.stdin.take().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("jecode {name} did not exit with stdin open");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{name}");
+        assert!(output.stdout.is_empty());
+        assert!(text(&output.stderr).contains(&format!("jecode -- {name}")));
     }
-    assert_eq!(fs::read_to_string(path).unwrap(), "{broken");
-    assert_eq!(home.entries(), 1);
+    assert_eq!(home.entries(), 0);
+}
+
+#[test]
+fn inspection_ignores_retired_configuration_files() {
+    let home = Home::new();
+    let files = [home.home().join("mcp.json"), home.home().join("lsp.json")];
+    for path in &files {
+        fs::write(path, "{broken").unwrap();
+    }
+    let output = home.run(&["doctor", "--json"], "");
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(output.stderr.is_empty());
+    for name in ["mcp", "lsp"] {
+        assert!(!text(&output.stdout).contains(&format!("\"{name}\"")));
+    }
+    for path in &files {
+        assert_eq!(fs::read_to_string(path).unwrap(), "{broken");
+    }
+    assert_eq!(home.entries(), files.len());
 }
 
 #[test]
@@ -179,7 +213,6 @@ fn read_only_commands_work_without_model_credentials() {
         vec!["sessions"],
         vec!["sessions", "tmp", "--json"],
         vec!["skills"],
-        vec!["lsp"],
         vec!["doctor"],
         vec!["completions", "powershell"],
     ] {

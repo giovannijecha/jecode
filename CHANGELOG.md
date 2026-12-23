@@ -6,6 +6,11 @@
   Windows x64 and Linux x64. Existing macOS installations are left in place.
   The last published macOS release, 0.11.2, remains available as a
   [separate npm installation](docs/usage/INSTALLATION.md#last-macos-release).
+- **Breaking change: LSP support has ended.** Jecode no longer starts language
+  servers or offers the `lsp` tool, `/lsp` or LSP settings. `jecode lsp` exits
+  with status 2 before reading stdin. Use `jecode -- lsp` for a literal prompt.
+  Jecode leaves existing settings and installed tools untouched. See
+  [Credentials](SECURITY.md#credentials) before sharing old configuration files.
 
 ## 0.11.2
 
@@ -356,8 +361,8 @@ Changes since 0.2.5.
 - **A new terminal design.** Auto, Dark and Light themes keep your terminal's own
   background, and commands and settings open in place of the composer without
   touching your draft.
-- **Language servers.** Definitions, references and diagnostics through servers
-  you [enable yourself](docs/usage/LSP.md).
+- **Language servers.** This release added definitions, references and
+  diagnostics through servers you explicitly enabled.
 
 ### Model efficiency
 

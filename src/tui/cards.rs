@@ -16,7 +16,6 @@ mod edits;
 mod failure;
 #[cfg(test)]
 mod ink_tests;
-mod lsp;
 mod outcome;
 mod presentation;
 mod rhythm;
@@ -70,26 +69,6 @@ impl Status {
         }
         if crate::events::not_run(result).is_some() {
             return Self::Stopped;
-        }
-        if tool.name == "lsp" {
-            match result.get("status").and_then(Value::as_str) {
-                Some("cancelled" | "timed_out" | "stopped" | "settings_changed") => {
-                    return Self::Stopped;
-                }
-                Some(
-                    "crashed"
-                    | "restart_suppressed"
-                    | "not_found"
-                    | "failed"
-                    | "configuration_error"
-                    | "invalid_input"
-                    | "server_error"
-                    | "protocol_error",
-                ) => {
-                    return Self::Failed;
-                }
-                _ => {}
-            }
         }
         let process = crate::events::process_status(result);
         if matches!(process, Some("running" | "stopping")) {
@@ -185,8 +164,6 @@ pub fn card(tool: Tool<'_>, columns: usize, keycap: bool) -> Card {
         work::todo(tool, columns)
     } else if tool.name == "collaboration" {
         agents::card(tool, columns, keycap)
-    } else if tool.name == "lsp" {
-        lsp::card(tool, columns, keycap)
     } else if tool.name == "edit" && crate::tools::edit::several(tool.arguments) {
         edits::card(tool, columns, keycap)
     } else if matches!(tool.name, "read" | "write" | "edit") {
@@ -334,7 +311,7 @@ fn heading<'a>(tool: &Tool<'a>) -> (&'a str, String) {
     };
     let target = match tool.name {
         "bash" => field(tool.arguments, "command").into(),
-        "list" | "search" | "exec" | "process" | "web" | "browser" | "agent" | "lsp" | "steps" => {
+        "list" | "search" | "exec" | "process" | "web" | "browser" | "agent" | "steps" => {
             crate::events::target(tool.name, tool.arguments)
         }
         "read" if tool.arguments.get("paths").is_some() => summary::paths(tool.arguments),
@@ -357,7 +334,6 @@ fn title_name(tool: &str) -> &str {
         "web" => "HTTP",
         "browser" => "Browse",
         "agent" => "Agents",
-        "lsp" => "LSP call",
         "steps" => "Sequence",
         other => other,
     }

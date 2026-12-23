@@ -7,11 +7,10 @@ use super::{
 };
 use crate::tui::{
     line::Line,
-    lsp::Panel as LspPanel,
     motion,
     selector::{Badge, Choice, Hit, Purpose, Selector},
     text,
-    theme::{ACCENT, BAD, BODY, LIT, MUTED, STRONG, Style},
+    theme::{ACCENT, BAD, BODY, MUTED, STRONG, Style},
 };
 
 /// The word `current` and the gap before it.
@@ -26,22 +25,6 @@ pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
         &menu.title
     };
     let head = match &menu.purpose {
-        Purpose::Lsp(LspPanel::Detail | LspPanel::Form | LspPanel::Instance) => menu
-            .message
-            .lines()
-            .flat_map(|value| {
-                let value = if columns <= 44 && value.starts_with("Runs as") {
-                    "Runs as · you · not limited by levels"
-                } else {
-                    value
-                };
-                Line::new(value, MUTED)
-                    .wrap(width, true)
-                    .into_iter()
-                    .map(|row| panel::indent(row, columns))
-                    .collect::<Vec<_>>()
-            })
-            .collect(),
         Purpose::Routing { entries, .. } if !menu.filtered.is_empty() => {
             let columns = routing::Columns::new(entries, table_width(menu, columns));
             columns
@@ -53,11 +36,9 @@ pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
         _ => Vec::new(),
     };
     let body: panel::Body = match menu.purpose {
-        Purpose::Key(_) | Purpose::AutoCompact | Purpose::Lsp(LspPanel::Field(_)) => {
-            Box::new(|_| Vec::new())
-        }
+        Purpose::Key(_) | Purpose::AutoCompact => Box::new(|_| Vec::new()),
         // The message wraps so a sign-in link stays whole.
-        Purpose::Loading | Purpose::Lsp(LspPanel::Checking) => Box::new(move |_| {
+        Purpose::Loading => Box::new(move |_| {
             let frame = motion::frame();
             let mut line = motion::caret(frame, None);
             line.push(" ", MUTED);
@@ -65,17 +46,6 @@ pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
             line.wrap(width, true)
                 .into_iter()
                 .map(|row| (panel::indent(row, columns), Part::Keep))
-                .collect()
-        }),
-        Purpose::Lsp(LspPanel::List) if menu.options.is_empty() => Box::new(move |_| {
-            menu.message
-                .split('·')
-                .map(|piece| {
-                    (
-                        panel::indent(Line::new(piece.trim(), MUTED), columns),
-                        Part::Keep,
-                    )
-                })
                 .collect()
         }),
         Purpose::Commands { .. } => Box::new(move |room| commands::palette(menu, columns, room)),
@@ -153,7 +123,6 @@ fn aside(menu: &Selector) -> Line {
         Purpose::AutoCompact | Purpose::Context => "this and new conversations".into(),
         Purpose::PromptCache => "Claude models".into(),
         Purpose::Theme => "this and new conversations".into(),
-        Purpose::Lsp(LspPanel::List) => menu.message.clone(),
         _ => String::new(),
     };
     Line::new(&text, MUTED)
@@ -224,18 +193,6 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
         ],
         Purpose::Key(_) => vec![key("Enter", "validate and save"), close[0]],
         Purpose::AutoCompact => vec![key("Enter", "save"), close[0]],
-        Purpose::Lsp(LspPanel::Field(_)) => vec![key("Enter", "done"), close[0]],
-        Purpose::Lsp(LspPanel::ConfirmRemove) => {
-            return panel::confirm(
-                "Remove this language server?",
-                &[key("Enter", "remove"), key("Esc", "cancel")],
-                width,
-            );
-        }
-        Purpose::Lsp(LspPanel::List) if menu.options.is_empty() => {
-            vec![key("Enter", "open settings"), close[0]]
-        }
-        Purpose::Lsp(LspPanel::Checking) => close.to_vec(),
         Purpose::Loading if menu.title == "Sign out" => vec![],
         Purpose::Loading => close.to_vec(),
         Purpose::Settings | Purpose::Context => vec![
@@ -410,14 +367,6 @@ fn option(menu: &Selector, hit: &Hit, on: bool, names: usize, columns: usize) ->
     // Saved settings read as values; other facts describe the option.
     let tone = match &menu.purpose {
         Purpose::Settings | Purpose::Context => BODY,
-        Purpose::Lsp(LspPanel::List) => match value.fact.as_str() {
-            "Ready" | "Starting" | "Request in progress" => LIT,
-            "Executable not found"
-            | "Check failed"
-            | "Server exited"
-            | "Automatic restart paused" => BAD,
-            _ => MUTED,
-        },
         _ => MUTED,
     };
     // A fact shows only with room for a few of its cells.

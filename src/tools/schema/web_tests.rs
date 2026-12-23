@@ -1,21 +1,19 @@
 use super::*;
 
+fn definition(name: &str) -> &'static Value {
+    definitions()
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
+        .unwrap_or_else(|| panic!("missing tool: {name}"))
+}
+
 #[test]
 fn web_and_browser_advertise_local_actions_and_signed_scroll() {
-    let tools = definitions();
-    let functions = tools.as_array().unwrap();
-    assert_eq!(functions.len(), 16);
-    assert!(functions.iter().all(|tool| tool.get("function").is_none()));
     for (name, action) in [("web", "crawl"), ("browser", "cdp")] {
-        let function = functions
-            .iter()
-            .find(|function| function.get("name").and_then(Value::as_str) == Some(name))
-            .unwrap();
-        let properties = function
-            .get("parameters")
-            .unwrap()
-            .get("properties")
-            .unwrap();
+        let parameters = definition(name).get("parameters").unwrap();
+        let properties = parameters.get("properties").unwrap();
         let actions = properties
             .get("action")
             .unwrap()
@@ -25,28 +23,18 @@ fn web_and_browser_advertise_local_actions_and_signed_scroll() {
             .unwrap();
         assert!(actions.contains(&Value::string(action)));
         assert_eq!(
-            function
-                .get("parameters")
-                .unwrap()
-                .get("additionalProperties"),
+            parameters.get("additionalProperties"),
             Some(&Value::Bool(false))
         );
     }
-    let browser = &functions[6];
-    let scroll = browser
+    let properties = definition("browser")
         .get("parameters")
         .unwrap()
         .get("properties")
-        .unwrap()
-        .get("delta_y")
         .unwrap();
+    let scroll = properties.get("delta_y").unwrap();
     assert_eq!(scroll.get("type").and_then(Value::as_str), Some("integer"));
     assert!(scroll.get("minimum").is_none());
-    let properties = browser
-        .get("parameters")
-        .unwrap()
-        .get("properties")
-        .unwrap();
     assert!(
         properties
             .get("action")
@@ -64,13 +52,7 @@ fn web_and_browser_advertise_local_actions_and_signed_scroll() {
 
 #[test]
 fn browser_advertises_viewport_bounds_and_log_paging() {
-    let tools = definitions();
-    let browser = tools
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|tool| tool.get("name").and_then(Value::as_str) == Some("browser"))
-        .unwrap();
+    let browser = definition("browser");
     let properties = browser
         .get("parameters")
         .unwrap()

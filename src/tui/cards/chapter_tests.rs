@@ -42,7 +42,7 @@ fn labels_are_trimmed_and_skill_reads_stay_outside_chapters() {
     let skill = object([("path", "skill:review/SKILL.md")]);
     assert!(!chapter::groupable(&tool("read", &skill, None, &shown)));
     for name in [
-        "read", "list", "search", "bash", "exec", "process", "web", "browser", "lsp",
+        "read", "list", "search", "bash", "exec", "process", "web", "browser",
     ] {
         assert!(chapter::groupable(&tool(name, &read, None, &shown)));
     }
@@ -122,7 +122,7 @@ fn long_facts_use_two_rows_and_show_the_folded_ellipsis() {
     let shown = Presentation::default();
     let result = Value::object([]);
     let names = [
-        "read", "list", "search", "web", "browser", "bash", "process", "lsp", "agent",
+        "read", "list", "search", "web", "browser", "bash", "process", "agent",
     ];
     let args: Vec<_> = names
         .iter()
@@ -290,12 +290,8 @@ fn failed_members_only_show_real_exit_codes() {
     let done = Value::object([]);
     let read_args = object([("path", "src/done.rs"), ("work", "Inspect")]);
     let read = tool("read", &read_args, Some(&done), &shown);
-    let lsp_args = object([
-        ("server", "rust"),
-        ("action", "references"),
-        ("work", "Inspect"),
-    ]);
-    let lsp_failure = object([("status", "failed"), ("message", "lsp diagnostic")]);
+    let search_args = object([("query", "symbol"), ("work", "Inspect")]);
+    let search_failure = object([("error", "search diagnostic")]);
     let agent_args = object([("label", "Agent 1"), ("work", "Inspect")]);
     let agent_failure = Value::object([
         ("kind", Value::string("returned")),
@@ -306,9 +302,9 @@ fn failed_members_only_show_real_exit_codes() {
     ]);
     for (call, name, diagnostic) in [
         (
-            tool("lsp", &lsp_args, Some(&lsp_failure), &shown),
-            "LSP CALL",
-            "lsp diagnostic",
+            tool("search", &search_args, Some(&search_failure), &shown),
+            "SEARCH",
+            "search diagnostic",
         ),
         (
             tool("collaboration", &agent_args, Some(&agent_failure), &shown),

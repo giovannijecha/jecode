@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) static COMMANDS: [Command; 14] = [
+pub(super) static COMMANDS: [Command; 13] = [
     Command {
         name: "resume",
         summary: "Continue a saved conversation from this folder",
@@ -262,74 +262,6 @@ pub(super) static COMMANDS: [Command; 14] = [
         operands: (0, 0),
         prompt: false,
         details: "",
-    },
-    Command {
-        name: "lsp",
-        summary: "Inspect and manage language servers",
-        usage: &[
-            "lsp [list] [--json]",
-            "lsp show SERVER [--json]",
-            "lsp add rust-analyzer|clangd [--executable PATH]",
-            "lsp check SERVER [--json]",
-            "lsp enable|disable SERVER",
-            "lsp remove SERVER [--yes]",
-        ],
-        options: JSON_ONLY,
-        subcommands: &[
-            leaf(
-                "list",
-                "List configured servers without starting one",
-                &["lsp list [--json]"],
-                JSON_ONLY,
-                (0, 0),
-            ),
-            leaf(
-                "show",
-                "Show one server's configuration",
-                &["lsp show SERVER [--json]"],
-                JSON_ONLY,
-                (1, 1),
-            ),
-            leaf(
-                "add",
-                "Add a guided server entry, turned on",
-                &["lsp add rust-analyzer|clangd [--executable PATH]"],
-                &[&EXECUTABLE, &JSON],
-                (1, 1),
-            ),
-            leaf(
-                "check",
-                "Start a temporary instance, read its capabilities and stop it",
-                &["lsp check SERVER [--json]"],
-                JSON_ONLY,
-                (1, 1),
-            ),
-            leaf(
-                "enable",
-                "Turn a server on",
-                &["lsp enable SERVER"],
-                JSON_ONLY,
-                (1, 1),
-            ),
-            leaf(
-                "disable",
-                "Turn a server off",
-                &["lsp disable SERVER"],
-                JSON_ONLY,
-                (1, 1),
-            ),
-            leaf(
-                "remove",
-                "Remove a server entry",
-                &["lsp remove SERVER [--yes]"],
-                &[&YES, &JSON],
-                (1, 1),
-            ),
-        ],
-        default: Some("list"),
-        operands: (0, 0),
-        prompt: false,
-        details: "SERVER is an ID or a name. Enabled servers run as your user, independently of\nthe Read, Workspace and Full levels. Custom servers use Settings > LSP or lsp.json.",
     },
     leaf(
         "doctor",

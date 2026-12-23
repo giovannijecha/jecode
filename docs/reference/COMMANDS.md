@@ -54,7 +54,6 @@ and does not run. The Ctrl+G sheet never queues: commands that wait stay listed 
 | Command | Purpose | During a turn |
 | --- | --- | --- |
 | `/settings` | Change saved defaults and connect providers. Alias: `/setup`. See [Configuration](CONFIGURATION.md). | Opens |
-| `/lsp` | Inspect configured language servers and this conversation's observed instances without starting one. Configure in Settings → LSP. | Now |
 | `/help` | Show commands, keys and the shell commands, including Ctrl+G. | Opens |
 
 An unknown command reports an error, with a suggestion when the name is close to
@@ -155,11 +154,6 @@ and `-h`/`--help`; `--json` prints one JSON document. See
 | `jecode sessions clean-tmp TARGET` | `--yes`, `--json` | Preview and clear one inactive area's contents, not the conversation. |
 | `jecode sessions delete SESSION_ID` | `--yes` | Delete as `/resume` does; an open conversation is refused. |
 | `jecode skills [list]`, `jecode skills show NAME` | `--json` | Personal skills, or one skill's `SKILL.md`. |
-| `jecode lsp [list]`, `jecode lsp show SERVER` | `--json` | Configured language servers; nothing starts. |
-| `jecode lsp add rust-analyzer\|clangd` | `--executable PATH` | Add a guided entry, turned on. Custom servers use Settings → LSP or `lsp.json`. |
-| `jecode lsp check SERVER` | `--json` | Start a temporary instance, read its capabilities and stop it. |
-| `jecode lsp enable\|disable SERVER` | | Turn a server on or off. |
-| `jecode lsp remove SERVER` | `--yes` | Remove an entry. |
 | `jecode doctor` | `--json` | Read-only diagnostics; exit 1 when a check fails. |
 | `jecode completions SHELL` | | A completion script for `bash`, `zsh`, `fish` or `powershell`. |
 | `jecode update` | `--check`, `--json` | Update this installation, or only report whether one is published. See [Installation](../usage/INSTALLATION.md#update-jecode). |
@@ -182,7 +176,6 @@ Run options are `--plain`, `--provider`, `--model`, `--effort`, `--routing`, `--
 | Resume, delete | `/resume` | `/resume` | `jecode resume`, `jecode sessions` |
 | Export | `/export` | `/export` | `jecode sessions export` |
 | Skills | `/skills` | `/skills` | `jecode skills` |
-| LSP | `/lsp`, Settings → LSP | `/lsp` | `jecode lsp` |
 | Project instructions | `/init` | `/init` | `jecode init` |
 | Diagnostics, update, removal | `/help` → **Shell** lists them | — | `jecode doctor`, `update`, `uninstall` |
 

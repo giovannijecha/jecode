@@ -130,11 +130,6 @@ pub static SETTING_PROVIDER: Opt = Opt {
         "Provider of the model (default: the saved provider)",
     )
 };
-pub static EXECUTABLE: Opt = valued(
-    "executable",
-    "PATH",
-    "Server executable or command name (default: the preset's command)",
-);
 
 const RUN: &[&Opt] = &[
     &GOAL,
