@@ -10,9 +10,9 @@ the result. Tool cards and diffs show the work as it happens.
 
 ## Install
 
-Install with Node.js 22 or later and npm.
+Install with Node.js 22 or later and npm on Windows x64 or Linux x64.
 
-**Linux and macOS**
+**Linux**
 
 ```sh
 npm install -g @giovannijecha/jecode
@@ -26,8 +26,8 @@ npm.cmd install -g @giovannijecha/jecode
 jecode.cmd --version
 ```
 
-The package includes native executables for Windows x64, Linux x64 and macOS
-on Apple silicon. On macOS, use the ARM64 build of Node.js. Check [system requirements](https://github.com/giovannijecha/jecode/blob/main/docs/usage/PLATFORMS.md#supported-versions)
+The package includes native executables for these two platforms only.
+Check [system requirements](https://github.com/giovannijecha/jecode/blob/main/docs/usage/PLATFORMS.md#supported-versions)
 for minimum OS versions, libraries and Node.js support. The launcher needs
 Node.js; a standalone build does not.
 If PowerShell finds two versions, see

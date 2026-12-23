@@ -1,11 +1,10 @@
-/* Workspace confinement for a guarded command: Landlock on Linux, Seatbelt on
-   macOS. Jecode generates the complete policy; this file only applies it. A
+/* Workspace confinement for a guarded command: Landlock on Linux.
+   Jecode generates the complete policy; this file only applies it. A
    command must never run unconfined after a failure, so errors are returned. */
 #define CONFINE_MARKER "JECODE_INTERNAL_SANDBOX_POLICY"
 /* Prefixes loader variables on their way through this helper; see restore_deferred. */
 #define CONFINE_DEFERRED "JECODE_INTERNAL_DEFERRED_"
 
-#if defined(__linux__)
 #include <stdint.h>
 #include <sys/prctl.h>
 
@@ -105,19 +104,3 @@ static int confine(char *policy) {
     close(ruleset);
     return result;
 }
-
-#elif defined(__APPLE__)
-#include <stdint.h>
-
-/* Public libSystem entry points; `sandbox.h` marks them deprecated with no replacement. */
-extern int sandbox_init(const char *profile, uint64_t flags, char **error);
-extern void sandbox_free_error(char *error);
-
-static int confine(char *policy) {
-    char *error = NULL;
-    if (sandbox_init(policy, 0, &error) == 0) return 0;
-    fprintf(stderr, "Seatbelt rejected the policy: %s", error ? error : "unknown error");
-    if (error) sandbox_free_error(error);
-    return -1;
-}
-#endif

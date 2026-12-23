@@ -97,7 +97,7 @@ fn encode(bytes: &[u8]) -> String {
 }
 
 /// Percent-encodes path and query bytes that some system URL parsers reject,
-/// such as non-ASCII text or `|` before macOS 14. Valid `%XX` escapes stay.
+/// such as non-ASCII text or `|`. Valid `%XX` escapes stay.
 fn wire_url(url: &str) -> String {
     let authority = url.find("://").map_or(0, |index| index + 3);
     let start = url[authority..]
@@ -177,8 +177,6 @@ impl Decoder {
 
 #[cfg(test)]
 mod framing_tests;
-#[cfg(all(test, target_os = "macos"))]
-mod macos_proxy_tests;
 #[cfg(test)]
 mod pool_tests;
 #[cfg(test)]

@@ -252,7 +252,7 @@ fn only_a_declared_terminal_receives_true_color() {
         &[("TERM", "xterm-256color")],
         &[
             ("TERM", "xterm-256color"),
-            ("TERM_PROGRAM", "Apple_Terminal"),
+            ("TERM_PROGRAM", "unknown-terminal"),
         ],
         &[("TERM", "screen-256color")],
         &[("TERM", "linux")],

@@ -13,111 +13,31 @@ use crate::{
 };
 use std::{io::Write, time::Instant};
 
-#[cfg(target_os = "macos")]
-const PENDIN: u32 = 0x2000_0000;
-
-#[cfg(target_os = "macos")]
-fn without_pendin(snapshot: &str) -> String {
-    // Darwin marks pending input for reprocessing when ICANON is restored.
-    // https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/tty.c#L1358-L1391
-    let mut found = false;
-    let fields = snapshot
-        .split(':')
-        .map(|field| {
-            if let Some(flags) = field.strip_prefix("lflag=") {
-                found = true;
-                let flags = u32::from_str_radix(flags, 16).unwrap();
-                format!("lflag={:x}", flags & !PENDIN)
-            } else {
-                field.to_owned()
-            }
-        })
-        .collect::<Vec<_>>();
-    assert!(found, "native terminal snapshot omitted lflag: {snapshot}");
-    fields.join(":")
-}
-
-fn mode_matches(restored: &str, saved: &str) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        without_pendin(restored) == without_pendin(saved)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        restored == saved
-    }
-}
-
 fn assert_mode_restored(tty: &File, saved: &str) {
     let restored = mode::stty(tty, &["-g"]).unwrap();
     assert!(
-        mode_matches(&restored, saved),
+        restored == saved,
         "terminal mode changed: restored {restored:?}, saved {saved:?}"
     );
 }
 
-#[cfg(target_os = "macos")]
 #[test]
-fn macos_mode_comparison_preserves_all_other_settings() {
-    let saved = "v2:lflag=5cb:0011aabb";
-    assert!(mode_matches("v2:lflag=200005cb:0011aabb", saved));
-    assert!(!mode_matches("v2:lflag=200005ca:0011aabb", saved));
-    assert!(!mode_matches("v2:lflag=200005cb:0011aabc", saved));
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-#[ignore = "requires util-linux script to exercise an isolated native Linux PTY"]
-fn native_linux_tui_controls_and_terminal_lifetime() {
-    controls_and_terminal_lifetime();
-}
-
-#[test]
-#[cfg(target_os = "macos")]
-#[ignore = "requires the system script tool to exercise an isolated native macOS PTY"]
-fn native_macos_tui_controls_and_terminal_lifetime() {
-    controls_and_terminal_lifetime();
-}
-
-#[test]
-#[cfg(target_os = "linux")]
 #[ignore = "requires util-linux script to exercise an isolated native Linux PTY"]
 fn native_linux_stopped_guardian_restores_one_title() {
-    stopped_guardian_restores_one_title();
-}
-
-#[test]
-#[cfg(target_os = "macos")]
-#[ignore = "requires the system script tool to exercise an isolated native macOS PTY"]
-fn native_macos_stopped_guardian_restores_one_title() {
-    stopped_guardian_restores_one_title();
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-#[ignore = "requires util-linux script to exercise an isolated native Linux PTY"]
-fn native_linux_wt_session_leaves_title_alone() {
-    wt_session_leaves_title_alone();
-}
-
-#[test]
-#[cfg(target_os = "macos")]
-#[ignore = "requires the system script tool to exercise an isolated native macOS PTY"]
-fn native_macos_wt_session_leaves_title_alone() {
-    wt_session_leaves_title_alone();
-}
-
-fn stopped_guardian_restores_one_title() {
     let mut terminal = driver::Pty::new("guardian-stopped");
     terminal.finish("PTY_STOPPED_GUARDIAN_RECOVERED");
 }
 
-fn wt_session_leaves_title_alone() {
+#[test]
+#[ignore = "requires util-linux script to exercise an isolated native Linux PTY"]
+fn native_linux_wt_session_leaves_title_alone() {
     let mut terminal = driver::Pty::new("wt-session");
     terminal.finish("PTY_WT_SESSION_TITLE_UNTOUCHED");
 }
 
-fn controls_and_terminal_lifetime() {
+#[test]
+#[ignore = "requires util-linux script to exercise an isolated native Linux PTY"]
+fn native_linux_tui_controls_and_terminal_lifetime() {
     let mut terminal = driver::Pty::new("interactive");
     terminal.wait("Ask anything");
     terminal.send(b"\x03/help\r");
@@ -189,8 +109,8 @@ fn controls_and_terminal_lifetime() {
     let mut terminal = driver::Pty::new("guardian-loss");
     terminal.finish("PTY_GUARDIAN_RECOVERED");
 
-    stopped_guardian_restores_one_title();
-    wt_session_leaves_title_alone();
+    native_linux_stopped_guardian_restores_one_title();
+    native_linux_wt_session_leaves_title_alone();
 
     for case in ["setup-cancel", "setup-success", "setup-error"] {
         let mut terminal = driver::Pty::new(case);
@@ -244,23 +164,6 @@ fn native_pty_fixture() {
         assert_mode_restored(&File::open("/dev/tty").unwrap(), &original);
         eprintln!("PTY_STOPPED_GUARDIAN_RECOVERED");
         return;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        // Independent control: clear any incoming PENDIN while entering raw
-        // mode, then restore canonical settings without running Jecode.
-        let control_saved = without_pendin(&original);
-        mode::stty(&tty, &["raw", "-pendin"]).unwrap();
-        let raw = mode::stty(&tty, &["-g"]).unwrap();
-        assert_eq!(raw, without_pendin(&raw), "raw mode retained PENDIN");
-        mode::stty(&tty, &[&control_saved]).unwrap();
-        let restored = mode::stty(&tty, &["-g"]).unwrap();
-        eprintln!("PTY_PENDIN_CONTROL|saved={control_saved}|raw={raw}|restored={restored}");
-        assert!(mode_matches(&restored, &control_saved));
-        assert_ne!(
-            restored, control_saved,
-            "raw-mode control did not set PENDIN"
-        );
     }
     if scenarios::fixture(&case, &path, &tty, &original) {
         return;

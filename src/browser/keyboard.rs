@@ -301,26 +301,6 @@ impl Key {
                 fields.insert("text".into(), Value::string(text));
             }
         }
-        // macOS normally resolves these through AppKit, which CDP bypasses.
-        // Commands remain default actions: a page can cancel the key event.
-        #[cfg(target_os = "macos")]
-        if kind == "keyDown"
-            && let Some(command) = match (self.modifiers, self.key.as_str()) {
-                (4, "a") => Some("SelectAll"),
-                (4, "c") => Some("Copy"),
-                (4, "x") => Some("Cut"),
-                (4, "v") => Some("Paste"),
-                (4, "z") => Some("Undo"),
-                (12, "Z") => Some("Redo"),
-                _ => None,
-            }
-            && let Value::Object(fields) = &mut event
-        {
-            fields.insert(
-                "commands".into(),
-                Value::Array(vec![Value::string(command)]),
-            );
-        }
         event
     }
 }

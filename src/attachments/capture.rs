@@ -2,8 +2,8 @@
 //! explicit request, and converting images providers cannot take directly.
 //!
 //! Windows, and WSL through interop, use Windows PowerShell 5.1
-//! (`powershell.exe`) with System.Windows.Forms and System.Drawing. macOS uses
-//! `osascript` and `sips`. Native Linux uses an embedded helper that speaks
+//! (`powershell.exe`) with System.Windows.Forms and System.Drawing.
+//! Native Linux uses an embedded helper that speaks
 //! X11 or Wayland data-control and loads the desktop's imaging library.
 //! Image bytes travel through stdin and stdout, never through arguments.
 
@@ -21,14 +21,10 @@ pub fn clipboard_image(cancellation: &Cancellation) -> Result<Vec<u8>, String> {
         let mut command = linux_command("clipboard")?;
         return run(&mut command, None, Duration::from_secs(20), cancellation);
     }
-    let (mut command, encoding) = clipboard_command()?;
+    // Windows and WSL use the same clipboard through Windows interop.
+    let mut command = powershell(POWERSHELL_CLIPBOARD);
     let stdout = run(&mut command, None, Duration::from_secs(20), cancellation)?;
-    match encoding {
-        #[cfg(not(target_os = "macos"))]
-        Encoding::Base64 => super::base64::decode(std::str::from_utf8(&stdout).unwrap_or("!")),
-        #[cfg(target_os = "macos")]
-        Encoding::AppleScript => apple_data(&stdout),
-    }
+    super::base64::decode(std::str::from_utf8(&stdout).unwrap_or("!"))
 }
 
 /// Produces a provider-ready image at most 2048 pixels on its long side: PNG,
@@ -38,14 +34,23 @@ pub fn convert(
     data: &[u8],
     cancellation: &Cancellation,
 ) -> Result<(&'static str, Vec<u8>), String> {
-    convert_native(data, cancellation)
-}
-
-enum Encoding {
-    #[cfg(not(target_os = "macos"))]
-    Base64,
-    #[cfg(target_os = "macos")]
-    AppleScript,
+    #[cfg(target_os = "linux")]
+    if !super::paths::wsl() {
+        let mut command = linux_command("convert")?;
+        return linux_converted(run(
+            &mut command,
+            Some(data.to_vec()),
+            Duration::from_secs(60),
+            cancellation,
+        )?);
+    }
+    let stdout = run(
+        &mut powershell(POWERSHELL_CONVERT),
+        Some(data.to_vec()),
+        Duration::from_secs(60),
+        cancellation,
+    )?;
+    windows_converted(stdout)
 }
 
 fn run(
@@ -93,7 +98,6 @@ fn run(
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 const POWERSHELL_CLIPBOARD: &str = r#"$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $data = [System.Windows.Forms.Clipboard]::GetDataObject()
@@ -115,7 +119,6 @@ if ($null -eq $bytes -and [System.Windows.Forms.Clipboard]::ContainsImage()) {
 if ($null -eq $bytes) { exit 3 }
 [Console]::Out.Write([Convert]::ToBase64String($bytes))"#;
 
-#[cfg(not(target_os = "macos"))]
 const POWERSHELL_CONVERT: &str = r#"$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $buffer = New-Object System.IO.MemoryStream
@@ -153,7 +156,6 @@ if ($output.Length -gt 524288) {
 }
 [Console]::Out.Write($extension + "`n" + [Convert]::ToBase64String($output.ToArray()))"#;
 
-#[cfg(not(target_os = "macos"))]
 fn powershell(script: &str) -> Command {
     let mut command = crate::native::powershell();
     command.args([
@@ -167,7 +169,6 @@ fn powershell(script: &str) -> Command {
     command
 }
 
-#[cfg(any(not(target_os = "macos"), test))]
 fn windows_converted(stdout: Vec<u8>) -> Result<(&'static str, Vec<u8>), String> {
     let text = String::from_utf8(stdout).map_err(|_| "Image conversion failed")?;
     let (extension, data) = text.split_once('\n').ok_or("Image conversion failed")?;
@@ -177,43 +178,6 @@ fn windows_converted(stdout: Vec<u8>) -> Result<(&'static str, Vec<u8>), String>
         _ => return Err("Image conversion failed".into()),
     };
     Ok((extension, super::base64::decode(data)?))
-}
-
-#[cfg(windows)]
-fn convert_native(
-    data: &[u8],
-    cancellation: &Cancellation,
-) -> Result<(&'static str, Vec<u8>), String> {
-    let stdout = run(
-        &mut powershell(POWERSHELL_CONVERT),
-        Some(data.to_vec()),
-        Duration::from_secs(60),
-        cancellation,
-    )?;
-    windows_converted(stdout)
-}
-
-#[cfg(target_os = "linux")]
-fn convert_native(
-    data: &[u8],
-    cancellation: &Cancellation,
-) -> Result<(&'static str, Vec<u8>), String> {
-    if super::paths::wsl() {
-        let stdout = run(
-            &mut powershell(POWERSHELL_CONVERT),
-            Some(data.to_vec()),
-            Duration::from_secs(60),
-            cancellation,
-        )?;
-        return windows_converted(stdout);
-    }
-    let mut command = linux_command("convert")?;
-    linux_converted(run(
-        &mut command,
-        Some(data.to_vec()),
-        Duration::from_secs(60),
-        cancellation,
-    )?)
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -237,106 +201,12 @@ fn linux_command(action: &str) -> Result<Command, String> {
     Ok(command)
 }
 
-#[cfg(windows)]
-fn clipboard_command() -> Result<(Command, Encoding), String> {
-    Ok((powershell(POWERSHELL_CLIPBOARD), Encoding::Base64))
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn clipboard_command() -> Result<(Command, Encoding), String> {
-    // Called only for WSL, whose clipboard is owned by Windows interop.
-    Ok((powershell(POWERSHELL_CLIPBOARD), Encoding::Base64))
-}
-
-#[cfg(target_os = "macos")]
-fn clipboard_command() -> Result<(Command, Encoding), String> {
-    let mut command = Command::new("/usr/bin/osascript");
-    command.args([
-        "-e",
-        "try",
-        "-e",
-        "the clipboard as «class PNGf»",
-        "-e",
-        "on error",
-        "-e",
-        "return \"\"",
-        "-e",
-        "end try",
-    ]);
-    Ok((command, Encoding::AppleScript))
-}
-
-/// Parses AppleScript's `«data PNGf…»` hex rendering.
-#[cfg(any(target_os = "macos", test))]
-fn apple_data(stdout: &[u8]) -> Result<Vec<u8>, String> {
-    let text = String::from_utf8_lossy(stdout);
-    let hex = text
-        .trim()
-        .strip_prefix("«data PNGf")
-        .and_then(|rest| rest.strip_suffix('»'))
-        .ok_or("The clipboard has no image")?;
-    (0..hex.len())
-        .step_by(2)
-        .map(|at| {
-            hex.get(at..at + 2)
-                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
-                .ok_or_else(|| "Clipboard image data is damaged".to_string())
-        })
-        .collect()
-}
-
-#[cfg(target_os = "macos")]
-fn convert_native(
-    data: &[u8],
-    cancellation: &Cancellation,
-) -> Result<(&'static str, Vec<u8>), String> {
-    let folder = std::env::temp_dir().join(format!("jecode-{}", super::new_id()));
-    std::fs::create_dir(&folder).map_err(|error| error.to_string())?;
-    let result = (|| {
-        let input = folder.join("input");
-        let output = folder.join("output.png");
-        std::fs::write(&input, data).map_err(|error| error.to_string())?;
-        let mut command = Command::new("/usr/bin/sips");
-        command
-            .args(["-s", "format", "png", "-Z", "2048"])
-            .arg(&input)
-            .arg("--out")
-            .arg(&output);
-        run(&mut command, None, Duration::from_secs(60), cancellation)?;
-        let png = std::fs::read(&output).map_err(|error| error.to_string())?;
-        if png.len() <= 512 * 1024 {
-            return Ok(("png", png));
-        }
-        let jpeg = folder.join("output.jpg");
-        let mut command = Command::new("/usr/bin/sips");
-        command
-            .args(["-s", "format", "jpeg", "-s", "formatOptions", "85"])
-            .arg(&output)
-            .arg("--out")
-            .arg(&jpeg);
-        run(&mut command, None, Duration::from_secs(60), cancellation)?;
-        let smaller = std::fs::read(&jpeg).map_err(|error| error.to_string())?;
-        Ok(if smaller.len() < png.len() {
-            ("jpg", smaller)
-        } else {
-            ("png", png)
-        })
-    })();
-    let _ = std::fs::remove_dir_all(&folder);
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn parses_native_output_formats() {
-        assert_eq!(
-            apple_data("«data PNGf89504E47»\n".as_bytes()).unwrap(),
-            [0x89, b'P', b'N', b'G']
-        );
-        assert!(apple_data(b"missing value").is_err());
         assert_eq!(
             windows_converted(b"jpg\n/9j/".to_vec()).unwrap(),
             ("jpg", vec![0xff, 0xd8, 0xff])

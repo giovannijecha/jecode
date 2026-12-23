@@ -307,13 +307,11 @@ cargo test --locked --offline tui::terminal::windows::native_tests::native_proce
 cargo test --locked --offline tui::terminal::windows::native_tests::native_references::native_windows_reference_sheets -- --exact --ignored --nocapture --test-threads=1
 cargo test --locked --offline tui::terminal::windows::native_tests::native_active_history::native_windows_escape_during_active_long_history -- --exact --ignored --nocapture --test-threads=1
 cargo test --locked --offline tui::terminal::unix::native_tests::native_linux_tui_controls_and_terminal_lifetime -- --exact --ignored --nocapture --test-threads=1
-cargo test --locked --offline tui::terminal::unix::native_tests::native_macos_tui_controls_and_terminal_lifetime -- --exact --ignored --nocapture --test-threads=1
 ```
 
-The Windows fixtures need Windows 10 or later with ConPTY; the Linux fixture needs the
-util-linux `script` tool; the macOS fixture needs the system `script` and `tty`
-utilities. Do not run the private `native_pty_fixture` child directly. Other
-Windows fixtures cover permission requests
+The Windows fixtures need Windows 10 or later with ConPTY. The Linux fixture
+needs the util-linux `script` tool. Do not run the private `native_pty_fixture`
+child directly. Other Windows fixtures cover permission requests
 (`native_tests::native_permissions::native_windows_permissions`) and the inks chosen
 on light terminals, with no background painted (`native_tests::native_background::`). The fullscreen
 fixture also paints tool cards through the console, including multi-file edits
@@ -339,7 +337,7 @@ cargo test --locked --offline native_windows_work_cards -- --ignored --nocapture
 The Cargo command requires the prepared `JECODE_WORK_INPUT`; it never reads
 personal provider settings or executes the captured project commands.
 
-Linux and macOS run the same conversations, from `tui::terminal::fixtures`, through
+On Linux, run the conversations from `tui::terminal::fixtures` through
 one filter: permissions, direct terminal input, startup with and without a provider,
 the startup screen, light inks chosen through OSC 11, and a terminal that
 only declares the 256-colour palette while speaking the keyboard protocol:
@@ -366,11 +364,10 @@ The fixture reads console cells and cursor at card boundaries and after edits;
 surfaces and other movement frames are checked in a VT model fed the same output.
 It uses an isolated skill library, workspace and configuration.
 
-On Unix, `cc` builds the interactive `exec` helper during the Cargo build, and the
+On Linux, `cc` builds the interactive `exec` helper during the Cargo build, and the
 test suite uses it again for strict-warning and PTY contract checks. Under test the
-helper installs to `.tmp/native-tests`. Job-control cleanup uses `/proc` on Linux and
-`/bin/ps` on macOS. Unix interrupt probes also use the system `stty` and `od`, and
-owner-loss tests use `ps`.
+helper installs to `.tmp/native-tests`. Job-control cleanup uses `/proc`. Interrupt
+probes also use the system `stty` and `od`, and owner-loss tests use `ps`.
 
 ## Opt-in language-server interoperability
 
@@ -408,15 +405,15 @@ Record actual server versions and executed platforms when reporting results.
 
 The normal suite launches an original Rust probe inside the Workspace
 confinement and checks permitted and denied file operations, inherited
-confinement in descendants, and rejection of interactive terminals. On Linux and
-macOS, `sandbox::unix_tests` also runs the system shell, `cc`, Git and any of
+confinement in descendants, and rejection of interactive terminals. On Linux,
+`sandbox::unix_tests` also runs the system shell, `cc`, Git and any of
 `cargo`, `node`, `npm` and `python3` the host has. On a kernel without Landlock they
 skip with a printed reason, which the test harness hides when a test passes. CI sets
 `JECODE_REQUIRE_CONFINEMENT` so that a job on such a kernel fails instead of staying
-green with nothing checked. `sandbox::unix_escape_tests` covers routes around the
-policy: loader variables and, on macOS, hard links, clones, other processes'
-environments and signals. `native_unix_confined_commands_have_no_terminal` needs a
-real controlling terminal, so it runs with the native conversations.
+green with nothing checked. `sandbox::unix_escape_tests` checks that loader
+variables cannot bypass the policy.
+`native_unix_confined_commands_have_no_terminal` needs a real controlling
+terminal, so it runs with the native conversations.
 
 On Windows it also checks drive-root listing only for an installed Node.js
 runtime. PowerShell and .NET
@@ -457,14 +454,13 @@ keys on buttons, checkboxes, modal dialogs and selections, and a `confirm` opene
 by a key and then answered or closed from another controller. A key-up dialog
 also verifies that partial-input diagnostics describe the current key's effects.
 They inspect trusted DOM events and the resulting values and focus. CI and
-release preparation run these checks on all three targets using installed Chrome
+release preparation run these checks on both targets using installed Chrome
 or Edge. The shared `tools/ci-chrome.sh` wrapper uses the runner's outer sandbox
 because nested Chrome sandbox namespaces are disabled there; ordinary browser
 launches are unchanged.
 
 `http::tests::trusted_https_uses_os_tls_policy` accepts `https://example.com/`
-and rejects `https://self-signed.badssl.com/` without account credentials. macOS
-CI and release preparation run it explicitly to verify the native TLS boundary.
+and rejects `https://self-signed.badssl.com/` without account credentials.
 
 ## Live provider checks
 
@@ -544,8 +540,7 @@ version, architecture and terminal with the result.
 | Delete a disposable conversation from `/resume` | Ctrl+D marks it, Enter confirms, the list stays open and the content stays gone after a resize. |
 | Quit with Ctrl+Q | The previous shell screen and terminal modes are restored. |
 | `/copy` an answer with Unicode, trailing spaces, a code block and a quote | Each pasted selection matches the source exactly. |
-| Drop a file whose path contains spaces, and paste an image with Alt+V or, on Linux and macOS, Ctrl+V | Both attach; after resume and `/export`, the export references the attachment without copying it. |
-| On a Mac, type `@`, `[` and `{` with Option on your keyboard layout | The characters appear in the draft; none triggers a shortcut. |
+| Drop a file whose path contains spaces, and paste an image with Alt+V or, on Linux, Ctrl+V | Both attach; after resume and `/export`, the export references the attachment without copying it. |
 
 ## Development binary and installers
 
@@ -571,8 +566,8 @@ $package = Get-ChildItem target\package -Directory | Select-Object -First 1
 & "$PWD\.tmp\install-check\bin\jecode.exe" --version
 ```
 
-On Linux or macOS, run `sh PACKAGE.sh`, then
-`sh target/package/jecode-<platform>-<arch>/INSTALL.sh /absolute/test/root`.
+On Linux, run `sh PACKAGE.sh`, then
+`sh target/package/jecode-linux-x86_64/INSTALL.sh /absolute/test/root`.
 Packaging stops when its output directory exists; remove
 `target/package/jecode-<platform>-<arch>` before a second run.
 
@@ -581,8 +576,9 @@ guide and any linked files under `docs/` to this list when they should ship in
 the standalone package. Entries are paths relative to `docs/`, one per line.
 
 Run `node --test tools/package.test.mjs` to check packaging with stub build
-commands. The fixture checks the documentation inventory, links between the
-included guides and refusal of an existing output directory.
+commands. The fixtures check platform and toolchain rejection, selection of the
+native executable, the documentation inventory, links between the included
+guides and refusal of an existing output directory.
 
 ## npm distribution checks
 
@@ -622,7 +618,7 @@ cargo test --locked --offline tui::terminal::windows::native_tests::native_npm::
 cargo test --locked --offline tui::terminal::unix::native_tests::npm_tests::npm_launcher_native_tui -- --exact --ignored --nocapture --test-threads=1
 ```
 
-The second command applies to Linux and macOS. CI supplies both paths and runs
+The second command applies to Linux. CI supplies both paths and runs
 the matching fixture through the packaged launcher and real terminal bridge.
 
 ## OS floors
@@ -672,26 +668,19 @@ administrator access is needed where unprivileged user namespaces are allowed.
 The local Linux CI runner disables nested namespaces, so CI runs the executable
 directly under the sysroot's `ld.so` instead.
 
-From a Linux host, `sh tools/check-macos-rust.sh` lints the macOS Rust for Apple
-silicon after `rustup target add aarch64-apple-darwin`.
-It needs no Apple SDK, and it does not compile the C or Objective-C adapters or
-run anything: only macOS CI establishes those.
-
 ## CI
 
 [`CI.yml`](https://github.com/giovannijecha/jecode/blob/main/.github/workflows/CI.yml)
 runs formatting, the offline build, all-target Clippy and the test suite, then
 the platform's native checks: fullscreen, active-history Esc, direct-input, process and LSP
-panel fixtures on Windows, the PTY fixture and native conversations on Linux and macOS, and the
-native TLS check on macOS. It also builds a release executable, tests npm packaging and the
+panel fixtures on Windows, and the PTY fixture and native conversations on Linux.
+It also builds a release executable, tests npm packaging and the
 install/update/uninstall lifecycle, and runs the opt-in native terminal fixture
 through the npm launcher. The required checks are
-`Rust (Windows)`, `Rust (Linux)` and `Rust (macOS)`.
+`Rust (Windows)` and `Rust (Linux)`.
 
-Windows and Linux jobs run on maintainer-hosted runners with fresh checkouts and
-one-job credentials; the host rejects fork code before workflow steps run.
-These jobs queue while the maintainer's machine is offline, and a queued or
-skipped job is not a successful verification. The Linux job links against the
-glibc floor. The macOS job runs native terminal checks and builds the
-`darwin-arm64` npm artifact on GitHub's hosted `macos-26` ARM64 runner with
-`MACOSX_DEPLOYMENT_TARGET=11.0`.
+CI and release preparation run only on self-hosted Windows x64 and Linux x64
+runners labeled `workspace-ci`. They use fresh checkouts and one-job credentials;
+the host rejects fork code before workflow steps run. Jobs queue while the
+maintainer's machine is offline. A queued or skipped job is not a successful
+verification. The Linux build links against the glibc floor.

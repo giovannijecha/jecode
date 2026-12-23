@@ -114,5 +114,5 @@ impl Drop for Terminal {
     }
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod native_tests;

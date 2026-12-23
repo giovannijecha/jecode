@@ -24,11 +24,7 @@ struct channel {
     time_t kept_at;
 };
 
-#ifdef __APPLE__
-#include "macos_http_tls.h"
-#else
 #include "linux_http_tls.h"
-#endif
 static void close_channel(struct channel *channel) {
     if (!channel) return;
     if (channel->ssl) tls_free(channel);
@@ -111,12 +107,6 @@ static int receive_exact(struct channel *channel, void *bytes, size_t size) {
 // Where a request goes and how to reach it. The key names a reusable connection.
 struct target {
     int secure, proxy;
-#ifdef __APPLE__
-    int socks;
-    char *proxy_user, *proxy_password, *proxy_authorization;
-    CFArrayRef proxy_routes;
-    CFIndex proxy_index;
-#endif
     const char *authority, *path;
     size_t authority_length;
     char *hostport, *host, *port;
@@ -127,12 +117,6 @@ struct target {
 static void free_target(struct target *target) {
     free(target->hostport);
     free(target->proxy_hostport);
-#ifdef __APPLE__
-    free(target->proxy_user);
-    free(target->proxy_password);
-    free(target->proxy_authorization);
-    if (target->proxy_routes) CFRelease(target->proxy_routes);
-#endif
 }
 
 static int loopback_host(const char *host) {
@@ -141,9 +125,6 @@ static int loopback_host(const char *host) {
     return inet_pton(AF_INET, host, &address) == 1 && (ntohl(address.s_addr) >> 24) == 127;
 }
 
-#ifdef __APPLE__
-#include "macos_http_proxy.h"
-#else
 // `example.com`, `.example.com` and `*.example.com` all cover the domain's hosts.
 static int proxy_bypassed(const char *host) {
     const char *no_proxy = getenv("NO_PROXY");
@@ -169,13 +150,9 @@ static int proxy_bypassed(const char *host) {
     }
     return bypass;
 }
-#endif
 
 static int target_key(struct target *target) {
     int proxy_kind = target->proxy;
-#ifdef __APPLE__
-    if (target->socks) proxy_kind = 2;
-#endif
     if (snprintf(target->key, sizeof(target->key), "%d|%s|%s|%d|%s|%s", target->secure,
         target->host, target->port, proxy_kind, target->connect_host, target->connect_port) >= (int)sizeof(target->key))
         return fail('E', "Native HTTP URL is invalid");
@@ -208,10 +185,6 @@ static int parse_target(const char *url, struct target *target) {
     target->connect_host = target->host;
     target->connect_port = target->port;
     if (loopback_host(target->host)) return target_key(target);
-#ifdef __APPLE__
-    // macOS follows the system settings alone; the WebSocket uses them too.
-    if (!system_proxy(target, url)) return 0;
-#else
     const char *proxy_url = getenv(target->secure ? "HTTPS_PROXY" : "HTTP_PROXY");
     if (!proxy_url) proxy_url = getenv(target->secure ? "https_proxy" : "http_proxy");
     if (proxy_url && *proxy_url && !proxy_bypassed(target->host)) {
@@ -239,7 +212,6 @@ static int parse_target(const char *url, struct target *target) {
         if (separator) { *separator = 0; target->connect_port = separator + 1; }
         target->proxy = 1;
     }
-#endif
     return target_key(target);
 }
 
@@ -272,11 +244,6 @@ static int open_tunnel(struct channel *channel, const struct target *target) {
     const char *left = literal ? "[" : "", *right = literal ? "]" : "";
     int length = snprintf(request, sizeof(request), "CONNECT %s%s%s:%s HTTP/1.1\r\nHost: %s%s%s:%s\r\n",
         left, target->host, right, target->port, left, target->host, right, target->port);
-#ifdef __APPLE__
-    if (length > 0 && length < (int)sizeof(request) && target->proxy_authorization)
-        length += snprintf(request + length, sizeof(request) - (size_t)length,
-            "Proxy-Authorization: %s\r\n", target->proxy_authorization);
-#endif
     if (length > 0 && length < (int)sizeof(request))
         length += snprintf(request + length, sizeof(request) - (size_t)length, "\r\n");
     if (length < 0 || length >= (int)sizeof(request)) return fail('E', "Native HTTP URL is invalid");
@@ -295,12 +262,11 @@ static int open_tunnel(struct channel *channel, const struct target *target) {
     return 1;
 }
 
-static struct channel *open_channel_once(const struct target *target, int connect_ms) {
+static struct channel *open_channel(const struct target *target, int connect_ms) {
     struct addrinfo hints = {0}, *addresses = NULL;
     hints.ai_socktype = SOCK_STREAM;
     int lookup = getaddrinfo(target->connect_host, target->connect_port, &hints, &addresses);
     if (lookup) {
-        // Without a network macOS answers EAI_NONAME, so an unknown name may be temporary too.
         fail(lookup == EAI_AGAIN || lookup == EAI_NONAME ? 'T' : 'E', "Native HTTP could not resolve the host");
         return NULL;
     }
@@ -324,9 +290,6 @@ static struct channel *open_channel_once(const struct target *target, int connec
     (void)setsockopt(channel->socket, IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof(enabled));
     channel->key = strdup(target->key);
     set_socket_limits(channel, connect_ms > 30000 ? connect_ms : 30000);
-#ifdef __APPLE__
-    if (target->socks && !open_socks(channel, target)) { close_channel(channel); return NULL; }
-#endif
     if (!channel->key || (target->secure && target->proxy && !open_tunnel(channel, target)) ||
         (target->secure && !open_tls(channel, target->host))) {
         close_channel(channel);
@@ -372,18 +335,4 @@ static void keep_channel(struct channel *channel) {
     close_channel(cached[0]);
     memmove(cached, cached + 1, sizeof(cached[0]) * (CACHED_CHANNELS - 1));
     cached[CACHED_CHANNELS - 1] = channel;
-}
-
-static struct channel *open_channel(struct target *target, int connect_ms) {
-    for (;;) {
-        struct channel *channel = open_channel_once(target, connect_ms);
-        if (channel) return channel;
-#ifdef __APPLE__
-        if (!next_system_proxy(target) || !target_key(target)) return NULL;
-        channel = take_cached(target->key);
-        if (channel) return channel;
-#else
-        return NULL;
-#endif
-    }
 }

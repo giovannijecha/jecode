@@ -41,9 +41,8 @@ pub(in crate::tui) fn set_light(value: bool) -> bool {
     previous != value
 }
 
-/// Paint with the 256-colour palette unless the terminal declares 24-bit colour,
-/// which others misread: Terminal.app before macOS 26 shows wrong colours. Windows
-/// consoles at the supported floor all have it, so only Unix terminals ask.
+/// Paint with the 256-colour palette unless the terminal declares 24-bit colour.
+/// Windows consoles at the supported floor all have it, so only Unix terminals ask.
 #[cfg(unix)]
 pub(in crate::tui) fn choose_color_depth(variable: impl Fn(&str) -> Option<OsString>) {
     PALETTE_ONLY.store(!declares_true_color(variable), Ordering::Relaxed);

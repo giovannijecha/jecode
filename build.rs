@@ -9,18 +9,20 @@ fn main() {
     println!("cargo:rerun-if-changed=src/native");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));
     let target = env::var("CARGO_CFG_TARGET_OS").expect("Cargo target OS");
-    if target == "macos" && env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("aarch64") {
-        panic!("Jecode requires Apple silicon (ARM64) on macOS");
+    let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("Cargo target architecture");
+    // The Linux x32 ABI also reports x86_64, but uses 32-bit pointers.
+    let width = env::var("CARGO_CFG_TARGET_POINTER_WIDTH").expect("Cargo target pointer width");
+    if arch != "x86_64" || width != "64" || !matches!(target.as_str(), "windows" | "linux") {
+        let triple = env::var("TARGET").expect("Cargo TARGET");
+        panic!("Jecode supports only Windows x64 and Linux x64; requested {triple}");
     }
     let mut assets = Vec::new();
     shell(&out, &mut assets, &target);
     sandbox_probe(&out, &target);
     if target == "windows" {
         windows(&out, &mut assets);
-    } else if target == "linux" || target == "macos" {
-        unix(&out, &mut assets, &target);
     } else {
-        panic!("Jecode supports Windows, Linux and macOS");
+        linux(&out, &mut assets);
     }
     let mut table =
         String::from("fn asset(name: &str) -> Option<&'static [u8]> {\n    match name {\n");
@@ -153,108 +155,52 @@ fn windows(out: &Path, assets: &mut Vec<(String, PathBuf)>) {
     );
 }
 
-fn unix(out: &Path, assets: &mut Vec<(String, PathBuf)>, target: &str) {
-    for (name, source) in [
-        ("pty_unix", "src/pty/unix.c"),
-        ("process_unix", "src/native/process.c"),
-        ("terminal_unix", "src/native/terminal.c"),
+fn linux(out: &Path, assets: &mut Vec<(String, PathBuf)>) {
+    println!("cargo:rerun-if-changed=src/pty/unix_session.h");
+    for (name, source, link_dl) in [
+        ("pty_unix", "src/pty/unix.c", false),
+        ("process_unix", "src/native/process.c", false),
+        ("terminal_unix", "src/native/terminal.c", false),
+        ("openai_crypto", "src/native/linux_crypto.c", true),
+        ("http", "src/native/linux_http.c", true),
     ] {
         println!("cargo:rerun-if-changed={source}");
         let binary = out.join(format!("jecode-{name}"));
         let mut command = c_compiler();
-        command.arg("-std=c11");
-        command.arg(source).arg("-o").arg(&binary);
-        if target == "macos" {
-            command.arg("-D_DARWIN_C_SOURCE");
+        command.args(["-std=c11", source, "-o"]).arg(&binary);
+        if link_dl {
+            command.arg("-ldl");
         }
         checked(&mut command, name);
         assets.push((name.into(), binary));
     }
-    println!("cargo:rerun-if-changed=src/pty/unix_session.h");
-    println!("cargo:rerun-if-changed=src/native/linux_session.h");
-    let crypto = format!("src/native/{target}_crypto.c");
-    {
-        println!("cargo:rerun-if-changed={crypto}");
-        let binary = out.join("jecode-openai_crypto");
-        let mut command = c_compiler();
-        command.arg("-std=c11");
-        command.arg(&crypto).arg("-o").arg(&binary);
-        if target == "linux" {
-            command.arg("-ldl");
-        } else {
-            command.args(["-framework", "Security", "-framework", "CoreFoundation"]);
-        }
-        checked(&mut command, "openai_crypto");
-        assets.push(("openai_crypto".into(), binary));
+    let fixture = "src/test_support/linux_http_target.c";
+    println!("cargo:rerun-if-changed={fixture}");
+    let mut command = c_compiler();
+    command
+        .args(["-std=c11", fixture, "-o"])
+        .arg(out.join("http-target-fixture"))
+        .arg("-ldl");
+    checked(&mut command, "http-target-fixture");
+
+    let binary = out.join("jecode-clipboard_linux");
+    let mut command = c_compiler();
+    command.arg("-std=c11");
+    for source in [
+        "src/native/linux_clipboard.c",
+        "src/native/linux_clipboard_x11.c",
+        "src/native/linux_clipboard_wayland.c",
+        "src/native/linux_image.c",
+    ] {
+        command.arg(source);
     }
-    let http = if target == "linux" {
-        "src/native/linux_http.c"
-    } else {
-        "src/native/macos_http.m"
-    };
-    {
-        println!("cargo:rerun-if-changed={http}");
-        let binary = out.join("jecode-http");
-        let mut command = c_compiler();
-        if target == "linux" {
-            command.arg("-std=c11");
-        } else {
-            command.arg("-fobjc-arc");
-        }
-        command.arg(http).arg("-o").arg(&binary);
-        if target == "linux" {
-            command.arg("-ldl");
-        } else {
-            command.args(["-framework", "Foundation", "-framework", "CFNetwork"]);
-        }
-        checked(&mut command, "http");
-        assets.push(("http".into(), binary));
-    }
-    if target == "macos" {
-        let fixture = "src/test_support/macos_http_proxy.m";
-        println!("cargo:rerun-if-changed={fixture}");
-        let mut command = c_compiler();
-        command.arg("-fobjc-arc");
-        command
-            .arg(fixture)
-            .arg("-o")
-            .arg(out.join("http-proxy-fixture"));
-        command.args(["-framework", "Foundation", "-framework", "CFNetwork"]);
-        checked(&mut command, "http-proxy-fixture");
-    }
-    if target == "linux" {
-        let fixture = "src/test_support/linux_http_target.c";
-        println!("cargo:rerun-if-changed={fixture}");
-        let mut command = c_compiler();
-        command.arg("-std=c11");
-        command
-            .arg(fixture)
-            .arg("-o")
-            .arg(out.join("http-target-fixture"));
-        command.arg("-ldl");
-        checked(&mut command, "http-target-fixture");
-        let binary = out.join("jecode-clipboard_linux");
-        let mut command = c_compiler();
-        command.arg("-std=c11");
-        for source in [
-            "src/native/linux_clipboard.c",
-            "src/native/linux_clipboard_x11.c",
-            "src/native/linux_clipboard_wayland.c",
-            "src/native/linux_image.c",
-        ] {
-            println!("cargo:rerun-if-changed={source}");
-            command.arg(source);
-        }
-        command.arg("-o").arg(&binary).arg("-ldl");
-        checked(&mut command, "clipboard_linux");
-        assets.push(("clipboard_linux".into(), binary));
-    }
+    command.arg("-o").arg(&binary).arg("-ldl");
+    checked(&mut command, "clipboard_linux");
+    assets.push(("clipboard_linux".into(), binary));
 }
 
-/// Selects the C compiler for the Cargo target. Cross builds use the usual
-/// `CC_<target>`/`TARGET_CC`/`CC` variables; between macOS architectures the
-/// system `cc` receives `-arch`. Development builds deny warnings; release
-/// builds do not, so a newer system compiler cannot break user builds.
+/// Cross builds use CC_<target>, TARGET_CC or CC. Deny warnings in development
+/// only, so a newer system compiler cannot break release builds.
 fn c_compiler() -> Command {
     let triple = env::var("TARGET").expect("Cargo TARGET");
     let host = env::var("HOST").expect("Cargo HOST");
@@ -272,10 +218,6 @@ fn c_compiler() -> Command {
         Command::new(compiler)
     } else if triple == host {
         Command::new("cc")
-    } else if triple.ends_with("-apple-darwin") && host.ends_with("-apple-darwin") {
-        let mut command = Command::new("cc");
-        command.args(["-arch", "arm64"]);
-        command
     } else {
         panic!(
             "Cross-compiling Jecode's C adapters for {triple} on {host} needs a target C \
@@ -286,11 +228,6 @@ fn c_compiler() -> Command {
     command.args(["-O2", "-Wall", "-Wextra"]);
     if env::var("PROFILE").as_deref() == Ok("debug") {
         command.arg("-Werror");
-    }
-    if triple.ends_with("-apple-darwin") {
-        // An API newer than the deployment target would fail at launch on older macOS.
-        println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
-        command.arg("-Werror=unguarded-availability");
     }
     command
 }

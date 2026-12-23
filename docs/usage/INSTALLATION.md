@@ -6,9 +6,7 @@ Install Jecode with npm, or build a standalone executable from source.
 
 ### Running Jecode
 
-Jecode supports Windows x64, Linux x64 and macOS on Apple silicon.
-For npm on macOS, use native ARM64 Node.js. `node -p process.arch` should
-print `arm64`.
+Jecode supports only Windows x64 and Linux x64.
 See [Platform support](PLATFORMS.md#supported-versions) for minimum OS versions,
 required system libraries and feature-specific requirements.
 
@@ -17,9 +15,8 @@ named by `JECODE_BROWSER`; see [Tools](TOOLS.md#web-and-browser). Commands that
 the agent runs for your project, such as `cargo` or `npm`, need that project's
 own toolchain. Jecode never installs or downloads programs to enable its tools.
 
-All three native targets are built and tested in CI, including terminal fixtures.
-Windows and Linux have recorded live-provider use; manual interactive use on a
-Mac remains unverified. See [Platform support](PLATFORMS.md).
+CI builds and tests both targets, including terminal fixtures. Both have
+recorded live-provider use. See [Platform support](PLATFORMS.md).
 Where the system cannot confine commands, they require the Full
 [permission level](PERMISSIONS.md#platform-limits).
 
@@ -28,7 +25,7 @@ Where the system cannot confine commands, they require the Full
 Install Node.js 22 or later and npm, using a version supported by your OS
 (see [runtime requirements](PLATFORMS.md#runtime-and-feature-requirements)).
 
-**Linux and macOS**
+**Linux**
 
 ```sh
 npm install -g @giovannijecha/jecode
@@ -71,7 +68,7 @@ If both command names resolve, compare `jecode --version` with
 `%LOCALAPPDATA%\Jecode\bin\jecode.exe` for `jecode` while `jecode.cmd`
 uses an existing npm or Volta installation.
 
-**Linux and macOS:**
+**Linux:**
 
 ```sh
 command -v jecode
@@ -82,6 +79,24 @@ remove only that directory's `bin` entry from your `PATH`, or use the npm
 command by its resolved path. npm does not delete the older installation or
 change your shell configuration. Run `jecode uninstall` with the standalone
 executable to remove it; see [Remove Jecode](#remove-jecode).
+
+### Last macOS release
+
+Jecode no longer supports macOS. If you already have Jecode on macOS, leave
+it in place. The update and removal instructions below are for Windows and
+Linux only.
+
+The published 0.11.2 package includes Apple silicon and Intel x64 executables.
+Use a native build of Node.js 22 or later compatible with your Mac.
+Install with npm into a new prefix, then run that copy by its full path
+without changing `PATH`:
+
+```sh
+npm install --global --prefix "$HOME/.local/jecode-0.11.2" @giovannijecha/jecode@0.11.2
+"$HOME/.local/jecode-0.11.2/bin/jecode" --version
+```
+
+Check that the output shows `0.11.2`. Do not run `jecode update` on macOS.
 
 ## Build and install from source
 
@@ -96,7 +111,6 @@ executable to remove it; see [Remove Jecode](#remove-jecode).
   build also uses the .NET Framework 4 compiler included with Windows at
   `%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`.
 - **Linux.** A C compiler available as `cc` (or named by `CC`).
-- **macOS.** Apple's Command Line Tools (`xcode-select --install`).
 
 These are build requirements only: the native adapters are compiled into the
 executable, so running Jecode needs no compiler.
@@ -115,7 +129,7 @@ Once the pinned Rust toolchain and platform prerequisites are installed, the
 build runs offline. The result is
 `target/release/jecode` (`target\release\jecode.exe` on Windows).
 
-**Linux and macOS**
+**Linux**
 
 ```sh
 ./target/release/jecode --version
@@ -136,8 +150,12 @@ that helps tell builds apart.
 The installers copy a packaged executable into a per-user directory. They never
 build source, so prepare a package first. Both package scripts refuse an existing
 output directory; move or remove an earlier package before preparing a new one.
-Both scripts select the distributed documents from `tools/package-docs.txt`
-in the source checkout.
+Use a native x64 Rust toolchain (GNU on Linux) and leave `CARGO_BUILD_TARGET`
+unset. Both scripts build for the Rust host triple, even if Cargo's configuration
+sets a different default target. They select documents from `tools/package-docs.txt`.
+The paths below assume the default output directory, `target`. If you set
+`CARGO_TARGET_DIR`, use that directory instead (relative paths start at the
+repository root).
 
 #### Windows
 
@@ -149,7 +167,7 @@ In PowerShell, from the repository root:
 ```
 
 `PACKAGE.ps1` builds the release executable and prepares
-`target\package\jecode-windows-<arch>` containing `jecode.exe`, `INSTALL.ps1`,
+`target\package\jecode-windows-x86_64` containing `jecode.exe`, `INSTALL.ps1`,
 the license, the README, the documentation and a `SHA256SUMS` file.
 `INSTALL.ps1` then:
 
@@ -170,26 +188,13 @@ If the installer warns that another command overrides `jecode`, an earlier entry
 on `PATH` wins. Run the installed executable by its full path or remove the
 other entry.
 
-#### Linux and macOS
+#### Linux
 
 From the repository root:
 
 ```sh
 sh PACKAGE.sh
-```
-
-Run the installer for the package you built:
-
-**Linux x86_64:**
-
-```sh
 sh target/package/jecode-linux-x86_64/INSTALL.sh
-```
-
-**macOS on Apple silicon:**
-
-```sh
-sh target/package/jecode-macos-aarch64/INSTALL.sh
 ```
 
 `PACKAGE.sh` prints the exact output directory. Both packaging scripts stop when
@@ -265,8 +270,7 @@ unchanged. Set `JECODE_UPDATE_REGISTRY` to an npm registry mirror's URL to
 check and download from it instead of `https://registry.npmjs.org`. Use an
 `https://` mirror: the `sha512` check compares the tarball with the mirror's own
 metadata, so it cannot protect a plain `http://` connection. Releases include
-executables for Windows x64, Linux x64 and macOS ARM64. A standalone
-installation on another platform reports that before downloading anything.
+executables for Windows x64 and Linux x64 only.
 
 ## Remove Jecode
 
@@ -285,7 +289,7 @@ terminal. It removes only the running installation:
   On Windows it also removes that `bin` folder from your user `PATH`, keeping
   every other entry and the value's type; open a new terminal afterwards. A
   `bin` folder that still holds other files stays on `PATH`. On
-  Linux and macOS the installer never changed `PATH`, so remove any line you
+  Linux, the installer never changed `PATH`, so remove any line you
   added to your shell profile yourself.
 
 An installation Jecode does not manage is reported and left alone.

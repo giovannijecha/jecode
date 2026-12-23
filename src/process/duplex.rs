@@ -102,7 +102,6 @@ impl Duplex {
             if self.group_stopped {
                 return Ok(());
             }
-            #[cfg(target_os = "linux")]
             self._owner.signal_stop();
             let result = super::unix::terminate(&mut self.child);
             self.group_stopped = result.is_ok();

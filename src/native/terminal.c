@@ -131,28 +131,14 @@ static int mode(int argc, char **argv) {
     memset(&value, 0, sizeof(value));
     if (tcgetattr(STDIN_FILENO, &value) < 0) return 2;
     if (argc == 1 && !strcmp(argv[0], "-g")) {
-        /* Keep local flags separate so Darwin's transient PENDIN bit can be
-           compared without changing any other part of the saved state. */
-        tcflag_t local_flags = value.c_lflag;
-        value.c_lflag = 0;
         const unsigned char *bytes = (const unsigned char *)&value;
-        printf("v2:lflag=%lx:", (unsigned long)local_flags);
+        printf("v1:");
         for (size_t i = 0; i < sizeof(value); ++i) printf("%02x", bytes[i]);
         putchar('\n');
         return 0;
     }
-    if (argc == 1 && (!strncmp(argv[0], "v1:", 3) || !strncmp(argv[0], "v2:lflag=", 9))) {
+    if (argc == 1 && !strncmp(argv[0], "v1:", 3)) {
         const char *hex = argv[0] + 3;
-        unsigned long local_flags = 0;
-        int separate_flags = !strncmp(argv[0], "v2:lflag=", 9);
-        if (separate_flags) {
-            char *end;
-            errno = 0;
-            local_flags = strtoul(argv[0] + 9, &end, 16);
-            if (errno || end == argv[0] + 9 || *end != ':' ||
-                (unsigned long)(tcflag_t)local_flags != local_flags) return 2;
-            hex = end + 1;
-        }
         if (strlen(hex) != sizeof(value) * 2) return 2;
         unsigned char *bytes = (unsigned char *)&value;
         for (size_t i = 0; i < sizeof(value); ++i) {
@@ -161,15 +147,11 @@ static int mode(int argc, char **argv) {
             if (*end || byte > 255) return 2;
             bytes[i] = (unsigned char)byte;
         }
-        if (separate_flags) value.c_lflag = (tcflag_t)local_flags;
     } else {
         for (int i = 0; i < argc; ++i) {
             if (!strcmp(argv[i], "raw")) cfmakeraw(&value);
             else if (!strcmp(argv[i], "-icanon")) value.c_lflag &= ~ICANON;
             else if (!strcmp(argv[i], "-echo")) value.c_lflag &= ~ECHO;
-#ifdef PENDIN
-            else if (!strcmp(argv[i], "-pendin")) value.c_lflag &= ~PENDIN;
-#endif
             else if ((!strcmp(argv[i], "min") || !strcmp(argv[i], "time")) && i + 1 < argc) {
                 int key = !strcmp(argv[i], "min") ? VMIN : VTIME;
                 char *end;

@@ -7,11 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {gzipSync} from 'node:zlib';
-import {command, packageName, root, targets, version} from './common.mjs';
+import {command, host, packageName, requireHost, root, version} from './common.mjs';
 
 const source = fileURLToPath(new URL('./native_fixture.rs', import.meta.url));
-const host = `${process.platform}-${process.arch}`;
-const target = targets[host];
+const target = requireHost();
 const nextMajor = Number(version().split('.')[0]) + 1;
 const future = `${nextMajor}.0.0`;
 const wrong = `${nextMajor}.0.1`;
@@ -163,7 +162,6 @@ function pathContains(directory, raw, env) {
 }
 
 async function main(builtBinary) {
-  assert.ok(target, `Unsupported native target: ${host}`);
   const absolute = path.resolve(builtBinary);
   assert.ok(fs.statSync(absolute).isFile(), `Expected a built executable: ${absolute}`);
   const original = fs.readFileSync(absolute);

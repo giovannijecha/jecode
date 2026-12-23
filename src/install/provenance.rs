@@ -36,26 +36,16 @@ pub enum Owner {
     },
 }
 
-/// npm's key for this platform's native executable directory.
+/// Every target accepted by build.rs has a matching npm release artifact.
 pub fn target() -> (&'static str, &'static str) {
-    match std::env::consts::OS {
-        "windows" => ("win32-x64", "jecode.exe"),
-        "macos" => ("darwin-arm64", "jecode"),
-        _ => ("linux-x64", "jecode"),
+    #[cfg(windows)]
+    {
+        ("win32-x64", "jecode.exe")
     }
-}
-
-/// Whether releases include an executable for this platform: `target`
-/// names the closest published one, which may not run here.
-pub fn published() -> bool {
-    published_for(std::env::consts::OS, std::env::consts::ARCH)
-}
-
-fn published_for(os: &str, arch: &str) -> bool {
-    matches!(
-        (os, arch),
-        ("windows", "x86_64") | ("macos", "aarch64") | ("linux", "x86_64")
-    )
+    #[cfg(target_os = "linux")]
+    {
+        ("linux-x64", "jecode")
+    }
 }
 
 impl Owner {
@@ -212,23 +202,17 @@ mod tests {
     use crate::test_support::Directory;
     use std::fs;
 
-    #[test]
-    fn published_targets_match_the_release_artifacts() {
-        assert!(published_for("windows", "x86_64"));
-        assert!(!published_for("windows", "aarch64"));
-        assert!(published_for("linux", "x86_64"));
-        assert!(!published_for("linux", "aarch64"));
-        assert!(published_for("macos", "aarch64"));
-        assert!(!published_for("macos", "x86_64"));
-    }
-
     fn file(path: &Path, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
 
     fn package(modules: &Path) -> PathBuf {
-        let (key, name) = target();
+        let (key, name) = if cfg!(windows) {
+            ("win32-x64", "jecode.exe")
+        } else {
+            ("linux-x64", "jecode")
+        };
         let package = modules.join("node_modules/@giovannijecha/jecode");
         file(
             &package.join("package.json"),

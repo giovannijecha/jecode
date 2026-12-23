@@ -2,23 +2,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {
-  root, packageName, targets, host, version, revision, sourceClean, digest, regularFile,
+  root, packageName, targets, host, requireHost, version, revision, sourceClean, digest, regularFile,
   freshDirectory, json, npm, command, cargoOutDir,
 } from './common.mjs';
 import {verifyArchive} from './archive.mjs';
 import {auditLinux} from './linux-abi.mjs';
-import {auditMacos} from './macos-abi.mjs';
 import {auditWindows} from './windows-abi.mjs';
 
-const OsFloors = ['glibcMinimum', 'macosMinimum', 'windowsBuildMinimum'];
+const OsFloors = ['glibcMinimum', 'windowsBuildMinimum'];
 
 // Fails when the executable or an embedded helper needs more than the OS floor.
 function auditFloor(target, executable, bytes, outDir) {
   if (target.platform === 'linux') {
     return {glibcMinimum: target.glibcMinimum, abiCheckedFiles: auditLinux(executable, bytes, outDir, target.glibcMinimum)};
-  }
-  if (target.platform === 'darwin') {
-    return {macosMinimum: target.macosMinimum, abiCheckedFiles: auditMacos(executable, bytes, outDir, target.macosMinimum)};
   }
   return {
     windowsBuildMinimum: target.windowsBuildMinimum,
@@ -27,8 +23,7 @@ function auditFloor(target, executable, bytes, outDir) {
 }
 
 export async function stage(binary, destination, messagesFile) {
-  const target = targets[host];
-  if (!target) throw new Error(`Unsupported build host: ${host}`);
+  const target = requireHost();
   const releaseVersion = version();
   const executable = path.resolve(binary);
   const bytes = regularFile(executable);
@@ -67,8 +62,9 @@ export function collect(artifacts, {local = false} = {}) {
     if (!local && manifest.sourceClean !== true) {
       throw new Error(`Release artifact was staged from modified source: ${id}; use a clean checkout.`);
     }
-    for (const floor of OsFloors) {
-      if (target[floor] !== manifest[floor]) throw new Error(`Artifact OS floor mismatch: ${id}`);
+    const floors = Object.keys(manifest).filter(key => key.endsWith('Minimum'));
+    if (floors.length !== 1 || !OsFloors.includes(floors[0]) || target[floors[0]] !== manifest[floors[0]]) {
+      throw new Error(`Artifact OS floor mismatch: ${id}`);
     }
     const bytes = regularFile(path.join(folder, target.binary));
     if (bytes.length !== manifest.bytes || digest(bytes) !== manifest.sha256) {
@@ -81,6 +77,7 @@ export function collect(artifacts, {local = false} = {}) {
 }
 
 export async function pack(artifacts, destination, {local = false} = {}) {
+  requireHost();
   if (!local && !sourceClean()) throw new Error('Complete releases must be assembled from a clean checkout.');
   const {releaseVersion, sourceRevision, payloads} = collect(path.resolve(artifacts), {local});
   const expected = new Map();
@@ -93,7 +90,7 @@ export async function pack(artifacts, destination, {local = false} = {}) {
     bugs: {url: 'https://github.com/giovannijecha/jecode/issues'},
     bin: {jecode: 'bin/jecode.cjs'},
     engines: {node: '>=22'},
-    os: ['win32', 'linux', 'darwin'], cpu: ['x64', 'arm64'],
+    os: payloads.map(({target}) => target.platform), cpu: ['x64'],
     files: ['bin/', 'native/'],
     publishConfig: {access: 'public', registry: 'https://registry.npmjs.org/'},
     ...(local ? {private: true} : {}),

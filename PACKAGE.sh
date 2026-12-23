@@ -4,21 +4,27 @@ set -eu
 script_dir=$(CDPATH= cd "$(dirname "$0")" && pwd -P)
 cd "$script_dir"
 target_root=${CARGO_TARGET_DIR:-"$script_dir/target"}
-architecture=$(rustc -vV | sed -n 's/^host: \([^-]*\).*/\1/p')
-case $(uname -s) in
-    Linux) platform=linux ;;
-    Darwin)
-        if [ "$architecture" != aarch64 ]; then
-            printf 'Packaging for macOS requires the Apple silicon Rust toolchain.\n' >&2
-            exit 2
-        fi
-        platform=macos ;;
-    *) printf 'Use PACKAGE.ps1 on Windows.\n' >&2; exit 2 ;;
-esac
-cargo build --release --locked --offline
-package=$target_root/package/jecode-$platform-$architecture
+if [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != x86_64 ]; then
+    printf 'PACKAGE.sh supports only Linux x86_64. Use PACKAGE.ps1 on Windows x64.\n' >&2
+    exit 1
+fi
+triple=x86_64-unknown-linux-gnu
+if [ -n "${CARGO_BUILD_TARGET:-}" ] || ! host_info=$(rustc -vV) ||
+    ! printf '%s\n' "$host_info" | grep -Fxq "host: $triple"; then
+    printf 'Packaging requires native x86_64-unknown-linux-gnu Rust with CARGO_BUILD_TARGET unset.\n' >&2
+    exit 2
+fi
+package=$target_root/package/jecode-linux-x86_64
 if [ -e "$package" ] || [ -L "$package" ]; then
     printf 'Package destination already exists: %s\n' "$package" >&2
+    exit 1
+fi
+
+# Override Cargo configuration so the copied file is the one just built.
+cargo build --release --locked --offline --target "$triple" --target-dir "$target_root"
+binary=$target_root/$triple/release/jecode
+if [ ! -f "$binary" ]; then
+    printf 'The native Linux release executable was not produced.\n' >&2
     exit 1
 fi
 
@@ -50,7 +56,7 @@ fi
 
 mkdir -p "$(dirname "$package")"
 mkdir "$package"
-cp "$target_root/release/jecode" "$package/jecode"
+cp "$binary" "$package/jecode"
 cp "$script_dir/INSTALL.sh" "$script_dir/LICENSE" "$script_dir/README.md" \
     "$script_dir/CHANGELOG.md" "$script_dir/SECURITY.md" "$script_dir/CONTRIBUTING.md" \
     "$script_dir/CODE_OF_CONDUCT.md" "$package/"
@@ -59,10 +65,6 @@ for relative in "$@"; do
     cp "$script_dir/docs/$relative" "$package/docs/$relative"
 done
 chmod 755 "$package/jecode"
-if command -v sha256sum >/dev/null 2>&1; then
-    digest=$(sha256sum "$package/jecode")
-else
-    digest=$(shasum -a 256 "$package/jecode")
-fi
+digest=$(sha256sum < "$package/jecode")
 printf '%s  jecode\n' "${digest%% *}" > "$package/SHA256SUMS"
 printf 'Prepared local package: %s\n' "$package"

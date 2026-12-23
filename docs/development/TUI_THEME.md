@@ -30,12 +30,12 @@ terminal counts as dark. The answer only picks inks; it never adds a background.
 default model exists; before that it lasts for the session. It applies at once,
 to the current conversation and to new ones, and repaints the screen.
 
-Colour is 24-bit on Windows and on Unix terminals that declare it through
+Colour is 24-bit on Windows and on Linux terminals that declare it through
 `COLORTERM`, `TERM`, `TERM_PROGRAM` or their own variable. Other terminals, such as
-Terminal.app before macOS 26 or a session over SSH without `COLORTERM`, get the
-nearest entry of the 256-colour palette: its cube and grey ramp, never the first 16
-colours a theme can change. The dark tints that carry meaning would all turn grey
-there, so diffs use palette greens and reds (22, 52) and the shell, coordination and
+an SSH session without `COLORTERM`, get the nearest entry of the 256-colour
+palette: its cube and grey ramp, never the first 16 colours a theme can change.
+The dark tints that carry meaning would all turn grey there, so diffs use palette
+greens and reds (22, 52) and the shell, coordination and
 failure badges keep a hue (25, 23, 88). Setting `COLORTERM=truecolor` asks for 24-bit
 colour on a terminal Jecode does not recognize. Tests hold text on every surface in the
 palette at 4 or more, and 3 for `MUTED` on an added row; `DIM` line numbers reach about
@@ -159,8 +159,7 @@ mark in `ACCENT` with its blinking `_` in `LIT`:
   `2h` in `MUTED`, even without a model (the dock keeps its `No model` warning);
   with neither a model nor saved conversations, `Start here` in `DIM` and three commands,
   `/model`, `/permissions` and `/help`, in `STRONG`, each with a `MUTED` fact;
-- the keys `/ commands`, `Alt+V image` and `Ctrl+Q quit`, with `Ctrl+V image` on
-  macOS.
+- the keys `/ commands`, `Alt+V image` and `Ctrl+Q quit`.
 
 Deleting a conversation through `/resume` updates the recent list at once.
 

@@ -430,13 +430,7 @@ pub(crate) fn open_browser(url: &str) -> Result<(), String> {
         c.arg("url.dll,FileProtocolHandler").arg(url);
         c
     };
-    #[cfg(target_os = "macos")]
-    let mut command = {
-        let mut c = Command::new("open");
-        c.arg(url);
-        c
-    };
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(target_os = "linux")]
     let mut command = {
         let mut c = Command::new("xdg-open");
         c.arg(url);

@@ -162,15 +162,7 @@ fn keys(width: usize) -> Line {
     panel::row(
         &[
             key("/", "commands"),
-            // Option types a character on a Mac unless the terminal maps it to Alt.
-            key(
-                if cfg!(target_os = "macos") {
-                    "Ctrl+V"
-                } else {
-                    "Alt+V"
-                },
-                "image",
-            ),
+            key("Alt+V", "image"),
             key("Ctrl+Q", "quit"),
         ],
         width,

@@ -337,9 +337,9 @@ true` is the explicit exception for an application such as a desktop program:
 
 The process ID identifies the supervised group, not just its original program.
 A launcher can report `exited` while its descendants still appear in the list.
-Windows uses a private Job Object. Unix uses a private process group (Linux also
-checks the private session); programs that detach into a different session or
-hand off to an existing application can run outside that boundary.
+Windows uses a private Job Object. Linux checks the private process group and
+session. Programs that detach into a different session or hand off to an
+existing application can run outside that boundary.
 
 Windows checks the launch adapter and the suspended application for Job Object
 membership before allowing application code to run. A lost native confirmation
@@ -459,14 +459,12 @@ Actions: `open`, `tabs`, `navigate`, `snapshot`, `click`, `fill`, `press`, `type
   `selector` accepts a reference or a CSS selector.
 - `press` sends key-down and key-up events for a character, a named key such as
   `Enter` or `ArrowLeft`, or a chord such as `Ctrl+z`, `Meta+z` or `Shift+Tab`.
-  `modifiers` is an optional CDP bitmask: Alt = 1, Ctrl = 2, Meta/Command = 4,
+  `modifiers` is an optional CDP bitmask: Alt = 1, Ctrl = 2, Meta = 4,
   Shift = 8; combine flags by adding them. Chord flags and the mask combine.
   Key and modifier names ignore case; `Left`, `Up`, `Right`, `Down`, `Esc`, `Del`
   and `Option` are aliases. Printable keys insert text; shortcuts do not insert
   their letter. ASCII physical codes use the US keyboard layout; Unicode characters
   preserve their text without inventing a physical code.
-  On macOS, Command+A/C/X/V/Z and Command+Shift+Z include the corresponding
-  native editing command; page key handlers can still cancel its default action.
 - `type` sends `text` as successive key-down/key-up pairs. Newlines press
   `Enter` (CRLF counts once), and tabs press `Tab`. For `press` and `type`, an
   optional `selector` focuses the element once; subsequent input follows page

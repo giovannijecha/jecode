@@ -532,15 +532,7 @@ fn native_unix_startup_splash() {
     t.wait("Ask anything");
     let full = t.mark();
     t.resize(100, 32);
-    let image_key = if cfg!(target_os = "macos") {
-        "Ctrl+V"
-    } else {
-        "Alt+V"
-    };
-    t.wait_after(
-        &format!("/ commands   {image_key} image   Ctrl+Q quit"),
-        full,
-    );
+    t.wait_after("/ commands   Alt+V image   Ctrl+Q quit", full);
     t.wait_after("✓ 1 skill   ✓ AGENTS.md", full);
     t.wait_after("Recent in this folder", full);
     t.wait_after("Fix the session expiry check in auth", full);

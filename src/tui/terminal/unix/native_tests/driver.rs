@@ -74,10 +74,7 @@ impl Pty {
             format!("stty rows 24 cols 80; exec {run}")
         };
         let mut helper = Command::new("script");
-        #[cfg(target_os = "linux")]
         helper.args(["-qefc", &script, "/dev/null"]);
-        #[cfg(target_os = "macos")]
-        helper.args(["-q", "/dev/null", "/bin/sh", "-c", &script]);
         helper
             .env("SHELL", "/bin/sh")
             .env("TERM", "xterm-256color")
@@ -92,10 +89,9 @@ impl Pty {
         if case == "wt-session" {
             helper.env("WT_SESSION", "fixture-session");
         }
-        // A result must not depend on the terminal that runs the tests. The palette
-        // case declares what Terminal.app does before macOS 26.
         if case == "palette" {
-            helper.env("TERM_PROGRAM", "Apple_Terminal");
+            // Exercise the 256-colour fallback regardless of the host terminal.
+            helper.env_remove("TERM_PROGRAM");
             for name in [
                 "COLORTERM",
                 "WT_SESSION",
@@ -375,7 +371,7 @@ impl Pty {
             let at = Instant::now();
             loop {
                 let restored = super::super::mode::stty(&tty, &["-g"]).unwrap();
-                if super::mode_matches(&restored, saved) {
+                if restored == saved {
                     break;
                 }
                 assert!(

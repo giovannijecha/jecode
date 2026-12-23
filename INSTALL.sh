@@ -6,15 +6,10 @@ if [ "$#" -gt 1 ]; then
     exit 2
 fi
 
-case $(uname -s) in
-    Linux) ;;
-    Darwin)
-        if [ "$(uname -m)" != arm64 ]; then
-            printf 'Jecode requires macOS on Apple silicon. Run the installer from a native ARM64 shell.\n' >&2
-            exit 1
-        fi ;;
-    *) printf 'INSTALL.sh supports Linux and macOS. Use INSTALL.ps1 on Windows.\n' >&2; exit 1 ;;
-esac
+if [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != x86_64 ]; then
+    printf 'INSTALL.sh supports only Linux x86_64. Use INSTALL.ps1 on Windows x64.\n' >&2
+    exit 1
+fi
 
 if [ "$#" -eq 1 ]; then
     install_root=$1

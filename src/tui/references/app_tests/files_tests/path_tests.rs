@@ -37,8 +37,6 @@ fn a_typed_link_uses_its_stored_case_without_duplicate_rows() {
 
 #[test]
 fn absolute_paths_reach_the_workspace_directly_or_through_an_alias() {
-    // macOS reaches temporary folders through `/tmp`: a linked prefix of the
-    // workspace lies outside it and browses through no linked folder inside it.
     let (home, project) = (Directory::new(), workspace());
     let aliases = Directory::new();
     let alias = aliases.path().join("workspace");

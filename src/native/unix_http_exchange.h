@@ -1,4 +1,4 @@
-// Owned HTTP/1.1 framing and replay policy shared by Linux and macOS.
+// Owned HTTP/1.1 framing and replay policy for Linux.
 struct exchange {
     char *url, *method;
     struct header *headers;
@@ -45,10 +45,6 @@ static int send_request(struct channel *channel, const struct exchange *exchange
     size_t capacity = 4096, used = 0;
     for (long i = 0; i < exchange->header_count; i++)
         capacity += strlen(exchange->headers[i].name) + strlen(exchange->headers[i].value) + 4;
-#ifdef __APPLE__
-    if (target->proxy && !target->secure && target->proxy_authorization)
-        capacity += strlen(target->proxy_authorization) + 32;
-#endif
     capacity += strlen(exchange->method) + strlen(exchange->url) + target->authority_length;
     char *head = malloc(capacity);
     if (!head) return fail('E', "Native HTTP is out of memory");
@@ -58,11 +54,6 @@ static int send_request(struct channel *channel, const struct exchange *exchange
         target->proxy && !target->secure ? "" : target->path,
         (int)target->authority_length, target->authority);
     int has_length = 0;
-#ifdef __APPLE__
-    if (target->proxy && !target->secure && target->proxy_authorization)
-        used += (size_t)snprintf(head + used, capacity - used, "Proxy-Authorization: %s\r\n",
-            target->proxy_authorization);
-#endif
     for (long i = 0; i < exchange->header_count; i++) {
         if (!strcasecmp(exchange->headers[i].name, "Content-Length")) has_length = 1;
         used += (size_t)snprintf(head + used, capacity - used, "%s: %s\r\n",

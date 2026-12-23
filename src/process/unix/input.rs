@@ -11,12 +11,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 // OS open(2) constants, not an implementation imported from another library.
-#[cfg(target_os = "linux")]
 const NONBLOCK: i32 = 0x800;
-#[cfg(target_os = "macos")]
-const NONBLOCK: i32 = 0x4;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-compile_error!("The Unix process boundary supports Linux and macOS");
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 

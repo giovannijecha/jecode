@@ -72,7 +72,7 @@ const GLYPHS: &[(&str, &[(&str, &str)])] = &[
         "Markers",
         &[
             ("●", "conversation bullet"),
-            ("⏺", "macOS bullet"),
+            ("⏺", "record symbol"),
             ("▰", "scanner lit"),
             ("▱", "scanner resting"),
             ("❯", "prompt and focus"),

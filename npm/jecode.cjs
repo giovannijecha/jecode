@@ -5,52 +5,27 @@ const { spawn } = require('node:child_process');
 const { existsSync } = require('node:fs');
 const { constants } = require('node:os');
 const path = require('node:path');
-const { targets, targetFor } = require('./targets.cjs');
+const { requireHost } = require('./targets.cjs');
 
 function signalExitCode(signal) {
   const number = constants.signals[signal];
   return Number.isInteger(number) ? 128 + number : 1;
 }
 
-function glibcMeetsMinimum(version, minimum) {
-  // Development builds report a third part, such as Fedora Rawhide's 2.40.9000.
-  if (!/^\d+\.\d+(?:\.\d+)*$/.test(version)) return false;
-  const [major, minor] = version.split('.').map(Number);
-  const [requiredMajor, requiredMinor] = minimum.split('.').map(Number);
-  return major > requiredMajor || (major === requiredMajor && minor >= requiredMinor);
-}
-
 function launch({
   runtime = process,
+  osRelease,
   packageRoot = path.resolve(__dirname, '..'),
   spawnChild = spawn,
   binaryExists = existsSync,
 } = {}) {
-  const target = targetFor(runtime.platform, runtime.arch);
-  if (!target) {
-    runtime.stderr.write(
-      `jecode: unsupported platform ${runtime.platform}-${runtime.arch}. ` +
-      `Supported: ${Object.keys(targets).join(', ')}.\n`,
-    );
+  let target;
+  try {
+    target = requireHost(runtime, osRelease);
+  } catch (error) {
+    runtime.stderr.write(`jecode: ${error.message}\n`);
     runtime.exitCode = 1;
     return null;
-  }
-
-  if (runtime.platform === 'linux') {
-    let glibc;
-    try {
-      glibc = runtime.report?.getReport()?.header?.glibcVersionRuntime;
-    } catch {
-      // An unreadable diagnostic report cannot establish libc compatibility.
-    }
-    if (typeof glibc !== 'string' || !glibcMeetsMinimum(glibc, target.glibcMinimum)) {
-      const detail = glibc ? `glibc ${glibc} is too old or unrecognized` : 'unsupported Linux libc';
-      runtime.stderr.write(
-        `jecode: ${detail}; requires glibc ${target.glibcMinimum} or newer.\n`,
-      );
-      runtime.exitCode = 1;
-      return null;
-    }
   }
 
   const executable = path.join(packageRoot, 'native', target.key, target.binary);

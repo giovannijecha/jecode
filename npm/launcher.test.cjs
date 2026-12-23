@@ -7,8 +7,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { launch, signalExitCode } = require('./jecode.cjs');
+const { launch: runLauncher, signalExitCode } = require('./jecode.cjs');
 const { targets, targetFor } = require('./targets.cjs');
+
+function launch(options) {
+  return runLauncher({ osRelease: () => '10.0.17763', ...options });
+}
 
 function runtimeFor(platform = process.platform, arch = process.arch) {
   const runtime = new EventEmitter();
@@ -34,11 +38,13 @@ function fakeChild() {
   return { child, signals };
 }
 
-test('target map matches exactly the three release artifact identities and OS floors', () => {
-  assert.deepEqual(Object.keys(targets), ['win32-x64', 'linux-x64', 'darwin-arm64']);
+test('target map matches exactly the two release artifact identities and OS floors', () => {
+  assert.deepEqual(Object.keys(targets), ['win32-x64', 'linux-x64']);
   assert.equal(targets['win32-x64'].windowsBuildMinimum, 17763);
   assert.equal(targets['linux-x64'].glibcMinimum, '2.28');
-  assert.equal(targets['darwin-arm64'].macosMinimum, '11.0');
+  assert.equal(targets['win32-x64'].identity, 'windows-x86_64');
+  assert.equal(targets['linux-x64'].identity, 'linux-x86_64');
+  assert.equal(targetFor('darwin', 'arm64'), null);
   assert.equal(targetFor('darwin', 'x64'), null);
   for (const [key, target] of Object.entries(targets)) {
     assert.deepEqual(targetFor(target.platform, target.arch), { key, ...target });
@@ -49,15 +55,16 @@ test('target map matches exactly the three release artifact identities and OS fl
 });
 
 test('unsupported pairs fail clearly without spawning', () => {
-  for (const [platform, arch] of [['linux', 'arm64'], ['darwin', 'x64']]) {
+  for (const [platform, arch] of [['linux', 'arm64'], ['win32', 'arm64'], ['darwin', 'arm64'], ['darwin', 'x64']]) {
     const { runtime, errors } = runtimeFor(platform, arch);
     const result = launch({
       runtime,
+      binaryExists: () => assert.fail('must not inspect the binary'),
       spawnChild: () => assert.fail('must not spawn'),
     });
     assert.equal(result, null);
     assert.equal(runtime.exitCode, 1);
-    assert.ok(errors.join('').includes(`unsupported platform ${platform}-${arch}. Supported: win32-x64, linux-x64, darwin-arm64.`));
+    assert.ok(errors.join('').includes(`unsupported platform ${platform}-${arch}. Supported: win32-x64, linux-x64.`));
   }
 });
 
@@ -115,14 +122,20 @@ test('Linux rejects glibc 2.27 and accepts 2.28 and 3.0', () => {
   }
 });
 
-test('libc report is read only on supported Linux', () => {
-  for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64']]) {
-    const { runtime } = runtimeFor(platform, arch);
+test('Windows checks the build floor without reading a libc report', () => {
+  for (const [version, accepted] of [['10.0.17762', false], ['unknown', false], ['10.0.17763', true], ['10.0.26100', true]]) {
+    const { runtime, errors } = runtimeFor('win32', 'x64');
     runtime.report.getReport = () => assert.fail('must not read a report');
     const { child } = fakeChild();
-    launch({ runtime, binaryExists: () => true, spawnChild: () => child });
-    child.emit('close', 0, null);
-    assert.equal(runtime.exitCode, 0);
+    const result = launch({
+      runtime, osRelease: () => version,
+      binaryExists: () => { assert.ok(accepted); return true; },
+      spawnChild: () => child,
+    });
+    assert.equal(result, accepted ? child : null);
+    if (accepted) child.emit('close', 0, null);
+    else assert.match(errors.join(''), /requires Windows build 17763 or newer/);
+    assert.equal(runtime.exitCode, accepted ? 0 : 1);
   }
 });
 

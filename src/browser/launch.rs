@@ -231,16 +231,6 @@ pub(super) fn find_browser() -> Result<PathBuf, String> {
             }
         }
     }
-    #[cfg(target_os = "macos")]
-    for path in [
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-    ] {
-        let path = PathBuf::from(path);
-        if path.is_file() {
-            return Ok(path);
-        }
-    }
     #[cfg(not(windows))]
     let names = [
         "google-chrome",

@@ -369,22 +369,16 @@ They call OS APIs directly; the Rust code uses no `unsafe` and no FFI.
 | Boundary | Implementation |
 | --- | --- |
 | Windows processes | A C# supervisor creates commands inside Win32 Job Objects and reports completion through a private named pipe once the job is empty. When the root process exits first, the same pipe first carries its exit code and the job's remaining process IDs and image names, again whenever they change. Console hosts are left out of that count, so a job holding only them reports no root exit. A separate stop channel keeps cancellation independent of blocking reads. |
-| Command confinement | Workspace commands run under an OS-enforced filesystem policy generated in `sandbox.rs` and `sandbox/`: a Process Security Environment on Windows, and on Unix Landlock or Seatbelt applied by the process guardian just before `exec` (`native/process_confine.h`); see [Permissions](../usage/PERMISSIONS.md#command-confinement). |
+| Command confinement | Workspace commands run under an OS-enforced filesystem policy generated in `sandbox.rs` and `sandbox/`: a Process Security Environment on Windows or, on Linux, Landlock applied by the process guardian just before `exec` (`native/process_confine.h`); see [Permissions](../usage/PERMISSIONS.md#command-confinement). |
 | Unix processes | A C guardian owns a process group, watches a private owner pipe and cleans up descendants on cancellation, timeout or owner loss. Commands with supplied stdin use one extra relay process to forward the private FIFO into an anonymous pipe; reopening `/dev/stdin` then preserves data and EOF. The relay shares the command's process group and holds no owner-control or capture pipe. A separate `launch` mode starts a persistent application in a new session with null streams; it reports a failed start on a close-on-exec copy of its status pipe, so a successful `exec` reaches the owner as end of file. |
 | Interactive terminals | Windows uses ConPTY with current-user named pipes; Unix uses POSIX PTYs with private Unix-domain sockets. Input and control use separate connections. |
-| HTTPS and cryptography | Windows uses WinHTTP and .NET cryptography; macOS uses CFNetwork, Security and CommonCrypto; Linux uses sockets with the system libssl and libcrypto. Request bodies and tokens travel to the adapter on stdin, never in arguments or files. On Windows, account cryptography and owner-only ACL changes share one helper per process, which exits after 10 idle seconds. Requests support cancellation and a 15-second I/O deadline; an interrupted request discards the helper before another can use it. The HTTP adapter stays alive between requests, one process per request in flight, so all HTTP traffic skips process startup and reuses open connections; it exits after 5 idle minutes or with Jecode, and cancellation discards it. WinHTTP manages its connections; Linux and macOS share an owned HTTP parser and a cache of up to four connections, checked before reuse. Linux uses system OpenSSL, while macOS uses CFStream TLS over an owned socket, preserving OS certificate and hostname checks. macOS resolves system proxy routes, including PAC and SOCKS, before connecting. Only GET and HEAD may be resent transparently after a reused connection fails before response headers; POST failures are returned to the caller because the server may already have applied them. OpenAI conversations use one more adapter in socket mode: WinHTTP and `NSURLSessionWebSocketTask` handle the protocol on Windows and macOS, `native/linux_http_socket.h` on Linux. |
+| HTTPS and cryptography | Windows uses WinHTTP and .NET cryptography; Linux uses sockets with the system libssl and libcrypto. Request bodies and tokens travel to the adapter on stdin, never in arguments or files. On Windows, account cryptography and owner-only ACL changes share one helper per process, which exits after 10 idle seconds. Requests support cancellation and a 15-second I/O deadline; an interrupted request discards the helper before another can use it. The HTTP adapter stays alive between requests, one process per request in flight, so all HTTP traffic skips process startup and reuses open connections; it exits after 5 idle minutes or with Jecode, and cancellation discards it. WinHTTP manages its connections; Linux uses an owned HTTP parser and a cache of up to four connections, checked before reuse. Linux uses system OpenSSL for TLS, including certificate and hostname checks. Only GET and HEAD may be resent transparently after a reused connection fails before response headers; POST failures are returned to the caller because the server may already have applied them. OpenAI conversations use one more adapter in socket mode: WinHTTP on Windows and `native/linux_http_socket.h` on Linux. |
 | Terminal input | Windows reads `CONIN$` through a C# adapter; Unix uses `termios` and `/dev/tty` with a guardian that restores terminal modes. |
-| Clipboard and images | Windows PowerShell, macOS system commands, or the Linux X11/Wayland and GdkPixbuf adapter; see [Attachments](../usage/ATTACHMENTS.md#platform-requirements). |
+| Clipboard and images | Windows PowerShell on Windows and WSL, or the X11/Wayland and GdkPixbuf adapter on Linux desktops; see [Attachments](../usage/ATTACHMENTS.md#platform-requirements). |
 
-For macOS Workspace commands, `sandbox/apple.rs` resolves the selected Xcode or
-Command Line Tools SDK through the filesystem and supplies `SDKROOT` if unset.
-This keeps Rust builds from invoking `xcrun` to discover the SDK after Seatbelt
-has been applied. Explicit and inherited `SDKROOT` values remain authoritative.
-
-Guardians stop owned descendants on cancellation, timeout or owner loss. Unix
-children that create their own process group or session leave that cleanup
-boundary. Losing the Unix owner and guardian at the same time can prevent
-terminal restoration.
+Guardians stop owned descendants on cancellation, timeout or owner loss. On
+Linux, descendants that start a new session leave that cleanup boundary. Losing
+the owner and guardian at the same time can prevent terminal restoration.
 
 The TUI uses the alternate screen, changed-row painting and 24-bit color, or the
 256-color palette on a Unix terminal that does not declare 24-bit support. On
@@ -398,7 +392,7 @@ checks are in [Development and testing](TESTING.md#native-terminal-fixtures).
 
 `exec` with `tty: true` starts an owned native bridge. On Windows it uses ConPTY
 and current-user named pipes, and checks the opened pipe against the launched
-bridge's process ID before sending input. On Linux and macOS it uses a POSIX PTY
+bridge's process ID before sending input. On Linux it uses a POSIX PTY
 and private Unix-domain sockets. Input and control use separate connections, so
 input backpressure cannot block a resize or an interrupt. Terminal output
 combines stdout and stderr and is saved like other command output.
@@ -410,11 +404,9 @@ flushing is on, older input still in transit is discarded while later input is
 kept. Without a foreground process group, an interrupt is a no-op.
 
 The bridges are built during the Cargo build: with the system .NET compiler on
-Windows, and with `cc` on Linux and macOS (override with `CC`; cross builds need
-`CC_<target>` or `TARGET_CC`, except when targeting Apple silicon from a macOS
-host, where the default is `cc -arch arm64`). Debug builds treat C compiler
-warnings as errors. Linux cleans up interactive job-control groups through
-`/proc`; macOS uses `/bin/ps`.
+Windows and with `cc` on Linux (override with `CC`; cross builds need
+`CC_<target>` or `TARGET_CC`). Debug builds treat C compiler warnings as errors.
+Linux cleans up interactive job-control groups through `/proc`.
 
 ## Provider transport
 

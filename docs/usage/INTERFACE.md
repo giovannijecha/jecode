@@ -33,7 +33,7 @@ conversations and no model, the recent list stays visible alongside the **No mod
 warning. With neither a model nor saved conversations, **Start here** suggests
 `/model`, `/permissions` and `/help`.
 A row of keys follows:
-`/ commands`, `Alt+V image` (`Ctrl+V` on macOS) and `Ctrl+Q quit`. On small
+`/ commands`, `Alt+V image` and `Ctrl+Q quit`. On small
 terminals the screen drops the keys, then shrinks the mark, then falls back to a
 one-line header with the same recent conversations or suggestions. Your first
 message replaces it.
@@ -350,7 +350,7 @@ conversation is never dumped into your terminal's scrollback; it stays in the
   title when it exits, where the terminal supports this. Unix sessions inside
   Windows Terminal keep their title because that host lacks the title
   save/restore stack. Plain, JSON and piped runs leave the title unchanged.
-- Colors are 24-bit, or the 256-color palette on a Linux or macOS terminal that does
+- Colors are 24-bit, or the 256-color palette on a Linux terminal that does
   not declare 24-bit support; see [Theme](../development/TUI_THEME.md). `NO_COLOR` is ignored. Jecode never paints a
   background: it keeps your terminal's own. The `appearance.theme` setting, or
   `/settings` › **Theme**, chooses inks for dark or light terminals; `auto`
