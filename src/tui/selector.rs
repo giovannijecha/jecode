@@ -134,6 +134,10 @@ pub enum Purpose {
         default: crate::mode::Mode,
     },
     DefaultMode,
+    InitialMode {
+        model: String,
+        effort: Effort,
+    },
     /// `Ctrl+G`: `later` marks the rows that wait for the running work.
     Commands {
         later: Vec<bool>,

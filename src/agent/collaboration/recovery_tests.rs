@@ -275,6 +275,8 @@ fn closing_idle_child_stops_its_persistent_process() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+    assert_eq!(parent.processes().active_count(), 0);
+    assert_eq!(parent.collaboration().active_process_count(), 1);
     parent.modes().set(crate::mode::Mode::Inspect).unwrap();
     for name in ["close", "stop"] {
         let result = parent.agent_tool(&action(name)).unwrap();

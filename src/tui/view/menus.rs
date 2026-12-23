@@ -113,7 +113,7 @@ fn aside(menu: &Selector) -> Line {
             "30-min medians · $/M after discounts".into()
         }
         Purpose::Mode { default } => format!("new conversations use {}", default.name()),
-        Purpose::DefaultMode => "new conversations".into(),
+        Purpose::DefaultMode | Purpose::InitialMode { .. } => "new conversations".into(),
         Purpose::Key(_) => "~/.jecode/config.json".into(),
         Purpose::AutoCompact | Purpose::Context => "this and new conversations".into(),
         Purpose::PromptCache => "Claude models".into(),

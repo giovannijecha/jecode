@@ -99,6 +99,7 @@ fn sequence(record: &Value) -> usize {
 struct Worker {
     id: String,
     child: Arc<Mutex<Agent>>,
+    processes: crate::tools::processes::Observer,
     inbox: Inbox,
     cancellation: Cancellation,
     ready: bool,

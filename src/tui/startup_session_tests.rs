@@ -138,6 +138,7 @@ fn resume_attachment_draft(configured: bool) {
             .insert("openrouter".into(), "isolated-fixture-key".into());
         resumed.catalog_services = Some(crate::backend::Services::fixture(&fixture.endpoint));
         resumed.apply_selection("fixture/model".into(), crate::effort::Effort::Default, true);
+        resumed.input(Decoded::Text("1".into())).unwrap();
         assert!(
             !resumed
                 .persistence

@@ -277,6 +277,8 @@ fn a_selected_model_without_local_conversations_does_not_show_setup_advice() {
     assert!(app.state.opening.needs_model);
     app.catalog_services = Some(services);
     app.apply_selection("fixture/model".into(), Effort::Default, false);
+    assert!(app.state.opening.needs_model);
+    app.input(crate::tui::Decoded::Text("1".into())).unwrap();
     assert!(app.config.settings.has_model());
     assert!(app.agent.as_ref().unwrap().has_model());
     assert!(!app.state.opening.needs_model);

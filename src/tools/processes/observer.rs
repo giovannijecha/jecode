@@ -257,6 +257,12 @@ impl Observer {
         Some(processes)
     }
 
+    pub(crate) fn active_count(&self) -> usize {
+        self.processes().map_or(0, |processes| {
+            processes.iter().filter(|p| p.active()).count()
+        })
+    }
+
     /// Processes still running after their launching call returned.
     pub fn background_count(&self) -> usize {
         let Some(scope) = self.scope.upgrade() else {

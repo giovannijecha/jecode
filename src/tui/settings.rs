@@ -162,6 +162,9 @@ impl App {
             (Choice::Theme(theme), Purpose::Theme) => self.save_theme(theme),
             (Choice::Mode(mode), Purpose::Mode { .. }) => self.apply_mode(mode),
             (Choice::Mode(mode), Purpose::DefaultMode) => self.save_default_mode(mode),
+            (Choice::Mode(mode), Purpose::InitialMode { model, effort }) => {
+                self.commit_selection(model.clone(), *effort, true, Some(mode));
+            }
             _ => {
                 self.state.selector = Some(menu);
             }
@@ -234,17 +237,34 @@ impl App {
     }
 
     pub(super) fn apply_selection(&mut self, model: String, effort: Effort, defaults: bool) {
-        // Completing first-time setup saves a real selection and activates it.
-        if !self.config.settings.has_model() && !defaults {
-            return self.apply_selection(model, effort, true);
+        if !self.config.settings.has_model() {
+            // Commit the first model and mode together. Esc drops the pending
+            // selection without saving credentials or changing the live mode.
+            let mut menu = Selector::default_mode(self.config.settings.default_mode);
+            menu.purpose = Purpose::InitialMode { model, effort };
+            self.state.selector = Some(menu);
+            return;
         }
+        self.commit_selection(model, effort, defaults, None);
+    }
+
+    fn commit_selection(
+        &mut self,
+        model: String,
+        effort: Effort,
+        defaults: bool,
+        initial_mode: Option<crate::mode::Mode>,
+    ) {
         self.state.selector = None;
         self.auth_model_switch = false;
         let selected = self.catalog_services.take();
         self.provider_parent = None;
         if defaults {
-            let first_setup = !self.config.settings.has_model();
+            let first_setup = initial_mode.is_some();
             let mut settings = self.config.settings.clone();
+            if let Some(mode) = initial_mode {
+                settings.default_mode = mode;
+            }
             if let Some(services) = &selected
                 && services.id() != settings.backend_id
             {
@@ -261,6 +281,9 @@ impl App {
             settings.effort = effort;
             match self.config.store.save(&settings) {
                 Ok(()) => {
+                    if let Some(mode) = initial_mode {
+                        self.modes.set_default(mode);
+                    }
                     if let Some(services) = selected {
                         if first_setup {
                             let result = services.create(model.clone()).and_then(|mut client| {

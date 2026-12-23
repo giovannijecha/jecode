@@ -30,11 +30,12 @@ shows **No configured provider** and points to `/settings`.
    for a key, or **Credentials** → **OpenAI** or **Anthropic** → **Add account**
    for an account.
 3. Finish the connection (see the sections below).
-4. Choose a model. Initial setup also requires a default [mode](MODES.md) for
-   new conversations: Inspect or Full.
+4. Choose a model and effort. For the first model, select **Default mode** →
+   **Inspect** or **Full** to save the configuration in `~/.jecode/config.json`.
+   This [mode](MODES.md) applies to new conversations, not the open one.
 
-Complete setup to save the configuration in `~/.jecode/config.json`. Cancelling
-the first model selector discards an API key you entered. Account sign-in records
+Cancelling before that choice leaves the key unsaved. It remains available in
+this session. Account sign-in records
 are saved as soon as sign-in succeeds.
 
 ## Connect from the command line

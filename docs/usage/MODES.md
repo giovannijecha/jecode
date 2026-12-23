@@ -71,8 +71,10 @@ See [Security](../../SECURITY.md#boundaries).
 ## Switching during work
 
 A change applies to subsequent calls. It does not undo work, cancel a tool
-already running in Full or stop a process it started. You can still use
-[`/process`](INTERFACE.md#processes) yourself to stop a process in Inspect.
+already running in Full or stop a process it started. The warning counts active
+processes of the main agent and live collaborators. You can still use
+[`/process`](INTERFACE.md#processes) yourself in Inspect to control the main
+agent's processes. It does not list collaborators' processes.
 [Persistent applications](../reference/TOOL_REFERENCE.md#persistent-launches)
 can even survive Jecode exit.
 

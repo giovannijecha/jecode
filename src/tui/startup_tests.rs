@@ -184,12 +184,48 @@ fn first_key_is_saved_only_after_a_real_model_is_selected_and_activated() {
     tests::wait_until(&mut app, |app| app.job.is_none());
     app.dispatch("/model fixture/chosen".into()).unwrap();
     tests::wait_until(&mut app, |app| app.job.is_none());
+    assert!(!app.config.store.path().exists());
+    let frame = view::frame(&app.state, "", "directory");
+    let rows = frame
+        .live
+        .iter()
+        .map(|line| line.plain())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for label in [
+        "Default mode",
+        "new conversations",
+        "Read project files",
+        "Edit and run commands",
+    ] {
+        assert!(rows.contains(label), "{rows}");
+    }
+    app.input(Decoded::Text("2".into())).unwrap();
+    assert_eq!(app.modes.current(), crate::mode::Mode::Inspect);
+    assert_eq!(app.modes.default_mode(), crate::mode::Mode::Full);
     let saved = app.config.store.load().unwrap().unwrap();
+    assert_eq!(saved.default_mode, crate::mode::Mode::Full);
     assert_eq!(saved.model, "fixture/chosen");
     assert_eq!(saved.api_key, "isolated-fixture-key");
     assert!(!app.agent.as_ref().unwrap().needs_configuration());
     assert_eq!(app.archive.model, "fixture/chosen");
     assert_eq!(fixture.finish().len(), 2);
+}
+
+#[test]
+fn cancelling_the_initial_mode_keeps_the_configuration_unsaved() {
+    let directory = Directory::new();
+    let mut app = with_settings(&directory, Settings::unconfigured(), None);
+    app.apply_selection("fixture/chosen".into(), Effort::Default, true);
+    app.input(Decoded::Key(terminal::Key {
+        code: 27,
+        modifiers: 0,
+        character: 0,
+    }))
+    .unwrap();
+    assert!(app.state.selector.is_none());
+    assert!(!app.config.settings.has_model());
+    assert!(!app.config.store.path().exists());
 }
 
 #[test]

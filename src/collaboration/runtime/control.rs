@@ -317,6 +317,24 @@ impl Observer {
         })
     }
 
+    /// A busy worker holds its agent lock for the turn. Observe its processes
+    /// independently and avoid holding collaboration state during disk reads.
+    pub(crate) fn active_process_count(&self) -> usize {
+        let observers = self
+            .0
+            .state
+            .lock()
+            .unwrap()
+            .workers
+            .iter()
+            .map(|worker| worker.processes.clone())
+            .collect::<Vec<_>>();
+        observers
+            .iter()
+            .map(|observer| observer.active_count())
+            .sum()
+    }
+
     /// Dropping or cancelling a worker can stop processes started in Full.
     /// A busy worker may be starting one, so only allow idle analysis workers.
     pub(crate) fn idle_without_processes(&self, id: &str) -> bool {

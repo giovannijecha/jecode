@@ -29,14 +29,13 @@ pub(super) fn command(
         current.name(),
         mode.name()
     );
-    if mode == Mode::Inspect
-        && current == Mode::Full
-        && agent
-            .processes()
-            .processes()
-            .is_some_and(|processes| processes.iter().any(|p| p.active()))
-    {
-        result.push_str(". Running processes keep Full; use /process to review them.");
+    if mode == Mode::Inspect && current == Mode::Full {
+        if agent.processes().active_count() > 0 {
+            result.push_str(". Running processes keep Full; use /process to review them.");
+        }
+        if agent.collaboration().active_process_count() > 0 {
+            result.push_str(" Collaborator processes keep Full and are not listed in /process.");
+        }
     }
     agent.record_local("/mode", &result);
     writeln!(output, "{result}").map_err(|error| error.to_string())
