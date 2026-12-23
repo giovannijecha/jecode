@@ -362,6 +362,24 @@ fn sessions_list_show_export_and_delete_without_opening_a_conversation() {
 }
 
 #[test]
+fn a_later_key_crossing_the_preview_limit_stays_private() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let prefix = "é".repeat(85);
+    let id = session(&home, project.path(), &format!("{prefix} {KEY} after"));
+    let context = configured(&home);
+    for request in [
+        command("sessions", "list", &[]),
+        command("sessions", "show", &[&id]),
+    ] {
+        let report = sessions::run_in(&context, &request, project.path(), &mut Vec::new()).unwrap();
+        let output = printed(&report);
+        assert!(output.contains(&prefix));
+        assert!(!output.contains("isolated-sett"), "{}", request.action);
+    }
+}
+
+#[test]
 fn sessions_list_does_not_rebuild_a_missing_summary_cache() {
     let directory = Directory::new();
     let context = configured(&directory);

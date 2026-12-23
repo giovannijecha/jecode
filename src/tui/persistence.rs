@@ -156,7 +156,7 @@ impl App {
                 // Mask before indexing: a hidden match must not reveal a credential either.
                 for session in &mut sessions {
                     let mask = &self.archive.redactor;
-                    session.preview = mask.text(&session.preview);
+                    session.preview = crate::sessions::masked_preview(&session.preview, mask);
                     session.title = mask.text(&session.title);
                     session.model = mask.text(&session.model);
                     session.backend = mask.text(&session.backend);

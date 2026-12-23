@@ -12,6 +12,20 @@ use std::path::PathBuf;
 use std::time::UNIX_EPOCH;
 
 const LIMIT: u64 = 64 * 1024;
+pub(super) const PREVIEW_CHARS: usize = 100;
+
+/// The credential may have been configured after the journal and cache were
+/// written. At the cutoff, withhold any suffix that could start a credential.
+pub(crate) fn masked_preview(preview: &str, redactor: &crate::redact::Redactor) -> String {
+    let complete = preview.chars().count() < PREVIEW_CHARS;
+    let (_, bytes) = redactor.byte_prefix(preview.as_bytes(), complete);
+    let mut text = String::from_utf8(bytes).expect("masking preserves UTF-8");
+    if let Some((end, _)) = text.char_indices().nth(PREVIEW_CHARS) {
+        text.truncate(end);
+    }
+    text.truncate(text.trim_end().len());
+    text
+}
 
 #[derive(PartialEq)]
 pub(super) struct Stamp {
@@ -68,7 +82,7 @@ pub(super) fn load(store: &Store, id: &str, stamp: &Stamp) -> Option<Summary> {
     let preview = string(&value, "preview").ok()?;
     if [preview, title]
         .iter()
-        .any(|text| text.chars().count() > 100 || text.chars().any(char::is_control))
+        .any(|text| text.chars().count() > PREVIEW_CHARS || text.chars().any(char::is_control))
     {
         return None;
     }

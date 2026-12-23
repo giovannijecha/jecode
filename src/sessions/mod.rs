@@ -1,4 +1,4 @@
-pub(crate) mod codes;
+mod codes;
 mod context;
 mod delete;
 mod document;
@@ -17,6 +17,7 @@ pub use document::{Document, Input, Pending};
 pub use handle::{Handle, Stage};
 pub use records::Record;
 pub use storage::{Store, Summary};
+pub(crate) use summary::masked_preview;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

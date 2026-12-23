@@ -100,13 +100,13 @@ pub(super) fn resume_with_selection(
                     index + 1,
                     session.label(),
                     crate::sessions::date_time(session.created),
-                    session.description(),
+                    agent.redact(&session.description()),
                     if session.id == current {
                         " · current"
                     } else {
                         ""
                     },
-                    agent.redact(&session.preview)
+                    crate::sessions::masked_preview(&session.preview, &agent.redactor())
                 )
                 .map_err(|error| error.to_string())?;
             }

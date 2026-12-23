@@ -90,9 +90,11 @@ fn summary_value(summary: &Summary) -> Value {
 }
 
 fn list(context: &Context, store: &Store) -> Result<Report, Failure> {
-    let listing = store.list_read_only()?;
+    let mut listing = store.list_read_only()?;
+    let redactor = context.redactor()?;
     let mut text = String::new();
-    for session in &listing.sessions {
+    for session in &mut listing.sessions {
+        session.preview = crate::sessions::masked_preview(&session.preview, &redactor);
         text.push_str(&format!(
             "{}  {}  {:>8}  {} / {}  {}\n    {}\n",
             session.label(),
@@ -111,7 +113,6 @@ fn list(context: &Context, store: &Store) -> Result<Report, Failure> {
         text.push_str(&format!("{warning}\n"));
     }
     text.push_str("Continue one with jecode resume SESSION_ID, or jecode resume --last.");
-    let redactor = context.redactor()?;
     let report = Report::new(
         Value::object([
             (
@@ -194,7 +195,13 @@ fn show(context: &Context, store: &Store, id: &str) -> Result<Report, Failure> {
             "title",
             Value::string(document.title.as_deref().unwrap_or(&label)),
         ),
-        ("preview", Value::string(document.preview())),
+        (
+            "preview",
+            Value::string(crate::sessions::masked_preview(
+                &document.preview(),
+                &redactor,
+            )),
+        ),
         (
             "directory",
             Value::string(document.directory.to_string_lossy()),

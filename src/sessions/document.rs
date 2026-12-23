@@ -146,20 +146,29 @@ impl Document {
             draft = self.input.draft.prompt().display();
             &draft
         };
-        let title = text
-            .split_whitespace()
-            .flat_map(|word| {
-                word.chars()
-                    .filter(|ch| !ch.is_control())
-                    .chain(std::iter::once(' '))
+        // Stop even in the middle of a very long word: this runs on each save.
+        let mut space = true;
+        let mut preview: String = text
+            .chars()
+            .filter_map(|ch| {
+                if ch.is_whitespace() {
+                    let separator = (!space).then_some(' ');
+                    space = true;
+                    separator
+                } else if ch.is_control() {
+                    None
+                } else {
+                    space = false;
+                    Some(ch)
+                }
             })
-            .take(100)
-            .collect::<String>();
-        let title = title.trim_end();
-        if title.is_empty() {
+            .take(super::summary::PREVIEW_CHARS)
+            .collect();
+        preview.truncate(preview.trim_end().len());
+        if preview.is_empty() {
             "No text preview".into()
         } else {
-            title.into()
+            preview
         }
     }
 

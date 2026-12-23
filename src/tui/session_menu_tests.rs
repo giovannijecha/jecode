@@ -222,6 +222,26 @@ fn resuming_or_deleting_the_current_conversation_clears_the_last_turn_outcome() 
         "after deleting the current one"
     );
 }
+
+#[test]
+fn a_later_key_is_not_searchable_at_the_preview_boundary() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let saved = app(&home, &project);
+    seed(&saved, &format!("{} fixture-later-key", "a".repeat(86)));
+    drop(saved);
+    let mut current = app(&home, &project);
+    current
+        .archive
+        .redactor
+        .add_secret("fixture-later-key".into());
+    current.open_sessions();
+    current
+        .input(Decoded::Text("fixture-later".into()))
+        .unwrap();
+    assert!(current.state.selector.as_ref().unwrap().filtered.is_empty());
+}
+
 #[test]
 fn short_list_filters_masked_requests_and_slash_accepts_the_displayed_code() {
     let home = Directory::new();
