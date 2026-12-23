@@ -6,22 +6,7 @@ import {root, targets, version, revision, sourceClean, digest, json, command, ex
 import {stage, collect, pack} from './release.mjs';
 import {unpack} from './archive.mjs';
 import {checkVersions} from './linux-abi.mjs';
-import {auditMacos, machOMinimum} from './macos-abi.mjs';
 import {auditWindows, checkImage, peImage, pInvokes, reviewedPInvokes} from './windows-abi.mjs';
-
-function machO(minimum, {command = 0x32, platform = 1, cpu = 0x0100000c} = {}) {
-  const bytes = Buffer.alloc(56);
-  bytes.writeUInt32LE(0xfeedfacf, 0);
-  bytes.writeUInt32LE(cpu, 4);
-  bytes.writeUInt32LE(1, 16);
-  bytes.writeUInt32LE(command, 32);
-  bytes.writeUInt32LE(24, 36);
-  const [major, minor = 0] = minimum.split('.').map(Number), packed = (major << 16) | (minor << 8);
-  bytes.writeUInt32LE(platform, 40);
-  if (command === 0x32) bytes.writeUInt32LE(packed, 44);
-  else bytes.writeUInt32LE(packed, 40);
-  return bytes;
-}
 
 function peFile({subsystem = [6, 0], libraries = ['KERNEL32.dll']} = {}) {
   const raw = 0x200, address = 0x1000, bytes = Buffer.alloc(0x400);
@@ -83,7 +68,7 @@ function artifact(directory, id) {
   const manifest = {
     format: 1, version: version(), revision: revision(), sourceClean: true, target: id,
     binary: targets[id].binary, bytes: bytes.length, sha256: digest(bytes),
-    ...Object.fromEntries(['glibcMinimum', 'macosMinimum', 'windowsBuildMinimum']
+    ...Object.fromEntries(['glibcMinimum', 'windowsBuildMinimum']
       .filter(floor => targets[id][floor]).map(floor => [floor, targets[id][floor]])),
   };
   json(path.join(folder, 'manifest.json'), manifest);
@@ -139,45 +124,8 @@ test('Linux ABI checks include version needs beyond the documented runtime basel
 test('OS floors compare numerically, not as text', () => {
   assert.equal(exceeds('2.9', '2.28'), false);
   assert.equal(exceeds('2.28', '2.9'), true);
-  assert.equal(exceeds('9.0', '11.0'), false);
-  assert.equal(exceeds('11.0.0', '11.0'), false);
-  assert.equal(exceeds('11.0.1', '11.0'), true);
-});
-
-test('macOS deployment targets are read from either load command and fail closed', () => {
-  assert.equal(machOMinimum(machO('11.0'), 'fixture'), '11.0.0');
-  assert.throws(() => machOMinimum(machO('11.0', {cpu: 0x01000007}), 'fixture'), /not an ARM64 Mach-O/);
-  assert.equal(machOMinimum(machO('10.12', {command: 0x24}), 'fixture'), '10.12.0');
-  assert.throws(() => machOMinimum(machO('11.0', {command: 0x19}), 'fixture'), /records no macOS deployment target/);
-  assert.throws(() => machOMinimum(machO('11.0', {platform: 2}), 'fixture'), /Apple platform 2/);
-  assert.throws(() => machOMinimum(Buffer.from('#!/bin/sh'), 'fixture'), /not a 64-bit Mach-O/);
-});
-
-test('the macOS audit fails when the executable or an embedded helper exceeds the floor', t => {
-  const directory = fixture(t);
-  const names = ['jecode-shell', 'jecode-http', 'jecode-openai_crypto', 'jecode-process_unix', 'jecode-pty_unix', 'jecode-terminal_unix'];
-  const helpers = Object.fromEntries(names.map(name => [name, machO('11.0')]));
-  // A stale helper from an earlier build must not fail a clean release.
-  const tree = releaseTree(directory, 'jecode', helpers, {'jecode-stale': machO('26.0')});
-  assert.deepEqual(auditMacos(tree.main, tree.write(machO('11.0')), tree.outDir, '11.0').sort(), [...names, 'jecode'].sort());
-  assert.throws(() => auditMacos(tree.main, tree.write(machO('15.0')), tree.outDir, '11.0'), /jecode requires macOS 15\.0\.0, above the supported minimum 11\.0/);
-
-  const raised = path.join(directory, 'raised');
-  fs.mkdirSync(raised);
-  const high = releaseTree(raised, 'jecode', {...helpers, 'jecode-http': machO('26.0', {platform: 1})});
-  assert.throws(() => auditMacos(high.main, high.write(machO('11.0')), high.outDir, '11.0'), /jecode-http requires macOS 26\.0\.0/);
-
-  const missing = path.join(directory, 'missing');
-  fs.mkdirSync(missing);
-  const absent = releaseTree(missing, 'jecode', helpers);
-  const bytes = absent.write(machO('11.0'));
-  const staleOutDir = path.join(missing, 'build/jecode-stale/out');
-  fs.mkdirSync(staleOutDir, {recursive: true});
-  fs.writeFileSync(path.join(staleOutDir, 'jecode-pty_unix'), helpers['jecode-pty_unix']);
-  // Neither matching bytes from another build nor different bytes from the
-  // selected directory can stand in for the expected embedded helper.
-  fs.writeFileSync(path.join(absent.outDir, 'jecode-pty_unix'), machO('26.0'));
-  assert.throws(() => auditMacos(absent.main, bytes, absent.outDir, '11.0'), /Cannot audit embedded macOS helper jecode-pty_unix/);
+  assert.equal(exceeds('2.28.0', '2.28'), false);
+  assert.equal(exceeds('2.28.1', '2.28'), true);
 });
 
 test('PE files expose their subsystem and imports, and unreviewed ones fail', () => {
@@ -245,12 +193,30 @@ test('artifacts from modified source are limited to private local packages', t =
 
 test('release assembly rejects an artifact staged against a different OS floor', t => {
   for (const [id, change] of [
-    ['linux-x64', {glibcMinimum: '2.39'}], ['darwin-arm64', {macosMinimum: '15.0'}],
-    ['darwin-arm64', {macosMinimum: undefined}], ['win32-x64', {windowsBuildMinimum: 26100}],
+    ['linux-x64', {glibcMinimum: '2.39'}], ['linux-x64', {glibcMinimum: undefined}],
+    ['win32-x64', {windowsBuildMinimum: 26100}], ['win32-x64', {windowsBuildMinimum: undefined}],
+    ['win32-x64', {macosMinimum: '11.0'}],
   ]) {
     const directory = fixture(t), item = artifact(directory, id);
     fs.writeFileSync(path.join(item.folder, 'manifest.json'), JSON.stringify({...item.manifest, ...change}));
     assert.throws(() => collect(directory, {local: true}), new RegExp(`OS floor mismatch: ${id}`));
+  }
+});
+
+test('release commands refuse macOS before staging or packing', async t => {
+  const directory = fixture(t);
+  for (const action of ['stage', 'pack']) {
+    const output = path.join(directory, action);
+    const script = `
+      Object.defineProperty(process, 'platform', {value: 'darwin'});
+      Object.defineProperty(process, 'arch', {value: 'arm64'});
+      const {${action}} = await import('./tools/npm/release.mjs');
+      await ${action}('missing', process.argv[1], {local: true});
+    `;
+    const result = await command(process.execPath, ['--input-type=module', '-e', script, output]);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /unsupported platform darwin-arm64/);
+    assert.ok(!fs.existsSync(output));
   }
 });
 
@@ -308,7 +274,9 @@ test('a local package is private and contains only the selected payload and publ
   assert.equal(manifest.scripts, undefined);
   assert.equal(manifest.dependencies, undefined);
   assert.equal(manifest.optionalDependencies, undefined);
-  assert.equal(manifest.libc, undefined, 'a package-wide libc constraint rejects Windows and macOS');
+  assert.deepEqual(manifest.os, ['win32']);
+  assert.deepEqual(manifest.cpu, ['x64']);
+  assert.equal(manifest.libc, undefined, 'a package-wide libc constraint rejects Windows');
   assert.ok(!files.get('package/bin/jecode.cjs').includes(Buffer.from('\r\n')));
   assert.deepEqual([...files.keys()].sort(), [
     'package/LICENSE', 'package/README.md', 'package/bin/jecode.cjs',
@@ -323,21 +291,30 @@ test('a complete package uses one Cargo version and records every verified artif
   const directory = fixture(t), artifacts = path.join(directory, 'artifacts');
   fs.mkdirSync(artifacts);
   for (const id of Object.keys(targets)) artifact(artifacts, id);
-  if (!sourceClean()) {
-    await assert.rejects(pack(artifacts, path.join(directory, 'output')), /clean checkout/);
-    return;
-  }
-  const tarball = await pack(artifacts, path.join(directory, 'output'));
+  // A stale artifact from an earlier release must never enter a new tarball.
+  fs.mkdirSync(path.join(artifacts, 'darwin-arm64'));
+  const local = !sourceClean();
+  const output = path.join(directory, 'output');
+  if (local) await assert.rejects(pack(artifacts, output), /clean checkout/);
+  const tarball = await pack(artifacts, output, {local});
   const files = unpack(fs.readFileSync(tarball));
   const manifest = JSON.parse(files.get('package/package.json'));
-  assert.equal(manifest.private, undefined);
+  assert.equal(manifest.private, local || undefined);
+  assert.deepEqual(manifest.os, ['win32', 'linux']);
+  assert.deepEqual(manifest.cpu, ['x64']);
+  assert.equal(manifest.libc, undefined);
+  assert.deepEqual([...files.keys()].filter(name => name.startsWith('package/native/')).sort(), [
+    'package/native/linux-x64/jecode', 'package/native/manifest.json', 'package/native/win32-x64/jecode.exe',
+  ]);
   assert.equal(manifest.name, '@giovannijecha/jecode');
   assert.equal(path.basename(tarball), `giovannijecha-jecode-${version()}.tgz`);
   const packageReceipt = JSON.parse(fs.readFileSync(path.join(path.dirname(tarball), 'manifest.json')));
+  assert.equal(packageReceipt.publishable, !local);
+  assert.deepEqual(packageReceipt.targets, ['win32-x64', 'linux-x64']);
   assert.equal(packageReceipt.filename, path.basename(tarball));
   assert.equal(packageReceipt.sha256, digest(fs.readFileSync(tarball)));
   assert.equal(manifest.version, version());
   const receipt = JSON.parse(files.get('package/native/manifest.json'));
   assert.equal(receipt.revision, revision());
-  assert.deepEqual(receipt.artifacts.map(item => item.target), Object.keys(targets));
+  assert.deepEqual(receipt.artifacts.map(item => item.target), ['win32-x64', 'linux-x64']);
 });

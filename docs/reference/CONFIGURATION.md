@@ -226,12 +226,11 @@ Rules for the file:
 HTTP proxy settings follow the platform:
 
 - **Windows** uses the system proxy configuration (WinHTTP automatic proxy).
-- **macOS** uses the system proxy settings.
 - **Linux** reads `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (or their lowercase
   forms). Only `http://` proxies without credentials are supported; a proxy URL
   with another scheme makes the request fail rather than bypass the proxy.
 
-`HTTP_PROXY` and `HTTPS_PROXY` have no effect on Windows and macOS. Loopback
+`HTTP_PROXY` and `HTTPS_PROXY` have no effect on Windows. Loopback
 addresses never use a proxy.
 
 OpenAI conversations first try a WebSocket to the same host, using the same proxy

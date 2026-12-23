@@ -1,4 +1,4 @@
-//! Real Workspace confinement: Landlock on Linux and Seatbelt on macOS. Every
+//! Real Workspace confinement: Landlock on Linux. Every
 //! command goes through the tool path a model uses, so nothing here is simulated.
 
 use super::*;
@@ -17,18 +17,13 @@ pub(super) fn available() -> bool {
         .and_then(Value::as_str)
         .is_some_and(|error| error.contains("cannot be confined on this system"));
     if refused {
-        #[cfg(target_os = "macos")]
-        panic!("macOS must enforce Workspace confinement: {result:?}");
         // CI sets this: libtest hides the message of a passing test, so a kernel
         // without Landlock would otherwise leave these checks green and empty.
-        #[cfg(target_os = "linux")]
-        {
-            assert!(
-                std::env::var_os("JECODE_REQUIRE_CONFINEMENT").is_none(),
-                "This job requires Workspace confinement: {result:?}"
-            );
-            eprintln!("SKIPPED: this kernel cannot confine commands: {result:?}");
-        }
+        assert!(
+            std::env::var_os("JECODE_REQUIRE_CONFINEMENT").is_none(),
+            "This job requires Workspace confinement: {result:?}"
+        );
+        eprintln!("SKIPPED: this kernel cannot confine commands: {result:?}");
     } else {
         assert_exit(&result, 0);
     }
@@ -175,7 +170,6 @@ fn commands_do_not_inherit_the_parent_environment() {
     );
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn a_session_home_in_a_system_runtime_folder_refuses_command_launch() {
     if !available() {
@@ -310,8 +304,6 @@ fn an_invalid_policy_stops_the_command_from_starting() {
         .args(["guard", "/dev/null", "/bin/sh", "-c"])
         .arg(format!("echo started > '{}'", marker.display()))
         .env(MARKER, "?not a policy (");
-    #[cfg(not(target_os = "linux"))]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     // Keep the control pipe open until the guardian reports its result.
     let mut child = command
         .stdin(std::process::Stdio::piped())

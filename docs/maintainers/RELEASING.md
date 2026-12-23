@@ -1,7 +1,7 @@
 # Preparing an npm release
 
 The `@giovannijecha/jecode` npm package contains prebuilt native executables for
-Windows x64, Linux x64, and macOS on Apple silicon. npm installs the package
+Windows x64 and Linux x64 only. npm installs the package
 and exposes a small Node standard-library launcher as the `jecode` command.
 The launcher selects and runs the matching executable. Installing the package needs no Rust
 toolchain, native compiler, third-party npm dependency, or install script. Node
@@ -22,9 +22,6 @@ floor the build does not meet:
   floor. The runner has glibc 2.43, so the workflows link against the Debian 10
   sysroot from `tools/linux-sysroot.sh`. Weak `std` symbols stay unversioned and
   still resolve at run time on newer glibc.
-- **macOS 11.0.** Each Mach-O file must target ARM64 and its recorded
-  deployment target must not exceed the floor. The workflows set `MACOSX_DEPLOYMENT_TARGET`. Without it, the C
-  helpers would take the build host's macOS version.
 - **Windows build 17763.** A PE file records no minimum build, so the stage
   checks its subsystem version and that it imports only libraries reviewed in
   `tools/npm/windows-abi.mjs`. P/Invokes bind at run time, so
@@ -36,20 +33,23 @@ floor the build does not meet:
 its package version and generates `package.json`; do not edit a second version
 number. A release stage records its target, version, source revision, whether
 its source checkout was clean, its OS floor, and binary SHA-256. Complete packaging
-requires all three targets to agree with a clean checked-out source and rejects any
+requires both targets to agree with a clean checked-out source and rejects any
 artifact staged from a dirty checkout or against another floor. The package allowlist
-contains the launcher, the three executables, and public documentation and license files.
+contains the launcher, both executables, and public documentation and license files.
 Keep `AGENTS.md`, local configuration, credentials, and internal reports out of
 the tarball.
 
 The checked-in [CI workflow](https://github.com/giovannijecha/jecode/blob/main/.github/workflows/CI.yml) runs the Rust
 checks, launcher tests, release build, standalone update/removal, local native package, npm lifecycle
 fixture, and a native terminal check through the npm launcher on Windows x64
-and Linux x64 using the existing local runners, and on hosted macOS ARM64.
-Its required job names are `Rust (Windows)`, `Rust (Linux)`, and `Rust (macOS)`.
+and Linux x64. Its required job names are `Rust (Windows)` and `Rust (Linux)`.
 A queued or skipped job is not a passing release check.
 
 ## Prepare a complete tarball
+
+`CI.yml` and `RELEASE.yml` use only self-hosted Windows x64 and Linux x64
+runners labeled `workspace-ci`. The release workflow also uses the Linux x64
+runner to assemble the tarball.
 
 1. Before selecting a version, check both `npm view @giovannijecha/jecode versions --json`
    and `npm view @giovannijecha/jecode time --json`. Removed
@@ -57,17 +57,15 @@ A queued or skipped job is not a passing release check.
    reserves them. Choose a version that has never been published.
 2. On a release branch, set the version in `Cargo.toml` and review its lockfile,
    [release notes](../../CHANGELOG.md) and user documentation together. Open a
-   pull request, wait for all three CI jobs on its final revision to pass, then
+   pull request, wait for both CI jobs on its final revision to pass, then
    merge it to `main`. The version change must be part of that verified revision.
-3. Wait for all three CI jobs on the resulting `main` commit. Run the **Prepare npm
+3. Wait for both CI jobs on the resulting `main` commit. Run the **Prepare npm
    release** workflow on `main` while that commit is its head; the workflow has no
-   revision input and builds whatever the selected branch points to. Its
-   Windows and Linux jobs use this project's local runners; its macOS job uses
-   GitHub's standard hosted `macos-26` ARM64 runner. Each
-   job builds and tests the native executable, checks a local npm
+   revision input and builds whatever the selected branch points to. Each
+   platform job builds and tests the native executable, checks a local npm
    install/update/uninstall fixture and native terminal interaction through the
    launcher, then uploads a target artifact.
-4. The final hosted macOS job downloads all three artifacts, verifies their
+4. The `assemble` job on self-hosted Linux x64 downloads both artifacts, verifies their
    version, revision, checkout cleanliness, OS floor and digests, assembles
    `giovannijecha-jecode-<version>.tgz`, runs the
    lifecycle fixture, and previews `npm publish <tarball> --dry-run` against
@@ -91,8 +89,7 @@ package layout, or standalone updates will refuse the release.
 To check one platform from a local checkout, create the `target` directory and
 save the standard output from `cargo build --release --locked --offline
 --message-format=json-render-diagnostics` to `target/cargo-release.jsonl`.
-On Linux, build against the sysroot; on macOS, set
-`MACOSX_DEPLOYMENT_TARGET=11.0` (see
+On Linux, build against the sysroot (see
 [Development and testing](../development/TESTING.md#os-floors)).
 
 In Windows PowerShell 5.1, set UTF-8 for native stdout before redirecting it.
@@ -121,7 +118,7 @@ node tools/npm/release.mjs pack target/npm-stage target/npm-local --local
 node tools/npm/lifecycle.mjs target/npm-local/giovannijecha-jecode-<version>.tgz
 ```
 
-Use `win32-x64`, `linux-x64`, or `darwin-arm64` as `<target>`. Local packaging
+Use `win32-x64` or `linux-x64` as `<target>`. Local packaging
 accepts a subset of targets and permits dirty development checkouts, but marks
 its package private so it cannot be mistaken for a complete release. Complete
 packaging requires a clean current checkout and artifacts staged from clean
@@ -138,13 +135,14 @@ complete tarball produced by the preparation workflow with
 `npm publish <tarball> --access public`; scoped packages need explicit public
 access. Never publish a local single-platform fixture.
 
-Trusted publishing can be configured in the package's npm settings for
-`giovannijecha/jecode` and the exact future publication workflow filename. A trusted publishing job must run on a GitHub-hosted runner, with
+Trusted publishing would require a separate, authorized publication workflow,
+not a job in CI or release preparation. Configure the package's npm settings for
+`giovannijecha/jecode` and the exact future workflow filename. A trusted
+publishing job must run on a GitHub-hosted runner, with
 `id-token: write`, Node 22.14.0 or newer, and npm 11.5.1 or newer. The
 publisher configuration must explicitly allow direct `npm publish`; its first
-successful use must happen within two days. Keep Windows and Linux build and
-test jobs on the local runners; a hosted macOS job can publish an already
-verified tarball after all target jobs pass. Do not add an npm token to the
+successful use must happen within two days. Publish only the already verified
+tarball after both target jobs pass. Do not add an npm token to the
 repository. The package's `repository.url` must exactly identify this GitHub
 repository. Configure these permissions only when actual publication is
 authorized and the workflow is ready.

@@ -99,11 +99,10 @@ sign-in. It is stopped and reaped before setup reads the next prompt.
 
 ## Cryptography and transport
 
-Random bytes, SHA-256 and RSA signature checks use Windows .NET cryptography,
-macOS Security and CommonCrypto, or the system Linux libcrypto. HTTPS uses
-Windows WinHTTP, macOS CFNetwork, or Linux sockets with the system libssl and
-its certificate and hostname verification. The WebSocket uses WinHTTP on Windows,
-`NSURLSessionWebSocketTask` on macOS, and on Linux an owned RFC 6455 client over
+Random bytes, SHA-256 and RSA signature checks use Windows .NET cryptography
+or the system libcrypto on Linux. HTTPS uses WinHTTP on Windows or Linux
+sockets with the system libssl and its certificate and hostname verification.
+The WebSocket uses WinHTTP on Windows and an owned RFC 6455 client on Linux over
 the same TLS channel, which checks the upgrade's accept value with libcrypto's
 SHA-1. The adapters are compiled at build time and embedded in the executable.
 Request bodies and bearer tokens reach them on stdin, never in arguments or files.

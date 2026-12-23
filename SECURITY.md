@@ -76,8 +76,8 @@ Git ignores such as `.env`.
 [Permission levels](docs/usage/PERMISSIONS.md) govern the agent's local file and
 command tools, web requests that can change something, and browser control. On
 supported hosts, Workspace commands and their descendants run under an
-OS-enforced filesystem policy (Process Security Environment on Windows, Landlock
-on Linux, Seatbelt on macOS); elsewhere commands require Full and run unconfined.
+OS-enforced filesystem policy (Process Security Environment on Windows or Landlock
+on Linux). Without that support, commands require Full and run unconfined.
 Full commands run with your normal user permissions.
 
 LSP calls are independent of permission levels. Enabled language servers run

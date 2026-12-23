@@ -3,11 +3,7 @@ use crate::cancel::Cancellation;
 use crate::sandbox::MARKER;
 use std::ffi::OsStr;
 use std::fs::File;
-#[cfg(target_os = "linux")]
-use std::io::Write;
-use std::io::{self, Read};
-#[cfg(not(target_os = "linux"))]
-use std::os::unix::process::CommandExt;
+use std::io::{self, Read, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -22,7 +18,7 @@ const DEFERRED: &str = "JECODE_INTERNAL_DEFERRED_";
 /// Variables the dynamic loader acts on before the guardian's `main`.
 fn loader_variable(name: &OsStr) -> bool {
     let name = name.as_encoded_bytes();
-    name.starts_with(b"LD_") || name.starts_with(b"DYLD_")
+    name.starts_with(b"LD_")
 }
 
 pub(super) struct Spawned {
@@ -38,7 +34,6 @@ pub(super) struct Owner {
     stop: Arc<AtomicBool>,
 }
 
-#[cfg(target_os = "linux")]
 impl Owner {
     pub(super) fn signal_stop(&mut self) {
         if !self.stop.swap(true, Ordering::AcqRel)
@@ -110,8 +105,6 @@ fn spawn_input(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(not(target_os = "linux"))]
-    helper.process_group(0);
     if let Some(directory) = command.get_current_dir() {
         helper.current_dir(directory);
     }
@@ -205,13 +198,8 @@ fn spawn_input(
 }
 
 fn confinement_refused(detail: &str) -> String {
-    let requirement = if cfg!(target_os = "linux") {
-        "Workspace confinement needs Linux 5.13 or later with Landlock enabled. "
-    } else {
-        ""
-    };
     format!(
-        "Workspace commands cannot be confined on this system: {detail}. {requirement}Choose /permissions full to run without confinement."
+        "Workspace commands cannot be confined on this system: {detail}. Workspace confinement needs Linux 5.13 or later with Landlock enabled. Choose /permissions full to run without confinement."
     )
 }
 

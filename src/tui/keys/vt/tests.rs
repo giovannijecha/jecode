@@ -84,7 +84,7 @@ fn the_keyboard_protocol_decodes_like_legacy_keys_whatever_locks_are_on() {
             "{sequence:?}"
         );
     }
-    // Cmd on a Mac, reported as Super, must not become a plain letter.
+    // The Super modifier must not become a plain letter.
     assert!(decoded_keys(b"\x1b[99;9u").is_empty());
 }
 

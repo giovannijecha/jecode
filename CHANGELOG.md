@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+- **Breaking change: macOS support has ended.** Jecode now supports only
+  Windows x64 and Linux x64. Existing macOS installations are left in place.
+  The last published macOS release, 0.11.2, remains available as a
+  [separate npm installation](docs/usage/INSTALLATION.md#last-macos-release).
+
 ## 0.11.2
 
 Changes since 0.11.1.

@@ -172,7 +172,7 @@ which defaults to ASCII; for non-ASCII input, run
 
 Because stdin that is not a terminal is always read, a run waits until it ends.
 When a script or tool leaves stdin open, redirect it from an empty source:
-`< /dev/null` on Linux and macOS, `< NUL` in `cmd.exe`, or pipe
+`< /dev/null` on Linux, `< NUL` in `cmd.exe`, or pipe
 `$null |` in PowerShell.
 
 A single prompt runs one complete turn, including any tool calls, then exits.

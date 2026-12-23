@@ -31,7 +31,6 @@ not run slash commands; redirect their stdout instead.
 | Platform | How text is copied | Requirement |
 | --- | --- | --- |
 | Windows | `Set-Clipboard` through Windows PowerShell | Windows PowerShell and an available clipboard. |
-| macOS | `/usr/bin/pbcopy` | The system pasteboard. |
 | Linux | An OSC 52 request written to the terminal | A terminal that allows OSC 52 clipboard writes. |
 
 Success shows `Copied … to clipboard`; failures are shown too. With OSC 52 the
@@ -41,9 +40,7 @@ request or ask for permission, and terminal multiplexers may need their own
 clipboard setting. OSC 52 copies are limited to 100,000 bytes; larger selections
 fail rather than being cut short.
 
-On macOS, `pbcopy` would treat text starting with an EPS or RTF signature as rich
-content, so such selections use OSC 52 instead when an interactive terminal is
-available. Empty text and text containing NUL characters cannot be copied.
+Empty text and text containing NUL characters cannot be copied.
 
 ## Export
 

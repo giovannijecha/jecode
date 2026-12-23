@@ -1,7 +1,7 @@
 # Command language
 
 The `bash` tool runs Jecode's own small command interpreter, identically on
-Windows, Linux and macOS. It never starts Git Bash, GNU Bash, `sh`, PowerShell
+Windows and Linux. It never starts Git Bash, GNU Bash, `sh`, PowerShell
 or any other installed shell, and never hands a script to one as a fallback.
 The tool keeps the name `bash` because models know it.
 

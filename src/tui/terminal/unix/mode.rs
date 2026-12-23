@@ -118,13 +118,13 @@ impl Mode {
         let _ = stty(&self.tty, &["-icanon", "min", "0", "time", "1"]);
     }
 
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     pub(super) fn close_for_fixture(&mut self) {
         self.child.kill().unwrap();
         let _ = self.child.wait().unwrap();
     }
 
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    #[cfg(test)]
     pub(super) fn stop_for_fixture(&mut self) {
         assert!(
             Command::new("kill")

@@ -4,10 +4,10 @@ import http from 'node:http';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {root, packageName, targets, host, digest, regularFile, npm, command, json} from './common.mjs';
+import {root, packageName, requireHost, host, digest, regularFile, npm, command, json} from './common.mjs';
 import {unpack} from './archive.mjs';
 
-const target = targets[host];
+const target = requireHost();
 
 function isolatedEnvironment(scratch) {
   const home = path.join(scratch, 'home'), prefix = path.join(scratch, 'prefix with spaces');
@@ -147,7 +147,6 @@ async function checkFixtureVersion(prefix, version, options) {
 }
 
 export async function lifecycle(tarball) {
-  if (!target) throw new Error(`Unsupported test host: ${host}`);
   const bytes = regularFile(path.resolve(tarball)), contents = unpack(bytes);
   const metadata = JSON.parse(contents.get('package/package.json'));
   assert.equal(metadata.name, packageName);

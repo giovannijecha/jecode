@@ -1,5 +1,5 @@
 //! A per-launch filesystem boundary for user shell commands: a Process Security
-//! Environment on Windows, Landlock on Linux and Seatbelt on macOS. Native
+//! Environment on Windows and Landlock on Linux. Native
 //! process launch consumes the trusted environment marker and removes it before
 //! the target process starts.
 
@@ -10,8 +10,6 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-#[cfg(any(target_os = "macos", test))]
-mod apple;
 mod runtime;
 #[cfg(any(unix, test))]
 mod unix;
@@ -117,12 +115,6 @@ impl Policy {
             self.protected_home.as_deref(),
         )?;
         Ok(OsString::from_vec(rules))
-    }
-
-    #[cfg(target_os = "macos")]
-    fn native_policy(&self) -> Result<OsString, String> {
-        unix::seatbelt_profile(&self.read, &self.write, self.protected_home.as_deref())
-            .map(Into::into)
     }
 
     /// A recursive workspace write grant cannot safely contain credentials
@@ -407,8 +399,6 @@ fn confined_environment(
             }
         }
     }
-    #[cfg(target_os = "macos")]
-    apple::configure(command, explicit.iter().any(|(key, _)| key == "SDKROOT"));
 }
 
 fn user_home() -> Option<PathBuf> {
@@ -463,8 +453,6 @@ fn allowed_parent_variable(key: &OsStr) -> bool {
         "TZ",
         "TERM",
         "COLORTERM",
-        "DEVELOPER_DIR",
-        "SDKROOT",
     ]
     .iter()
     .any(|allowed| key.eq_ignore_ascii_case(allowed))

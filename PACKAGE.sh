@@ -4,19 +4,16 @@ set -eu
 script_dir=$(CDPATH= cd "$(dirname "$0")" && pwd -P)
 cd "$script_dir"
 target_root=${CARGO_TARGET_DIR:-"$script_dir/target"}
-architecture=$(rustc -vV | sed -n 's/^host: \([^-]*\).*/\1/p')
-case $(uname -s) in
-    Linux) platform=linux ;;
-    Darwin)
-        if [ "$architecture" != aarch64 ]; then
-            printf 'Packaging for macOS requires the Apple silicon Rust toolchain.\n' >&2
-            exit 2
-        fi
-        platform=macos ;;
-    *) printf 'Use PACKAGE.ps1 on Windows.\n' >&2; exit 2 ;;
-esac
+if [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != x86_64 ]; then
+    printf 'PACKAGE.sh supports only Linux x86_64. Use PACKAGE.ps1 on Windows x64.\n' >&2
+    exit 1
+fi
+if [ -n "${CARGO_BUILD_TARGET:-}" ] || ! rustc -vV | grep -qx 'host: x86_64-unknown-linux-gnu'; then
+    printf 'Packaging requires native x86_64-unknown-linux-gnu Rust with CARGO_BUILD_TARGET unset.\n' >&2
+    exit 2
+fi
 cargo build --release --locked --offline
-package=$target_root/package/jecode-$platform-$architecture
+package=$target_root/package/jecode-linux-x86_64
 if [ -e "$package" ] || [ -L "$package" ]; then
     printf 'Package destination already exists: %s\n' "$package" >&2
     exit 1
@@ -59,10 +56,6 @@ for relative in "$@"; do
     cp "$script_dir/docs/$relative" "$package/docs/$relative"
 done
 chmod 755 "$package/jecode"
-if command -v sha256sum >/dev/null 2>&1; then
-    digest=$(sha256sum "$package/jecode")
-else
-    digest=$(shasum -a 256 "$package/jecode")
-fi
+digest=$(sha256sum "$package/jecode")
 printf '%s  jecode\n' "${digest%% *}" > "$package/SHA256SUMS"
 printf 'Prepared local package: %s\n' "$package"

@@ -49,7 +49,7 @@ For credential storage, sensitive data and what leaves your machine, see
 Installations live outside the Jecode home, and `jecode uninstall` never
 removes the home. A standalone installation from `INSTALL.ps1` or `INSTALL.sh`
 is a root folder (by default `%LOCALAPPDATA%\Jecode` on Windows or
-`${XDG_DATA_HOME:-$HOME/.local/share}/jecode` on Linux and macOS) holding:
+`${XDG_DATA_HOME:-$HOME/.local/share}/jecode` on Linux) holding:
 
 | Path | Contents |
 | --- | --- |

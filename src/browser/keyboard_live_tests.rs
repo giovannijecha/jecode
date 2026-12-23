@@ -54,7 +54,7 @@ fn live_chromium_press_inserts_printable_text_and_enter() {
 #[ignore = "requires installed Chromium"]
 fn live_chromium_press_shortcuts_and_reverse_tab() {
     let session = Session::new();
-    let primary = if cfg!(target_os = "macos") { 4 } else { 2 };
+    let ctrl = 2;
     session.run(
         "fill",
         &[
@@ -62,16 +62,16 @@ fn live_chromium_press_shortcuts_and_reverse_tab() {
             ("text", Value::string("before")),
         ],
     );
-    session.press("a", primary);
+    session.press("a", ctrl);
     assert_eq!(
         session.value("[editor.selectionStart,editor.selectionEnd]"),
         crate::json::parse("[0,6]").unwrap()
     );
     session.press("Backspace", 0);
     assert_eq!(session.value("editor.value"), Value::string(""));
-    session.press("z", primary);
+    session.press("z", ctrl);
     assert_eq!(session.value("editor.value"), Value::string("before"));
-    session.press("z", primary | 8);
+    session.press("z", ctrl | 8);
     assert_eq!(session.value("editor.value"), Value::string(""));
     session.press("Tab", 8);
     assert_eq!(
@@ -181,16 +181,8 @@ fn live_chromium_app_can_cancel_keyboard_default_actions() {
         ],
     );
     session.value("editor.onkeydown = e => { if (e.ctrlKey || e.metaKey || e.key === 'Enter') e.preventDefault(); }; true");
-    let primary = if cfg!(target_os = "macos") {
-        "Meta"
-    } else {
-        "Ctrl"
-    };
     for key in ["A", "C", "V", "Z"] {
-        session.run(
-            "press",
-            &[("key", Value::string(format!("{primary}+{key}")))],
-        );
+        session.run("press", &[("key", Value::string(format!("Ctrl+{key}")))]);
     }
     assert_eq!(session.value("events.filter(e => e.type === 'keydown' && (e.ctrl || e.meta)).map(e => e.key).join('')"), Value::string("acvz"));
     assert_eq!(

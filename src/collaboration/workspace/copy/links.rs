@@ -268,34 +268,6 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn case_variants_of_the_project_are_inside() {
-        let temp = Directory::new();
-        let project = temp.path().join("Project");
-        fs::create_dir_all(project.join("store/pkg")).unwrap();
-        let project = plain(&fs::canonicalize(project).unwrap());
-        let lower = temp.path().join("project");
-        if !lower.exists() {
-            eprintln!("SKIPPED: this volume distinguishes case variants");
-            return;
-        }
-        assert_eq!(
-            retarget(&project, "node_modules/pkg", &lower.join("store/pkg")),
-            Path::new("..").join("store").join("pkg")
-        );
-        // A dangling link stops resolution, so only the alias check can place this one.
-        std::os::unix::fs::symlink("missing", project.join("dangling")).unwrap();
-        assert_eq!(
-            retarget(
-                &project,
-                "node_modules/pkg",
-                &lower.join("dangling/../store/pkg")
-            ),
-            Path::new("..").join("dangling/../store/pkg")
-        );
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_dangling_target_through_a_deeper_project_alias_stays_in_the_copy() {

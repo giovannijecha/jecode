@@ -4,16 +4,16 @@
 use crate::cancel::Cancellation;
 use std::thread::{self, JoinHandle};
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 use crate::process;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 use std::process::Command;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 use std::time::Duration;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Delivery {
-    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+    #[cfg_attr(not(windows), allow(dead_code))]
     Confirmed,
     /// A complete OSC 52 packet. Emitting it only confirms a request was sent
     /// to the terminal; the terminal may ignore or reject it.
@@ -103,16 +103,7 @@ pub fn copy(
         let _ = terminal_available;
         native_copy(windows_command(), text, cancellation)
     }
-    #[cfg(target_os = "macos")]
-    {
-        // pbcopy classifies EPS and RTF signatures as rich data, even when
-        // those bytes are the literal text the user chose to copy.
-        if text.starts_with("%!PS") || text.starts_with("{\\rtf") {
-            return terminal_packet(text, terminal_available, cancellation);
-        }
-        native_copy(macos_command(), text, cancellation)
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(windows))]
     {
         terminal_packet(text, terminal_available, cancellation)
     }
@@ -146,7 +137,7 @@ fn terminal_packet(
     )))
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 fn native_copy(
     mut command: Command,
     text: &str,
@@ -195,15 +186,6 @@ fn windows_command() -> Command {
         "-Command",
         WINDOWS_SCRIPT,
     ]);
-    command
-}
-
-#[cfg(target_os = "macos")]
-fn macos_command() -> Command {
-    // macOS provides pbcopy. Its locale selects stdin encoding; forcing UTF-8
-    // preserves Unicode even when the parent shell has a different locale.
-    let mut command = Command::new("/usr/bin/pbcopy");
-    command.env("LC_ALL", "en_US.UTF-8");
     command
 }
 

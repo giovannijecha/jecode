@@ -1,8 +1,4 @@
-#ifdef __linux__
 #define _GNU_SOURCE /* O_PATH and syscall(), for Landlock. */
-#else
-#define _POSIX_C_SOURCE 200809L
-#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -16,19 +12,15 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
-#ifdef __linux__
 #include <sys/syscall.h>
 
 /* Debian 10 headers predate this syscall on the native x86-64 ABI. */
 #if !defined(SYS_pidfd_send_signal) && defined(__x86_64__) && !defined(__ILP32__)
 #define SYS_pidfd_send_signal 424
 #endif
-#endif
 #include <unistd.h>
 
-#ifdef __linux__
 #include "linux_session.h"
-#endif
 #include "process_confine.h"
 
 extern char **environ;
@@ -113,7 +105,6 @@ static void relay_input(int source, int output) {
     _exit(0);
 }
 
-#ifdef __linux__
 /* Without process descriptors, as before Linux 5.1 or under a seccomp filter,
    the reserved session ID still bounds the PID check, as in the PTY sweep. */
 static int stop_session_member(pid_t session, pid_t pid) {
@@ -157,7 +148,6 @@ static void stop_owned_session(pid_t session) {
         while (nanosleep(&pause, &pause) < 0 && errno == EINTR) {}
     }
 }
-#endif
 
 static int guard(const char *input, char **argv) {
     char *program = resolve(argv[0]);
@@ -166,13 +156,11 @@ static int guard(const char *input, char **argv) {
         free(program);
         return 127;
     }
-#ifdef __linux__
     if (setsid() < 0) {
         fprintf(stderr, "Could not create a private process session: %s\n", strerror(errno));
         free(program);
         return 125;
     }
-#endif
     pid_t group = getpgrp();
     pid_t guardian = fork();
     if (guardian < 0) { free(program); return 125; }
@@ -192,21 +180,15 @@ static int guard(const char *input, char **argv) {
                 free(folder);
             }
         }
-#ifdef __linux__
         stop_owned_session(group);
         /* Keep the session ID reserved until the owner releases the pipe. */
         if (request > 0) {
             do { request = read(STDIN_FILENO, &byte, 1); }
             while (request > 0 || (request < 0 && errno == EINTR));
         }
-#else
-        (void)kill(-group, SIGKILL);
-#endif
         _exit(0);
     }
-#ifdef __linux__
     if (setpgid(guardian, guardian) < 0) { free(program); return 125; }
-#endif
     int source = open(input, O_RDONLY);
     if (source < 0) { free(program); return 125; }
     if (strcmp(input, "/dev/null")) {
@@ -245,14 +227,12 @@ static int guard(const char *input, char **argv) {
     return failure == ENOENT ? 127 : 126;
 }
 
-#ifdef __linux__
 /* Counts session members for the sweep without signalling them. */
 static int count_member(pid_t session, pid_t pid) {
     (void)session;
     (void)pid;
     return 0;
 }
-#endif
 
 /* Runs in the watcher until the launch group is gone. */
 static void watch(int fd, const struct stat *record, pid_t group) {
@@ -262,19 +242,11 @@ static void watch(int fd, const struct stat *record, pid_t group) {
         struct stat current;
         int stop = fstat(fd, &current) < 0 || current.st_size != record->st_size || !current.st_nlink;
         if (stop) {
-#ifdef __linux__
             stop_owned_session(group);
-#else
-            (void)kill(-group, SIGKILL);
-#endif
         }
         if (stop || (kill(-group, 0) < 0 && errno == ESRCH)) {
-#ifdef __linux__
             int active;
             if (sweep_linux_session(group, getpid(), &active, count_member) == 0 && !active)
-#else
-            if (kill(-group, 0) < 0 && errno == ESRCH)
-#endif
                 _exit(0);
         }
         struct timespec delay = { 0, 100000000 };

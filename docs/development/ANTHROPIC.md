@@ -138,8 +138,8 @@ ordinary CLI `read` turn, a forced token refresh with rotation, and resuming tha
 conversation from a separate process. Sonnet 5.5 ran the transport probe in
 [Performance](../reports/PERFORMANCE_RESULTS.md#provider-transports) and the
 [benchmark](../reports/AGENT_BENCHMARK_2026-11.md). The API-key route has also run live conversations
-under WSL; see [Platform support](../usage/PLATFORMS.md). Attachments, other models, the
-account route on Linux, and any live use on macOS have not been exercised.
+under WSL; see [Platform support](../usage/PLATFORMS.md). Attachments, other
+models and the account route on Linux have not been exercised.
 
 The opt-in live checks are listed in
 [Development and testing](TESTING.md#live-provider-checks).

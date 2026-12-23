@@ -8,8 +8,10 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
-    throw 'INSTALL.ps1 supports Windows. See README.md for other platforms.'
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
+    [Environment]::OSVersion.Version.Build -lt 17763 -or
+    [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
+    throw 'INSTALL.ps1 requires Windows x64 build 17763 or newer.'
 }
 if ([string]::IsNullOrWhiteSpace($BinaryPath)) {
     $BinaryPath = Join-Path $PSScriptRoot 'jecode.exe'

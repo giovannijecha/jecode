@@ -256,7 +256,6 @@ impl App {
             return Ok(false);
         }
         // Unix terminals deliver Ctrl+V, unlike Windows consoles, where it pastes text.
-        // Option+V types a character on a Mac, such as `@` on a Czech keyboard.
         let image_key = key.alt() != key.ctrl() && (key.alt() || cfg!(unix));
         if image_key && key.code == 86 {
             // The clipboard is read only for this explicit shortcut.

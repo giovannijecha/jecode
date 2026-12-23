@@ -347,7 +347,7 @@ fn late_capture_eof_fixture() {
         return;
     };
     let gate = std::env::var_os("JECODE_LATE_CAPTURE_EOF_GATE").unwrap();
-    if mode == "holder" || (cfg!(target_os = "linux") && mode == "root-outside") {
+    if mode == "holder" || mode == "root-outside" {
         let mut stream = UnixStream::connect(gate).unwrap();
         stream.write_all(b"r").unwrap();
         read_gate_byte(&mut stream).unwrap();
@@ -374,7 +374,6 @@ fn capture_probe_records_eof_after_unknown_cleanup() {
     stop_with_capture_holder(false);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn cancellation_stops_a_descendant_in_another_process_group() {
     stop_with_capture_holder(true);
@@ -449,7 +448,6 @@ fn stop_with_capture_holder(expect_stopped: bool) {
     // cancellation, and the holder may connect before that handshake ends.
     let holder = receiver.recv_timeout(Duration::from_secs(6));
     gate.release = Some(holder.unwrap().unwrap());
-    #[cfg(target_os = "linux")]
     let outside_writer = (!expect_stopped).then(|| {
         // Keep a writer in the test process, outside the supervised session.
         std::fs::OpenOptions::new()
@@ -469,13 +467,10 @@ fn stop_with_capture_holder(expect_stopped: bool) {
     assert!(error.contains("output capture remains active"), "{error}");
     assert_eq!(probe.eof_at()[0], None, "stdout EOF was already observed");
     let unknown_at = Instant::now();
-    #[cfg(target_os = "linux")]
     outside_writer
         .unwrap()
         .write_all(b"LATE_CAPTURE_OUTPUT\n")
         .unwrap();
-    #[cfg(not(target_os = "linux"))]
-    gate.release.as_mut().unwrap().write_all(b"x").unwrap();
     acceptor.join().unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let eof_at = loop {

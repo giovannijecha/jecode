@@ -34,7 +34,6 @@ pub(crate) fn effective_user_id() -> Result<u32, String> {
 }
 
 /// Windows PowerShell is an OS component. Resolve it independently of PATH.
-#[cfg(not(target_os = "macos"))]
 pub(crate) fn powershell() -> std::process::Command {
     #[cfg(windows)]
     if let Some(root) = std::env::var_os("SystemRoot") {

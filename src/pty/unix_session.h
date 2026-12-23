@@ -8,10 +8,9 @@ static void kill_session(pid_t child) {
 
 enum { WATCHER_EXITED = -2, WATCHER_RUNNING = -3, WATCHER_QUERY = 1 };
 
-/* POSIX has no signal-to-session operation. /proc supplies Linux candidates,
-   while macOS uses its system ps. getsid verifies each before signaling.
+/* POSIX has no signal-to-session operation. /proc supplies candidates
+   and getsid verifies each before signaling.
    The session leader remains unreaped, so its session ID cannot be reused. */
-#ifdef __linux__
 #include "../native/linux_session.h"
 
 static int stop_pty_member(pid_t leader, pid_t pid) {
@@ -22,56 +21,6 @@ static int stop_pty_member(pid_t leader, pid_t pid) {
 static int sweep_session(pid_t leader, int *active) {
     return sweep_linux_session(leader, leader, active, stop_pty_member);
 }
-#else
-static int sweep_session(pid_t leader, int *active) {
-    int output[2];
-    if (pipe(output) < 0) return -1;
-    pid_t probe = fork();
-    if (probe < 0) {
-        close(output[0]);
-        close(output[1]);
-        return -1;
-    }
-    if (probe == 0) {
-        close(output[0]);
-        if (dup2(output[1], STDOUT_FILENO) < 0) _exit(127);
-        close(output[1]);
-        execl("/bin/ps", "ps", "-A", "-o", "pid=", "-o", "stat=",
-              (char *)NULL);
-        _exit(127);
-    }
-    close(output[1]);
-    FILE *lines = fdopen(output[0], "r");
-    if (!lines) {
-        close(output[0]);
-        (void)kill(probe, SIGKILL);
-        (void)waitpid(probe, NULL, 0);
-        return -1;
-    }
-    char line[128], state[32];
-    *active = 0;
-    int failure = 0;
-    while (fgets(line, sizeof(line), lines)) {
-        long number;
-        if (sscanf(line, "%ld %31s", &number, state) != 2 ||
-            number <= 0 || number > INT_MAX || number == leader ||
-            state[0] == 'Z') continue;
-        pid_t pid = (pid_t)number;
-        if (getsid(pid) == leader) {
-            ++*active;
-            if (kill(pid, SIGKILL) < 0 && errno != ESRCH) failure = 1;
-        }
-    }
-    if (ferror(lines)) failure = 1;
-    fclose(lines);
-    int status;
-    while (waitpid(probe, &status, 0) < 0) {
-        if (errno != EINTR) return -1;
-    }
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) failure = 1;
-    return failure ? -1 : 0;
-}
-#endif
 
 static int stop_session(pid_t leader) {
     kill_session(leader);

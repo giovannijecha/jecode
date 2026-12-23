@@ -17,11 +17,11 @@ available; read the [provider caveat](docs/usage/PROVIDERS.md#claude-account).
 
 ## Install
 
-Install with Node.js 22 or later and npm on Windows x64, Linux x64 or macOS
-(Apple silicon). Check [Platform support](docs/usage/PLATFORMS.md)
+Jecode supports only Windows x64 and Linux x64. Install with Node.js 22 or
+later and npm. Check [Platform support](docs/usage/PLATFORMS.md)
 for verification status, minimum OS versions and Node.js support.
 
-**Linux and macOS**
+**Linux**
 
 ```sh
 npm install -g @giovannijecha/jecode
@@ -119,9 +119,8 @@ commands, settings and storage. Jecode resumes conversations saved in its
 current format and preserves files from older formats. See
 [Sessions](docs/usage/SESSIONS.md) for recovery and upgrade behavior.
 
-CI builds and exercises terminal fixtures for Windows x64, Linux x64, and
-macOS on Apple silicon. Windows and Linux have recorded live-provider
-use. Interactive use on macOS still needs verification. See
+CI builds Jecode and runs terminal fixtures on Windows x64 and Linux x64.
+Both platforms have recorded live-provider use. See
 [Platform support](docs/usage/PLATFORMS.md) for requirements and coverage.
 
 The [performance measurement guide](docs/development/PERFORMANCE.md) explains

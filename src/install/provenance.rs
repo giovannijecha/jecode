@@ -40,7 +40,6 @@ pub enum Owner {
 pub fn target() -> (&'static str, &'static str) {
     match std::env::consts::OS {
         "windows" => ("win32-x64", "jecode.exe"),
-        "macos" => ("darwin-arm64", "jecode"),
         _ => ("linux-x64", "jecode"),
     }
 }
@@ -52,10 +51,7 @@ pub fn published() -> bool {
 }
 
 fn published_for(os: &str, arch: &str) -> bool {
-    matches!(
-        (os, arch),
-        ("windows", "x86_64") | ("macos", "aarch64") | ("linux", "x86_64")
-    )
+    matches!((os, arch), ("windows", "x86_64") | ("linux", "x86_64"))
 }
 
 impl Owner {
@@ -218,7 +214,7 @@ mod tests {
         assert!(!published_for("windows", "aarch64"));
         assert!(published_for("linux", "x86_64"));
         assert!(!published_for("linux", "aarch64"));
-        assert!(published_for("macos", "aarch64"));
+        assert!(!published_for("macos", "aarch64"));
         assert!(!published_for("macos", "x86_64"));
     }
 
