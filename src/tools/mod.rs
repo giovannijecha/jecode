@@ -251,13 +251,13 @@ impl Tools {
                                 self.outputs.redactor(),
                             ),
                             _ => match arguments.get("tty") {
-                                    None | Some(Value::Bool(false)) => {
-                                        exec::execute(context, &arguments, cancellation)
-                                    }
-                                    Some(Value::Bool(true)) => {
-                                        interactive::execute(context, &arguments, cancellation)
-                                    }
-                                    _ => Err("tty must be a boolean".into()),
+                                None | Some(Value::Bool(false)) => {
+                                    exec::execute(context, &arguments, cancellation)
+                                }
+                                Some(Value::Bool(true)) => {
+                                    interactive::execute(context, &arguments, cancellation)
+                                }
+                                _ => Err("tty must be a boolean".into()),
                             },
                         }
                         .unwrap_or_else(|error| Value::object([("error", Value::string(error))]));

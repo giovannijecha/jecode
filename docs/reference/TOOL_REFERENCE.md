@@ -273,10 +273,10 @@ not establish readiness.
 | Argument | Behavior |
 | --- | --- |
 | `timeout_seconds` | Positive integer measured from launch. Without it there is no timeout. |
-| `wait_ms` | Wait this many milliseconds, then return a `process_id` and the next output window, leaving the command running. `0` returns at once. Omitted, the call waits up to 10 seconds and returns the result below if the command ends in time. |
+| `wait_ms` | Wait this many milliseconds, then return a `process_id` and the next output window, leaving the command running. `0` returns at once. Defaults to `0` for `tty: true`. Otherwise, omitting it waits up to 10 seconds and returns the result below if the command ends in time. |
 | `output_limit_bytes` | Preview size per stream, default 16 KiB, at most 256 KiB. Larger values are clamped. |
 
-A command that ends within an omitted `wait_ms` returns `exit_code`, `cancelled`,
+A non-TTY command that ends within the default wait returns `exit_code`, `cancelled`,
 `timed_out`, byte counts and a preview of each stream; truncated previews keep the
 beginning and end. `stdout_file` and `stderr_file` reference the complete saved
 streams. Known credentials are masked before output is saved. If saving output or
@@ -328,7 +328,7 @@ quoting or expansion. Details:
 
 ### Persistent launches
 
-`exec` rejects the retired `persistent` argument, even `persistent: false`.
+`exec` and `bash` reject the retired `persistent` argument, even `persistent: false`.
 Omit it entirely. Setting `wait_ms: 0` changes only the wait, not ownership.
 The model's `process` tool cannot list, poll or stop legacy launches. Use the
 [manual controls](../usage/INTERFACE.md#legacy-launches) in the original

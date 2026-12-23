@@ -124,8 +124,8 @@ input to an interactive program, interrupt or stop it. See
 [legacy launches](INTERFACE.md#legacy-launches) for applications started by
 older versions.
 
-Interactive `exec` returns a process ID immediately. Other commands wait up to
-10 seconds by default. If still running, they return a process ID so the model
+By default, interactive `exec` returns a process ID immediately and other
+commands wait up to 10 seconds. If still running, they return a process ID so the model
 can continue with independent work. The wait is not a timeout.
 
 For a GUI, server or watcher, the model can use

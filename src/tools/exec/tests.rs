@@ -171,6 +171,13 @@ fn full_rejects_any_persistent_key_before_logged_or_terminal_exec() {
             assert!(!marker.exists(), "{arguments:?} started the fixture");
         }
     }
+    let shell = tools.execute("bash", r#"{"command":"touch launched","persistent":false}"#);
+    assert!(
+        shell
+            .get("error")
+            .and_then(Value::as_str)
+            .is_some_and(|e| e.contains("persistent"))
+    );
     let listed = tools.execute("process", r#"{"action":"list"}"#);
     assert_eq!(listed.get("processes"), Some(&Value::Array(vec![])));
     assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
