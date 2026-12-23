@@ -18,10 +18,10 @@ skills. It does not receive the main
 conversation. Later model changes in the main conversation do not affect
 collaborators that already exist.
 
-Collaborators have every tool the main agent has except `agent` and `ask_user`.
-They follow the same permission level and approvals. They cannot delegate
-further or ask you questions. Instead, they
-report questions to the main agent. Each collaborator has its own processes,
+Collaborators have every tool the main agent has except `agent`, `ask_user`
+and `goal`. They follow the same permission level and approvals. Only the main
+agent can delegate, ask you questions or manage the conversation Goal.
+Collaborators send questions to the main agent. Each has its own processes,
 browsers, temporary files and history. Within one conversation `tmp:` and
 `output:` references still resolve between a main agent and its collaborators
 (see [Tool reference](../reference/TOOL_REFERENCE.md#read)), and `tmp:<agent>:path` lets the

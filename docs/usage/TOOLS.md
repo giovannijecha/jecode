@@ -42,9 +42,10 @@ of them. Exact arguments and limits are in the
 | `agent` | Delegate work to [collaborators](COLLABORATION.md). Main agent only. |
 | `ask_user` | Ask you one or more [questions](QUESTIONS_AND_PLANS.md) and wait for answers. Main agent only. |
 | `todo_list` | Keep a [plan](QUESTIONS_AND_PLANS.md#plans) for the conversation. |
+| `goal` | Manage the conversation [Goal](QUESTIONS_AND_PLANS.md#goals). Main agent only. |
 | `steps` | Run several of these tools in order with [one call](../reference/TOOL_REFERENCE.md#steps). |
 
-Collaborators get every tool except `agent` and `ask_user`.
+Collaborators get every tool except `agent`, `ask_user` and `goal`.
 
 ## Files
 

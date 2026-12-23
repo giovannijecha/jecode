@@ -265,7 +265,7 @@ records, append-only receipts and worker handles. Each collaborator runs an
 ordinary `Agent` on its own thread with an independent backend, tool resources,
 input queue and saved conversation. It receives focused instructions instead of
 the parent conversation, and keeps the model, effort and routing it was created
-with. Collaborator tool catalogs omit `agent` and `ask_user`, and dispatch
+with. Collaborator tool catalogs omit `agent`, `ask_user` and `goal`. Dispatch
 rejects delegation from a collaborator independently of the provider.
 
 Assignment updates are versioned and delivered through the input queue at model
