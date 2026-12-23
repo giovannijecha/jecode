@@ -171,6 +171,12 @@ fn interrupted_tool_is_unknown_unstarted_calls_are_not_executed_and_partial_is_d
         unknown.get("outcome").and_then(Value::as_str),
         Some("unknown")
     );
+    assert!(
+        unknown
+            .get("error")
+            .and_then(Value::as_str)
+            .is_some_and(|message| message.contains("affected services"))
+    );
     assert_eq!(
         unstarted.get("outcome").and_then(Value::as_str),
         Some("not_executed")

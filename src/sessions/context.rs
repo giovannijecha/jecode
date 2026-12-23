@@ -361,37 +361,29 @@ impl Document {
                     continue;
                 }
                 // A call still waiting for a permission decision never ran.
-                let undecided = crate::permissions::pending_request(&self.events, id);
-                let unknown = !undecided
-                    && (self.pending.tool.as_deref() == Some(id)
-                        || self.pending.reads.iter().any(|read| read == id)
-                        || self.pending.batch.iter().any(|started| started == id));
-                let result = if undecided {
-                    Value::object([
-                        (
-                            "error",
-                            Value::string(
-                                "Tool was not executed: Jecode quit before a permission decision.",
-                            ),
-                        ),
-                        ("outcome", Value::string("not_executed")),
-                    ])
+                let (outcome, error) = if crate::permissions::pending_request(&self.events, id) {
+                    (
+                        "not_executed",
+                        "Tool was not executed: Jecode quit before a permission decision.",
+                    )
+                } else if self.pending.tool.as_deref() == Some(id)
+                    || self.pending.reads.iter().any(|read| read == id)
+                    || self.pending.batch.iter().any(|started| started == id)
+                {
+                    (
+                        "unknown",
+                        "Tool outcome is unknown: Jecode closed after execution may have started. Check the workspace and any affected services before deciding whether to run it again.",
+                    )
                 } else {
-                    Value::object([
-                        (
-                            "error",
-                            Value::string(if unknown {
-                                "Tool outcome is unknown: Jecode closed after execution may have started. Check the workspace before deciding whether to run it again."
-                            } else {
-                                "Tool was not executed: Jecode closed before execution started."
-                            }),
-                        ),
-                        (
-                            "outcome",
-                            Value::string(if unknown { "unknown" } else { "not_executed" }),
-                        ),
-                    ])
+                    (
+                        "not_executed",
+                        "Tool was not executed: Jecode closed before execution started.",
+                    )
                 };
+                let result = Value::object([
+                    ("error", Value::string(error)),
+                    ("outcome", Value::string(outcome)),
+                ]);
                 self.messages.push(Value::object([
                     ("role", Value::string("tool")),
                     ("tool_call_id", Value::string(id)),
