@@ -148,6 +148,27 @@ fn compaction_and_recovery_keep_cache_affinity_without_an_endpoint_override() {
 }
 
 #[test]
+fn billed_http_errors_are_reported_once_and_never_replayed() {
+    let directory = Directory::new();
+    let failure = crate::json::parse(
+        r#"{"error":{"message":"Request rejected"},"provider":"BilledHost","usage":{"cost":0.004}}"#,
+    )
+    .unwrap();
+    let fixture = HttpFixture::new(vec![(400, failure), (200, completion("OK", vec![]))]);
+    let mut agent = agent(&directory, &fixture.endpoint);
+    let error = agent.run_turn("First", &mut |_| Ok(())).unwrap_err();
+    assert!(error.contains("Request rejected"), "{error}");
+    assert_eq!(
+        agent.take_charge_summary().as_deref(),
+        Some("Served by BilledHost · $0.004 charged")
+    );
+    agent.run_turn("Second", &mut |_| Ok(())).unwrap();
+    assert_eq!(agent.take_charge_summary(), None);
+    let requests = fixture.finish();
+    assert!(!requests[1].body.encode().contains("BilledHost"));
+}
+
+#[test]
 fn charges_include_billed_responses_rejected_as_incomplete() {
     let directory = Directory::new();
     let mut truncated = served("Partial output", "One", 0.004);

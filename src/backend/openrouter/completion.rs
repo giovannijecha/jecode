@@ -3,6 +3,14 @@ use crate::json::Value;
 use std::collections::BTreeSet;
 
 pub(super) fn parse_completion(value: Value) -> Result<Completion, String> {
+    let report = super::served::Report::from_response(&value);
+    parse_reported(value, &report)
+}
+
+pub(super) fn parse_reported(
+    value: Value,
+    report: &super::served::Report,
+) -> Result<Completion, String> {
     if let Some(error) = api_error(&value) {
         return Err(format!("OpenRouter error: {error}"));
     }
@@ -66,11 +74,8 @@ pub(super) fn parse_completion(value: Value) -> Result<Completion, String> {
         message: message.clone(),
         text,
         calls,
-        usage: super::served::usage(value.get("usage")),
-        charges: super::Charges::reported(
-            super::served::provider(&value).as_deref(),
-            value.get("usage"),
-        ),
+        usage: report.tokens,
+        charges: Some(report.charges()),
         postprocess_error: None,
     })
 }

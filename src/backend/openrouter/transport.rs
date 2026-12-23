@@ -113,9 +113,9 @@ impl Api {
         let status: u16 = status.trim().parse().map_err(|_| {
             with_input_error("HTTP response had an invalid status".into(), input_error)
         })?;
-        let parsed = json::parse(body);
         if !(200..300).contains(&status) {
-            let mut failure = self.failure(parsed.as_ref().unwrap_or(&Value::Null), status);
+            let parsed = json::parse(body).unwrap_or(Value::Null);
+            let mut failure = self.failure(&parsed, status);
             failure.retry_after = retry_after;
             return Err(with_input_error(failure, input_error));
         }

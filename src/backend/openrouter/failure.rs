@@ -122,7 +122,9 @@ impl Failure {
 
 impl super::Api {
     pub(super) fn failure(&self, value: &Value, status: u16) -> Failure {
-        self.sanitize_failure(Failure::api(value, status))
+        let mut failure = Failure::api(value, status);
+        failure.charges = super::served::Report::from_response(value).failure_charges();
+        self.sanitize_failure(failure)
     }
 
     pub(super) fn sanitize_failure(&self, mut failure: Failure) -> Failure {

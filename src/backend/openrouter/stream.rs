@@ -1,5 +1,5 @@
-use super::{Completion, api_error, completion::parse_completion};
-use crate::backend::{Update, Usage};
+use super::{Completion, api_error, completion::parse_completion, served::Report};
+use crate::backend::Update;
 use crate::json::{self, Value};
 use std::collections::BTreeMap;
 
@@ -17,26 +17,10 @@ pub struct Stream {
     done: bool,
     saw_data: bool,
     pub(super) failure: Option<super::Failure>,
-    usage: Option<Value>,
-    usage_tokens: Option<Usage>,
-    provider: Option<String>,
+    pub(super) report: Report,
 }
 
 impl Stream {
-    /// Billing survives malformed, truncated or interrupted completions.
-    pub(super) fn reported(&self, response: Option<&Value>) -> Option<super::Charges> {
-        if self.saw_data {
-            super::Charges::reported(self.provider.as_deref(), self.usage.as_ref())
-        } else {
-            response.and_then(|response| {
-                super::Charges::reported(
-                    super::served::provider(response).as_deref(),
-                    response.get("usage"),
-                )
-            })
-        }
-    }
-
     pub fn feed(
         &mut self,
         bytes: &[u8],
@@ -108,7 +92,7 @@ impl Stream {
         if !self.annotations.is_empty() {
             fields.insert("annotations".into(), Value::Array(self.annotations));
         }
-        let mut response = Value::object([(
+        let response = Value::object([(
             "choices",
             Value::Array(vec![Value::object([
                 (
@@ -118,17 +102,7 @@ impl Stream {
                 ("message", message),
             ])]),
         )]);
-        if let Value::Object(fields) = &mut response {
-            if let Some(usage) = self.usage {
-                fields.insert("usage".into(), usage);
-            }
-            if let Some(provider) = self.provider {
-                fields.insert("provider".into(), Value::string(provider));
-            }
-        }
-        let mut completion = parse_completion(response)?;
-        completion.usage = self.usage_tokens;
-        Ok(completion)
+        super::completion::parse_reported(response, &self.report)
     }
 
     fn event(
@@ -144,30 +118,8 @@ impl Stream {
             return Err("OpenRouter sent data after [DONE]".into());
         }
         let value = json::parse(data)?;
-        if let Some(Value::Object(update)) = value.get("usage") {
-            let latest = super::served::usage(Some(&Value::Object(update.clone())));
-            let cumulative = latest.map(|latest| {
-                let current = self.usage_tokens.get_or_insert_default();
-                current.update(latest);
-                *current
-            });
-            let current = self.usage.get_or_insert_with(|| Value::object([]));
-            let Value::Object(fields) = current else {
-                unreachable!()
-            };
-            if latest.is_some_and(|usage| {
-                usage.total_tokens.is_none()
-                    && (usage.input_tokens.is_some() || usage.output_tokens.is_some())
-            }) {
-                fields.remove("total_tokens");
-            }
-            fields.extend(update.clone());
-            if let Some(cumulative) = cumulative {
-                emit(Update::Usage(cumulative))?;
-            }
-        }
-        if let Some(provider) = super::served::provider(&value) {
-            self.provider = Some(provider);
+        if let Some(usage) = self.report.update(&value) {
+            emit(Update::Usage(usage))?;
         }
         if let Some(error) = api_error(&value) {
             self.failure = Some(super::Failure::api(&value, 200));

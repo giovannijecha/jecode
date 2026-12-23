@@ -13,7 +13,7 @@ mod stream;
 mod transport;
 
 pub use crate::backend::{
-    Charges, Completion, Failure, FailureKind, Limits, ToolCall, Update, validate_model,
+    Completion, Failure, FailureKind, Limits, ToolCall, Update, validate_model,
 };
 
 use crate::cancel::Cancellation;
@@ -317,23 +317,24 @@ impl OpenRouter {
                 stream.feed(bytes, emit)
             })
             .map_err(|error| {
-                let mut failure = stream.failure.clone().unwrap_or_else(|| error.clone());
-                failure.retry_after = failure.retry_after.or(error.retry_after);
-                failure.charges = stream.reported(None).map(Box::new).or(failure.charges);
+                let retry_after = error.retry_after;
+                let mut failure = stream.failure.take().unwrap_or(error);
+                failure.retry_after = failure.retry_after.or(retry_after);
+                failure.charges = stream.report.failure_charges().or(failure.charges);
                 self.api.sanitize_failure(failure)
             })?;
-        let parsed = crate::json::parse(&response).ok();
-        let charges = stream.reported(parsed.as_ref()).map(Box::new);
-        if let Some(value) = &parsed
-            && api_error(value).is_some()
-        {
-            let mut failure = self.api.failure(value, 200);
-            failure.charges = charges;
-            return Err(failure);
-        }
+        let reported = stream.report.failure_charges();
         stream.finish(&response).map_err(|error| {
+            // Only a rejected non-streaming response needs a second JSON pass.
             let mut failure = Failure::response(self.redact(&error));
-            failure.charges = charges;
+            if let Some(charges) = reported {
+                failure.charges = Some(charges);
+            } else if let Ok(value) = crate::json::parse(&response) {
+                if api_error(&value).is_some() {
+                    return self.api.failure(&value, 200);
+                }
+                failure.charges = served::Report::from_response(&value).failure_charges();
+            }
             failure
         })
     }
