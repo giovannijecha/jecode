@@ -154,7 +154,6 @@ fn read_only_commands_work_without_model_credentials() {
         vec!["sessions"],
         vec!["sessions", "tmp", "--json"],
         vec!["skills"],
-        vec!["mcp"],
         vec!["lsp"],
         vec!["doctor"],
         vec!["completions", "powershell"],

@@ -14,7 +14,7 @@ impl Command {
             "/new" | "/resume" | "/copy" | "/export" | "/agents" | "/ask" | "/todo" | "/goal"
             | "/exit" => GROUPS[0],
             "/model" | "/effort" | "/routing" | "/permissions" => GROUPS[1],
-            "/settings" | "/mcp" | "/lsp" | "/help" => GROUPS[3],
+            "/settings" | "/lsp" | "/help" => GROUPS[3],
             _ => GROUPS[2],
         }
     }
@@ -28,7 +28,7 @@ impl Command {
     }
 }
 
-pub const COMMANDS: [Command; 21] = [
+pub const COMMANDS: [Command; 20] = [
     Command {
         name: "/new",
         description: "Start a new conversation",
@@ -70,12 +70,6 @@ pub const COMMANDS: [Command; 21] = [
         description: "Change saved defaults and account credentials",
         tui_usage: "/settings",
         plain_usage: Some("/settings"),
-    },
-    Command {
-        name: "/mcp",
-        description: "Inspect globally configured MCP connections",
-        tui_usage: "/mcp",
-        plain_usage: Some("/mcp"),
     },
     Command {
         name: "/lsp",

@@ -1,9 +1,6 @@
 //! The process sheet, footer and completion rows painted through the actual
 //! Windows ConPTY and terminal renderer, narrow and wide, in both palettes.
-use super::{
-    Terminal,
-    native_mcp::{paint, wait_for_width},
-};
+use super::{Terminal, probe, wait_for_width};
 use crate::{
     context::Status,
     events::Event,
@@ -15,7 +12,9 @@ use crate::{
         activity::Activity,
         feedback::Ending,
         processes::{Logs, Panel},
+        render::Renderer,
         state::State,
+        view,
     },
 };
 use std::{
@@ -338,4 +337,23 @@ fn completion_status(columns: usize, working: bool) -> State {
         ));
     }
     state
+}
+
+fn paint(columns: usize, state: State, expected: &str) {
+    let frame = view::frame(&state, "fixture/model", "project");
+    assert!(
+        frame
+            .live
+            .iter()
+            .any(|line| line.plain().contains(expected)),
+        "native frame lacked {expected}"
+    );
+    write!(
+        io::stdout(),
+        "{}",
+        Renderer::new().paint(&frame, columns, state.height)
+    )
+    .unwrap();
+    io::stdout().flush().unwrap();
+    assert!(probe().contains(expected), "ConPTY lacked {expected}");
 }

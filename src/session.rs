@@ -291,17 +291,6 @@ fn chat_inner(
                 agent.record_local("/new", "New conversation · saved defaults applied");
                 writeln!(output, "Conversation cleared.").map_err(|error| error.to_string())
             }
-            ("/mcp", "") => {
-                let home = config
-                    .store
-                    .path()
-                    .parent()
-                    .ok_or("Missing configuration directory")?;
-                let (summary, text) = mcp_overview(home);
-                agent.record_local("/mcp", &summary);
-                writeln!(output, "{}", agent.redactor().text(&text))
-                    .map_err(|error| error.to_string())
-            }
             ("/lsp", "") => {
                 let home = config
                     .store
@@ -456,11 +445,6 @@ fn run_plain(
     goals.set_available(false);
     permissions.set_surface(crate::permissions::Surface::None);
     result
-}
-
-/// The plain `/mcp` listing: a recorded summary and the user's own view.
-fn mcp_overview(home: &std::path::Path) -> (String, String) {
-    crate::manage::mcp::overview(home)
 }
 
 #[cfg(test)]

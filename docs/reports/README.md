@@ -19,4 +19,3 @@ Current procedures belong in [Development](../README.md#development).
 | [Agent benchmarks](AGENT_BENCHMARK_2026-11.md) | 2026-11-04, 07 and 08 | Windows comparisons with earlier development builds; [per-run CSV](AGENT_BENCHMARK_2026-11.csv) for the November 4 runs. |
 | [Context screening](CONTEXT_SCREENING_2026-11.md) | 2026-11-08 and 09 | Format-3 replay, live behavioral screens and current-format review checks. |
 | [Performance results](PERFORMANCE_RESULTS.md) | 2026-10-01 through 2026-11-05 | Historical results, with dates, baselines and host limits per section. |
-| [MCP OAuth checks](MCP_OAUTH_2026-11-03.md) | 2026-11-03 | Windows authorization, refresh and discovery for four providers. |

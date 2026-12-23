@@ -17,7 +17,6 @@ mod failure;
 #[cfg(test)]
 mod ink_tests;
 mod lsp;
-mod mcp;
 mod outcome;
 mod presentation;
 mod rhythm;
@@ -71,13 +70,6 @@ impl Status {
         }
         if crate::events::not_run(result).is_some() {
             return Self::Stopped;
-        }
-        if tool.name == "mcp" {
-            match result.get("outcome").and_then(Value::as_str) {
-                Some("unknown") => return Self::Unknown,
-                Some("not_executed") => return Self::Stopped,
-                _ => {}
-            }
         }
         if tool.name == "lsp" {
             match result.get("status").and_then(Value::as_str) {
@@ -193,8 +185,6 @@ pub fn card(tool: Tool<'_>, columns: usize, keycap: bool) -> Card {
         work::todo(tool, columns)
     } else if tool.name == "collaboration" {
         agents::card(tool, columns, keycap)
-    } else if tool.name == "mcp" {
-        mcp::card(tool, columns, keycap)
     } else if tool.name == "lsp" {
         lsp::card(tool, columns, keycap)
     } else if tool.name == "edit" && crate::tools::edit::several(tool.arguments) {
@@ -344,8 +334,9 @@ fn heading<'a>(tool: &Tool<'a>) -> (&'a str, String) {
     };
     let target = match tool.name {
         "bash" => field(tool.arguments, "command").into(),
-        "list" | "search" | "exec" | "process" | "web" | "browser" | "agent" | "mcp" | "lsp"
-        | "steps" => crate::events::target(tool.name, tool.arguments),
+        "list" | "search" | "exec" | "process" | "web" | "browser" | "agent" | "lsp" | "steps" => {
+            crate::events::target(tool.name, tool.arguments)
+        }
         "read" if tool.arguments.get("paths").is_some() => summary::paths(tool.arguments),
         _ => skill.unwrap_or(field(tool.arguments, "path")).into(),
     };
@@ -366,7 +357,6 @@ fn title_name(tool: &str) -> &str {
         "web" => "HTTP",
         "browser" => "Browse",
         "agent" => "Agents",
-        "mcp" => "MCP call",
         "lsp" => "LSP call",
         "steps" => "Sequence",
         other => other,

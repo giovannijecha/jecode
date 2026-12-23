@@ -12,7 +12,6 @@ error.
 | Path | Contents |
 | --- | --- |
 | `config.json` | Settings and saved provider API keys. |
-| `mcp.json`, `mcp.lock` | Global [MCP connections](../usage/MCP.md), credentials and the shared configuration lock. |
 | `lsp.json`, `lsp.lock` | Global [language servers](../usage/LSP.md), environment values and their configuration lock. |
 | `accounts/openai/`, `accounts/anthropic/` | ChatGPT and Claude account records and tokens. |
 | `skills/` | Your [personal skills](../usage/SKILLS.md). |
@@ -28,7 +27,7 @@ It contains the session and launch IDs and executable name, not arguments or
 output. The supervisor holds a lock while its group runs. Stop requests are
 appended here. Deleting the conversation removes these records too.
 
-The `mcp.lock`, `lsp.lock` and `session.lock` files coordinate access by
+The `lsp.lock` and `session.lock` files coordinate access by
 Jecode processes. Account updates and token refresh use `accounts/openai/.lock`
 and `accounts/anthropic/.lock`; see the
 [OpenAI](../development/OPENAI.md#sign-in-with-chatgpt) and

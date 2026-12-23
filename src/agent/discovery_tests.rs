@@ -10,7 +10,6 @@ use std::{fs, time::Duration};
 const DISCOVERY_SUFFIX: &[&str] = &[
     "list",
     "search",
-    "mcp",
     "lsp",
     "agent",
     "steps",

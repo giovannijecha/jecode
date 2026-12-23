@@ -8,12 +8,12 @@ what the cards show. The tools themselves are described in
 ## Tool cards
 
 A card starts with a badge naming the tool (READ, UPDATE, SAVE, BASH, EXEC,
-PROC, LIST, SEARCH, HTTP, BROWSE, MCP CALL, LSP CALL, SKILLS or AGENTS), then
+PROC, LIST, SEARCH, HTTP, BROWSE, LSP CALL, SKILLS or AGENTS), then
 its target, such as a file path or a command. Every badge fills eight cells with
 its name centred and equal padding on both sides, so targets line up from
 column 9. These are display labels; tool identifiers and commands keep their
 existing names. The badge color shows the
-state: the tool family's color when finished (MCP, LSP and tools without a
+state: the tool family's color when finished (LSP and tools without a
 family use a quiet grey), a moving shimmer while running, red when
 the call failed and amber when it was stopped or timed out. A result line hangs
 below the title.
@@ -47,16 +47,7 @@ explanation in the body and the short outcome in the closing row.
 A `steps` call shows each step as its own card, in order, live and after resume.
 Only a refused call has a `SEQUENCE` card, with the tools it named and the reason.
 
-`MCP CALL` cards use the quiet badge surface and identify the connection and remote
-operation, such as `GitHub › create_issue`. Arguments use the same `│` row,
-omitted when a call has none, and results the same `└` row as other tools.
-Ctrl+O shows the full arguments and result; each MCP call keeps its own row
-inside a Work chapter. Cancellation before dispatch uses the stopped badge
-and `Cancelled` in amber: the call was not sent. An uncertain remote outcome uses amber and
-**Outcome unknown**: the service may already have acted. Check it before
-retrying.
-
-`LSP CALL` cards use the same quiet badge and `server › action` target. Errors and
+`LSP CALL` cards use a quiet badge and a `server › action` target. Errors and
 warnings found by diagnostics are successful analysis; their counts use quiet
 grey. Freshness states and document coverage stay
 visible, and a current empty report applies to that file only. Timeout and
@@ -79,7 +70,7 @@ the end of its output. See [Processes](TOOLS.md#processes) for platform limits.
 ## Work chapters
 
 Two or more consecutive routine calls (Read, List, Search, Bash, Exec,
-Process, Web, Browser, MCP, LSP, collaboration events and agent list,
+Process, Web, Browser, LSP, collaboration events and agent list,
 inspect, wait and diff) with the same `work` label in the same turn are
 grouped into a **Work chapter**. The agent chooses the label; calls without one
 are grouped as **Activity**. Assistant text, a different label, a skill read or

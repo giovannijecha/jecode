@@ -81,7 +81,7 @@ mod tests {
         // Text that is not the expected type is left for the tool to report.
         let call = Value::object([("files", Value::string("not json"))]).encode();
         assert_eq!(arguments("edit", &call), None);
-        assert_eq!(arguments("mcp_server_tool", "{\"files\":\"[]\"}"), None);
+        assert_eq!(arguments("unknown_tool", "{\"files\":\"[]\"}"), None);
         assert_eq!(arguments("edit", "not an object"), None);
     }
 }

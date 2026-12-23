@@ -18,7 +18,6 @@ jecode providers  logout PROVIDER [--account ACCOUNT_ID] [--yes]
 jecode models     [list | show ID | endpoints ID]
 jecode sessions   [list | show ID | export ID | tmp [TARGET] | clean-tmp TARGET | delete ID]
 jecode skills     [list | show NAME]
-jecode mcp        [list | show | tools | add | login | enable | disable | remove]
 jecode lsp        [list | show | add | check | enable | disable | remove]
 jecode doctor
 jecode completions bash|zsh|fish|powershell
@@ -254,7 +253,7 @@ See [Project instructions](PROJECT_INSTRUCTIONS.md).
 errors stay on stderr.
 
 - Management commands (`settings`, `providers`, `models`, `sessions`, `skills`,
-  `mcp`, `lsp`, `doctor`, `update`, `uninstall`) print one JSON document.
+  `lsp`, `doctor`, `update`, `uninstall`) print one JSON document.
 - Runs print JSON Lines, one object per line with a `type`: `message`,
   `tool_started`, `tool_finished`, `tool_note`, `process_finished`,
   `collaboration`, `retrying`, `backend_failure`, `context` and `usage`. Once
@@ -269,7 +268,7 @@ errors stay on stderr.
   with `result.status: completed` if the requests ran normally. Check the Goal
   status or exit code to tell whether a Goal run reached its objective.
 
-Credentials never appear in either form: saved keys, account tokens and MCP or
+Credentials never appear in either form: saved keys, account tokens and
 LSP secrets are redacted, as in the TUI.
 
 ## Manage Jecode from the shell
@@ -282,18 +281,16 @@ LSP secrets are redacted, as in the TUI.
 | `jecode models` | List or show a provider's models. | `/model` |
 | `jecode sessions` | Manage this folder's conversations and [temporary files](TEMPORARY.md#find-large-areas-without-resuming). | `/resume`, `/export` |
 | `jecode skills` | List or show personal skills. | `/skills` |
-| `jecode mcp` | Inspect, add, sign in, enable, disable or remove MCP connections. | `/mcp`, Settings → MCP |
 | `jecode lsp` | Inspect, add, check, enable, disable or remove language servers. | `/lsp`, Settings → LSP |
 | `jecode doctor` | Read-only diagnostics. | — |
 | `jecode update`, `jecode uninstall` | Update or remove this installation. | — |
 
 Inspection (`settings`, `providers list` and `accounts`, `sessions list`, `show` and `tmp`, `skills`,
-`mcp list` and `show`, `lsp list` and `show`, `doctor`) works without model
+`lsp list` and `show`, `doctor`) works without model
 credentials. It opens no conversation, changes no configuration or session
 content, asks no model, starts no language server and signs nothing in.
 Existing credential readers may reapply account-file permissions as part of
-their protection policy. `models`, `mcp tools`,
-`mcp add`, `mcp login`, `lsp check`, `providers login` and `update` contact a
+their protection policy. `models`, `lsp check`, `providers login` and `update` contact a
 service or start a program because that is what you asked for.
 
 Commands that delete or remove ask you to type a word to confirm. Without a
@@ -348,7 +345,6 @@ commands:
 | `/settings` | Run guided setup. Other saved defaults change with `jecode settings`. |
 | `/init` | Create or update the project's `AGENTS.md`. |
 | `/skills` | List personal skills. |
-| `/mcp` | List configured MCP connections. Manage them with `jecode mcp`. |
 | `/lsp` | Inspect configured language servers and observed conversation instances, without starting a server. Manage them with `jecode lsp`. |
 | `/copy` | Copy part of the latest answer through a numbered menu. |
 | `/export` | Save the conversation as JSON. |

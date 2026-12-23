@@ -1,6 +1,6 @@
 //! The page a browser lands on when a sign-in ends. It waits for the outcome, so what it
-//! says reflects the provider authorization outcome. Account flows also save their
-//! tokens before replying; MCP connections are checked and saved afterwards.
+//! says reflects the provider authorization outcome. Account flows save their
+//! tokens before replying.
 
 use std::io::Write;
 use std::net::TcpStream;

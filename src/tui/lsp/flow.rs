@@ -91,7 +91,7 @@ impl App {
         self.facts().lsp_runtime.configuration_changed(id);
     }
 
-    /// Report a change like MCP does, closing a pending `/settings` row, then
+    /// Report a change, closing a pending `/settings` row, then
     /// show the entry as saved: the store clears checks the change invalidated.
     fn finish_lsp_change(&mut self, id: &str, message: &str) {
         if self.local_command.as_deref() == Some("/settings") {

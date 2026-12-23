@@ -54,7 +54,6 @@ and does not run. The Ctrl+G sheet never queues: commands that wait stay listed 
 | Command | Purpose | During a turn |
 | --- | --- | --- |
 | `/settings` | Change saved defaults and connect providers. Alias: `/setup`. See [Configuration](CONFIGURATION.md). | Opens |
-| `/mcp` | Inspect globally configured MCP connections and their tools. Configure them in Settings → MCP. | Now |
 | `/lsp` | Inspect configured language servers and this conversation's observed instances without starting one. Configure in Settings → LSP. | Now |
 | `/help` | Show commands, keys and the shell commands, including Ctrl+G. | Opens |
 
@@ -159,12 +158,6 @@ and `-h`/`--help`; `--json` prints one JSON document. See
 | `jecode sessions clean-tmp TARGET` | `--yes`, `--json` | Preview and clear one inactive area's contents, not the conversation. |
 | `jecode sessions delete SESSION_ID` | `--yes` | Delete as `/resume` does; an open conversation is refused. |
 | `jecode skills [list]`, `jecode skills show NAME` | `--json` | Personal skills, or one skill's `SKILL.md`. |
-| `jecode mcp [list]`, `jecode mcp show CONNECTION` | `--json` | Configured connections, without contacting them. |
-| `jecode mcp tools CONNECTION` | `--json` | Connect and list the server's tools. |
-| `jecode mcp add NAME URL` | `--auth none\|token\|oauth` | Check and save a connection, as Settings → MCP → Add does. |
-| `jecode mcp login CONNECTION` | | Sign in again, or replace a token. |
-| `jecode mcp enable\|disable CONNECTION` | | Allow or suspend a connection. |
-| `jecode mcp remove CONNECTION` | `--yes` | Remove a connection and its credentials. |
 | `jecode lsp [list]`, `jecode lsp show SERVER` | `--json` | Configured language servers; nothing starts. |
 | `jecode lsp add rust-analyzer\|clangd` | `--executable PATH` | Add a guided entry, turned on. Custom servers use Settings → LSP or `lsp.json`. |
 | `jecode lsp check SERVER` | `--json` | Start a temporary instance, read its capabilities and stop it. |
@@ -192,7 +185,6 @@ Run options are `--plain`, `--provider`, `--model`, `--effort`, `--routing`, `--
 | Resume, delete | `/resume` | `/resume` | `jecode resume`, `jecode sessions` |
 | Export | `/export` | `/export` | `jecode sessions export` |
 | Skills | `/skills` | `/skills` | `jecode skills` |
-| MCP | `/mcp`, Settings → MCP | `/mcp` | `jecode mcp` |
 | LSP | `/lsp`, Settings → LSP | `/lsp` | `jecode lsp` |
 | Project instructions | `/init` | `/init` | `jecode init` |
 | Diagnostics, update, removal | `/help` → **Shell** lists them | — | `jecode doctor`, `update`, `uninstall` |

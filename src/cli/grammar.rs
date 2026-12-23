@@ -130,14 +130,6 @@ pub static SETTING_PROVIDER: Opt = Opt {
         "Provider of the model (default: the saved provider)",
     )
 };
-pub static AUTH: Opt = Opt {
-    choices: &["none", "token", "oauth"],
-    ..valued(
-        "auth",
-        "METHOD",
-        "Sign-in method: none, token (read from stdin or a hidden prompt) or oauth",
-    )
-};
 pub static EXECUTABLE: Opt = valued(
     "executable",
     "PATH",

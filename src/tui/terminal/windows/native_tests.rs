@@ -52,9 +52,6 @@ mod native_active_history;
 #[path = "native_auth_panels.rs"]
 mod native_auth_panels;
 
-#[path = "native_mcp.rs"]
-mod native_mcp;
-
 #[path = "native_goal.rs"]
 mod native_goal;
 
@@ -78,6 +75,21 @@ mod native_titles;
 
 #[path = "native_work_cards.rs"]
 mod native_work_cards;
+
+fn wait_for_width(terminal: &Terminal, expected: usize) {
+    if terminal.size.0 == expected {
+        return;
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if let Ok(Input::Size(size)) = terminal.input.recv_timeout(Duration::from_millis(200))
+            && size.width == expected
+        {
+            return;
+        }
+    }
+    panic!("ConPTY did not resize to {expected} columns");
+}
 
 fn native_pty_source() -> String {
     use crate::tui::theme;
@@ -363,12 +375,6 @@ fn native_console_fixture() {
         native_auth_panels::console();
         restored(&path);
         println!("NATIVE_AUTH_PANELS_VERIFIED");
-        return;
-    }
-    if scenario == "mcp-panels" {
-        native_mcp::console();
-        restored(&path);
-        println!("NATIVE_MCP_RESTORED");
         return;
     }
     if scenario == "goal-flow" {

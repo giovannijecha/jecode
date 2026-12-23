@@ -3,7 +3,7 @@
 //! wide, in both palettes. One renderer paints every frame, across palettes and the
 //! console's resizes, and the console's own cells and cursor are read back after
 //! every step.
-use super::{Terminal, native_mcp::wait_for_width, probe};
+use super::{Terminal, probe, wait_for_width};
 use crate::{
     agent::Agent,
     attachments::Attachment,

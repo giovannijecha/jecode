@@ -207,7 +207,7 @@ fn help_is_contextual_and_never_runs_the_command() {
         help(&["--model", "sessions", "help-me", "--help"]),
         Vec::<&str>::new()
     );
-    assert_eq!(help(&["help", "mcp", "add"]), ["mcp", "add"]);
+    assert_eq!(help(&["help", "lsp", "add"]), ["lsp", "add"]);
     assert!(error(&["help", "nonsense"]).contains("unknown command"));
     // After --, --help is prompt text.
     assert_eq!(
@@ -223,7 +223,7 @@ fn help_is_contextual_and_never_runs_the_command() {
         (vec!["providers"], "providers accounts openai|anthropic"),
         (vec!["providers", "logout"], "--account ACCOUNT_ID"),
         (vec!["providers"], "--yes"),
-        (vec!["mcp"], "--auth"),
+        (vec!["lsp"], "--executable"),
         (vec!["models", "endpoints"], "models endpoints MODEL"),
         (vec!["update"], "--check"),
     ] {
@@ -253,7 +253,7 @@ fn commands_reject_inapplicable_options_and_wrong_operands() {
     ]);
     assert_eq!(set.operands, ["model", "fixture/m"]);
     assert_eq!(set.value("provider"), Some("openrouter"));
-    assert!(manage(&["--json", "mcp", "list"]).json());
+    assert!(manage(&["--json", "lsp", "list"]).json());
     let accounts = manage(&["providers", "accounts", "openai", "--json"]);
     assert_eq!(
         (accounts.family, accounts.action),

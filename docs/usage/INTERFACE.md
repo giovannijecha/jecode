@@ -171,8 +171,8 @@ generated. The counts appear while no tool progress is shown. The composer stays
   continues from there.
 - **Use menus.** `/settings`, `/model`, `/effort`, `/routing`, `/skills` and
   `/help` open immediately; what they change for this conversation applies from
-  the next turn. `/copy`, `/process`, `/agents`, `/ask`, `/todo`, `/goal`, `/permissions`,
-  `/mcp` and `/lsp` also run immediately. Commands that start work or replace the
+  the next turn. `/copy`, `/process`, `/agents`, `/ask`, `/todo`, `/goal`, `/permissions`
+  and `/lsp` also run immediately. Commands that start work or replace the
   conversation, such as `/init`, `/new`, `/resume`, `/export`, `/tmp`
   and `/exit`, wait until the turn completes and any open menu
   closes; if the turn stops or fails, they return as a draft and do not run.

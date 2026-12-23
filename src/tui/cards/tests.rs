@@ -2,7 +2,6 @@ use super::*;
 use crate::tui::theme::{BADGE_IDLE, BADGE_SHELL, BADGE_TEXT, DIFF_ADDED_SURFACE};
 
 mod files;
-mod mcp;
 mod reads;
 mod stopped;
 

@@ -28,7 +28,6 @@ mod install;
 mod json;
 mod lsp;
 mod manage;
-mod mcp;
 mod native;
 mod output;
 mod path_filter;

@@ -455,7 +455,6 @@ mod history;
 mod input;
 mod lifecycle;
 mod lsp;
-mod mcp;
 mod naming;
 mod permission;
 #[cfg(test)]
@@ -510,8 +509,6 @@ mod local_read_tests;
 mod long_work_tests;
 #[cfg(test)]
 mod lsp_tests;
-#[cfg(test)]
-mod mcp_tests;
 #[cfg(test)]
 mod multi_edit_tests;
 #[cfg(test)]

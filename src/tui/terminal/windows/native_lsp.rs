@@ -1,5 +1,5 @@
 //! B15 settings, inspection and cards through the real Windows ConPTY renderer.
-use super::{Terminal, probe};
+use super::{Terminal, probe, wait_for_width};
 use crate::{
     agent::Agent,
     backend::openrouter::OpenRouter,
@@ -171,7 +171,7 @@ pub(super) fn console() {
 
     let mut state = mixed_work(44);
     assert_ctrl_o(&state);
-    assert_eq!(state.toggle_tools(), Some((true, 3)));
+    assert_eq!(state.toggle_tools(), Some((true, 2)));
     assert_mixed(&state);
     paint_state(&state, "references");
     paint_state(&server_error(44), "Server error");
@@ -183,7 +183,7 @@ pub(super) fn console() {
     paint_app(&app, "Definition advertised");
     let mut state = mixed_work(100);
     assert_ctrl_o(&state);
-    assert_eq!(state.toggle_tools(), Some((true, 3)));
+    assert_eq!(state.toggle_tools(), Some((true, 2)));
     assert_mixed(&state);
     paint_state(&state, "references");
     paint_state(&server_error(100), "Server error");
@@ -209,22 +209,6 @@ fn press(app: &mut App, code: u16) {
         character: code,
     }))
     .unwrap();
-}
-
-fn wait_for_width(terminal: &Terminal, expected: usize) {
-    if terminal.size.0 == expected {
-        return;
-    }
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        if let Ok(super::Input::Size(size)) =
-            terminal.input.recv_timeout(Duration::from_millis(200))
-            && size.width == expected
-        {
-            return;
-        }
-    }
-    panic!("ConPTY did not resize to {expected} columns");
 }
 
 fn paint_app(app: &App, expected: &str) {
@@ -270,7 +254,7 @@ fn paint_state(state: &State, expected: &str) {
 
 fn assert_mixed(state: &State) {
     let rows = layout_rows(state).join("\n");
-    for fact in ["READ", "MCP", "LSP", "references"] {
+    for fact in ["READ", "LSP", "references"] {
         assert!(rows.contains(fact), "expanded Work lost {fact}: {rows}");
     }
 }
@@ -328,15 +312,6 @@ fn mixed_work(columns: usize) -> State {
             "read",
             Value::object([("path", Value::string("src/main.rs"))]),
             Value::object([("content", Value::string("fn main() {}"))]),
-        ),
-        (
-            "mcp",
-            "mcp",
-            Value::object([
-                ("connection_name", Value::string("Fixture")),
-                ("action", Value::string("list")),
-            ]),
-            Value::object([("result", Value::object([]))]),
         ),
         (
             "lsp",

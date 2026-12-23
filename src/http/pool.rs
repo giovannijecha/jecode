@@ -1,5 +1,5 @@
-//! Reusable native HTTP adapters, one per request in flight. Every provider, web
-//! and MCP request skips process startup and keeps its connections open. An
+//! Reusable native HTTP adapters, one per request in flight. Each provider or web
+//! request reuses an adapter and its open connections when possible. An
 //! adapter stopped by cancellation, a deadline or its observer is discarded.
 
 use super::adapter::{Adapter, Frame};

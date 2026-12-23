@@ -8,7 +8,7 @@ writing [skills](../usage/SKILLS.md).
 ## Arguments
 
 Every tool except `steps` accepts an optional boolean `parallel`. The routine tools `read`,
-`list`, `search`, `bash`, `exec`, `process`, `web`, `browser`, `mcp` and `lsp` also
+`list`, `search`, `bash`, `exec`, `process`, `web`, `browser` and `lsp` also
 accept two display-only strings: `work`, a short label that groups related calls
 into a [Work chapter](../usage/TOOL_ACTIVITY.md#work-chapters), and
 `description`, a caption for the call's card. `agent` accepts `work` too.
@@ -26,7 +26,6 @@ Neither changes what the call does.
 | `process` | `action` | `process_id`, `text`, `key`, `cols`, `rows`, `wait_ms`, `output_limit_bytes`, `output_mode` |
 | `web` | `action`; `url` for `fetch` and `download`; `urls` or `crawl_id` for `crawl` | `method`, `headers`, `body`, `timeout_seconds`, `max_bytes`, `max_pages`, `max_depth`, `same_origin` |
 | `browser` | `action`; `url` for `navigate`; `key` for `press`; `text` for `fill`/`type`; `expression` for `evaluate`; `method` for `cdp` | `url`, `visible`, `profile`, `browser_id`, `tab_id`, `selector`, `text`, `key`, `modifiers`, `params`, `timeout_ms`, `x`, `y`, `delta_y`, `width`, `height`, `filter`, `limit`, `cursor` |
-| `mcp` | `action`: `list`, `tools` or `call`; `connection` for `tools` and `call`; `tool` for `call` | `arguments` (JSON object), `query`, `offset`, `limit` |
 | `lsp` | `action`: `status`, `definition`, `references` or `diagnostics`; `path` except for status; `line` and `column` for positional actions | `server`, `include_declaration` |
 | `agent` | `action` | See [Collaborating agents](../usage/COLLABORATION.md#agent-actions). |
 | `ask_user` | `questions` | See [Questions and plans](../usage/QUESTIONS_AND_PLANS.md#question-format). |
@@ -47,8 +46,8 @@ The call has one result, a `steps` array in the same order. Each entry names its
 `tool` and has its `result`, or `outcome: "not_run"` if the sequence stopped
 before reaching it. A step fails on an `error`, a refused or unknown `outcome`,
 a timeout, a cancellation, a non-zero exit or, for `edit`, any file that failed;
-a multi-file `read` reports each path and goes on. A successful MCP `completed`
-outcome continues. LSP statuses other than `ready` stop the rest.
+a multi-file `read` reports each path and goes on. LSP statuses other than
+`ready` stop the rest.
 
 When `bash` or `exec` yields from the default wait, it reports `yielded: true`
 and a `process_id`. The process keeps running and later steps are `not_run`,
@@ -67,7 +66,7 @@ check before repeating it.
 
 These calls run in parallel automatically when adjacent, up to four at a time:
 `list`, `search`, single-path `read` (except `history:` and `skill:` references),
-`process list`, `mcp list` and `tools`, and `web fetch` or `download` using GET
+`process list` and `web fetch` or `download` using GET
 or HEAD without a body.
 
 `parallel: true` on adjacent calls declares them independent, including writes
@@ -507,24 +506,3 @@ Actions: `open`, `tabs`, `navigate`, `snapshot`, `click`, `fill`, `press`, `type
   evicted events and a `gap` entry marks a reconnection. A page can hold fewer
   entries than `limit`, even zero, while `more` is true.
 - `close` closes a tab; `stop` ends the browser.
-
-## mcp
-
-`mcp list` shows configured connections with their stable IDs, names, enabled
-state and endpoint origin (scheme and host only). `mcp tools` discovers remote
-tool names and exact input schemas, optionally filtered by `query`; `offset`
-defaults to 0 and `limit` to 8 (1–50). `mcp call` forwards `tool` and
-`arguments` (default `{}`; a JSON string that encodes an object is also
-accepted) to the selected enabled connection.
-An oversized discovery page returns `truncated: true`, a `preview` and a
-`result_file` containing the complete page and exact schemas. Read that file
-before constructing arguments; the inline preview is not a schema definition.
-
-Structured and other MCP result blocks remain in the JSON result. Image, audio
-and blob data are replaced by a placeholder with the MIME type and size. A
-result that still exceeds 64 KiB keeps a text preview and `truncated: true`;
-in both cases `result_file` is an `output:` reference to the full result,
-readable with `read`. A remote `isError` is a tool failure; `outcome: unknown`
-means the service may already have acted. See [MCP](../usage/MCP.md).
-An interruption before dispatch returns `outcome: not_executed` and is displayed
-as Cancelled; no remote call was sent.
