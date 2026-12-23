@@ -36,7 +36,9 @@ pub struct Opening {
     pub agents: bool,
 }
 pub struct Recent {
-    pub title: String,
+    pub label: String,
+    pub model: String,
+    pub prompts: usize,
     pub age: String,
 }
 pub enum Item {

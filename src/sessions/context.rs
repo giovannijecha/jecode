@@ -14,6 +14,7 @@ pub(super) fn validate(document: &Document) -> Result<(), String> {
 
 #[derive(Clone, Default)]
 pub(super) struct Validation {
+    pub(super) prompts: usize,
     messages: usize,
     events: usize,
     outstanding: BTreeSet<String>,
@@ -55,6 +56,7 @@ pub(super) fn validate_from(document: &Document, validated: &mut Validation) -> 
             }
             "user" => {
                 string(message, "content")?;
+                next.prompts += 1;
             }
             "assistant" => {
                 if !matches!(

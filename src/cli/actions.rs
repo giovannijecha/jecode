@@ -115,10 +115,10 @@ fn run(
         "resume" if positionals.is_empty() => Start::Resume(Resume::Pick),
         "resume" => {
             let id = positionals.remove(0);
-            if !crate::sessions::valid_id(&id) {
+            if !crate::sessions::valid_selector(&id) {
                 return Err(Usage::new(
                     format!(
-                        "'{id}' is not a session ID. Use jecode sessions list to find one, or --last for the most recent"
+                        "'{id}' is not a session ID or code. Use jecode sessions list to find one, or --last for the most recent"
                     ),
                     path,
                 ));

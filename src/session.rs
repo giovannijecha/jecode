@@ -192,7 +192,7 @@ fn chat_inner(
             }
         };
         let Some(raw_line) = next else {
-            return agent.finish_session();
+            return agent.save_session();
         };
         let line = raw_line.trim();
         if line.is_empty() && staged.is_empty() {
@@ -219,7 +219,7 @@ fn chat_inner(
             arguments
         };
         let result = match (name.as_str(), arguments) {
-            ("/exit", "") => return agent.finish_session(),
+            ("/exit", "") => return agent.save_session(),
             ("/help", "") => {
                 agent.record_local_details(
                     "/help",

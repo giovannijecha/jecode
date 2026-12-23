@@ -514,7 +514,7 @@ fn native_unix_startup_splash() {
     t.wait_after("/ commands   Alt+V image   Ctrl+Q quit", full);
     t.wait_after("✓ 1 skill   ✓ AGENTS.md", full);
     t.wait_after("Recent in this folder", full);
-    t.wait_after("Fix the session expiry check in auth", full);
+    t.wait_after("fixture/model · 1 prompt", full);
     t.wait_after("/resume all", full);
     t.wait_raw(&escape_for(crate::tui::theme::ACCENT), 0);
     t.wait_raw(&escape_for(crate::tui::theme::LIT), 0);

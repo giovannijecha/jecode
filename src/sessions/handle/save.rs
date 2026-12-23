@@ -8,7 +8,7 @@ use std::{sync::Arc, time::Instant};
 /// A checkpoint copied out of the live document.
 struct Record {
     document: Document,
-    title: String,
+    preview: String,
     messages_from: usize,
     messages: Vec<Value>,
     events_from: usize,
@@ -45,7 +45,7 @@ impl Handle {
             let mut document = live.document.without_history();
             document.updated = now();
             let record = Record {
-                title: live.document.title(),
+                preview: live.document.preview(),
                 messages_from: messages,
                 messages: live.document.messages[messages..].to_vec(),
                 events_from: events,
@@ -77,7 +77,8 @@ impl Handle {
                 events_from: record.events_from,
                 events: &record.events,
             },
-            &record.title,
+            &record.preview,
+            validated.prompts,
         );
         if result.is_ok() {
             let mut live = self.0.live.lock().unwrap();

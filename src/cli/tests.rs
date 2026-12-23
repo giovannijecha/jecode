@@ -172,6 +172,13 @@ fn working_directory_applies_to_every_command() {
 
 #[test]
 fn resume_takes_an_id_or_last_and_an_optional_prompt() {
+    for token in ["K7M2AX", "#k7m2ax", "EFQ5DY8"] {
+        assert_eq!(
+            run(&["resume", token]).start,
+            Start::Resume(Resume::Id(token.into()))
+        );
+    }
+    assert!(error(&["resume", "K7M2AX", "--last"]).contains("cannot combine"));
     let picked = run(&["resume"]);
     assert_eq!(picked.start, Start::Resume(Resume::Pick));
     let plain = run(&["--plain", "resume", "123-456"]);

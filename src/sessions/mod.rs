@@ -1,3 +1,4 @@
+pub(crate) mod codes;
 mod context;
 mod delete;
 mod document;
@@ -9,6 +10,7 @@ mod storage;
 mod summary;
 pub(crate) mod temporary;
 
+pub(crate) use codes::{date_time, label, valid_selector};
 pub(crate) use delete::{DeleteReport, inspect_owned};
 pub use document::Draft;
 pub use document::{Document, Input, Pending};

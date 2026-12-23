@@ -5,7 +5,7 @@ use crate::{
 };
 use std::io::Write;
 
-/// A headless run owns the initial turn, any Goal continuations and title work.
+/// A headless run owns the initial turn and any Goal continuations.
 pub(super) fn run(
     agent: &mut Agent,
     prompt: Prompt,
@@ -67,11 +67,6 @@ fn execute(
         }
         Ok(())
     });
-    let naming = agent.finish_single_run();
-    let result = match (result, naming) {
-        (Err(error), Err(naming)) => Err(format!("{error}\n{naming}")),
-        (result, naming) => result.and(naming),
-    };
     (result, goal_run)
 }
 

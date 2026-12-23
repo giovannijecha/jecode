@@ -31,11 +31,11 @@ pub fn run_in(
     match command.action {
         "list" => list(context, &store),
         "tmp" | "clean-tmp" => temporary::run(context, &store, command),
-        "show" => show(context, &store, id(&command.operands[0])?),
+        "show" => show(context, &store, &selected(&store, &command.operands[0])?),
         "export" => export(
             context,
             &store,
-            id(&command.operands[0])?,
+            &selected(&store, &command.operands[0])?,
             command.value("output"),
             output,
         ),
@@ -47,6 +47,15 @@ pub fn run_in(
         ),
         action => unreachable!("sessions {action}"),
     }
+}
+
+fn selected(store: &Store, value: &str) -> Result<String, Failure> {
+    if !crate::sessions::valid_selector(value) {
+        return Err(usage(
+            "Expected a session ID or code from jecode sessions list",
+        ));
+    }
+    Ok(store.resolve(value)?)
 }
 
 fn id(value: &str) -> Result<&str, Failure> {
@@ -62,7 +71,18 @@ fn id(value: &str) -> Result<&str, Failure> {
 fn summary_value(summary: &Summary) -> Value {
     Value::object([
         ("id", Value::string(&summary.id)),
-        ("title", Value::string(&summary.title)),
+        ("code", Value::string(&summary.code)),
+        (
+            "title",
+            Value::string(if summary.title.is_empty() {
+                summary.label()
+            } else {
+                summary.title.clone()
+            }),
+        ),
+        ("preview", Value::string(&summary.preview)),
+        ("prompts", Value::number(summary.prompts)),
+        ("created_at_unix_ms", Value::number(summary.created)),
         ("updated_at_unix_ms", Value::number(summary.updated)),
         ("provider", Value::string(&summary.backend)),
         ("model", Value::string(&summary.model)),
@@ -74,12 +94,14 @@ fn list(context: &Context, store: &Store) -> Result<Report, Failure> {
     let mut text = String::new();
     for session in &listing.sessions {
         text.push_str(&format!(
-            "{}  {:>8}  {} / {}  {}\n",
-            session.id,
+            "{}  {}  {:>8}  {} / {}  {}\n    {}\n",
+            session.label(),
+            crate::sessions::date_time(session.created),
             session.elapsed(),
             session.backend,
             session.model,
-            session.title
+            session.id,
+            session.preview
         ));
     }
     if listing.sessions.is_empty() {
@@ -153,26 +175,26 @@ fn show(context: &Context, store: &Store, id: &str) -> Result<Report, Failure> {
         }
     }
     let mode = document.current_mode().id();
+    let code = store.code_for(id);
+    let label = crate::sessions::label(&code);
     let text = format!(
-        "{}\nID:          {}\nFolder:      {}\nProvider:    {}\nModel:       {} · effort {}\nMode:        {mode}\nUpdated:     {}\n{transcript}",
-        document.title(),
+        "{label}\nID:          {}\nFolder:      {}\nProvider:    {}\nModel:       {} · effort {}\nMode:        {mode}\nCreated:     {}\nUpdated:     {}\n{transcript}",
         document.id,
         document.directory.display(),
         document.backend,
         document.model_label(),
         document.effort.name(),
-        Summary {
-            id: String::new(),
-            title: String::new(),
-            updated: document.updated,
-            backend: String::new(),
-            model: String::new(),
-        }
-        .age(),
+        crate::sessions::date_time(document.created),
+        crate::sessions::date_time(document.updated),
     );
     let value = Value::object([
         ("id", Value::string(&document.id)),
-        ("title", Value::string(document.title())),
+        ("code", Value::string(&code)),
+        (
+            "title",
+            Value::string(document.title.as_deref().unwrap_or(&label)),
+        ),
+        ("preview", Value::string(document.preview())),
         (
             "directory",
             Value::string(document.directory.to_string_lossy()),
@@ -252,11 +274,10 @@ fn export(
 }
 
 fn delete(context: &Context, store: &Store, id: &str, yes: bool) -> Result<Report, Failure> {
-    // Reading first rejects missing, unsupported and foreign sessions unchanged.
-    let document = store.read(id)?;
-    // As in `show`: a key saved after the title was written is masked too.
+    // Destructive commands require the exact storage ID, not an abbreviation.
+    store.read(id)?;
     let redactor = context.redactor()?;
-    let title = redactor.text(&document.title());
+    let title = crate::sessions::label(&store.code_for(id));
     if !confirm(
         yes,
         &format!(

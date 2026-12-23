@@ -53,7 +53,7 @@ pub(super) fn load(store: &Store, id: &str, stamp: &Stamp) -> Option<Summary> {
     }
     let value = json::parse(&text).ok()?;
     if value.get("format").and_then(Value::as_str) != Some("jecode.session.summary")
-        || value.get("format_version") != Some(&Value::number(2))
+        || value.get("format_version") != Some(&Value::number(3))
         || string(&value, "id").ok()? != id
         || integer(&value, "journal_bytes").ok()? != stamp.bytes
         || string(&value, "journal_modified").ok()? != stamp.modified
@@ -65,14 +65,25 @@ pub(super) fn load(store: &Store, id: &str, stamp: &Stamp) -> Option<Summary> {
         return None;
     }
     let title = string(&value, "title").ok()?;
+    let preview = string(&value, "preview").ok()?;
+    if [preview, title]
+        .iter()
+        .any(|text| text.chars().count() > 100 || text.chars().any(char::is_control))
+    {
+        return None;
+    }
     let backend = value.get("backend")?.as_str()?;
     let model = super::document::parse_model(&value).ok()?;
-    if title.chars().count() > 100 || crate::backend::validate_id(backend).is_err() {
+    if crate::backend::validate_id(backend).is_err() {
         return None;
     }
     Some(Summary {
         id: id.into(),
         title: title.into(),
+        code: String::new(),
+        preview: preview.into(),
+        created: integer(&value, "created_at_unix_ms").ok()?,
+        prompts: value.get("prompts")?.as_usize()?,
         backend: backend.into(),
         model: super::document::model_label(model.as_deref()).into(),
         updated: integer(&value, "updated_at_unix_ms").ok()?,
@@ -82,7 +93,8 @@ pub(super) fn load(store: &Store, id: &str, stamp: &Stamp) -> Option<Summary> {
 pub(super) fn save(
     store: &Store,
     document: &Document,
-    title: &str,
+    preview: &str,
+    prompts: usize,
     observed: &Stamp,
 ) -> Result<(), String> {
     if stamp(store, &document.id).as_ref() != Some(observed) {
@@ -90,13 +102,19 @@ pub(super) fn save(
     }
     let value = Value::object([
         ("format", Value::string("jecode.session.summary")),
-        ("format_version", Value::number(2)),
+        ("format_version", Value::number(3)),
         ("id", Value::string(&document.id)),
         (
             "working_directory",
             Value::string(document.directory.to_string_lossy()),
         ),
-        ("title", Value::string(title)),
+        (
+            "title",
+            Value::string(document.title.as_deref().unwrap_or_default()),
+        ),
+        ("preview", Value::string(preview)),
+        ("prompts", Value::number(prompts)),
+        ("created_at_unix_ms", Value::number(document.created)),
         ("backend", Value::string(&document.backend)),
         (
             "model",

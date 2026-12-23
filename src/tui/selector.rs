@@ -9,6 +9,7 @@ mod commands;
 mod modes;
 mod providers;
 mod references;
+mod sessions;
 mod settings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,6 +122,7 @@ pub enum Purpose {
     Theme,
     Loading,
     Sessions {
+        details: Vec<sessions::Detail>,
         launch: Option<crate::cli::Selection>,
         current: Option<usize>,
         delete: Option<usize>,
@@ -241,38 +243,6 @@ impl Selector {
             })
             .collect();
         Self::new("Copy to clipboard", Purpose::Copy, options)
-    }
-    pub fn sessions(sessions: &[crate::sessions::Summary], current: &str) -> Self {
-        let options = sessions
-            .iter()
-            .enumerate()
-            .map(|(index, session)| OptionRow {
-                badge: Some(if session.id == current {
-                    Badge::Current
-                } else {
-                    Badge::Note(session.elapsed())
-                }),
-                search: session.description(),
-                ..row(session.title.clone(), "", Choice::Session(index))
-            })
-            .collect();
-        let mut menu = Self::new(
-            "Resume",
-            Purpose::Sessions {
-                launch: None,
-                current: sessions.iter().position(|session| session.id == current),
-                delete: None,
-                working: false,
-                failure: None,
-            },
-            options,
-        );
-        "current folder".clone_into(&mut menu.context);
-        menu.selected = sessions
-            .iter()
-            .position(|session| session.id != current)
-            .unwrap_or(0);
-        menu
     }
     pub fn models(models: &[Model], defaults: bool, current: &str) -> Self {
         let options = models
@@ -401,7 +371,12 @@ impl Selector {
             .filter_map(|(index, option)| {
                 let name = match_text(&self.editor.text, &option.name);
                 let fact = match_text(&self.editor.text, &option.fact);
-                let search = match_text(&self.editor.text, &option.search);
+                let search = match &self.purpose {
+                    Purpose::Sessions { details, .. } => {
+                        details[index].search(&self.editor.text, option)
+                    }
+                    _ => match_text(&self.editor.text, &option.search),
+                };
                 let fact = match (fact, search) {
                     (Some(fact), Some(search)) if fact.0 <= search.0 => Some(fact),
                     (_, Some((score, _))) => Some((score, vec![])),
@@ -442,7 +417,12 @@ impl Selector {
                     .trim_start_matches('/')
                     .eq_ignore_ascii_case(query)
             });
-            (!exact, *score, hit.index)
+            let code = matches!(self.purpose, Purpose::Sessions { .. })
+                && self.options[hit.index]
+                    .name
+                    .trim_start_matches('#')
+                    .eq_ignore_ascii_case(self.editor.text.trim_start_matches('#'));
+            (!(exact || code), *score, hit.index)
         });
         self.filtered = filtered.into_iter().map(|(_, hit)| hit).collect();
         self.selected = self.first_selectable();

@@ -12,7 +12,11 @@ fn sessions() -> Vec<Summary> {
     (0..10)
         .map(|index| Summary {
             id: format!("1234-56-{index}"),
-            title: format!("Saved request {index}"),
+            code: format!("K7M2{index:02}"),
+            created: 1_794_821_400_000,
+            prompts: 2,
+            preview: format!("Saved request {index}"),
+            title: "Legacy name".into(),
             updated: index,
             backend: "openrouter".into(),
             model: "fixture/model".into(),
@@ -41,9 +45,12 @@ fn resume_marks_deletion_in_the_existing_list_and_keeps_confirmation_visible_in_
     let marked = full
         .live
         .iter()
-        .find(|line| line.plain().contains("› Saved request 3"))
+        .find(|line| line.plain().contains("› #K7M203"))
         .unwrap();
-    let name = marked.spans.iter().find(|span| span.text.contains("Saved"));
+    let name = marked
+        .spans
+        .iter()
+        .find(|span| span.text.contains("#K7M203"));
     assert_eq!(name.unwrap().style, BAD);
     // The question in BAD replaces the keys, with its own keys as text.
     let confirmation = |frame: &Frame| {
@@ -137,7 +144,7 @@ fn resume_exposes_delete_control_and_shows_loading_error_and_success_in_the_same
     state.selector = Some(Selector::sessions(&entries, &entries[3].id));
     for (kind, message) in [
         (Kind::Error, "Session is already open"),
-        (Kind::Notice, "Deleted saved request"),
+        (Kind::Notice, "Deleted #K7M203"),
     ] {
         state.notice = Some(crate::tui::Feedback::result(kind, message));
         let rendered = frame(&state, "fixture/model", "fixture")

@@ -268,8 +268,27 @@ fn sessions_list_show_export_and_delete_without_opening_a_conversation() {
         (report, output)
     };
     let (listed, _) = run(command("sessions", "list", &[]));
-    let listed = printed(&listed.unwrap());
+    let listed = listed.unwrap();
+    let summary = &listed
+        .value
+        .get("sessions")
+        .and_then(Value::as_array)
+        .unwrap()[0];
+    let code = summary
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap()
+        .to_string();
+    assert_eq!(code.len(), 6);
+    assert_eq!(summary.get("prompts"), Some(&Value::number(1)));
+    assert_eq!(summary.get("id"), Some(&Value::string(&id)));
+    assert!(!summary.encode().contains(KEY));
+    let listed = printed(&listed);
     assert!(listed.contains(&id));
+    assert!(listed.contains(&code));
+    let abbreviated = run(command("sessions", "show", &[&code])).0.unwrap();
+    assert_eq!(abbreviated.value.get("id"), Some(&Value::string(&id)));
+    assert!(run(command("sessions", "delete", &[&code])).0.is_err());
     assert!(!listed.contains(KEY), "{listed}");
     let (shown, _) = run(command("sessions", "show", &[&id]));
     let shown = shown.unwrap();
@@ -290,7 +309,7 @@ fn sessions_list_show_export_and_delete_without_opening_a_conversation() {
         .push(("output", Some(target.to_string_lossy().into_owned())));
     run(Manage {
         values: export.values.clone(),
-        ..command("sessions", "export", &[&id])
+        ..command("sessions", "export", &[&code])
     })
     .0
     .unwrap();

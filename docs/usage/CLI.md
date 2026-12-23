@@ -193,14 +193,16 @@ credentials starts setup first.
 
 ```sh
 jecode resume --last --mode full "Now add the missing test"
-jecode resume 1793721600123-4812-0 "Explain the failure"
+jecode resume GJG3XS "Explain the failure"
 git log -5 | jecode resume --last "Summarize these commits"
 ```
 
 `--last` picks the most recent conversation of this directory. With a prompt or
 piped stdin, the message is sent and Jecode exits; the same stdin rules apply.
 Without them, the TUI or plain chat opens on the conversation. `jecode sessions
-list` shows the IDs.
+list` shows [short codes and full IDs](SESSIONS.md#session-codes). Either works
+with `resume`, `sessions show` and `sessions export`. Use the code without `#`
+in shell commands. For deletion and temporary files use the full ID.
 
 ## Start or resume a Goal
 
@@ -341,7 +343,7 @@ commands:
 | Command | Purpose |
 | --- | --- |
 | `/new` | Start a new conversation. |
-| `/resume [ID]` | Choose, resume or delete a saved conversation (`d NUMBER` or `d ID`, then type `delete`). |
+| `/resume [CODE\|ID]` | Resume by code or full ID, or choose from the list and delete a saved conversation (`d NUMBER` or `d ID`, then type `delete`). |
 | `/model [ID]`, `/effort [NAME]`, `/routing` | Change the model, effort or OpenRouter endpoint for this conversation. |
 | `/mode [inspect\|full]` | Show or change this conversation's [mode](MODES.md). |
 | `/settings` | Run guided setup. Other saved defaults change with `jecode settings`. |

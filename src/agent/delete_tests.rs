@@ -75,7 +75,9 @@ fn deleting_current_removes_owned_orphans_and_the_next_turn_saves_only_the_new_c
     let listing = store.list().unwrap();
     assert_eq!(listing.sessions.len(), 1);
     assert_eq!(listing.sessions[0].id, next_id);
-    assert_eq!(listing.sessions[0].title, "New request");
+    assert_eq!(listing.sessions[0].preview, "New request");
+    assert!(listing.sessions[0].title.is_empty());
+    assert_eq!(listing.sessions[0].code, store.code_for(&next_id));
     old.flush().unwrap();
     assert_eq!(store.list().unwrap().sessions.len(), 1);
 }

@@ -41,9 +41,6 @@ pub struct Agent {
     modes: crate::mode::Modes,
     child: bool,
     process_resume: processes::Resume,
-    /// Generate a title after the first request (`name_sessions`).
-    naming: bool,
-    naming_task: Option<naming::Task>,
     instruction_scope: project_instructions::Scope,
     collaboration_seen: usize,
     /// The `steps` call now running; its steps' results collect here.
@@ -129,8 +126,6 @@ impl Agent {
             modes: crate::mode::Modes::default(),
             child: false,
             process_resume: processes::Resume::Automatic,
-            naming: false,
-            naming_task: None,
             instruction_scope: project_instructions::Scope::default(),
             collaboration_seen: 0,
             chain: None,
@@ -273,12 +268,7 @@ impl Agent {
             self.record_turn_error(error, "");
             let _ = self.checkpoint(crate::sessions::Stage::Ready);
         }
-        let naming = if self.cancellation.requested() {
-            self.stop_naming()
-        } else {
-            Ok(())
-        };
-        naming::finish_result(result.and(saved), naming)
+        result.and(saved)
     }
 
     fn turn(
@@ -451,7 +441,6 @@ impl Agent {
 
 impl Drop for Agent {
     fn drop(&mut self) {
-        let _ = self.stop_naming();
         self.collaboration.stop_all();
         self.tools.stop_processes();
     }
@@ -471,7 +460,6 @@ mod input;
 mod lifecycle;
 #[cfg(test)]
 mod mode_tests;
-mod naming;
 mod persistence;
 mod processes;
 mod project_instructions;
@@ -522,8 +510,6 @@ mod local_read_tests;
 mod long_work_tests;
 #[cfg(test)]
 mod multi_edit_tests;
-#[cfg(test)]
-mod naming_tests;
 #[cfg(test)]
 mod network_tests;
 #[cfg(test)]

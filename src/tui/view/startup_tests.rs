@@ -20,8 +20,10 @@ fn state(recent: &[(&str, &str)], columns: usize, height: usize) -> State {
         opening: Opening {
             recent: recent
                 .iter()
-                .map(|(title, age)| Recent {
-                    title: (*title).into(),
+                .map(|(label, age)| Recent {
+                    label: (*label).into(),
+                    model: "fixture/model".into(),
+                    prompts: 2,
                     age: (*age).into(),
                 })
                 .collect(),
@@ -35,11 +37,7 @@ fn state(recent: &[(&str, &str)], columns: usize, height: usize) -> State {
 
 #[test]
 fn the_full_splash_centres_its_rows_above_the_unchanged_dock() {
-    let recent = [
-        ("Fix the session expiry check in auth", "2h"),
-        ("Add the sleep test", "1d"),
-        ("Migrate the config loader", "3d"),
-    ];
+    let recent = [("#K7M2AX", "2h"), ("#P4Y6TD", "1d"), ("#R3Z8QN", "3d")];
     let state = state(&recent, 100, 32);
     let frame = frame(&state, "fixture/model", "fixture-folder");
     let rows: Vec<_> = frame.live.iter().map(Line::plain).collect();
@@ -61,9 +59,9 @@ fn the_full_splash_centres_its_rows_above_the_unchanged_dock() {
     assert!(rows[mark + 7].trim().is_empty());
     assert!(rows[mark + 8].trim().starts_with("Recent in this folder"));
     assert!(rows[mark + 8].trim().ends_with("/resume all"));
-    assert!(rows[mark + 9].contains("Fix the session expiry check in auth"));
+    assert!(rows[mark + 9].contains("#K7M2AX  fixture/model · 2 prompts"));
     assert!(rows[mark + 9].ends_with("2h"));
-    assert!(rows[mark + 11].contains("Migrate the config loader"));
+    assert!(rows[mark + 11].contains("#R3Z8QN"));
     assert!(rows[mark + 12].trim().is_empty());
     assert_eq!(
         rows[mark + 13].trim(),
@@ -87,17 +85,12 @@ fn the_full_splash_centres_its_rows_above_the_unchanged_dock() {
 #[test]
 fn saved_conversations_remain_available_when_no_model_is_selected() {
     for (columns, height) in [(44, 16), (100, 32)] {
-        let mut state = state(&[("Earlier work", "2h")], columns, height);
+        let mut state = state(&[("#K7M2AX", "2h")], columns, height);
         state.opening.needs_model = true;
         state.notice = Some(Feedback::result(Kind::Warning, "No model").action("/model", "choose"));
         let frame = frame(&state, "", "fixture-folder");
         let rows: Vec<_> = frame.live.iter().map(Line::plain).collect();
-        for expected in [
-            "Recent in this folder",
-            "Earlier work",
-            "No model",
-            "/model",
-        ] {
+        for expected in ["Recent in this folder", "#K7M2AX", "No model", "/model"] {
             assert!(rows.iter().any(|row| row.contains(expected)), "{rows:#?}");
         }
         assert!(rows.iter().all(|row| !row.contains("Start here")));
@@ -293,11 +286,7 @@ fn a_selected_model_without_local_conversations_does_not_show_setup_advice() {
 
 #[test]
 fn viewport_matrix_keeps_every_row_inside_the_screen_and_follows_fallback_order() {
-    let recent = [
-        ("First conversation", "2h"),
-        ("Second", "1d"),
-        ("Third", "3d"),
-    ];
+    let recent = [("#K7M2AX", "2h"), ("#P4Y6TD", "1d"), ("#R3Z8QN", "3d")];
     for columns in [48, 64, 80, 100, 120] {
         for height in [16, 24, 32, 40] {
             for saved in [false, true] {
@@ -356,13 +345,13 @@ fn viewport_matrix_keeps_every_row_inside_the_screen_and_follows_fallback_order(
 
 #[test]
 fn the_first_prompt_restores_the_slim_header_and_no_startup_facts() {
-    let mut state = state(&[("Earlier work", "3d")], 100, 32);
+    let mut state = state(&[("#K7M2AX", "3d")], 100, 32);
     let mut layout = Layout::default();
     layout.prepare(&state, 100, 64);
     assert!(
         layout.blocks[0]
             .iter()
-            .any(|row| row.plain().contains("Earlier work"))
+            .any(|row| row.plain().contains("#K7M2AX"))
     );
     state.message(Kind::User, "First prompt");
     layout.prepare(&state, 100, 64);
@@ -371,13 +360,13 @@ fn the_first_prompt_restores_the_slim_header_and_no_startup_facts() {
     assert!(!opening::animated(&state));
     assert!(layout.blocks.iter().flatten().all(|row| {
         let text = row.plain();
-        !text.contains("Earlier work") && !text.contains("7 skills")
+        !text.contains("#K7M2AX") && !text.contains("7 skills")
     }));
 }
 
 #[test]
 fn panels_and_a_tall_draft_reduce_the_actual_splash_room() {
-    let mut state = state(&[("Earlier work", "3d")], 80, 18);
+    let mut state = state(&[("#K7M2AX", "3d")], 80, 18);
     assert!(opening::animated(&state));
     state.editor.insert(&"draft line\n".repeat(15));
     assert!(!opening::animated(&state));

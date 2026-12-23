@@ -155,7 +155,7 @@ mark in `ACCENT` with its blinking `_` in `LIT`:
 - the version on the left, and on the right the available skill count and
   whether this folder has an `AGENTS.md`;
 - for saved conversations, `Recent in this folder` in `DIM` with `/resume all`
-  on the right, then up to three titles in `BODY` with compact ages such as
+  on the right, then up to three session codes in `BODY` with compact ages such as
   `2h` in `MUTED`, even without a model (the dock keeps its `No model` warning);
   with neither a model nor saved conversations, `Start here` in `DIM` and three commands,
   `/model`, `/mode` and `/help`, in `STRONG`, each with a `MUTED` fact;

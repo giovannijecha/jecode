@@ -96,9 +96,14 @@ fn sessions() -> Vec<Summary> {
         ),
     ]
     .into_iter()
-    .map(|(id, title, age)| Summary {
+    .zip(["K7M2AX", "P4Y6TD", "R3Z8QN", "A7T5YQ"])
+    .map(|((id, preview, age), code)| Summary {
         id: id.into(),
-        title: title.into(),
+        code: code.into(),
+        created: 1_794_821_400_000,
+        prompts: 3,
+        preview: preview.into(),
+        title: String::new(),
         updated: now - age * 1000,
         backend: "openrouter".into(),
         model: MODEL.into(),

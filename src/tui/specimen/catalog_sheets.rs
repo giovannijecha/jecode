@@ -81,21 +81,32 @@ fn scenes(columns: usize) -> Vec<(&'static str, State)> {
     loading.context = MODEL.into();
     let now = crate::sessions::now();
     let sessions = [
-        Summary {
-            id: "current".into(),
-            title: "Fix the session expiry check in auth".into(),
-            updated: now,
-            backend: "openrouter".into(),
-            model: MODEL.into(),
-        },
-        Summary {
-            id: "older".into(),
-            title: "Add the sleep test".into(),
-            updated: now - 86_400_000,
-            backend: "openrouter".into(),
-            model: MODEL.into(),
-        },
-    ];
+        ("K7M2AX", 3, 0),
+        ("P4Y6TD", 1, 1),
+        ("R3Z8QN", 2, 2),
+        ("A7T5YQ", 5, 3),
+        ("V6H9BX", 1, 6),
+        ("D3P5GK", 8, 14),
+    ]
+    .map(|(code, prompts, days)| Summary {
+        id: format!("fixture-{code}"),
+        code: code.into(),
+        created: 1_794_907_800_000 - days * 86_400_000,
+        prompts,
+        title: String::new(),
+        preview: match code {
+            "P4Y6TD" => "Add the sleep test",
+            "R3Z8QN" => "Why does the dashboard flash on load?",
+            _ => "Fix the session expiry check in auth",
+        }
+        .into(),
+        updated: now - days * 86_400_000,
+        backend: "openrouter".into(),
+        model: MODEL.into(),
+    });
+    let mut deleting = Selector::sessions(&sessions, &sessions[0].id);
+    deleting.move_selection(false);
+    deleting.toggle_delete();
     vec![
         ("routingLoading", selector(columns, loading)),
         (
@@ -181,8 +192,9 @@ fn scenes(columns: usize) -> Vec<(&'static str, State)> {
         ),
         (
             "resume",
-            selector(columns, Selector::sessions(&sessions, "current")),
+            selector(columns, Selector::sessions(&sessions[..2], &sessions[0].id)),
         ),
+        ("resumeDeleting", selector(columns, deleting)),
     ]
 }
 

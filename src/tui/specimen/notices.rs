@@ -62,8 +62,10 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
 
     let mut startup = state(columns);
     startup.opening.recent.push(Recent {
-        title: "Rate limiting for /login".into(),
-        age: "yesterday".into(),
+        label: "#K7M2AX".into(),
+        model: "deepseek/deepseek-v4".into(),
+        prompts: 3,
+        age: "2h".into(),
     });
 
     let mut turn = noticed(

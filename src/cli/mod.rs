@@ -205,7 +205,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Invocation
             }
             let (option, inline) = lookup(token, &path)?;
             if command.name == "resume" && option.long == "last" && !positionals.is_empty() {
-                let message = if crate::sessions::valid_id(&positionals[0]) {
+                let message = if crate::sessions::valid_selector(&positionals[0]) {
                     "cannot combine SESSION_ID with --last"
                 } else {
                     "--last follows the prompt; put options first"

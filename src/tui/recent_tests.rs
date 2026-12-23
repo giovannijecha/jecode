@@ -11,22 +11,26 @@ fn startup_offers_up_to_three_other_conversations_from_this_folder() {
         seed(&mut app(&home, &directory), title);
     }
     let fresh = app(&home, &directory);
-    let titles: std::collections::BTreeSet<_> = fresh
+    let labels: std::collections::BTreeSet<_> = fresh
         .state
         .opening
         .recent
         .iter()
-        .map(|recent| recent.title.as_str())
+        .map(|recent| recent.label.as_str())
         .collect();
-    assert_eq!(titles.len(), 3);
-    assert!(titles.is_subset(&["One", "Two", "Three", "Four"].into()));
+    assert_eq!(labels.len(), 3);
+    assert!(
+        labels
+            .iter()
+            .all(|label| label.starts_with('#') && label.len() >= 7)
+    );
     assert!(
         fresh
             .state
             .opening
             .recent
             .iter()
-            .all(|recent| recent.age == "just now")
+            .all(|recent| recent.age == "just now" && recent.prompts == 1)
     );
     // The space replaces the former startup notice.
     assert!(fresh.state.notice.is_none());
@@ -40,24 +44,24 @@ fn deleting_a_recent_conversation_removes_it_from_the_startup_space() {
         seed(&mut app(&home, &directory), title);
     }
     let mut fresh = app(&home, &directory);
-    let titles = |app: &App| -> Vec<String> {
+    let labels = |app: &App| -> Vec<String> {
         let recent = app.state.opening.recent.iter();
-        recent.map(|recent| recent.title.clone()).collect()
+        recent.map(|recent| recent.label.clone()).collect()
     };
-    let offered = titles(&fresh);
+    let offered = labels(&fresh);
     assert_eq!(offered.len(), 3);
     fresh.dispatch("/resume".into()).unwrap();
     let id = fresh
         .saved_sessions
         .iter()
-        .find(|entry| entry.title == offered[0])
+        .find(|entry| entry.label() == offered[0])
         .unwrap()
         .id
         .clone();
     confirm(&mut fresh, &id);
     fresh.finish_delete(true).unwrap();
     // The fourth conversation takes the deleted one's place.
-    let after = titles(&fresh);
+    let after = labels(&fresh);
     assert_eq!(after.len(), 3);
     assert!(!after.contains(&offered[0]));
     for _ in 0..3 {

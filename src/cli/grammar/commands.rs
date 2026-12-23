@@ -17,7 +17,7 @@ pub(super) static COMMANDS: [Command; 13] = [
         default: None,
         operands: (0, usize::MAX),
         prompt: true,
-        details: "Without SESSION_ID or --last, choose a conversation interactively. With PROMPT,\nor with piped stdin, send one message and exit. A saved Goal does not restart\nunless you supply --resume-goal. With that flag, PROMPT is initial guidance\nand piped stdin is data; use --json for a headless Goal run without either.\nThe conversation keeps its own provider, model, effort and mode\nunless a run option overrides them, without changing saved defaults.",
+        details: "SESSION_ID accepts a short code from sessions list or the full ID.\nWithout SESSION_ID or --last, choose a conversation interactively. With PROMPT,\nor with piped stdin, send one message and exit. A saved Goal does not restart\nunless you supply --resume-goal. With that flag, PROMPT is initial guidance\nand piped stdin is data; use --json for a headless Goal run without either.\nThe conversation keeps its own provider, model, effort and mode\nunless a run option overrides them, without changing saved defaults.",
     },
     Command {
         name: "init",
@@ -235,7 +235,7 @@ pub(super) static COMMANDS: [Command; 13] = [
         default: Some("list"),
         operands: (0, 0),
         prompt: false,
-        details: "Conversations belong to the folder they started in; use -C to choose another.\nContinue one with jecode resume.",
+        details: "Conversations belong to the folder they started in; use -C to choose another.\nResume, show or export by short code or full ID. Use full IDs for deletion\nand temporary files.",
     },
     Command {
         name: "skills",

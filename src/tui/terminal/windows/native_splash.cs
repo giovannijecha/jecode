@@ -6,7 +6,7 @@ public sealed partial class JecodeTestPty {
         WaitFast("/ commands   Alt+V image   Ctrl+Q quit", full);
         WaitFast("✓ 1 skill   ✓ AGENTS.md", full);
         WaitFast("Recent in this folder", full);
-        WaitFast("Fix the session expiry check in auth", full);
+        WaitFast("fixture/model · 1 prompt", full);
         WaitFast("/resume all", full);
         EnsureVt("JECODE_SPLASH_ACCENT", "splash accent");
         EnsureVt("JECODE_SPLASH_LIT", "splash caret");

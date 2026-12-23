@@ -3,7 +3,6 @@ use crate::tui::{
     line::Line,
     motion,
     state::{Item, State},
-    text,
     theme::{ACCENT, BODY, DIM, GOOD, LIT, MUTED, STRONG},
 };
 
@@ -147,12 +146,21 @@ fn content(state: &State, width: usize) -> Vec<Line> {
         None,
     )];
     for recent in state.opening.recent.iter().take(3) {
-        rows.push(panel::spread(
-            Line::new(&text::clean(&recent.title), BODY),
-            Line::new(&recent.age, MUTED),
-            width,
-            None,
-        ));
+        let mut left = Line::new(&recent.label, BODY);
+        let age = Line::new(&recent.age, MUTED);
+        if panel::cells(&left) + 2 + panel::cells(&age) > width {
+            rows.push(left.shortened(width));
+            continue;
+        }
+        let room = width.saturating_sub(panel::cells(&left) + 4 + panel::cells(&age));
+        if room >= 6 {
+            left.push("  ", MUTED);
+            left.push(
+                &super::menus::session_fact(&recent.model, recent.prompts, room),
+                MUTED,
+            );
+        }
+        rows.push(panel::spread(left, age, width, None));
     }
     rows
 }

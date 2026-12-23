@@ -13,16 +13,15 @@ pub(crate) fn sessions(agent: &Agent) -> Result<(Vec<Summary>, Vec<String>), Str
     if !document.meaningful() {
         listing.sessions.retain(|entry| entry.id != document.id);
     } else if !listing.sessions.iter().any(|entry| entry.id == document.id) {
-        listing.sessions.insert(
-            0,
-            Summary {
-                id: document.id.clone(),
-                title: document.title(),
-                updated: document.updated,
-                model: document.model_label().into(),
-                backend: document.backend,
-            },
+        listing
+            .sessions
+            .insert(0, Summary::from_document(&document));
+        let mut codes = crate::sessions::codes::codes(
+            listing.sessions.iter().map(|session| session.id.as_str()),
         );
+        for session in &mut listing.sessions {
+            session.code = codes.remove(&session.id).unwrap();
+        }
     }
     Ok((listing.sessions, listing.warnings))
 }
@@ -70,7 +69,7 @@ pub(super) fn confirm(
     output: &mut impl Write,
 ) -> Result<Option<bool>, String> {
     let id = &session.id;
-    writeln!(output, "Delete {} · {id}?\nConversation, owned tool outputs and temporary files will be removed. Persistent processes will stop.\nIf current, a new conversation opens and unsent input is kept.", session.title).map_err(|e| e.to_string())?;
+    writeln!(output, "Delete {} · {id}?\nConversation, owned tool outputs and temporary files will be removed. Persistent processes will stop.\nIf current, a new conversation opens and unsent input is kept.", session.label()).map_err(|e| e.to_string())?;
     write!(output, "Type delete to confirm [Enter = cancel]: ")
         .and_then(|()| output.flush())
         .map_err(|e| e.to_string())?;
@@ -88,7 +87,7 @@ pub(super) fn confirm(
             config.settings.effort,
         )
         .map_err(|error| agent.redact(&error))?;
-    let text = message(&session.title, &report, current);
+    let text = message(&session.label(), &report, current);
     agent.record_local_details(&format!("/resume · delete {id}"), &text, "notice", &[]);
     writeln!(output, "{}", agent.redact(&text)).map_err(|e| e.to_string())?;
     Ok(Some(current))

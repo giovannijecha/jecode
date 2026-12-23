@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Local session codes.** Resume, show or export a conversation by its short
+  code or full ID. The picker shows a creation date and preview. Jecode no
+  longer calls the model to generate a title. See [Session codes](docs/usage/SESSIONS.md#session-codes).
 - **Breaking change: choose Inspect or Full.** Workspace, command confinement
   and tool approvals are gone. Use `/mode`, `--mode`, the `mode` settings key
   and the top-level `mode` in `config.json`. Read `mode` in JSON results.

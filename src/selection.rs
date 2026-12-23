@@ -166,9 +166,10 @@ pub fn resume(
     settings: &Settings,
     store: &Store,
 ) -> Result<String, String> {
+    let current = agent.sessions().ok_or("Session storage is unavailable")?;
+    let id = current.store().resolve(id)?;
     let replacement = if selection.provider.is_some() {
-        let current = agent.sessions().ok_or("Session storage is unavailable")?;
-        let saved = current.store().read(id)?;
+        let saved = current.store().read(&id)?;
         if let Some(model) = saved
             .model
             .as_ref()
@@ -195,7 +196,7 @@ pub fn resume(
         None
     };
     let (replacement, replaced) = replacement.unzip();
-    let status = agent.resume_with_backend(id, replacement)?;
+    let status = agent.resume_with_backend(&id, replacement)?;
     let summary = apply(agent, selection, settings, store, replaced)?;
     Ok(match summary {
         Some(summary) => format!("{status} {summary}"),

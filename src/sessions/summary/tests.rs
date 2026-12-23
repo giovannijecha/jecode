@@ -30,7 +30,7 @@ fn read_only_listing_keeps_missing_and_invalid_caches_unchanged() {
 
     let listing = store.list_read_only().unwrap();
     assert!(listing.warnings.is_empty());
-    assert_eq!(listing.sessions[0].title, document.title());
+    assert_eq!(listing.sessions[0].preview, document.preview());
     assert!(!cache.exists());
 
     fs::write(&cache, b"invalid cache").unwrap();
@@ -60,13 +60,13 @@ fn an_unselected_draft_is_listed_without_inventing_a_model_identifier() {
 }
 
 #[test]
-fn summaries_track_the_committed_journal_and_bound_large_titles() {
+fn summaries_track_the_committed_journal_and_bound_large_previews() {
     let (_home, _directory, store, mut document) = fixture();
     let lease = store.create(&document.id).unwrap();
     lease.save(&document).unwrap();
     let first = stamp(&store, &document.id).unwrap();
     assert_eq!(
-        load(&store, &document.id, &first).unwrap().title,
+        load(&store, &document.id, &first).unwrap().preview,
         document.input.draft.text
     );
     assert!(fs::metadata(path(&store, &document.id)).unwrap().len() < LIMIT);
@@ -79,7 +79,7 @@ fn summaries_track_the_committed_journal_and_bound_large_titles() {
     assert!(load(&store, &document.id, &first).is_none());
     let summary = load(&store, &document.id, &stamp(&store, &document.id).unwrap()).unwrap();
     assert_eq!(summary.model, "fixture/changed");
-    assert!(summary.title.chars().count() <= 100);
+    assert!(summary.preview.chars().count() <= 100);
     assert_eq!(store.list().unwrap().sessions.len(), 1);
 }
 
@@ -110,7 +110,10 @@ fn missing_corrupt_or_stale_caches_fall_back_to_the_journal() {
     let cache = path(&store, &document.id);
     let valid = fs::read_to_string(&cache).unwrap();
     fs::remove_file(&cache).unwrap();
-    assert_eq!(store.list().unwrap().sessions[0].title, document.title());
+    assert_eq!(
+        store.list().unwrap().sessions[0].preview,
+        document.preview()
+    );
     assert!(fs::metadata(&cache).is_ok());
     for text in [
         "{broken".into(),
@@ -120,7 +123,7 @@ fn missing_corrupt_or_stale_caches_fall_back_to_the_journal() {
         fs::write(&cache, text).unwrap();
         let listing = store.list().unwrap();
         assert!(listing.warnings.is_empty());
-        assert_eq!(listing.sessions[0].title, document.title());
+        assert_eq!(listing.sessions[0].preview, document.preview());
         assert!(load(&store, &document.id, &stamp(&store, &document.id).unwrap()).is_some());
     }
 }
@@ -132,7 +135,10 @@ fn cache_write_failure_does_not_fail_a_committed_save_or_hide_the_session() {
     fs::create_dir(path(&store, &document.id)).unwrap();
     lease.save(&document).unwrap();
     assert!(store.fixture_load(&document.id).unwrap().input == document.input);
-    assert_eq!(store.list().unwrap().sessions[0].title, document.title());
+    assert_eq!(
+        store.list().unwrap().sessions[0].preview,
+        document.preview()
+    );
     drop(lease);
     assert!(Handle::open(store, &document.id, Redactor::empty()).is_ok());
 }
@@ -148,15 +154,19 @@ fn listing_uses_a_valid_cache_but_resume_always_validates_the_journal() {
     fs::write(&journal, vec![b'x'; bytes.len()]).unwrap();
     // An artificial matching cache proves listing does not parse the journal.
     // Build its fingerprint from the file rather than relying on mtime round-trips.
-    let title = document.title();
+    let preview = document.preview();
     save(
         &store,
         &document,
-        &title,
+        &preview,
+        0,
         &stamp(&store, &document.id).unwrap(),
     )
     .unwrap();
-    assert_eq!(store.list().unwrap().sessions[0].title, document.title());
+    assert_eq!(
+        store.list().unwrap().sessions[0].preview,
+        document.preview()
+    );
     assert!(Handle::open(store.clone(), &document.id, Redactor::empty()).is_err());
     fs::write(journal, bytes).unwrap();
     assert!(Handle::open(store, &document.id, Redactor::empty()).is_ok());

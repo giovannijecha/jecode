@@ -85,7 +85,7 @@ fn fullscreen_hides_and_restores_the_shell_and_keeps_the_composer_at_the_bottom(
     assert_eq!((screen.x, screen.y), position);
     screen.feed(concat!(
         "\x1b[35m>_\x1b[0m \x1b[1mjecode\x1b[0m \x1b[2mclosed · 1 prompt\x1b[0m\r\n",
-        "   jecode resume fixture-id\r\n"
+        "   jecode resume K7M2AX\r\n"
     ));
     assert!(!screen.visible().contains("A readable answer."));
     assert!(screen.visible().contains(">_ jecode closed · 1 prompt"));

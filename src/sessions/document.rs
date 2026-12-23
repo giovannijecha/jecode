@@ -38,7 +38,7 @@ pub struct Document {
     pub routing: Routing,
     /// The mode the conversation started in; later changes are events.
     pub mode: Option<crate::mode::Mode>,
-    /// The model's name for the work, generated once after the first request.
+    /// Optional historical title. New conversations are identified locally.
     pub title: Option<String>,
     pub goal: Option<crate::goal::Goal>,
 }
@@ -129,27 +129,35 @@ impl Document {
         model_label(self.model.as_deref())
     }
 
-    pub fn title(&self) -> String {
-        if let Some(title) = &self.title {
-            return title.clone();
-        }
-        let draft = self.input.draft.prompt().display();
-        let text = self
+    /// Display only, never a selector. Keep old titles separate from the first request.
+    pub fn preview(&self) -> String {
+        let first = self
             .messages
             .iter()
-            .find(|message| message.get("role").and_then(Value::as_str) == Some("user"))
-            .and_then(|message| message.get("content"))
-            .and_then(Value::as_str)
-            .or_else(|| self.goal.as_ref().map(|goal| goal.objective.as_str()))
-            .unwrap_or(&draft);
+            .find(|m| m.get("role").and_then(Value::as_str) == Some("user"))
+            .and_then(|m| m.get("content"))
+            .and_then(Value::as_str);
+        let draft;
+        let text = if let Some(text) =
+            first.or_else(|| self.goal.as_ref().map(|g| g.objective.as_str()))
+        {
+            text
+        } else {
+            draft = self.input.draft.prompt().display();
+            &draft
+        };
         let title = text
             .split_whitespace()
-            .flat_map(|word| word.chars().chain(std::iter::once(' ')))
+            .flat_map(|word| {
+                word.chars()
+                    .filter(|ch| !ch.is_control())
+                    .chain(std::iter::once(' '))
+            })
             .take(100)
             .collect::<String>();
         let title = title.trim_end();
         if title.is_empty() {
-            "Untitled conversation".into()
+            "No text preview".into()
         } else {
             title.into()
         }
