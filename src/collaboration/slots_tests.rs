@@ -21,9 +21,8 @@ fn creation_records_fifo_without_starting_a_thread_for_each_assignment() {
                         title: format!("Inspect {index}"),
                         instructions: "Report".into(),
                         context: String::new(),
-                        mode: workspace::Mode::Shared,
                     },
-                    |_, root| {
+                    |root| {
                         Ok(Agent::new(
                             OpenRouter::fixture("http://127.0.0.1:1/chat/completions".into()),
                             Tools::new(root)?,
@@ -63,9 +62,8 @@ fn cancelled_queued_assignment_stops_without_receiving() {
                 title: "Inspect".into(),
                 instructions: "Report".into(),
                 context: String::new(),
-                mode: workspace::Mode::Shared,
             },
-            |_, root| {
+            |root| {
                 Ok(Agent::new(
                     OpenRouter::fixture("http://127.0.0.1:1/chat/completions".into()),
                     Tools::new(root)?,
@@ -110,9 +108,8 @@ fn a_stop_after_the_turn_settled_still_finishes_when_the_slot_is_released() {
                 title: "Inspect".into(),
                 instructions: "Report".into(),
                 context: String::new(),
-                mode: workspace::Mode::Shared,
             },
-            |_, root| {
+            |root| {
                 Ok(Agent::new(
                     OpenRouter::fixture("http://127.0.0.1:1/chat/completions".into()),
                     Tools::new(root)?,

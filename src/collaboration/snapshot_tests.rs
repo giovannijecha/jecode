@@ -2,22 +2,16 @@ use super::*;
 use crate::test_support::Directory;
 use std::{hint::black_box, time::Instant};
 
-/// Collaborators `a1`..`aN` in a shared workspace, each with `tools` reads.
-fn seeded(count: usize, tools: usize) -> (Observer, Directory, Directory) {
+/// Collaborators `a1`..`aN` in one project, each with `tools` reads.
+fn seeded(count: usize, tools: usize) -> (Observer, Directory) {
     let project = Directory::new();
-    let storage = Directory::new();
     let observer = Observer::default();
     for number in 1..=count {
         let id = format!("a{number}");
-        let workspace =
-            Workspace::prepare(project.path(), storage.path(), &id, workspace::Mode::Shared)
-                .unwrap();
         let seed = Value::object([
             ("id", Value::string(&id)),
             ("number", Value::number(number)),
             ("state", Value::string("returned")),
-            ("workspace", Value::string("shared")),
-            ("workspace_info", workspace.value()),
             ("directory", Value::string(project.path().to_string_lossy())),
             ("log", Value::Array(vec![])),
         ]);
@@ -36,12 +30,12 @@ fn seeded(count: usize, tools: usize) -> (Observer, Directory, Directory) {
             observer.tool_finished(&id, &call, "read", "complete", &result);
         }
     }
-    (observer, project, storage)
+    (observer, project)
 }
 
 #[test]
 fn a_snapshot_copies_only_the_records_written_since_it_was_seen() {
-    let (observer, _project, _storage) = seeded(2, 1);
+    let (observer, _project) = seeded(2, 1);
     let entries = observer.snapshot_since(&[]).unwrap();
     assert!(entries.iter().all(|(_, value)| value.is_some()));
     let seen: Vec<Seen> = entries.into_iter().map(|(seen, _)| seen).collect();
@@ -56,7 +50,7 @@ fn a_snapshot_copies_only_the_records_written_since_it_was_seen() {
     assert_eq!(activity, Some(&Value::string("Looking")));
 
     // Another collaboration never matches revisions seen here.
-    let (other, _project, _storage) = seeded(2, 0);
+    let (other, _project) = seeded(2, 0);
     let entries = other.snapshot_since(&seen).unwrap();
     assert!(entries.iter().all(|(_, value)| value.is_some()));
 }
@@ -70,7 +64,7 @@ fn collaborator_refresh_before_and_after() {
         times[times.len() / 2]
     };
     for tools in [100, 400] {
-        let (observer, _project, _storage) = seeded(4, tools);
+        let (observer, _project) = seeded(4, tools);
         for write in [false, true] {
             // Before: every tick copied, redacted twice and compared all records.
             let mut previous = Vec::new();

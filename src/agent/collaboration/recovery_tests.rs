@@ -1,11 +1,11 @@
+use super::tests::create;
 use super::*;
 use crate::{
     backend::{ToolCall, openrouter::OpenRouter},
-    collaboration::{Spec, workspace::Mode},
     events::Event,
     test_support::{Directory, HttpFixture, completion, tool_call},
 };
-use std::{fs, process::Command};
+use std::fs;
 
 #[test]
 fn failed_group_receipt_cancels_children_before_start_gate_opens() {
@@ -25,7 +25,7 @@ fn failed_group_receipt_cancels_children_before_start_gate_opens() {
         .delete(&std::collections::BTreeSet::new(), || {})
         .unwrap();
 
-    let error = parent.agent_tool(&create("shared")).unwrap_err();
+    let error = parent.agent_tool(&create()).unwrap_err();
     assert!(error.contains("session was deleted"));
     assert!(parent.collaboration().snapshot().is_empty());
     assert!(parent.collaboration().events_since(0).1.is_empty());
@@ -54,9 +54,8 @@ fn update_before_worker_handoff_is_received_once_as_initial_assignment() {
                 title: "Inspect".into(),
                 instructions: "Version one".into(),
                 context: String::new(),
-                mode: Mode::Shared,
             },
-            |id, root| parent.new_child(id, root, Mode::Shared),
+            |root| parent.new_child(root),
         )
         .unwrap();
     observer
@@ -91,59 +90,13 @@ fn update_before_worker_handoff_is_received_once_as_initial_assignment() {
     assert!(!requests[0].body.encode().contains("Version one"));
 }
 
-pub(super) fn create(mode: &str) -> Value {
-    Value::object([
-        ("action", Value::string("create")),
-        (
-            "tasks",
-            Value::Array(vec![Value::object([
-                ("title", Value::string("Inspect")),
-                ("instructions", Value::string("Report")),
-                ("workspace", Value::string(mode)),
-            ])]),
-        ),
-    ])
-}
-
 pub(super) fn action(name: &str) -> Value {
     Value::object([("action", Value::string(name)), ("id", Value::string("a1"))])
 }
 
-pub(super) fn repository() -> (Directory, std::path::PathBuf) {
-    let temp = Directory::new();
-    let project = temp.path().join("project");
-    fs::create_dir(&project).unwrap();
-    let git = |args: &[&str]| {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(&project)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    };
-    git(&["init", "-q"]);
-    fs::write(project.join("file.txt"), "source\n").unwrap();
-    git(&["add", "file.txt"]);
-    git(&[
-        "-c",
-        "user.name=Giovanni Jecha",
-        "-c",
-        "user.email=100841799+giovannijecha@users.noreply.github.com",
-        "commit",
-        "-qm",
-        "initial",
-    ]);
-    (temp, project)
-}
-
 #[test]
-fn closed_isolated_workspace_leaves_history_but_not_active_context_after_resume() {
-    let (_temp, project) = repository();
+fn closed_assignment_leaves_history_but_not_active_context_after_resume() {
+    let project = Directory::new();
     let home = Directory::new();
     let fixture = HttpFixture::new(vec![
         (200, completion("Completed report", vec![])),
@@ -151,10 +104,10 @@ fn closed_isolated_workspace_leaves_history_but_not_active_context_after_resume(
     ]);
     let mut parent = Agent::new(
         OpenRouter::fixture(fixture.endpoint.clone()),
-        Tools::new(&project).unwrap(),
+        Tools::new(project.path()).unwrap(),
     );
     parent.enable_sessions(home.path()).unwrap();
-    parent.agent_tool(&create("isolated")).unwrap();
+    parent.agent_tool(&create()).unwrap();
     parent
         .collaboration()
         .wait(
@@ -178,7 +131,7 @@ fn closed_isolated_workspace_leaves_history_but_not_active_context_after_resume(
         .get("records")
         .and_then(Value::as_array)
         .unwrap()[0];
-    assert_eq!(closed.get("workspace_closed"), Some(&Value::Bool(true)));
+    assert_eq!(closed.get("closed"), Some(&Value::Bool(true)));
     assert_eq!(
         closed
             .get("report")
@@ -192,13 +145,13 @@ fn closed_isolated_workspace_leaves_history_but_not_active_context_after_resume(
 
     let mut resumed = Agent::new(
         OpenRouter::fixture(fixture.endpoint.clone()),
-        Tools::new(&project).unwrap(),
+        Tools::new(project.path()).unwrap(),
     );
     resumed.enable_sessions(home.path()).unwrap();
     resumed.resume(&id).unwrap();
     assert!(resumed.collaboration().snapshot().is_empty());
     assert!(!resumed.request_environment().contains("a1 Inspect"));
-    let created = resumed.agent_tool(&create("isolated")).unwrap();
+    let created = resumed.agent_tool(&create()).unwrap();
     assert_eq!(
         created
             .get("created")
@@ -257,7 +210,7 @@ fn closing_idle_child_stops_its_persistent_process() {
     );
     parent.enable_sessions(home.path()).unwrap();
     parent.modes().set(crate::mode::Mode::Full).unwrap();
-    parent.agent_tool(&create("shared")).unwrap();
+    parent.agent_tool(&create()).unwrap();
     parent
         .collaboration()
         .wait(
@@ -282,6 +235,19 @@ fn closing_idle_child_stops_its_persistent_process() {
         let result = parent.agent_tool(&action(name)).unwrap();
         assert_eq!(result.get("outcome"), Some(&Value::string("unavailable")));
     }
+    let combined = parent
+        .agent_tool(
+            &crate::json::parse(
+                r#"{"action":"review","id":"a1","note":"Checked","report_version":1,"close":true}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(combined.get("outcome"), Some(&Value::string("unavailable")));
+    assert_eq!(
+        parent.collaboration().snapshot()[0].get("reviewed"),
+        Some(&Value::Bool(false))
+    );
     let running_size = fs::metadata(&heartbeat).unwrap().len();
     let started = std::time::Instant::now();
     while fs::metadata(&heartbeat).unwrap().len() <= running_size {
@@ -310,7 +276,7 @@ fn recovered_return_without_worker_rejects_mutations_without_changing_report() {
         Tools::new(project.path()).unwrap(),
     );
     parent.enable_sessions(home.path()).unwrap();
-    parent.agent_tool(&create("shared")).unwrap();
+    parent.agent_tool(&create()).unwrap();
     parent
         .collaboration()
         .wait(
@@ -346,66 +312,6 @@ fn recovered_return_without_worker_rejects_mutations_without_changing_report() {
 }
 
 #[test]
-fn missing_isolated_workspace_marks_only_that_record_unknown_on_resume() {
-    let (_temp, project) = repository();
-    let home = Directory::new();
-    let fixture = HttpFixture::new(vec![(200, completion("Completed report", vec![]))]);
-    let mut parent = Agent::new(
-        OpenRouter::fixture(fixture.endpoint.clone()),
-        Tools::new(&project).unwrap(),
-    );
-    parent.enable_sessions(home.path()).unwrap();
-    parent.agent_tool(&create("isolated")).unwrap();
-    parent
-        .collaboration()
-        .wait(
-            Some("a1"),
-            Duration::from_secs(5),
-            &crate::cancel::Cancellation::default(),
-        )
-        .unwrap();
-    let record = &parent.collaboration().snapshot()[0];
-    let marker = std::path::Path::new(
-        record
-            .get("workspace_info")
-            .unwrap()
-            .get("storage")
-            .unwrap()
-            .as_str()
-            .unwrap(),
-    )
-    .join("baseline.json");
-    let id = parent.sessions().unwrap().id();
-    parent.save_session().unwrap();
-    drop(parent);
-    fs::remove_file(marker).unwrap();
-
-    let mut resumed = Agent::new(
-        OpenRouter::fixture(fixture.endpoint.clone()),
-        Tools::new(&project).unwrap(),
-    );
-    resumed.enable_sessions(home.path()).unwrap();
-    resumed.resume(&id).unwrap();
-    let record = &resumed.collaboration().snapshot()[0];
-    assert_eq!(record.get("state").and_then(Value::as_str), Some("unknown"));
-    assert!(
-        record
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap()
-            .starts_with("Workspace unavailable:")
-    );
-    assert_eq!(
-        record
-            .get("report")
-            .and_then(|v| v.get("text"))
-            .and_then(Value::as_str),
-        Some("Completed report")
-    );
-    assert_eq!(fixture.finish().len(), 1);
-}
-
-#[test]
 fn malformed_parallel_agent_call_has_no_side_effect() {
     let project = Directory::new();
     let home = Directory::new();
@@ -417,7 +323,7 @@ fn malformed_parallel_agent_call_has_no_side_effect() {
     let call = ToolCall {
         id: "call-1".into(),
         name: "agent".into(),
-        arguments: r#"{"action":"create","parallel":"true","tasks":[{"title":"Inspect","instructions":"Report","workspace":"shared"}]}"#.into(),
+        arguments: r#"{"action":"create","parallel":"true","tasks":[{"title":"Inspect","instructions":"Report"}]}"#.into(),
     };
     let result = parent.execute_tool(&call);
     assert_eq!(
@@ -451,7 +357,6 @@ fn malformed_optional_parameters_fail_instead_of_using_defaults() {
             Value::Array(vec![Value::object([
                 ("title", Value::string("Inspect")),
                 ("instructions", Value::string("Report")),
-                ("workspace", Value::string("shared")),
                 ("context", Value::number(1)),
             ])]),
         ),
@@ -461,16 +366,45 @@ fn malformed_optional_parameters_fail_instead_of_using_defaults() {
         "context must be a string"
     );
     assert!(parent.collaboration().snapshot().is_empty());
-    let integrate = Value::object([
-        ("action", Value::string("integrate")),
-        ("id", Value::string("a1")),
-        ("paths", Value::Array(vec![])),
-        ("expected_review_token", Value::string("token")),
-    ]);
-    assert_eq!(
-        parent.agent_tool(&integrate).unwrap_err(),
-        "paths must contain at least one file"
+}
+
+#[test]
+fn retired_assignment_options_are_rejected_before_starting_any_children() {
+    let project = Directory::new();
+    let home = Directory::new();
+    let mut parent = Agent::new(
+        OpenRouter::fixture("http://127.0.0.1:1".into()),
+        Tools::new(project.path()).unwrap(),
     );
+    parent.enable_sessions(home.path()).unwrap();
+    parent.modes().set(crate::mode::Mode::Full).unwrap();
+    for value in [
+        Value::string("shared"),
+        Value::string("isolated"),
+        Value::Null,
+    ] {
+        let task = Value::object([
+            ("title", Value::string("Inspect")),
+            ("instructions", Value::string("Report")),
+            ("workspace", value),
+        ]);
+        let valid = create().get("tasks").and_then(Value::as_array).unwrap()[0].clone();
+        let request = Value::object([
+            ("action", Value::string("create")),
+            ("tasks", Value::Array(vec![valid, task])),
+        ]);
+        let error = parent.agent_tool(&request).unwrap_err();
+        assert!(error.contains("workspace"), "{error}");
+    }
+    let mut group = create();
+    if let Value::Object(fields) = &mut group {
+        fields.insert("workspace".into(), Value::string("isolated"));
+    }
+    assert!(parent.agent_tool(&group).unwrap_err().contains("workspace"));
+    let error = parent.agent_tool(&action("integrate")).unwrap_err();
+    assert!(error.contains("Unknown agent action"), "{error}");
+    assert!(parent.collaboration().snapshot().is_empty());
+    assert!(parent.collaboration().events_since(0).1.is_empty());
 }
 
 #[test]

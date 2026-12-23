@@ -85,8 +85,8 @@ from the provider's prompt cache. After compaction or `/resume`, the current
 snapshot is sent again when needed, so a summary cannot carry removed rules
 forward.
 
-An isolated collaborator reads its own project files in the copy and refreshes
-the enclosing files of the original project at the start of each turn.
+Collaborators start in the same project as the main agent. Each loads more
+specific instructions as its own conversation names paths in the project.
 
 ## Requirements and errors
 

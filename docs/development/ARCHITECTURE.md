@@ -50,8 +50,8 @@ Paths are relative to `src/`.
    compaction keep the same scope. `.git`, `.tmp`, `node_modules`, `.venv`
    and `vendor` are never crossed. Each file keeps its directory scope and is
    read in full once per turn. The regular request context calculation
-   includes instruction text. An isolated collaborator reads the original
-   launch directory's enclosing files and its own copy's project files.
+   includes instruction text. Collaborators use the same launch directory
+   and discover scoped instructions from their own conversations.
 3. The context layer projects the active conversation. The selected `Backend`
    translates that canonical transcript and the neutral tool catalog into its
    wire format and streams text, reasoning progress and tool calls back as agent
@@ -269,8 +269,9 @@ rejects delegation from a collaborator independently of the provider.
 
 Assignment updates are versioned and delivered through the input queue at model
 boundaries. Sent and received receipts are separate. Review is recorded
-explicitly by the main agent against the latest returned version; a textual
-completion never changes collaborator state.
+explicitly by the main agent against the latest `report_version`. With
+`close: true`, the assignment closes after review. A textual completion never
+changes collaborator state.
 
 Receipts append to the parent session even while the main model is idle. Each
 receipt records where it belongs (`collaboration/placement.rs`): the `work` label
@@ -280,19 +281,17 @@ views match. A new return while the main agent is idle starts
 `Agent::continue_collaboration` without a synthetic user message; queued input
 wins, and an explicit stop suppresses the continuation.
 
-Storage lives in the parent session's own `collaboration/` folder: isolated
-workspaces (`a1/`, ...), retained `parent-N.json` records and `child-home`.
-Child sessions use the same session layout inside `child-home`, so the
-conversation picker cannot open them as main sessions; they share the parent
-project's attachment pool. Running work interrupted by a crash restores as
-`unknown` and is never replayed.
+All collaborators work directly in the same project, without file reservations
+or a Git requirement. Reports distinguish files named by the collaborator
+(`reported_files`), files with recorded edits (`recorded_edits`) and summaries of
+observed commands (`executed_checks`). The `diff` action reads recorded edit
+history, which can be incomplete or out of date.
 
-Isolated work is copied into owned storage without Git
-(`collaboration/workspace/copy.rs`). One walk reads each file once and writes
-the same bytes to the copy and the baseline while fingerprinting them. `diff`
-produces bounded evidence and a review token over baseline, child and current
-states; `integrate` rechecks selected paths and reports per-path outcomes.
-File isolation does not restrict commands or external effects.
+The parent session's `collaboration/` folder holds retained `parent-N.json`
+records and `child-home`. Child sessions use the same session layout inside
+`child-home`, so the conversation picker cannot open them as main sessions;
+they share the parent project's attachment pool. Running work interrupted by
+a crash restores as `unknown` and is never replayed.
 
 User contract: [Collaborating agents](../usage/COLLABORATION.md).
 
@@ -311,7 +310,7 @@ directory, and loading validates the directory recorded in the journal.
     summary.json          listing cache
     outputs/              complete command output (output::Store)
     tmp/                  temporary area (scratch::Area), bounded by the home
-    collaboration/        workspaces, retained records and child-home
+    collaboration/        retained records and child-home
 ```
 
 A folder is a saved conversation only when it holds `session.jsonl`; folders
@@ -331,7 +330,8 @@ removes the journal last and keeps the lock, the `collaboration/` folder and any
 unrecognized entry, which the report names. Attachment collection reads every
 session journal, recovery file, retained record and child journal, including
 files of the earlier layout, before removing anything; `outputs/`, `tmp/` and
-workspaces are not records.
+private project copies left by older versions are not records. Jecode neither
+manages nor removes those copies.
 
 Session files are `session.jsonl` journals in the `jecode.session.journal`
 format, version 4, carrying session state version 2. Other versions are

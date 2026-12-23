@@ -1,5 +1,4 @@
-//! Shared work has no isolated baseline. Its recorded edit hunks are still
-//! useful evidence, without attributing other writers' changes to the agent.
+//! Recorded edits are evidence, not the current contents of the project.
 
 use crate::{
     collaboration::Observer,
@@ -8,26 +7,21 @@ use crate::{
 };
 use std::fmt::Write;
 
-pub(super) fn shared(
+pub(super) fn recorded(
     observer: &Observer,
     id: &str,
     path: Option<&str>,
     offset: usize,
     limit: usize,
 ) -> Result<Value, String> {
-    let record = observer
-        .snapshot()
-        .into_iter()
-        .find(|record| record.get("id").and_then(Value::as_str) == Some(id))
-        .ok_or("Unknown collaborator")?;
+    let record = observer.snapshot_one(id)?;
     let mut result = Value::object([
-        ("workspace", Value::string("shared")),
         ("source", Value::string("recorded_tool_changes")),
         ("complete", Value::Bool(false)),
         (
             "note",
             Value::string(
-                "Recorded edit history, not a project-wide baseline or the current file. Command changes and later writes may be absent; read current files to verify them. No integration is needed for shared work.",
+                "Recorded edit history, not a project-wide baseline or the current file. Command changes and later writes may be absent; read current files to verify them.",
             ),
         ),
     ]);
@@ -69,6 +63,9 @@ pub(super) fn shared(
                 "{call}: {path}: edit omitted because this call ID was reused for other files; read the current file."
             );
         }
+    }
+    if text.is_empty() {
+        return Err("Recorded edit history is unavailable for this path; read the current file to verify it".into());
     }
     let start = text.ceil_char_boundary(offset.min(text.len()));
     let end = text.floor_char_boundary(start.saturating_add(limit).min(text.len()));

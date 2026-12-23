@@ -1,8 +1,9 @@
 //! A main agent reads the temporary files its collaborators write, read-only
 //! and only within its own conversation.
 
-use super::recovery_tests::{action, create};
+use super::recovery_tests::action;
 use super::reference_tests::{assert_reads, call, refusal};
+use super::tests::create;
 use super::*;
 use crate::{
     backend::openrouter::OpenRouter,
@@ -47,7 +48,7 @@ fn main_agent(
 
 /// Starts the next collaborator and waits until it has written its file.
 fn delegate(agent: &Agent, id: &str) {
-    agent.agent_tool(&create("shared")).unwrap();
+    agent.agent_tool(&create()).unwrap();
     let records = agent
         .collaboration()
         .wait(Some(id), TIMEOUT, &Cancellation::default())

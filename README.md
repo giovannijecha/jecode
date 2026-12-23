@@ -107,6 +107,8 @@ jecode update
 - [Inspect and Full](docs/usage/MODES.md): tools, defaults and limits.
 - [Project instructions](docs/usage/PROJECT_INSTRUCTIONS.md): set rules in
   `AGENTS.md` for a workspace, a project or a specific directory.
+- [Collaborating agents](docs/usage/COLLABORATION.md): follow parallel work in
+  the same project with `/agents`, with or without Git.
 - [Documentation index](docs/README.md): every guide and reference.
 
 ## Status

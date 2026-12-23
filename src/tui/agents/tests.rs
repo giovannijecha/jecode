@@ -90,10 +90,7 @@ fn creation_event_is_a_lone_row_that_opens_every_assignment() {
     };
     state.collaboration_event(original.clone());
     let compact = all(&state);
-    assert!(
-        compact.contains("AGENTS  2 created · isolated workspaces"),
-        "{compact}"
-    );
+    assert!(compact.contains("AGENTS  2 tasks assigned"), "{compact}");
     assert!(!compact.contains("AGENT 1"));
     assert_eq!(state.toggle_tools(), Some((true, 1)));
     let expanded = all(&state);
@@ -271,7 +268,10 @@ fn returned_report_does_not_become_reviewed_when_opened() {
         ..Panel::default()
     });
     let rows = text(&view::frame(&state, "fixture/model", "fixture").live);
+    assert!(rows.contains("Reported files: 1"), "{rows}");
+    assert!(rows.contains("Recorded edits: 1"), "{rows}");
     assert!(rows.contains("src/search.rs  +3 −1"), "{rows}");
+    assert!(rows.contains("Executed checks: 1"), "{rows}");
     assert!(rows.contains("pending review by main agent"), "{rows}");
     assert_eq!(
         state.collaboration[0].get("reviewed"),
@@ -443,7 +443,7 @@ fn only_receipted_agent_actions_replace_tool_cards() {
             Value::string(action),
         )])));
     }
-    for action in ["list", "inspect", "wait", "diff", "integrate", "invalid"] {
+    for action in ["list", "inspect", "wait", "diff", "invalid"] {
         assert!(!receipt_replaces_tool(&Value::object([(
             "action",
             Value::string(action),

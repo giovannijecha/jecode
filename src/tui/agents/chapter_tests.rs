@@ -69,7 +69,7 @@ fn agent_events_join_the_chapter_they_follow_and_stand_alone_after_prose() {
     state.finish_tool_turn();
     state.collaboration_event(event(4, "closed", 1, vec![record(1, "stopped")]));
     assert_eq!(state.toggle_tools(), Some((true, 1)));
-    assert!(all(&state).contains("Search part 1 · isolated workspace"));
+    assert!(all(&state).contains("Task · Search part 1"));
 }
 
 #[test]
@@ -95,13 +95,75 @@ fn ctrl_o_opens_every_agent_event_in_the_chapter_as_its_receipt() {
     let open = all(&state);
     for expected in [
         "Preserve order",
-        "Search part 1 · isolated workspace",
+        "Task · Search part 1",
+        "Reported files: 1",
+        "notes.md",
+        "Recorded edits: 1",
         "src/search.rs  +3 −1",
+        "Executed checks: 1",
+        "bash: search check passed",
+        "Report v1:",
         "Search implemented",
         "Pending review by main agent",
     ] {
         assert!(open.contains(expected), "{expected}: {open}");
     }
+}
+
+#[test]
+fn a_report_and_command_without_edits_do_not_get_a_diff() {
+    let mut agent = record(1, "returned");
+    set(&mut agent, "files", Value::Array(vec![]));
+    set(&mut agent, "tools", Value::Array(vec![]));
+    set(
+        &mut agent,
+        "reported_files",
+        Value::Array(vec![Value::string("notes\u{1b}[31m.md")]),
+    );
+    let mut state = State {
+        width: 40,
+        ..State::default()
+    };
+    state.collaboration_event(event(1, "returned", 1, vec![agent]));
+    assert!(!all(&state).contains("Recorded edits"));
+    state.toggle_tools();
+    let rows = state.rows().concat();
+    let open = text(&rows);
+    assert!(open.contains("notes[ESC][31m.md"), "{open}");
+    assert!(open.contains("bash: search check passed"), "{open}");
+    assert!(!open.contains("Recorded edits") && !open.contains("+3 −1"));
+    assert!(
+        rows.iter()
+            .all(|row| crate::tui::text::cells(&row.plain()) <= 40)
+    );
+}
+
+#[test]
+fn review_and_close_keep_both_receipts_in_order() {
+    let mut agent = record(1, "returned");
+    set(&mut agent, "reviewed", Value::Bool(true));
+    let mut reviewed = event(1, "reviewed", 1, vec![agent.clone()]);
+    set(
+        &mut reviewed,
+        "details",
+        Value::Array(vec![Value::string("Checked ordering")]),
+    );
+    set(&mut agent, "closed", Value::Bool(true));
+    let mut state = State {
+        width: 100,
+        ..State::default()
+    };
+    state.begin_tool_turn();
+    state.collaboration_event(labelled(reviewed, "Review"));
+    state.collaboration_event(labelled(event(2, "closed", 1, vec![agent]), "Review"));
+    state.finish_tool_turn();
+    let compact = all(&state);
+    assert!(compact.contains("2 agent events"), "{compact}");
+    assert_eq!(state.toggle_tools(), Some((true, 2)));
+    let open = all(&state);
+    let (review, close) = open.split_once("#1 Closed").unwrap();
+    assert!(review.contains("#1 Reviewed · report v2") && review.contains("Checked ordering"));
+    assert!(close.contains("Task · Search part 1"));
 }
 
 #[test]

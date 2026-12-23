@@ -5,7 +5,7 @@ fn record(id: &str, number: usize, closed: bool) -> Value {
         ("id", Value::string(id)),
         ("number", Value::number(number)),
         ("state", Value::string("returned")),
-        ("workspace_closed", Value::Bool(closed)),
+        ("closed", Value::Bool(closed)),
         ("log", Value::Array(vec![])),
     ])
 }
@@ -19,9 +19,9 @@ fn a_closed_collaborators_number_is_shown_again_and_open_ones_keep_theirs() {
         state.records.push(Tracked::new(record));
     }
     assert_eq!(state.free_number(), 3, "both are open");
-    state.record("a1").unwrap().workspace_closed = true;
+    state.record("a1").unwrap().closed = true;
     assert_eq!(state.free_number(), 1, "AGENT 1 closed");
-    state.record("a2").unwrap().workspace_closed = true;
+    state.record("a2").unwrap().closed = true;
     assert_eq!(state.free_number(), 1);
 }
 

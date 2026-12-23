@@ -34,9 +34,8 @@ fn nonzero_child_command_marks_failed_check() {
                 title: "Failing check".into(),
                 instructions: "Run a failing command and report".into(),
                 context: String::new(),
-                mode: crate::collaboration::workspace::Mode::Shared,
             },
-            |_, root| {
+            |root| {
                 let child = Agent::new(
                     OpenRouter::fixture(fixture.endpoint.clone()),
                     Tools::new(root)?,
@@ -63,7 +62,7 @@ fn nonzero_child_command_marks_failed_check() {
     assert_eq!(fixture.finish().len(), 2);
     assert_eq!(
         records[0].get("checks").unwrap().encode(),
-        r#"["bash: exit 1"]"#
+        r#"["bash exit 1 → exit 1"]"#
     );
     let state = State {
         width: 100,
@@ -135,9 +134,8 @@ fn delayed_child_return_restarts_idle_main_without_a_user_message() {
                 title: "Delayed child".into(),
                 instructions: "Check and report".into(),
                 context: String::new(),
-                mode: crate::collaboration::workspace::Mode::Shared,
             },
-            |_, root| {
+            |root| {
                 Ok(Agent::new(
                     OpenRouter::fixture(child_fixture.endpoint.clone()),
                     Tools::new(root)?,
@@ -146,7 +144,7 @@ fn delayed_child_return_restarts_idle_main_without_a_user_message() {
         )
         .unwrap();
     observer
-        .receipt("created", None, 0, "Agents", vec![])
+        .receipt("created", None, 0, "Agents", vec!["a1".into()])
         .unwrap();
     observer.release_created(&["a1".into()]);
     let mut saw_return = false;
@@ -311,7 +309,7 @@ fn updates_and_calls_appear_inside_in_the_order_they_happened() {
 }
 
 #[test]
-fn failed_workspace_action_is_visible_without_a_generic_agent_card() {
+fn failed_review_is_visible_without_a_generic_agent_card() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
     let settings = Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap();
@@ -334,8 +332,8 @@ fn failed_workspace_action_is_visible_without_a_generic_agent_card() {
     app.worker_event(crate::events::Event::ToolFinished {
         id: "agent-1".into(),
         name: "agent".into(),
-        summary: "Workspace review failed".into(),
-        result: Value::object([("error", Value::string("Workspace review failed"))]),
+        summary: "Report review failed".into(),
+        result: Value::object([("error", Value::string("Report review failed"))]),
     });
     assert!(
         !app.state
@@ -349,12 +347,12 @@ fn failed_workspace_action_is_visible_without_a_generic_agent_card() {
             .iter()
             .any(|item| matches!(item, Item::Text {
         kind: crate::tui::state::Kind::Error, text,
-    } if text.contains("Workspace review failed")))
+    } if text.contains("Report review failed")))
     );
 }
 
 #[test]
-fn inspection_and_integration_actions_keep_their_tool_cards() {
+fn inspection_and_edit_history_keep_their_tool_cards() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
     let settings = Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap();
@@ -369,7 +367,7 @@ fn inspection_and_integration_actions_keep_their_tool_cards() {
         },
         None,
     );
-    for (id, action) in [("diff-1", "diff"), ("integrate-1", "integrate")] {
+    for (id, action) in [("inspect-1", "inspect"), ("diff-1", "diff")] {
         app.worker_event(crate::events::Event::ToolStarted {
             id: id.into(),
             name: "agent".into(),
@@ -383,7 +381,14 @@ fn inspection_and_integration_actions_keep_their_tool_cards() {
             id: id.into(),
             name: "agent".into(),
             summary: format!("{action} complete"),
-            result: Value::object([("review_token", Value::string("abc123"))]),
+            result: if action == "inspect" {
+                record(1, "returned")
+            } else {
+                Value::object([
+                    ("source", Value::string("recorded_tool_changes")),
+                    ("files", Value::Array(vec![Value::string("src/search.rs")])),
+                ])
+            },
         });
     }
     let cards = app
@@ -401,15 +406,11 @@ fn inspection_and_integration_actions_keep_their_tool_cards() {
         })
         .collect::<Vec<_>>();
     assert_eq!(cards.len(), 2);
-    assert_eq!(cards[0].0, "diff");
-    assert_eq!(cards[1].0, "integrate");
+    assert_eq!(cards[0].0, "inspect");
+    assert_eq!(cards[1].0, "diff");
     assert_eq!(
-        cards[1]
-            .1
-            .unwrap()
-            .get("review_token")
-            .and_then(Value::as_str),
-        Some("abc123")
+        cards[1].1.unwrap().get("source").and_then(Value::as_str),
+        Some("recorded_tool_changes")
     );
     let rendered = app
         .state
@@ -447,7 +448,7 @@ fn inspection_and_integration_actions_keep_their_tool_cards() {
         .join("\n");
     assert!(rendered.contains("AGENTS"));
     assert!(rendered.contains("diff AGENT 1"));
-    assert!(rendered.contains("integrate AGENT 1"));
+    assert!(rendered.contains("inspect AGENT 1"));
 }
 
 #[test]

@@ -36,7 +36,6 @@ fn returned_collaborator_already_reviewed_does_not_replace_completion_statistics
             Value::Array(vec![Value::object([
                 ("title", Value::string("Inspect notes")),
                 ("instructions", Value::string("Report the findings")),
-                ("workspace", Value::string("shared")),
             ])]),
         ),
         ("work", Value::string("Review notes")),

@@ -70,38 +70,6 @@ fn applicable_files_over_the_old_size_limit_reach_the_model_in_full() {
 }
 
 #[test]
-fn an_isolated_collaborator_refreshes_the_original_projects_enclosing_files() {
-    let workspace = Directory::new();
-    let project = workspace.path().join("project");
-    fs::create_dir(&project).unwrap();
-    let enclosing_file = workspace.path().join(FILE_NAME);
-    fs::write(&enclosing_file, "Original workspace rule").unwrap();
-
-    let isolated = Directory::new();
-    fs::write(isolated.path().join(FILE_NAME), "Rule in the copy").unwrap();
-    let fixture = HttpFixture::new(vec![
-        (200, completion("First assignment done", vec![])),
-        (200, completion("Second assignment done", vec![])),
-    ]);
-    let mut child = agent(&isolated, &fixture);
-    child
-        .instruction_scope
-        .inherit_ancestors_from(&fs::canonicalize(project).unwrap());
-    child.run_turn("First assignment", &mut |_| Ok(())).unwrap();
-    fs::write(enclosing_file, "Updated workspace rule").unwrap();
-    child
-        .run_turn("Second assignment", &mut |_| Ok(()))
-        .unwrap();
-
-    let requests = fixture.finish();
-    assert!(current(&requests[0]).contains("Original workspace rule"));
-    let updated = current(&requests[1]);
-    assert!(updated.contains("Updated workspace rule"));
-    assert!(updated.contains("Rule in the copy"));
-    assert!(!updated.contains("Original workspace rule"));
-}
-
-#[test]
 fn a_tool_path_adds_its_rules_within_the_turn_as_one_appended_snapshot() {
     let directory = Directory::new();
     project(&directory);

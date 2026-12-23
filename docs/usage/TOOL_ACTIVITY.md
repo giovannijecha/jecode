@@ -125,7 +125,7 @@ closures and unknown outcomes join the Work chapter of the agent call that
 produced them, and appear in the same place live and after resume. Failures are
 red, unknown outcomes amber. Plain member rows inside a chapter keep the
 `AGENT N` identity. Ctrl+O shows each event's full receipt:
-instructions, workspace, changed files with `+` and `−` line counts, report and
+instructions, recorded edits with `+` and `−` line counts, report and
 review state. For a collaborator's current state, use `/agents`; see
 [Collaborating agents](COLLABORATION.md#watch-in-the-tui).
 

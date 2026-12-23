@@ -45,8 +45,6 @@ pub(super) struct Scope {
     scanned: usize,
     /// This turn's reads by directory, so a file stays as read until the turn ends.
     files: BTreeMap<PathBuf, Result<Option<String>, String>>,
-    /// An isolated copy reads enclosing rules from the original project.
-    inherited_root: Option<PathBuf>,
 }
 
 impl Scope {
@@ -55,10 +53,6 @@ impl Scope {
         self.directories.clear();
         self.scanned = 0;
         self.files.clear();
-    }
-
-    pub(super) fn inherit_ancestors_from(&mut self, root: &Path) {
-        self.inherited_root = Some(root.to_path_buf());
     }
 
     fn file(&mut self, allowed: &Path, directory: &Path) -> &Result<Option<String>, String> {
@@ -159,8 +153,7 @@ impl Agent {
     fn load_project_instructions(&mut self) -> Result<String, String> {
         let root = self.tools.root();
         let scope = &mut self.instruction_scope;
-        let ancestors = sources::ancestors(scope.inherited_root.as_deref().unwrap_or(root));
-        let inherited = scope.inherited_root.is_some();
+        let ancestors = sources::ancestors(root);
         let mut instructions = String::new();
         for (index, directory) in ancestors.iter().enumerate() {
             if let Some(text) = scope
@@ -168,11 +161,7 @@ impl Agent {
                 .as_ref()
                 .map_err(String::clone)?
             {
-                let source = if inherited {
-                    crate::disk::plain(&directory.join(FILE_NAME))
-                } else {
-                    format!("{}{FILE_NAME}", "../".repeat(ancestors.len() - index))
-                };
+                let source = format!("{}{FILE_NAME}", "../".repeat(ancestors.len() - index));
                 append_section(
                     &mut instructions,
                     &source,

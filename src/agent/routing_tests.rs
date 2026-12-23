@@ -136,7 +136,6 @@ fn a_collaborator_sends_the_main_conversation_id() {
                 Value::Array(vec![Value::object([
                     ("title", Value::string("Inspect")),
                     ("instructions", Value::string("Return a report")),
-                    ("workspace", Value::string("shared")),
                 ])]),
             ),
         ]))

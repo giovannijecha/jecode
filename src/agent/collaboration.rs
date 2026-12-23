@@ -1,9 +1,5 @@
 use super::Agent;
-use crate::{
-    collaboration::{Spec, workspace::Mode},
-    json::Value,
-    tools::Tools,
-};
+use crate::{collaboration::Spec, json::Value, tools::Tools};
 use std::{
     path::Path,
     sync::{Arc, atomic::AtomicU8},
@@ -28,17 +24,17 @@ impl Agent {
                 "This collaborator operation",
             ));
         }
-        if mode == crate::mode::Mode::Inspect
-            && matches!(action, "update" | "stop" | "review" | "diff" | "close")
-            && let Some(id) = id
-            && self.collaboration().workspace(id)?.mode() == Mode::Isolated
-        {
-            return Ok(crate::mode::Mode::unavailable(
-                "Managing an isolated collaborator",
-            ));
+        // Never redirect a request for a private copy to real project files.
+        if arguments.get("workspace").is_some() {
+            return Err(RETIRED_WORKSPACE.into());
         }
+        let close_after = match arguments.get("close") {
+            None => false,
+            Some(Value::Bool(close)) if action == "review" => *close,
+            _ => return Err("close must be a boolean on review".into()),
+        };
         if mode == crate::mode::Mode::Inspect
-            && matches!(action, "close" | "stop")
+            && (matches!(action, "close" | "stop") || close_after)
             && let Some(id) = id
             && !self.collaboration().idle_without_processes(id)
         {
@@ -46,7 +42,7 @@ impl Agent {
                 "Cancelling a busy collaborator or stopping its processes",
             ));
         }
-        self.agent_action(arguments).map(|value| {
+        self.agent_action(arguments, close_after).map(|value| {
             let mut view = view::result(action, id, value);
             if action == "review" {
                 // The view keeps only the reviewed record, so the visible
@@ -57,7 +53,7 @@ impl Agent {
         })
     }
 
-    fn agent_action(&self, arguments: &Value) -> Result<Value, String> {
+    fn agent_action(&self, arguments: &Value, close_after: bool) -> Result<Value, String> {
         if self.child {
             return Err("Collaborators cannot delegate or manage agents".into());
         }
@@ -90,27 +86,20 @@ impl Agent {
                         let title = required(task, "title")?.to_owned();
                         let instructions = required(task, "instructions")?.to_owned();
                         let context = optional_text(task, "context")?.unwrap_or("").to_owned();
-                        let mode = match required(task, "workspace")? {
-                            "shared" => Mode::Shared,
-                            "isolated" => Mode::Isolated,
-                            _ => return Err("workspace must be shared or isolated".into()),
-                        };
-                        Ok((title, instructions, context, mode))
+                        if task.get("workspace").is_some() {
+                            return Err(RETIRED_WORKSPACE.into());
+                        }
+                        Ok(Spec {
+                            title,
+                            instructions,
+                            context,
+                        })
                     })
                     .collect::<Result<Vec<_>, String>>()?;
                 let mut created = Vec::new();
                 let mut failure = None;
-                for (title, instructions, context, mode) in tasks {
-                    match observer.create(
-                        self.tools.root(),
-                        Spec {
-                            title,
-                            instructions,
-                            context,
-                            mode,
-                        },
-                        |id, root| self.new_child(id, root, mode),
-                    ) {
+                for spec in tasks {
+                    match observer.create(self.tools.root(), spec, |root| self.new_child(root)) {
                         Ok(value) => created.push(value),
                         Err(error) => {
                             failure = Some(error);
@@ -118,28 +107,19 @@ impl Agent {
                         }
                     }
                 }
-                if !created.is_empty() {
-                    let titles = created
-                        .iter()
-                        .filter_map(|value| value.get("id").and_then(Value::as_str))
-                        .map(str::to_owned)
-                        .collect();
-                    if let Err(error) = observer.receipt("created", None, 0, "Agents", titles) {
-                        let ids = created
-                            .iter()
-                            .filter_map(|value| value.get("id").and_then(Value::as_str))
-                            .map(str::to_owned)
-                            .collect::<Vec<_>>();
-                        observer.abort_created(&ids);
-                        return Err(error);
-                    }
-                }
                 let ids = created
                     .iter()
                     .filter_map(|value| value.get("id").and_then(Value::as_str))
                     .map(str::to_owned)
                     .collect::<Vec<_>>();
-                observer.release_created(&ids);
+                if !ids.is_empty() {
+                    if let Err(error) = observer.receipt("created", None, 0, "Agents", ids.clone())
+                    {
+                        observer.abort_created(&ids);
+                        return Err(error);
+                    }
+                    observer.release_created(&ids);
+                }
                 if let Some(error) = failure {
                     if created.is_empty() {
                         return Err(error);
@@ -164,14 +144,7 @@ impl Agent {
                 "records",
                 Value::Array(observer.snapshot()),
             )])),
-            "inspect" => {
-                let id = id()?;
-                observer
-                    .snapshot()
-                    .into_iter()
-                    .find(|record| record.get("id").and_then(Value::as_str) == Some(id))
-                    .ok_or("Unknown collaborator".into())
-            }
+            "inspect" => observer.snapshot_one(id()?),
             "wait" => {
                 let timeout = optional_number(arguments, "timeout_ms")?.unwrap_or(60_000);
                 if timeout > 60_000 {
@@ -188,61 +161,44 @@ impl Agent {
                 )]))
             }
             "stop" => observer.stop(id()?),
-            "review" => observer.review(
-                id()?,
-                arguments
+            "review" => {
+                let id = id()?;
+                let version = arguments
                     .get("report_version")
                     .and_then(Value::as_usize)
-                    .filter(|version| *version > 0)
-                    .ok_or("report_version must be a positive integer")?,
-                required(arguments, "note")?.into(),
-            ),
+                    .filter(|v| *v > 0)
+                    .ok_or("report_version must be a positive integer")?;
+                let note = required(arguments, "note")?;
+                if note.trim().is_empty() {
+                    return Err("review needs an assessment in note".into());
+                }
+                let mut receipt = observer.review(id, version, note.into())?;
+                if close_after {
+                    observer.close(id).map_err(|error| {
+                        format!("Review recorded for {id} v{version}; close failed: {error}")
+                    })?;
+                    if let Value::Object(fields) = &mut receipt {
+                        fields.insert("closed".into(), Value::Bool(true));
+                    }
+                }
+                Ok(receipt)
+            }
             "diff" => {
                 let id = id()?;
-                let workspace = observer.workspace(id)?;
                 let path = optional_text(arguments, "path")?;
                 let offset = optional_number(arguments, "offset")?.unwrap_or(0);
                 let limit = optional_number(arguments, "limit")?.unwrap_or(16_384);
                 if limit == 0 || limit > 65_536 {
                     return Err("limit must be 1-65536".into());
                 }
-                if workspace.mode() == Mode::Shared {
-                    return diff::shared(&observer, id, path, offset, limit);
-                }
-                match path {
-                    Some(path) => workspace.inspect_file(path, offset, limit),
-                    None => workspace.inspect(),
-                }
-            }
-            "integrate" => {
-                let paths = arguments
-                    .get("paths")
-                    .and_then(Value::as_array)
-                    .ok_or("paths must be an array")?
-                    .iter()
-                    .map(|value| {
-                        value
-                            .as_str()
-                            .map(str::to_owned)
-                            .ok_or("paths must contain strings")
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                if paths.is_empty() {
-                    return Err("paths must contain at least one file".into());
-                }
-                if self.cancellation.requested() {
-                    return Err("Operation cancelled".into());
-                }
-                observer
-                    .workspace(id()?)?
-                    .integrate(&paths, required(arguments, "expected_review_token")?)
+                diff::recorded(&observer, id, path, offset, limit)
             }
             "close" => observer.close(id()?),
             _ => Err(format!("Unknown agent action: {action}")),
         }
     }
 
-    fn new_child(&self, _id: &str, root: &Path, mode: Mode) -> Result<Agent, String> {
+    fn new_child(&self, root: &Path) -> Result<Agent, String> {
         let mut backend = self.services().create(self.model().to_owned())?;
         backend.set_effort(self.effort());
         backend.set_routing(self.routing());
@@ -255,11 +211,6 @@ impl Agent {
         child.cache_retention = self.cache_retention_preference();
         child.routing_preferences = self.routing_preferences.clone();
         child.redactor.include(self.redactor.clone());
-        if mode == Mode::Isolated {
-            child
-                .instruction_scope
-                .inherit_ancestors_from(self.tools.root());
-        }
         let handle = self
             .persistence
             .as_ref()
@@ -277,6 +228,8 @@ impl Agent {
         Ok(child)
     }
 }
+
+const RETIRED_WORKSPACE: &str = "Remove workspace: collaborators work directly in this project";
 
 fn required<'a>(value: &'a Value, name: &str) -> Result<&'a str, String> {
     value
@@ -321,13 +274,13 @@ mod lock_tests;
 #[cfg(test)]
 mod placement_tests;
 #[cfg(test)]
-mod reclaim_tests;
-#[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]
 mod reference_tests;
 #[cfg(test)]
 mod resume_tests;
+#[cfg(test)]
+mod shared_tests;
 #[cfg(test)]
 mod temporary_tests;
 #[cfg(test)]

@@ -12,11 +12,7 @@ pub(super) fn definition() -> Value {
         ("additionalProperties", Value::Bool(false)),
         (
             "required",
-            Value::Array(
-                ["title", "instructions", "workspace"]
-                    .map(Value::string)
-                    .into(),
-            ),
+            Value::Array(["title", "instructions"].map(Value::string).into()),
         ),
         (
             "properties",
@@ -32,28 +28,12 @@ pub(super) fn definition() -> Value {
                         "Relevant facts and source references for the collaborator's own context.",
                     ),
                 ),
-                (
-                    "workspace",
-                    Value::object([
-                        ("type", Value::string("string")),
-                        (
-                            "enum",
-                            Value::Array(["shared", "isolated"].map(Value::string).into()),
-                        ),
-                        (
-                            "description",
-                            Value::string(
-                                "shared uses current project files; isolated copies the project's current files, without Git metadata or root target/.tmp, into separate storage for later review and selective integration. Entries the copy cannot hold are reported as omitted_from_copy.",
-                            ),
-                        ),
-                    ]),
-                ),
             ]),
         ),
     ]);
     super::tool(
         "agent",
-        "Coordinate collaborators with the same working tools and separate contexts. A collaborator starts without your context, rereads what you already read, and returns work you then review, so it usually costs more than doing the work yourself and rarely finishes sooner. Delegate only when the user asks, or when the work is large enough to split into independent parts that together would take you many calls. Do ordinary features, fixes, renames and tests yourself, however many files they touch. Each create, inspect, update, wait, stop and close costs a request of your own unless sent together in one steps call; prefer one wait over repeated inspect. Only the main agent can delegate and review. Use diff to review isolated baselines or shared recorded edits; shared history may omit command changes and later writes, so verify current files. After checking a returned or failed report, record the main agent's assessment with review (id, report_version, note); inspection or a text summary does not mark it reviewed. After any follow-up or integration, close the collaborator to release its resources and remove it from the active list. Returns arrive asynchronously; sent and received instructions are distinct. Calls are serialized with other tools.",
+        "Coordinate collaborators with separate contexts in this same project. Delegate only when asked or for substantial independent work. Give each a distinct scope; edits take effect immediately. Prefer one wait over repeated inspect. Returns arrive asynchronously. reported_files are claims; diff covers recorded_edits only, not commands or later writes. Check current files and executed_checks. Only the main agent can delegate and review. For a returned or failed report use review with id, report_version and note; add close:true when finished or update for follow-up and close later. Calls serialize with other tools.",
         Value::object([
             (
                 "action",
@@ -63,16 +43,8 @@ pub(super) fn definition() -> Value {
                         "enum",
                         Value::Array(
                             [
-                                "create",
-                                "update",
-                                "list",
-                                "inspect",
-                                "wait",
-                                "stop",
-                                "review",
-                                "diff",
-                                "integrate",
-                                "close",
+                                "create", "update", "list", "inspect", "wait", "stop", "review",
+                                "diff", "close",
                             ]
                             .map(Value::string)
                             .into(),
@@ -122,7 +94,7 @@ pub(super) fn definition() -> Value {
                     (
                         "description",
                         Value::string(
-                            "Maximum wait time; returns sooner when a collaborator's state changes.",
+                            "Maximum wait time; returns sooner when the selected collaborator (or all collaborators without id) finishes.",
                         ),
                     ),
                 ]),
@@ -142,32 +114,24 @@ pub(super) fn definition() -> Value {
             ),
             (
                 "note",
-                string(
-                    "Main agent's review evidence or assessment for review. Close disposes the agent's owned isolated workspace; inspect and integrate needed changes first.",
-                ),
+                string("Main agent's assessment of the checked report, required for review."),
             ),
             (
-                "paths",
+                "close",
                 Value::object([
-                    ("type", Value::string("array")),
-                    ("items", string("Relative changed file path.")),
-                    ("minItems", Value::number(1)),
+                    ("type", Value::string("boolean")),
                     (
                         "description",
-                        Value::string("Explicit files to integrate after inspecting diff."),
+                        Value::string(
+                            "For review only: release the collaborator after recording the assessment.",
+                        ),
                     ),
                 ]),
             ),
             (
-                "expected_review_token",
-                string(
-                    "Review token returned by diff. Integration rechecks the main project and reports conflicts instead of overwriting concurrent changes.",
-                ),
-            ),
-            (
                 "path",
                 string(
-                    "For diff: a file path from its files list. Isolated work pages baseline/current child content; shared work pages recorded edit history.",
+                    "For diff: a path in its files list. Pages recorded edit history, not the current file.",
                 ),
             ),
             (
@@ -191,9 +155,7 @@ pub(super) fn definition() -> Value {
                     ("maximum", Value::number(65536)),
                     (
                         "description",
-                        Value::string(
-                            "Maximum bytes per side of paged diff content; default 16384.",
-                        ),
+                        Value::string("Maximum bytes of paged diff content; default 16384."),
                     ),
                 ]),
             ),

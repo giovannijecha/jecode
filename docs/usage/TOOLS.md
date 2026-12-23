@@ -49,8 +49,10 @@ analysis: no `write`, `edit`, `bash`, `exec` or `browser`, and fewer actions for
 | `steps` | Run several of these tools in order with [one call](../reference/TOOL_REFERENCE.md#steps). |
 
 Within each mode, collaborators get the same tools except `agent`, `ask_user`
-and `goal`. In Inspect, the main agent can delegate shared analysis and close
-shared assignments, but cannot create isolated copies or integrate changes.
+and `goal`. They work in the same project as the main agent. In Inspect, the
+main agent can delegate analysis and review reports, but cannot stop or close
+active collaborators or stop their processes. It can close idle assignments
+only when they have no active processes.
 
 ## Files
 

@@ -43,7 +43,7 @@ Jecode limits the tools and actions offered to the model:
 | `read`, `list`, `search` | Inspect files under the launch directory (the current directory or the one chosen with `-C`). A repository root above it or a sibling worktree does not extend that scope. |
 | `web` | `fetch` and `download` with GET or HEAD and no request body; `crawl` with GET only. Jecode saves responses in its temporary storage. |
 | `process` | `list` and `poll` only. The model cannot send input, resize, interrupt or stop a process. |
-| `agent` | The main agent can delegate analysis in `shared` only and close idle shared assignments that have no active processes. It cannot create an `isolated` copy or use `integrate`. |
+| `agent` | The main agent can delegate analysis in the same project and review reports. It cannot stop or close an active collaborator. Closing, including through `review`, requires an idle collaborator with no active processes. |
 | `todo_list`, `ask_user`, `goal` | Plans, questions and Goals keep their usual rules. Only the main agent has `agent`, `ask_user` and `goal`. |
 | `steps` | Each step has the same restrictions as a direct call. |
 
@@ -61,11 +61,12 @@ directories can still enter the conversation.
 
 ## Full
 
-Full adds file changes, commands, browser control, other supported web requests,
-process control and isolated collaboration with integration. Commands run with
-your account's access. The launch directory is a starting point, **not an
-isolation boundary**. Jecode does not prompt before each action. Review
-untrusted projects before enabling Full and keep backups of important files.
+Full adds file changes, commands, browser control, other supported web requests
+and process control. Collaborators edit the same project files as the main
+agent. Commands run with your account's access. The launch directory is a
+starting point, **not an isolation boundary**. Jecode does not prompt before
+each action. Review untrusted projects before enabling Full and keep backups
+of important files.
 See [Security](../../SECURITY.md#boundaries).
 
 ## Switching during work

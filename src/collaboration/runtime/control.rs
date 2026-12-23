@@ -113,7 +113,7 @@ impl Observer {
         self.receipt_locked(&mut state, kind, id, version, title, details)
     }
 
-    fn receipt_locked(
+    pub(super) fn receipt_locked(
         &self,
         state: &mut State,
         kind: &str,
@@ -193,9 +193,15 @@ impl Observer {
             if cancellation.requested() {
                 return Err("Operation cancelled".into());
             }
+            // A worker settling its return still owns the child until finish_turn.
+            // Wait for that handoff so an immediate Inspect close sees an idle child.
             if !state.records.iter().any(|r| {
                 id.is_none_or(|id| r.id == id) && matches!(r.state, "running" | "stopping")
-            }) {
+            }) && !state
+                .workers
+                .iter()
+                .any(|w| w.busy && id.is_none_or(|id| w.id == id))
+            {
                 break;
             }
             let remaining = timeout.saturating_sub(started.elapsed());
@@ -209,12 +215,29 @@ impl Observer {
                 .unwrap()
                 .0;
         }
-        Ok(state
+        drop(state);
+        match id {
+            Some(id) => self.snapshot_one(id).map(|record| vec![record]),
+            None => Ok(self.snapshot()),
+        }
+    }
+
+    /// Targeted calls should not clone and redact every other child's tool history.
+    pub(crate) fn snapshot_one(&self, id: &str) -> Result<Value, String> {
+        let value = self
+            .0
+            .state
+            .lock()
+            .unwrap()
             .records
             .iter()
-            .filter(|r| id.is_none_or(|id| r.id == id))
-            .map(|record| record.value())
-            .collect())
+            .find(|record| record.id == id)
+            .ok_or("Unknown collaborator")?
+            .value();
+        Ok(match self.redactor() {
+            Some(redactor) => redactor.value(&value),
+            None => value,
+        })
     }
 
     pub(crate) fn stop(&self, id: &str) -> Result<Value, String> {
@@ -262,8 +285,8 @@ impl Observer {
         report_version: usize,
         note: String,
     ) -> Result<Value, String> {
+        let mut state = self.0.state.lock().unwrap();
         let (title, previous) = {
-            let mut state = self.0.state.lock().unwrap();
             let record = state
                 .records
                 .iter_mut()
@@ -279,42 +302,15 @@ impl Observer {
             record.reviewed = true;
             (record.title.clone(), previous)
         };
-        match self.receipt("reviewed", Some(id), report_version, &title, vec![note]) {
-            Ok(value) => Ok(value),
-            Err(error) => {
-                if let Some(record) = self
-                    .0
-                    .state
-                    .lock()
-                    .unwrap()
-                    .records
-                    .iter_mut()
-                    .find(|record| record.id == id)
-                {
-                    record.reviewed = previous;
-                }
-                Err(error)
-            }
-        }
-    }
-
-    pub(crate) fn workspace(&self, id: &str) -> Result<Workspace, String> {
-        let state = self.0.state.lock().unwrap();
-        let record = state
-            .records
-            .iter()
-            .find(|r| r.id == id)
-            .ok_or("Unknown collaborator")?;
-        record.workspace.clone().ok_or_else(|| {
-            if record.workspace_closed {
-                "Collaborator workspace is closed".into()
-            } else {
-                record
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| "Collaborator workspace is unavailable".into())
-            }
-        })
+        self.receipt_locked(
+            &mut state,
+            "reviewed",
+            Some(id),
+            report_version,
+            &title,
+            vec![note],
+        )
+        .inspect_err(|_| state.record(id).unwrap().reviewed = previous)
     }
 
     /// A busy worker holds its agent lock for the turn. Observe its processes
@@ -342,71 +338,16 @@ impl Observer {
         let Some(worker) = state.workers.iter().find(|worker| worker.id == id) else {
             return true;
         };
-        if worker.busy {
+        // Queued work has no busy thread yet, but can start as soon as a slot frees.
+        if worker.busy || state.queue.iter().any(|queued| queued == id) {
             return false;
         }
-        let Ok(child) = worker.child.try_lock() else {
-            return false;
-        };
-        !child
-            .processes()
-            .processes()
-            .is_some_and(|processes| processes.iter().any(|process| process.active()))
+        let processes = worker.processes.clone();
+        drop(state);
+        processes.active_count() == 0
     }
 
     pub(crate) fn close(&self, id: &str) -> Result<Value, String> {
-        let already_closed = {
-            let state = self.0.state.lock().unwrap();
-            state
-                .records
-                .iter()
-                .find(|record| record.id == id)
-                .ok_or("Unknown collaborator")?
-                .workspace_closed
-        };
-        if already_closed {
-            return self.finish_close(id, Value::object([("closed", Value::Bool(true))]));
-        }
-        let missing_after_restart = {
-            let state = self.0.state.lock().unwrap();
-            let record = state.records.iter().find(|record| record.id == id).unwrap();
-            record.workspace.is_none() && !state.workers.iter().any(|worker| worker.id == id)
-        };
-        if missing_after_restart {
-            let managed = self
-                .0
-                .parent
-                .lock()
-                .unwrap()
-                .as_ref()
-                .and_then(|(_, handle)| handle.as_ref())
-                .map(|handle| handle.store().collaboration(&handle.id()))
-                .ok_or("Collaborators require session storage")?;
-            let info = {
-                let state = self.0.state.lock().unwrap();
-                state
-                    .records
-                    .iter()
-                    .find(|record| record.id == id)
-                    .unwrap()
-                    .workspace_info
-                    .clone()
-            };
-            if !Workspace::already_removed(&info, id, &managed)? {
-                return Err("Collaborator workspace is unavailable; owned files may remain".into());
-            }
-            {
-                let mut state = self.0.state.lock().unwrap();
-                let record = state
-                    .records
-                    .iter_mut()
-                    .find(|record| record.id == id)
-                    .unwrap();
-                record.state = "stopped";
-                record.workspace_closed = true;
-            }
-            return self.finish_close(id, Value::object([("closed", Value::Bool(true))]));
-        }
         let idle = {
             let mut state = self.0.state.lock().unwrap();
             let index = state.workers.iter().position(|w| w.id == id);
@@ -446,36 +387,16 @@ impl Observer {
         };
         drop(worker);
         self.dispatch();
-        let workspace = self.workspace(id)?;
-        let result = workspace.close()?;
-        {
-            let mut state = self.0.state.lock().unwrap();
-            let record = state.record(id).unwrap();
-            record.state = "stopped";
-            record.workspace_closed = true;
-            record.workspace = None;
-        }
-        self.finish_close(id, result)
-    }
-
-    fn finish_close(&self, id: &str, result: Value) -> Result<Value, String> {
-        let (title, version) = {
-            let state = self.0.state.lock().unwrap();
-            let record = state
-                .records
-                .iter()
-                .find(|record| record.id == id)
-                .ok_or("Unknown collaborator")?;
-            (record.title.clone(), record.received_version)
-        };
-        self.receipt("closed", Some(id), version, &title, vec![])?;
-        self.0
-            .state
-            .lock()
-            .unwrap()
-            .records
-            .retain(|record| record.id != id);
-        self.0.changed.notify_all();
-        Ok(result)
+        // Other receipts snapshot every record. Don't publish the closed flag
+        // or release the display number until this receipt has been saved.
+        let mut state = self.0.state.lock().unwrap();
+        let record = state.record(id).ok_or("Unknown collaborator")?;
+        record.closed = true;
+        let title = record.title.clone();
+        let version = record.received_version;
+        self.receipt_locked(&mut state, "closed", Some(id), version, &title, vec![])
+            .inspect_err(|_| state.record(id).unwrap().closed = false)?;
+        state.records.retain(|record| record.id != id);
+        Ok(Value::object([("closed", Value::Bool(true))]))
     }
 }

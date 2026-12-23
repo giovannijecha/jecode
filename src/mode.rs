@@ -161,14 +161,6 @@ impl Mode {
                             _ => false,
                         })
             }
-            "agent" if action == "create" => arguments
-                .get("tasks")
-                .and_then(Value::as_array)
-                .is_some_and(|tasks| {
-                    tasks
-                        .iter()
-                        .all(|task| task.get("workspace").and_then(Value::as_str) == Some("shared"))
-                }),
             _ => true,
         }
     }

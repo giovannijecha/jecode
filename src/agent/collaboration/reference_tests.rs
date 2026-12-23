@@ -54,18 +54,13 @@ pub(super) fn refusal(agent: &Agent, reference: &str) -> String {
 #[test]
 fn collaborators_read_outputs_their_main_agent_hands_them() {
     let project = Directory::new();
-    let copy = Directory::new();
     let home = Directory::new();
     let parent = main_agent(&project, &home);
     let reference = saved(&parent, "main log");
-    let shared = parent
-        .new_child("a1", project.path(), Mode::Shared)
-        .unwrap();
-    let isolated = parent.new_child("a2", copy.path(), Mode::Isolated).unwrap();
-    assert_reads(&shared, &reference, "main log");
-    assert_reads(&isolated, &reference, "main log");
+    let child = parent.new_child(project.path()).unwrap();
+    assert_reads(&child, &reference, "main log");
     // Paged reads follow the same route.
-    let page = shared.tools.execute(
+    let page = child.tools.execute(
         "read",
         &Value::object([
             ("path", Value::string(&reference)),
@@ -79,19 +74,16 @@ fn collaborators_read_outputs_their_main_agent_hands_them() {
 #[test]
 fn main_agent_reads_outputs_its_collaborators_report() {
     let project = Directory::new();
-    let copy = Directory::new();
     let home = Directory::new();
     let parent = main_agent(&project, &home);
-    let shared = parent
-        .new_child("a1", project.path(), Mode::Shared)
-        .unwrap();
-    let isolated = parent.new_child("a2", copy.path(), Mode::Isolated).unwrap();
-    let from_shared = saved(&shared, "shared child log");
-    let from_isolated = saved(&isolated, "isolated child log");
-    assert_reads(&parent, &from_shared, "shared child log");
-    assert_reads(&parent, &from_isolated, "isolated child log");
+    let first = parent.new_child(project.path()).unwrap();
+    let second = parent.new_child(project.path()).unwrap();
+    let from_first = saved(&first, "first child log");
+    let from_second = saved(&second, "second child log");
+    assert_reads(&parent, &from_first, "first child log");
+    assert_reads(&parent, &from_second, "second child log");
     // Each collaborator still reads its own outputs.
-    assert_reads(&isolated, &from_isolated, "isolated child log");
+    assert_reads(&second, &from_second, "second child log");
 }
 
 #[test]
@@ -100,10 +92,8 @@ fn outputs_of_another_conversation_are_refused() {
     let home = Directory::new();
     let first = main_agent(&project, &home);
     let second = main_agent(&project, &home);
-    let first_child = first.new_child("a1", project.path(), Mode::Shared).unwrap();
-    let second_child = second
-        .new_child("a1", project.path(), Mode::Shared)
-        .unwrap();
+    let first_child = first.new_child(project.path()).unwrap();
+    let second_child = second.new_child(project.path()).unwrap();
     let other_main = saved(&second, "other main");
     let other_child = saved(&second_child, "other child");
     for reference in [&other_main, &other_child] {
@@ -130,9 +120,7 @@ fn resumed_conversation_still_resolves_its_tree() {
     let home = Directory::new();
     let original = main_agent(&project, &home);
     let main_reference = saved(&original, "before resume");
-    let child = original
-        .new_child("a1", project.path(), Mode::Shared)
-        .unwrap();
+    let child = original.new_child(project.path()).unwrap();
     let child_reference = saved(&child, "child before resume");
     let id = original.sessions().unwrap().id();
     // A conversation is saved once it has a request.
@@ -148,9 +136,7 @@ fn resumed_conversation_still_resolves_its_tree() {
     resumed.resume(&id).unwrap();
     assert_reads(&resumed, &main_reference, "before resume");
     assert_reads(&resumed, &child_reference, "child before resume");
-    let later = resumed
-        .new_child("a2", project.path(), Mode::Shared)
-        .unwrap();
+    let later = resumed.new_child(project.path()).unwrap();
     assert_reads(&later, &main_reference, "before resume");
 }
 
@@ -178,9 +164,7 @@ fn collaborators_read_temporary_files_their_main_agent_hands_them() {
         );
         assert!(written.get("error").is_none(), "{written:?}");
     }
-    let child = parent
-        .new_child("a1", project.path(), Mode::Shared)
-        .unwrap();
+    let child = parent.new_child(project.path()).unwrap();
     assert_reads(&child, "tmp:handoff.txt", "main notes");
 
     // Changes stay in the collaborator's own area.
@@ -209,9 +193,7 @@ fn collaborators_read_temporary_files_their_main_agent_hands_them() {
     assert_reads(&parent, "tmp:handoff.txt", "main notes");
 
     // Another conversation's collaborator never sees this conversation's files.
-    let other_child = unrelated
-        .new_child("a1", project.path(), Mode::Shared)
-        .unwrap();
+    let other_child = unrelated.new_child(project.path()).unwrap();
     assert_reads(&other_child, "tmp:handoff.txt", "other notes");
     assert!(read(&child, "tmp:missing.txt").get("error").is_some());
 }

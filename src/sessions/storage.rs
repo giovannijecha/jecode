@@ -137,7 +137,7 @@ impl Store {
         .with_collaborators(self.collaborator_home(id)))
     }
 
-    /// Where session `id` keeps its collaborators' workspaces and records.
+    /// Where session `id` keeps collaborator sessions and retained records.
     pub fn collaboration(&self, id: &str) -> PathBuf {
         self.session_directory(id).join(layout::COLLABORATION)
     }

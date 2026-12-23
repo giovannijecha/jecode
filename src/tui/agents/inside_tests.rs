@@ -257,7 +257,6 @@ fn inside_edit_cards_show_the_child_hunks_live_and_after_resume() {
             Value::Array(vec![Value::object([
                 ("title", Value::string("Fix the notes")),
                 ("instructions", Value::string("Replace the second line")),
-                ("workspace", Value::string("shared")),
             ])]),
         ),
         work.clone(),

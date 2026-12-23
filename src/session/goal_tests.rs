@@ -217,7 +217,6 @@ fn plain_goal_prioritizes_a_submitted_pause_before_the_next_request() {
 
 #[test]
 fn plain_goal_resume_gives_submitted_input_priority_and_carries_the_open_report() {
-    use crate::collaboration::workspace::{Mode, Workspace};
     const REPORT: &str = "Fixture result from the collaborator";
     for pause_ready in [true, false] {
         let home = Directory::new();
@@ -229,15 +228,11 @@ fn plain_goal_resume_gives_submitted_input_priority_and_carries_the_open_report(
         let (original, mut config) = frontend(&home, &project, &fixture.endpoint);
         original.goals().create("Verify the report").unwrap();
         let id = original.sessions().unwrap().id();
-        let workspace =
-            Workspace::prepare(project.path(), home.path(), "a1", Mode::Shared).unwrap();
         let record = Value::object([
             ("id", Value::string("a1")),
             ("number", Value::number(1)),
             ("title", Value::string("Read the fixture")),
             ("state", Value::string("returned")),
-            ("workspace", Value::string("shared")),
-            ("workspace_info", workspace.value()),
             ("sent_version", Value::number(1)),
             ("received_version", Value::number(1)),
             ("log", Value::Array(vec![])),

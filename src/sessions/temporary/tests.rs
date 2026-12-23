@@ -35,10 +35,10 @@ fn inventory_counts_each_area_once_and_cleanup_keeps_siblings_and_persistent_fil
     let store = Store::new(home.path().to_owned(), project.path()).unwrap();
     let main = save(&store, "1", b"main");
     let other = save(&store, "2", b"another");
-    let isolated = Directory::new();
-    let child = Store::new(store.collaborator_home("1"), isolated.path()).unwrap();
+    let former_project = Directory::new();
+    let child = Store::new(store.collaborator_home("1"), former_project.path()).unwrap();
     let log = save(&child, "3", b"child");
-    drop(isolated);
+    drop(former_project);
     let shared = Store::new(store.collaborator_home("1"), project.path()).unwrap();
     let sibling = save(&shared, "4", b"shared");
     let output = store
@@ -46,8 +46,8 @@ fn inventory_counts_each_area_once_and_cleanup_keeps_siblings_and_persistent_fil
         .join(layout::OUTPUTS)
         .join("stdout");
     let attachment = store.bucket().join(layout::ATTACHMENTS).join("attachment");
-    let state = store.collaboration("1").join("state");
-    for path in [&output, &attachment, &state] {
+    let historical = store.collaboration("1").join("a1/tree/tmp/build/log.txt");
+    for path in [&output, &attachment, &historical] {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, b"persistent").unwrap();
     }
@@ -58,7 +58,7 @@ fn inventory_counts_each_area_once_and_cleanup_keeps_siblings_and_persistent_fil
         child.summary_path("3"),
         output,
         attachment,
-        state,
+        historical,
         other,
         sibling,
     ];
