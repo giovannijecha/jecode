@@ -8,21 +8,7 @@ use std::io::{BufRead, Write};
 
 pub(crate) fn sessions(agent: &Agent) -> Result<(Vec<Summary>, Vec<String>), String> {
     let handle = agent.sessions().ok_or("Session storage is unavailable")?;
-    let mut listing = handle.store().list()?;
-    let document = handle.snapshot();
-    if !document.meaningful() {
-        listing.sessions.retain(|entry| entry.id != document.id);
-    } else if !listing.sessions.iter().any(|entry| entry.id == document.id) {
-        listing
-            .sessions
-            .insert(0, Summary::from_document(&document));
-        let mut codes = crate::sessions::codes::codes(
-            listing.sessions.iter().map(|session| session.id.as_str()),
-        );
-        for session in &mut listing.sessions {
-            session.code = codes.remove(&session.id).unwrap();
-        }
-    }
+    let listing = handle.list_sessions()?;
     Ok((listing.sessions, listing.warnings))
 }
 

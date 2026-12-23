@@ -160,6 +160,26 @@ fn model_search_matches_friendly_names_and_keeps_selection_in_the_filtered_list(
 }
 
 #[test]
+fn a_pasted_session_id_outweighs_a_request_quoting_it() {
+    let target = "1793721600123-4812-6335";
+    let sessions = ["1793721600123-4812-63350", target].map(|id| crate::sessions::Summary {
+        id: id.into(),
+        code: if id == target { "K7M2AX" } else { "K7M2AY" }.into(),
+        created: 0,
+        prompts: 1,
+        preview: format!("{target} was mentioned"),
+        title: String::new(),
+        updated: 0,
+        backend: "openrouter".into(),
+        model: "provider/model".into(),
+    });
+    let mut menu = Selector::sessions(&sessions, "");
+    menu.editor.replace(target.into());
+    menu.refresh();
+    assert!(matches!(menu.chosen(), Some(Choice::Session(1))));
+}
+
+#[test]
 fn search_matches_session_identity_and_history_and_hidden_routing_prices() {
     let now = crate::sessions::now();
     let sessions: Vec<_> = (0..10)

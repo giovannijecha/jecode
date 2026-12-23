@@ -220,12 +220,12 @@ impl Store {
     /// files, is not a conversation. Sessions of the earlier flat layout are
     /// reported and left unchanged.
     pub fn list(&self) -> Result<Listing, String> {
-        self.list_inner(true)
+        self.list_inner(true, None)
     }
 
     /// Reads saved conversations without creating or repairing summary caches.
     pub fn list_read_only(&self) -> Result<Listing, String> {
-        self.list_inner(false)
+        self.list_inner(false, None)
     }
 
     /// Use the same journal inventory for code lookup and listing, including
@@ -274,26 +274,28 @@ impl Store {
         Ok((ids, warnings))
     }
 
-    fn list_inner(&self, cache: bool) -> Result<Listing, String> {
-        let (ids, warnings) = self.inventory()?;
+    pub(super) fn list_inner(
+        &self,
+        cache: bool,
+        current: Option<&super::Handle>,
+    ) -> Result<Listing, String> {
+        let (mut ids, warnings) = self.inventory()?;
         let mut listing = Listing {
             sessions: vec![],
             warnings,
         };
-        for (id, code) in super::codes::codes(ids.iter().map(String::as_str)) {
-            let stamp = super::summary::stamp(self, &id);
-            if let Some(mut summary) = stamp
+        for id in &ids {
+            let stamp = super::summary::stamp(self, id);
+            if let Some(summary) = stamp
                 .as_ref()
-                .and_then(|stamp| super::summary::load(self, &id, stamp))
+                .and_then(|stamp| super::summary::load(self, id, stamp))
             {
-                summary.code = code;
                 listing.sessions.push(summary);
                 continue;
             }
-            match self.load(&id) {
+            match self.load(id) {
                 Ok((document, _)) => {
-                    let mut summary = Summary::from_document(&document);
-                    summary.code = code;
+                    let summary = Summary::from_document(&document);
                     if cache && let Some(stamp) = &stamp {
                         // The cache is optional; opening still validates the journal itself.
                         let _ = super::summary::save(
@@ -312,6 +314,11 @@ impl Store {
         listing
             .sessions
             .sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| b.id.cmp(&a.id)));
+        // Keep unreadable journals in the namespace even when adding a live row.
+        if let Some(id) = current.and_then(|live| live.include_current(&mut listing.sessions)) {
+            ids.insert(id);
+        }
+        super::codes::assign(&ids, &mut listing.sessions);
         Ok(listing)
     }
 

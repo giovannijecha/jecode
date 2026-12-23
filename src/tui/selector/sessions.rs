@@ -7,16 +7,24 @@ pub struct Detail {
     pub prompts: usize,
     pub preview: String,
     legacy_title: String,
+    id: String,
 }
 
 impl Detail {
+    pub(super) fn exact(&self, query: &str, label: &str) -> bool {
+        self.id == query
+            || label
+                .trim_start_matches('#')
+                .eq_ignore_ascii_case(query.trim_start_matches('#'))
+    }
+
     // Match each field separately: a digit in the ID must not complete a
     // fuzzy match that started in the first request.
     pub(super) fn search(&self, query: &str, option: &OptionRow) -> Option<(usize, Vec<usize>)> {
         if query.is_empty() {
             return None;
         }
-        [&self.legacy_title, &self.preview, &option.search]
+        [&self.id, &self.legacy_title, &self.preview, &option.search]
             .into_iter()
             .filter_map(|field| match_text(query, field))
             .min_by_key(|(score, _)| *score)
@@ -34,7 +42,12 @@ impl Selector {
                 } else {
                     Badge::Note(session.elapsed())
                 }),
-                search: session.description(),
+                search: format!(
+                    "{} · {} / {}",
+                    session.age(),
+                    session.backend,
+                    session.model
+                ),
                 ..row(
                     session.label(),
                     session.model.clone(),
@@ -48,6 +61,7 @@ impl Selector {
                 details: sessions
                     .iter()
                     .map(|session| Detail {
+                        id: session.id.clone(),
                         legacy_title: session.title.clone(),
                         backend: session.backend.clone(),
                         created: session.created,

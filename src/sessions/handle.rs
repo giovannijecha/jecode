@@ -195,6 +195,24 @@ impl Handle {
     pub fn store(&self) -> Store {
         self.0.live.lock().unwrap().store.clone()
     }
+    /// Include a meaningful conversation even before its first successful save.
+    /// Never clone the full history or hold the live lock during directory I/O.
+    pub(crate) fn list_sessions(&self) -> Result<super::storage::Listing, String> {
+        self.store().list_inner(true, Some(self))
+    }
+
+    pub(super) fn include_current(&self, sessions: &mut Vec<super::Summary>) -> Option<String> {
+        let live = self.0.live.lock().unwrap();
+        let document = &live.document;
+        if !document.meaningful() {
+            sessions.retain(|entry| entry.id != document.id);
+        } else if !sessions.iter().any(|entry| entry.id == document.id) {
+            sessions.insert(0, super::Summary::from_document(document));
+            return Some(document.id.clone());
+        }
+        None
+    }
+
     pub fn snapshot(&self) -> Document {
         self.0.live.lock().unwrap().document.clone()
     }

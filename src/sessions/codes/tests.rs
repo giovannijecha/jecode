@@ -89,6 +89,17 @@ fn a_collision_extends_both_codes_and_never_resumes_the_first_match() {
     std::fs::write(store.journal_path(a), "broken\n").unwrap();
     assert!(store.resolve("efq5dy").unwrap_err().contains("Ambiguous"));
     assert_eq!(store.resolve("EFQ5DY9").unwrap(), b);
+
+    // Adding an unsaved conversation must not shorten the surviving code.
+    let mut pending = store.read(b).unwrap();
+    pending.id = "1793721600123-4812-99".into();
+    let handle =
+        crate::sessions::Handle::new(store.clone(), pending, crate::redact::Redactor::empty());
+    let menu = handle.list_sessions().unwrap();
+    assert_eq!(menu.sessions.len(), 2);
+    assert_eq!(menu.sessions[0].id, handle.id());
+    assert_eq!(menu.sessions[1].code, "EFQ5DY9");
+    assert_eq!(store.resolve(&menu.sessions[1].code).unwrap(), b);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Folder-local shorthand for the existing numeric session ID. No registry,
 //! renumbering or changes to the IDs used by storage and providers.
-use super::{Store, valid_id};
-use std::collections::BTreeMap;
+use super::{Store, Summary, valid_id};
+use std::collections::{BTreeMap, BTreeSet};
 
 const SHORT: usize = 6;
 const LONG: usize = 12;
@@ -43,12 +43,22 @@ pub(crate) fn label(code: &str) -> String {
     }
 }
 
-/// Count prefixes only when the six-character form is shared. In the
-/// unlikely case of identical signatures, the full IDs still work.
-pub(crate) fn codes<'a>(ids: impl Iterator<Item = &'a str>) -> BTreeMap<String, String> {
-    let mut ordered: Vec<_> = ids.map(|id| (signature(id), id)).collect();
+fn shared_prefix(key: &str, other: &str) -> usize {
+    key.bytes()
+        .zip(other.bytes())
+        .take_while(|(a, b)| a == b)
+        .count()
+}
+
+/// Identical signatures fall back to the full storage ID.
+fn unique<'a>(key: &'a str, id: &'a str, shared: usize) -> &'a str {
+    key.get(..SHORT.max(shared + 1)).unwrap_or(id)
+}
+
+pub(super) fn assign(ids: &BTreeSet<String>, sessions: &mut [Summary]) {
+    let mut ordered: Vec<_> = ids.iter().map(|id| (signature(id), id.as_str())).collect();
     ordered.sort_unstable();
-    ordered
+    let codes: BTreeMap<_, _> = ordered
         .iter()
         .enumerate()
         .map(|(i, (key, id))| {
@@ -59,18 +69,19 @@ pub(crate) fn codes<'a>(ids: impl Iterator<Item = &'a str>) -> BTreeMap<String, 
             ]
             .into_iter()
             .flatten()
-            .map(|(other, _)| {
-                key.bytes()
-                    .zip(other.bytes())
-                    .take_while(|(a, b)| a == b)
-                    .count()
-            })
+            .map(|(other, _)| shared_prefix(key, other))
             .max()
             .unwrap_or(0);
-            let code = key.get(..SHORT.max(shared + 1)).unwrap_or(id);
-            ((*id).to_owned(), code.to_owned())
+            (*id, unique(key, id, shared))
         })
-        .collect()
+        .collect();
+    for session in sessions {
+        session.code = codes
+            .get(session.id.as_str())
+            .copied()
+            .unwrap_or(&session.id)
+            .to_owned();
+    }
 }
 
 impl Store {
@@ -99,13 +110,18 @@ impl Store {
 
     /// Display hints must remain usable even when the folder cannot be listed.
     pub(crate) fn code_for(&self, id: &str) -> String {
-        let Ok((mut ids, _)) = self.inventory() else {
+        let Ok((ids, _)) = self.inventory() else {
             return id.into();
         };
-        ids.insert(id.into());
-        codes(ids.iter().map(String::as_str))
-            .remove(id)
-            .unwrap_or_else(|| id.into())
+        // A single hint only needs the longest competing prefix, not a sorted list.
+        let key = signature(id);
+        let shared = ids
+            .iter()
+            .filter(|other| other.as_str() != id)
+            .map(|other| shared_prefix(&key, &signature(other)))
+            .max()
+            .unwrap_or(0);
+        unique(&key, id, shared).to_owned()
     }
 }
 

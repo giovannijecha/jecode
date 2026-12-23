@@ -407,22 +407,19 @@ impl Selector {
                 }
             })
             .collect();
-        // In the commands sheet, an exact mode filter must beat /model.
-        let command = matches!(self.purpose, Purpose::Commands { .. })
-            .then(|| self.editor.text.trim_start_matches('/'));
+        // Exact identities outrank mentions in another conversation or a
+        // longer command (e.g. /mode before /model).
         filtered.sort_by_key(|(score, hit)| {
-            let exact = command.is_some_and(|query| {
-                self.options[hit.index]
-                    .name
+            let name = &self.options[hit.index].name;
+            let query = &self.editor.text;
+            let exact = match &self.purpose {
+                Purpose::Commands { .. } => name
                     .trim_start_matches('/')
-                    .eq_ignore_ascii_case(query)
-            });
-            let code = matches!(self.purpose, Purpose::Sessions { .. })
-                && self.options[hit.index]
-                    .name
-                    .trim_start_matches('#')
-                    .eq_ignore_ascii_case(self.editor.text.trim_start_matches('#'));
-            (!(exact || code), *score, hit.index)
+                    .eq_ignore_ascii_case(query.trim_start_matches('/')),
+                Purpose::Sessions { details, .. } => details[hit.index].exact(query, name),
+                _ => false,
+            };
+            (!exact, *score, hit.index)
         });
         self.filtered = filtered.into_iter().map(|(_, hit)| hit).collect();
         self.selected = self.first_selectable();
