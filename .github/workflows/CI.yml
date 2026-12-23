@@ -72,6 +72,17 @@ jobs:
         run: cargo +${{ matrix.toolchain }} fmt --all -- --check
       - name: Build offline
         run: cargo +${{ matrix.toolchain }} build --locked --offline
+      - name: Check unsupported targets are rejected before compiling adapters
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-pc-windows-msvc aarch64-unknown-linux-gnu x86_64-unknown-linux-gnux32; do
+            if output=$(cargo check --locked --offline --target "$target" 2>&1) ||
+               ! grep -Fq "Jecode supports only Windows x64 and Linux x64; requested $target" <<< "$output"; then
+              printf 'Unexpected build result for %s:\n%s\n' "$target" "$output" >&2
+              exit 1
+            fi
+          done
       - name: Check all targets
         run: cargo +${{ matrix.toolchain }} clippy --locked --offline --all-targets -- -D warnings
       - name: Run tests

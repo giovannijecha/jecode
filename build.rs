@@ -10,8 +10,11 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));
     let target = env::var("CARGO_CFG_TARGET_OS").expect("Cargo target OS");
     let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("Cargo target architecture");
-    if arch != "x86_64" || !matches!(target.as_str(), "windows" | "linux") {
-        panic!("Jecode supports only Windows x64 and Linux x64; requested {target} {arch}");
+    // The Linux x32 ABI also reports x86_64, but uses 32-bit pointers.
+    let width = env::var("CARGO_CFG_TARGET_POINTER_WIDTH").expect("Cargo target pointer width");
+    if arch != "x86_64" || width != "64" || !matches!(target.as_str(), "windows" | "linux") {
+        let triple = env::var("TARGET").expect("Cargo TARGET");
+        panic!("Jecode supports only Windows x64 and Linux x64; requested {triple}");
     }
     let mut assets = Vec::new();
     shell(&out, &mut assets, &target);
