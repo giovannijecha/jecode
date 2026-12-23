@@ -17,8 +17,7 @@ own toolchain. Jecode never installs or downloads programs to enable its tools.
 
 CI builds and tests both targets, including terminal fixtures. Both have
 recorded live-provider use. See [Platform support](PLATFORMS.md).
-Where the system cannot confine commands, they require the Full
-[permission level](PERMISSIONS.md#platform-limits).
+On both platforms the agent needs [Full](MODES.md#full) to run commands.
 
 ## Install with npm
 

@@ -112,6 +112,7 @@ fn openai_agent(project: &Directory, endpoint: &str) -> Agent {
 }
 
 fn prepare(agent: &mut Agent, home: &Directory) {
+    agent.modes().set_default(crate::mode::Mode::Full);
     agent.enable_sessions(home.path()).unwrap();
 }
 

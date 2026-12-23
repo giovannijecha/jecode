@@ -76,10 +76,7 @@ fn resumed_and_new_sessions_keep_their_own_working_files_and_complete_outputs() 
         (200, completion("Working file reused", vec![])),
     ]);
     let mut first = agent(&home, &project, &fixture.endpoint);
-    first
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    first.modes().set(crate::mode::Mode::Full).unwrap();
     first
         .run_turn("Make a temporary working file", &mut |_| Ok(()))
         .unwrap();

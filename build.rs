@@ -18,7 +18,6 @@ fn main() {
     }
     let mut assets = Vec::new();
     shell(&out, &mut assets, &target);
-    sandbox_probe(&out, &target);
     if target == "windows" {
         windows(&out, &mut assets);
     } else {
@@ -48,18 +47,6 @@ fn shell(out: &Path, assets: &mut Vec<(String, PathBuf)>, target: &str) {
     command.arg("src/shell/entry.rs").arg("-o").arg(&binary);
     checked(&mut command, "shell");
     assets.push(("shell".into(), binary));
-}
-
-fn sandbox_probe(out: &Path, target: &str) {
-    let source = "src/test_support/sandbox_probe.rs";
-    println!("cargo:rerun-if-changed={source}");
-    let mut command = rust_command("jecode_sandbox_probe", target);
-    // The same name on every system, so the test fixture can embed it.
-    command
-        .arg(source)
-        .arg("-o")
-        .arg(out.join("sandbox-probe-fixture"));
-    checked(&mut command, "sandbox probe");
 }
 
 fn rust_command(name: &str, target: &str) -> Command {
@@ -119,13 +106,7 @@ fn windows(out: &Path, assets: &mut Vec<(String, PathBuf)>) {
     };
     compile(
         "supervisor",
-        &[
-            "src/process/windows.cs",
-            "src/process/windows_command.cs",
-            "src/process/windows_sandbox.cs",
-            "src/process/windows_sandbox_policy.cs",
-            "src/process/windows_sandbox_spec.cs",
-        ],
+        &["src/process/windows.cs", "src/process/windows_command.cs"],
         &[],
     );
     compile(

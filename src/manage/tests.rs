@@ -93,7 +93,7 @@ fn settings_change_saved_defaults_through_the_shared_parsers() {
     let context = configured(&directory);
     for (key, value, shown) in [
         ("theme", "light", "light"),
-        ("permissions", "read", "read"),
+        ("mode", "full", "full"),
         ("auto-compact", "65%", "65%"),
         ("prompt-cache", "1h", "1h"),
         ("effort", "default", "default"),
@@ -106,12 +106,13 @@ fn settings_change_saved_defaults_through_the_shared_parsers() {
     }
     let saved = context.store.load().unwrap().unwrap();
     assert_eq!(saved.theme, crate::config::Theme::Light);
-    assert_eq!(saved.default_permissions, crate::permissions::Level::Read);
+    assert_eq!(saved.default_mode, crate::mode::Mode::Full);
     assert_eq!(saved.auto_compact, 65);
     let before = fs::read(context.store.path()).unwrap();
     for (key, value) in [
         ("theme", "neon"),
-        ("permissions", "admin"),
+        ("mode", "workspace"),
+        ("permissions", "full"),
         ("auto-compact", "100"),
         ("prompt-cache", "2h"),
         ("effort", "extreme"),
@@ -241,6 +242,7 @@ fn session(directory: &Directory, project: &std::path::Path, text: &str) -> Stri
         crate::tools::Tools::new(project).unwrap(),
     );
     agent.enable_sessions(directory.path()).unwrap();
+    agent.modes().set(crate::mode::Mode::Inspect).unwrap();
     agent
         .run_turn(
             crate::attachments::Prompt::plain(text),
@@ -270,7 +272,13 @@ fn sessions_list_show_export_and_delete_without_opening_a_conversation() {
     assert!(listed.contains(&id));
     assert!(!listed.contains(KEY), "{listed}");
     let (shown, _) = run(command("sessions", "show", &[&id]));
-    let shown = printed(&shown.unwrap());
+    let shown = shown.unwrap();
+    assert_eq!(
+        shown.value.get("mode").and_then(Value::as_str),
+        Some("inspect")
+    );
+    assert!(shown.value.get("permissions").is_none());
+    let shown = printed(&shown);
     assert!(
         shown.contains("Saved answer.") && !shown.contains(KEY),
         "{shown}"

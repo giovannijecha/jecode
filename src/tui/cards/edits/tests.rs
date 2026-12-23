@@ -380,12 +380,12 @@ fn the_hidden_diff_row_counts_only_rows_it_knows() {
     assert_eq!(last(&call(&few, false, false)), "  +1 diff · 1 row");
 }
 
-/// A call the permission gate stopped before any file was touched.
-fn gated(outcome: &str, key: &str, reason: &str, expanded: bool) -> Call {
+/// A call stopped before any file was touched.
+fn gated(outcome: &str, reason: &str, expanded: bool) -> Call {
     let mut gated = call(&three(), false, expanded);
     gated.result = Some(Value::object([
         ("outcome", Value::string(outcome)),
-        (key, Value::string(reason)),
+        ("error", Value::string(reason)),
     ]));
     gated.change = None;
     gated
@@ -401,18 +401,11 @@ fn said(rows: &[String]) -> String {
 
 #[test]
 fn a_call_that_never_ran_is_stopped_and_says_why() {
-    let refused = "Not available at the Read permission level: editing src/auth/session.ts, src/auth/token.ts, tests/auth/expiry.test.ts. Read allows reading and analysis inside the working folder; explain what you need and the user can change the level with /permissions.";
-    let denied = "The user denied editing src/auth/session.ts, src/auth/token.ts, tests/auth/expiry.test.ts; nothing ran. Continue without it or explain what it was for.";
-    let stopped = "Tool was not executed: the turn stopped before a permission decision";
-    // A denial reads as the person's decision; its reason is for the model.
-    let told = "Denied · nothing ran; the agent was told";
-    for (outcome, key, reason, says) in [
-        ("unavailable", "reason", refused, refused),
-        ("denied", "reason", denied, told),
-        ("not_executed", "error", stopped, stopped),
-    ] {
+    let refused = "Not available in Inspect: editing src/auth/session.ts, src/auth/token.ts, tests/auth/expiry.test.ts. Only the user can switch to Full with /mode full.";
+    let stopped = "Tool was not executed: the turn stopped before dispatch";
+    for (outcome, reason) in [("unavailable", refused), ("not_executed", stopped)] {
         for columns in [44, 80, 100] {
-            let collapsed = card(&gated(outcome, key, reason, false), columns, true);
+            let collapsed = card(&gated(outcome, reason, false), columns, true);
             let rows = plain(&collapsed.rows);
             assert_eq!(
                 collapsed.rows[0].spans[0].background,
@@ -420,28 +413,19 @@ fn a_call_that_never_ran_is_stopped_and_says_why() {
                 "{outcome}: {rows:#?}"
             );
             assert!(!rows.iter().any(|row| row.contains("No ")), "{rows:#?}");
-            let opening = if says.starts_with("Denied") {
-                "Denied"
-            } else {
-                "Not run"
-            };
             // The unsuccessful outcome keeps its marker beside quiet details.
             assert_eq!(
-                styled(&collapsed.rows, opening),
+                styled(&collapsed.rows, "Not run"),
                 Some(crate::tui::theme::WARNING),
                 "{rows:#?}"
             );
             assert!(rows.iter().all(|row| text::cells(row) <= columns));
             // Clipped, the rest waits for Ctrl+O; expanded, all of it shows.
-            let whole = said(&rows).contains(says);
+            let whole = said(&rows).contains(reason);
             assert_eq!(collapsed.hidden, !whole, "{rows:#?}");
             assert_eq!(rows.iter().any(|row| row.contains("Ctrl+O")), !whole);
-            let opened = plain(&card(&gated(outcome, key, reason, true), columns, false).rows);
-            assert!(said(&opened).contains(says), "{opened:#?}");
-            assert!(
-                !said(&opened).contains("Continue without it"),
-                "{opened:#?}"
-            );
+            let opened = plain(&card(&gated(outcome, reason, true), columns, false).rows);
+            assert!(said(&opened).contains(reason), "{opened:#?}");
             assert!(opened.iter().all(|row| text::cells(row) <= columns));
         }
     }
@@ -450,7 +434,7 @@ fn a_call_that_never_ran_is_stopped_and_says_why() {
     let hostile = "Not available: editing a\x1b]0;x\x07.rs\nb.rs; nothing ran";
     for columns in [80, 200] {
         for expanded in [false, true] {
-            let call = gated("unavailable", "reason", hostile, expanded);
+            let call = gated("unavailable", hostile, expanded);
             for row in plain(&card(&call, columns, false).rows) {
                 assert!(!row.contains(['\x1b', '\x07', '\n']), "{row:?}");
             }

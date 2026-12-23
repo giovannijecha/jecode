@@ -25,18 +25,6 @@ impl App {
         // Only typed sigils open a selector; pasted `$` and `@` stay text.
         let pasted = matches!(decoded, Decoded::Paste(_));
         let decoded = match decoded {
-            // Only an explicitly typed shortcut can decide a request.
-            Decoded::Text(text) if self.state.permission.is_some() => {
-                self.permission_text(&text);
-                return Ok(false);
-            }
-            Decoded::Paste(text) if self.permission_guarded() => {
-                self.continue_draft(&text, false);
-                return Ok(false);
-            }
-            Decoded::Paste(_) | Decoded::Error if self.state.permission.is_some() => {
-                return Ok(false);
-            }
             // Terminals deliver a file drop as a paste of its paths.
             // The process panel keeps typed and pasted text out of the hidden
             // draft.
@@ -177,10 +165,6 @@ impl App {
             return Ok(false);
         }
         if self.inspect_key(key) {
-            return Ok(false);
-        }
-        if self.state.permission.is_some() {
-            self.permission_key(key);
             return Ok(false);
         }
         if self.state.processes.is_some() {
@@ -362,7 +346,6 @@ impl App {
         } else if self.state.ask_panel.is_some() {
             self.ask_scroll(amount);
         } else if self.state.quitting.is_none()
-            && self.state.permission.is_none()
             && (self.state.goal_confirmation.is_some() || self.state.goal_sheet.is_some())
         {
             self.goal_scroll(isize::from(amount));
@@ -390,9 +373,7 @@ impl App {
             return Ok(false);
         }
         if key.code == 68 && key.ctrl() && !key.alt() && !key.shift() {
-            if !self.revoke_grant() {
-                self.state.selector.as_mut().unwrap().toggle_delete();
-            }
+            self.state.selector.as_mut().unwrap().toggle_delete();
             return Ok(false);
         }
         if key.code == 9 && !key.ctrl() && !key.alt() && !key.shift() && self.deletion_details() {
@@ -486,7 +467,10 @@ impl App {
         if self.state.selector.as_ref().is_some_and(|menu| {
             matches!(
                 menu.purpose,
-                Purpose::Commands { .. } | Purpose::Skills { .. } | Purpose::Files(_)
+                Purpose::Commands { .. }
+                    | Purpose::Skills { .. }
+                    | Purpose::Files(_)
+                    | Purpose::Mode { .. }
             )
         }) {
             self.state.selector = None;
@@ -505,7 +489,7 @@ impl App {
             self.copy_targets.clear();
             return;
         }
-        if self.close_provider_panel() || self.close_permissions_menu() {
+        if self.close_provider_panel() {
             return;
         }
         drop(self.job.take());

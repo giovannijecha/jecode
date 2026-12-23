@@ -66,10 +66,7 @@ fn dynamic_instructions_change_the_estimate_without_discarding_usage() {
         OpenRouter::fixture("http://127.0.0.1:1".into()),
         Tools::new(directory.path()).unwrap(),
     );
-    agent
-        .permissions
-        .set_level(crate::permissions::Level::Workspace)
-        .unwrap();
+    agent.modes.set(crate::mode::Mode::Inspect).unwrap();
     agent.prepare_turn("Inspect.").unwrap();
     let request = agent.transport_request();
     agent.context.record_request(
@@ -80,12 +77,12 @@ fn dynamic_instructions_change_the_estimate_without_discarding_usage() {
         request.measurement,
     );
     let before = agent.locked_estimate();
-    agent
-        .permissions
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    agent.modes.set(crate::mode::Mode::Full).unwrap();
     let after = agent.locked_estimate();
-    assert!(after < before);
+    assert!(
+        after > before,
+        "Full sends a larger catalog: {before} -> {after}"
+    );
     assert_eq!(agent.context.input_tokens, Some(1000));
     assert_eq!(agent.context.measured_end, 2);
     let request = agent.transport_request();

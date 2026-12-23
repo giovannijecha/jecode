@@ -1,4 +1,6 @@
-use crate::json::Value;
+use crate::{json::Value, mode::Mode};
+mod inspect;
+pub(crate) const INSPECT: &str = "jecode_inspect";
 use std::sync::OnceLock;
 mod collaboration;
 mod web;
@@ -8,7 +10,7 @@ pub(crate) const NO_BROWSER: &str = "jecode_no_browser";
 
 /// The complete applicable schema, also used to parse previously recorded calls.
 pub fn definitions_for(delegation: bool) -> &'static Value {
-    &catalog(delegation, true).0
+    &catalog(delegation, true, Mode::Full).0
 }
 
 pub(crate) fn advertised_definitions(delegation: bool, system: Option<&Value>) -> &'static Value {
@@ -23,34 +25,43 @@ fn advertised(delegation: bool, system: Option<&Value>) -> &'static (Value, usiz
     // An unmarked system message was created with the complete catalog. Keep
     // its prefix stable even if the host's executable availability has changed.
     let browser = system.and_then(|value| value.get(NO_BROWSER)) != Some(&Value::Bool(true));
-    catalog(delegation, browser)
+    let mode = if system.and_then(|s| s.get(INSPECT)) == Some(&Value::Bool(true)) {
+        Mode::Inspect
+    } else {
+        Mode::Full
+    };
+    catalog(delegation, browser, mode)
 }
 
-fn catalog(delegation: bool, browser: bool) -> &'static (Value, usize) {
+fn catalog(delegation: bool, browser: bool, mode: Mode) -> &'static (Value, usize) {
     static FULL: OnceLock<(Value, usize)> = OnceLock::new();
     static WITHOUT_BROWSER: OnceLock<(Value, usize)> = OnceLock::new();
     static CHILD: OnceLock<(Value, usize)> = OnceLock::new();
     static CHILD_WITHOUT_BROWSER: OnceLock<(Value, usize)> = OnceLock::new();
-    let slot = match (delegation, browser) {
-        (true, true) => &FULL,
-        (true, false) => &WITHOUT_BROWSER,
-        (false, true) => &CHILD,
-        (false, false) => &CHILD_WITHOUT_BROWSER,
+    static ANALYSIS: OnceLock<(Value, usize)> = OnceLock::new();
+    static CHILD_ANALYSIS: OnceLock<(Value, usize)> = OnceLock::new();
+    let slot = match (mode, delegation, browser) {
+        (Mode::Inspect, true, _) => &ANALYSIS,
+        (Mode::Inspect, false, _) => &CHILD_ANALYSIS,
+        (Mode::Full, true, true) => &FULL,
+        (Mode::Full, true, false) => &WITHOUT_BROWSER,
+        (Mode::Full, false, true) => &CHILD,
+        (Mode::Full, false, false) => &CHILD_WITHOUT_BROWSER,
     };
     slot.get_or_init(|| {
-        let value = build_definitions(delegation, browser);
+        let value = build_definitions(delegation, browser && mode == Mode::Full, mode);
         let size = value.encode().len();
         (value, size)
     })
 }
 
 pub(super) fn definitions() -> &'static Value {
-    &catalog(true, true).0
+    &catalog(true, true, Mode::Full).0
 }
 
 #[cfg(test)]
 fn encoded_size() -> usize {
-    catalog(true, true).1
+    catalog(true, true, Mode::Full).1
 }
 
 fn string() -> Value {
@@ -113,7 +124,7 @@ fn replacements() -> Value {
     ])
 }
 
-fn build_definitions(delegation: bool, browser: bool) -> Value {
+fn build_definitions(delegation: bool, browser: bool, mode: Mode) -> Value {
     let mut tools = base_definitions(browser);
     if !browser {
         tools.retain(|tool| tool.get("name").and_then(Value::as_str) != Some("browser"));
@@ -125,12 +136,21 @@ fn build_definitions(delegation: bool, browser: bool) -> Value {
     if delegation {
         tools.push(collaboration::definition());
     }
-    let steps_index = tools.len();
+    let steps_index = tools
+        .iter()
+        .filter(|tool| mode.offers(tool.get("name").and_then(Value::as_str).unwrap()))
+        .count();
     tools.push(work::todo());
     if delegation {
         tools.push(work::ask_user());
     }
-    let steps = work::steps(&tools);
+    if mode == Mode::Inspect {
+        inspect::limit(&mut tools);
+    }
+    let mut steps = work::steps(&tools);
+    if mode == Mode::Inspect {
+        inspect::describe_steps(&mut steps);
+    }
     tools.insert(steps_index, steps);
     Value::Array(tools)
 }
@@ -213,7 +233,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
     vec![
         routine(
             "read",
-            "Read a project file or tmp:relative/path, or several at once with paths: when a step needs more than one file, read them in one call (each with the default window, results in order; outside paths need the same permission as single reads, one approval per call; media need a single path; results past the inline size are saved in order to result_file, read it with offset and limit). UTF-8 text is paged; images/PDFs are detected by content, copied, and shown next request. Their attachment:ID survives source changes. Other paths: skill:<name>[/relative-path] (SKILL.md by default); output:SESSION:ID:stdout/:stderr (older output:ID refs also work; only a single output: path accepts encoding for non-UTF-8 text, repeat it on each page; byte positions count saved bytes); attachment:ID (text pages, media shown again, other files return a path); history:INDEX (zero-based original message), history:requests (ordered user requests), history:memory (conversation summary), history:processes (saved process outcomes). Input withdrawn to the composer is excluded from history reads. History, skills, attachments and output survive compaction/resume. Text pages default to offset 1 and limit 200 (at most 2000 returned per page), capped at 64 KiB. Follow next_offset, or next_byte_offset with byte_offset for split long lines. byte_offset takes precedence and returns unnumbered text. Paging arguments do not crop media. For context_truncated results, read history_reference in small pages. total_lines appears at EOF in line mode.",
+            "Read a project file or tmp:relative/path, or several at once with paths: when a step needs more than one file, read them in one call (each with the default window, results in order; Inspect refuses the entire batch if a path leaves the project; media need a single path; results past the inline size are saved in order to result_file, read it with offset and limit). UTF-8 text is paged; images/PDFs are detected by content, copied, and shown next request. Their attachment:ID survives source changes. Other paths: skill:<name>[/relative-path] (SKILL.md by default); output:SESSION:ID:stdout/:stderr (older output:ID refs also work; only a single output: path accepts encoding for non-UTF-8 text, repeat it on each page; byte positions count saved bytes); attachment:ID (text pages, media shown again, other files return a path); history:INDEX (zero-based original message), history:requests (ordered user requests), history:memory (conversation summary), history:processes (saved process outcomes). Input withdrawn to the composer is excluded from history reads. History, skills, attachments and output survive compaction/resume. Text pages default to offset 1 and limit 200 (at most 2000 returned per page), capped at 64 KiB. Follow next_offset, or next_byte_offset with byte_offset for split long lines. byte_offset takes precedence and returns unnumbered text. Paging arguments do not crop media. For context_truncated results, read history_reference in small pages. total_lines appears at EOF in line mode.",
             Value::object([
                 ("path", string()),
                 (
@@ -387,7 +407,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
         web::browser(),
         routine(
             "exec",
-            "Run one executable with literal argv and no implicit shell; for several commands, use one bash call. A bare name uses PATH, including any shim found there; Jecode does not bypass it. cwd defaults to the project directory; relative cwd uses the project root, and executable paths with a directory use cwd. env strings set variables and null removes them after inherited provider credentials are stripped. stdin sends a string then closes; omitted means EOF. tty:true rejects stdin and always returns a process_id; use process write/resize/interrupt. Terminal stdout combines child streams; stderr holds bridge diagnostics. Without tty, waiting, yielding, outcome delivery, previews and saved refs follow Bash: omitted wait_ms waits up to 10 seconds for a final result, then returns yielded:true and a process_id while the program keeps running. timeout_seconds bounds execution. persistent:true (Full permission only) launches an application the user wants to keep, surviving Jecode exit until process stop or session deletion; its streams are discarded, and tty, stdin, timeout_seconds and output_limit_bytes are refused. It observes up to wait_ms (default 2000, max 60000) and reports process_id, pid and application running, or exited with exit_code; interrupting ends only the observation.",
+            "Run one executable with literal argv and no implicit shell; for several commands, use one bash call. A bare name uses PATH, including any shim found there; Jecode does not bypass it. cwd defaults to the project directory; relative cwd uses the project root, and executable paths with a directory use cwd. env strings set variables and null removes them after inherited provider credentials are stripped. stdin sends a string then closes; omitted means EOF. tty:true rejects stdin and always returns a process_id; use process write/resize/interrupt. Terminal stdout combines child streams; stderr holds bridge diagnostics. Without tty, waiting, yielding, outcome delivery, previews and saved refs follow Bash: omitted wait_ms waits up to 10 seconds for a final result, then returns yielded:true and a process_id while the program keeps running. timeout_seconds bounds execution. persistent:true (Full mode only) launches an application the user wants to keep, surviving Jecode exit until process stop or session deletion; its streams are discarded, and tty, stdin, timeout_seconds and output_limit_bytes are refused. It observes up to wait_ms (default 2000, max 60000) and reports process_id, pid and application running, or exited with exit_code; interrupting ends only the observation.",
             Value::object([
                 ("executable", string()),
                 ("args", strings()),

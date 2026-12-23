@@ -6,7 +6,7 @@ use crate::{
 };
 
 mod commands;
-mod permissions;
+mod modes;
 mod providers;
 mod references;
 mod settings;
@@ -16,7 +16,7 @@ pub enum Setting {
     Model,
     Effort,
     Routing,
-    Permissions,
+    Mode,
     /// Opens Auto-compact and Prompt cache, which live under it.
     Context,
     AutoCompact,
@@ -46,13 +46,11 @@ pub enum Choice {
     SignOut,
     ManageUsage,
     ApiKey(&'static str),
-    Level(crate::permissions::Level),
+    Mode(crate::mode::Mode),
     Retention(crate::backend::CacheRetention),
     Theme(crate::config::Theme),
     /// A command by its place in the catalogue.
     Command(usize),
-    Remembered,
-    Grant(usize),
     /// A skill or file row by its place in the selector's rows.
     Reference(usize),
 }
@@ -131,17 +129,11 @@ pub enum Purpose {
         failure: Option<(String, String)>,
     },
     Copy,
-    /// This conversation's level; `default` is for new conversations.
-    Permissions {
-        default: crate::permissions::Level,
+    /// This conversation's mode; `default` is for new conversations.
+    Mode {
+        default: crate::mode::Mode,
     },
-    DefaultPermissions,
-    /// Grants extend Workspace only; `paused` names another level.
-    Remembered {
-        grants: Vec<crate::permissions::Grant>,
-        display: Vec<crate::permissions::Grant>,
-        paused: Option<crate::permissions::Level>,
-    },
+    DefaultMode,
     /// `Ctrl+G`: `later` marks the rows that wait for the running work.
     Commands {
         later: Vec<bool>,
@@ -436,7 +428,18 @@ impl Selector {
                 }
             })
             .collect();
-        filtered.sort_by_key(|(score, hit)| (*score, hit.index));
+        // In the commands sheet, an exact mode filter must beat /model.
+        let command = matches!(self.purpose, Purpose::Commands { .. })
+            .then(|| self.editor.text.trim_start_matches('/'));
+        filtered.sort_by_key(|(score, hit)| {
+            let exact = command.is_some_and(|query| {
+                self.options[hit.index]
+                    .name
+                    .trim_start_matches('/')
+                    .eq_ignore_ascii_case(query)
+            });
+            (!exact, *score, hit.index)
+        });
         self.filtered = filtered.into_iter().map(|(_, hit)| hit).collect();
         self.selected = self.first_selectable();
     }

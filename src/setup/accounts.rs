@@ -21,6 +21,9 @@ pub(super) fn configure(
         "anthropic" => ("Claude", "Claude account"),
         _ => return Err(format!("Unknown account provider: {provider}")),
     };
+    let Some(mode) = super::choose_mode(current, ui)? else {
+        return cancelled(ui).map(Outcome::Finished);
+    };
     if provider == "anthropic" {
         ui.message("Anthropic reserves Claude login for its native apps. Use an Anthropic API key for Jecode.")?;
     }
@@ -99,6 +102,7 @@ pub(super) fn configure(
     let same_model = settings.backend_id == provider && settings.model == model;
     settings.select_backend(provider, String::new())?;
     settings.model = model;
+    settings.default_mode = mode;
     if !same_model {
         settings.effort = crate::effort::Effort::Default;
     }

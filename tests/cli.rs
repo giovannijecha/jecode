@@ -113,6 +113,8 @@ fn invalid_usage_exits_2_with_stderr_only_before_any_side_effect() {
     for arguments in [
         vec!["--plain", "setup"],
         vec!["--frobnicate"],
+        vec!["--mode", "workspace", "task"],
+        vec!["--permissions", "full", "task"],
         vec!["--effort", "extreme", "task"],
         vec!["--provider", "chatgpt", "task"],
         vec!["--routing", "bad endpoint", "task"],
@@ -144,6 +146,38 @@ fn invalid_usage_exits_2_with_stderr_only_before_any_side_effect() {
         );
     }
     assert_eq!(home.entries(), 0);
+}
+
+#[test]
+fn mode_is_a_saved_default_and_permissions_is_no_longer_a_setting() {
+    let home = Home::new();
+    for arguments in [
+        vec!["--help"],
+        vec!["init", "--help"],
+        vec!["resume", "--help"],
+    ] {
+        let help = text(&home.run(&arguments, "").stdout);
+        assert!(help.contains("--mode inspect|full"), "{help}");
+        assert!(!help.contains("--permissions"));
+    }
+    home.configure();
+    let path = home.home().join("config.json");
+    let before = fs::read(&path).unwrap();
+    assert_eq!(
+        text(&home.run(&["settings", "get", "mode"], "").stdout).trim(),
+        "inspect"
+    );
+    for (key, value) in [("permissions", "full"), ("mode", "read")] {
+        let invalid = home.run(&["settings", "set", key, value], "");
+        assert_eq!(invalid.status.code(), Some(2));
+    }
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let set = home.run(&["settings", "set", "mode", "full"], "");
+    assert_eq!(set.status.code(), Some(0), "{}", text(&set.stderr));
+    let json = text(&home.run(&["settings", "show", "--json"], "").stdout);
+    assert!(json.contains(r#""mode": "full""#), "{json}");
+    assert!(!json.contains("permissions"));
+    assert!(!json.contains("isolated-cli-fixture-key"));
 }
 
 #[test]

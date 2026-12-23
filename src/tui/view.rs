@@ -8,7 +8,6 @@ mod information;
 mod menus;
 pub(super) mod opening;
 mod panel;
-mod permission;
 pub(super) mod processes;
 mod quit;
 mod references;
@@ -138,7 +137,6 @@ pub(super) fn panel_open(state: &State) -> bool {
         || state.processes.is_some()
         || state.agents_panel.is_some()
         || state.ask_panel.is_some()
-        || state.permission.is_some()
         || state.todo_panel.is_some()
         || state.goal_sheet.is_some()
         || state.goal_confirmation.is_some()
@@ -151,9 +149,7 @@ pub(super) fn chrome_height(state: &State) -> usize {
     if state.height >= 12 && panel_open(state) {
         let cap = state.height * 2 / 3;
         let columns = state.width.max(1);
-        if let Some(pending) = &state.permission {
-            cap.max(permission::floor(pending, columns))
-        } else if let Some(shown) = &state.goal_confirmation {
+        if let Some(shown) = &state.goal_confirmation {
             cap.max(goal::floor(shown, columns) + composer::kept_row(state, true))
         } else {
             cap
@@ -161,16 +157,6 @@ pub(super) fn chrome_height(state: &State) -> usize {
     } else {
         state.height
     }
-}
-
-/// Where PgUp or PgDn leaves the request's call, when it does not fit the dock.
-pub(super) fn permission_page(state: &State, back: bool) -> Option<usize> {
-    permission::page(
-        state.permission.as_ref()?,
-        state.width.max(1),
-        chrome_height(state).min(state.height),
-        back,
-    )
 }
 
 pub(super) fn goal_window(state: &State) -> Option<goal::Window> {

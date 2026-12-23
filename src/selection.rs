@@ -1,4 +1,4 @@
-//! Provider, model, effort and permission selection shared by command-line
+//! Provider, model, effort and mode selection shared by command-line
 //! runs, resumed conversations, plain chat and the TUI launch. Run options
 //! choose for one conversation; they never change saved defaults.
 
@@ -204,7 +204,7 @@ pub fn resume(
 }
 
 /// Applies run options to an open conversation, typically a resumed one. Its
-/// own provider, model, routing, effort and level stay unless an option names them.
+/// own provider, model, routing, effort and mode stay unless an option names them.
 /// Returns a description of the change for the conversation record.
 /// `replaced` describes the saved selection that a prepared replacement
 /// backend took over; that backend was validated when it was built.
@@ -333,14 +333,10 @@ fn apply(
             previous_routing.label()
         ));
     }
-    if let Some(level) = selection.permissions {
-        let was = agent.permissions().level();
-        agent.permissions().set_level(level)?;
-        changes.push(format!(
-            "Permissions set to {} · was {}",
-            level.name(),
-            was.name()
-        ));
+    if let Some(mode) = selection.mode {
+        let was = agent.modes().current();
+        agent.modes().set(mode)?;
+        changes.push(format!("Mode set to {} · was {}", mode.name(), was.name()));
     }
     let summary = changes.join(" · ");
     agent.record_local("Run options", &summary);

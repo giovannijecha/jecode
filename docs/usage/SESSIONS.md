@@ -40,10 +40,12 @@ prints the command to resume what you were working on:
 ```
 
 Resume restores the history, tool results, provider, model, effort, routing,
-permission level and approvals, prompt history and any unsent input. It uses the
-current credentials for that provider. It does not run anything again:
-interrupted requests and tool calls are not replayed, and background processes
-from the earlier run are gone (their saved output stays readable). A
+[mode](MODES.md), prompt history and any unsent input. A conversation without
+a saved mode resumes in Inspect, even if your default is Full, unless you
+explicitly override it. Historical notes do not grant access. Resume uses the
+current credentials for that provider. Interrupted requests and tool calls are
+not replayed. Ordinary processes from the earlier run are gone (saved output
+stays readable); [persistent launches](TOOLS.md#processes) can survive. A
 conversation open in another Jecode process cannot be resumed or deleted until
 that process exits.
 

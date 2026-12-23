@@ -22,6 +22,30 @@ impl Agent {
             .and_then(Value::as_str)
             .unwrap_or("");
         let id = arguments.get("id").and_then(Value::as_str);
+        let mode = self.modes.current();
+        if !mode.allows("agent", arguments) {
+            return Ok(crate::mode::Mode::unavailable(
+                "This collaborator operation",
+            ));
+        }
+        if mode == crate::mode::Mode::Inspect
+            && matches!(action, "update" | "stop" | "review" | "diff" | "close")
+            && let Some(id) = id
+            && self.collaboration().workspace(id)?.mode() == Mode::Isolated
+        {
+            return Ok(crate::mode::Mode::unavailable(
+                "Managing an isolated collaborator",
+            ));
+        }
+        if mode == crate::mode::Mode::Inspect
+            && matches!(action, "close" | "stop")
+            && let Some(id) = id
+            && !self.collaboration().idle_without_processes(id)
+        {
+            return Ok(crate::mode::Mode::unavailable(
+                "Cancelling a busy collaborator or stopping its processes",
+            ));
+        }
         self.agent_action(arguments).map(|value| {
             let mut view = view::result(action, id, value);
             if action == "review" {
@@ -218,15 +242,14 @@ impl Agent {
         }
     }
 
-    fn new_child(&self, id: &str, root: &Path, mode: Mode) -> Result<Agent, String> {
+    fn new_child(&self, _id: &str, root: &Path, mode: Mode) -> Result<Agent, String> {
         let mut backend = self.services().create(self.model().to_owned())?;
         backend.set_effort(self.effort());
         backend.set_routing(self.routing());
         backend.set_delegation(false);
         let mut child = Agent::with_backend(backend, Tools::new(root)?);
         child.child = true;
-        // Every agent works at the conversation's level and shares its grants.
-        child.permissions = self.permissions.for_agent(id);
+        child.modes = self.modes.clone();
         child.accounts = self.accounts.clone();
         child.auto_compact = self.auto_compact_preference();
         child.cache_retention = self.cache_retention_preference();
@@ -249,8 +272,7 @@ impl Agent {
         child.enable_sessions_with_attachments(&child_home, Some(&handle.store()))?;
         // References the main agent hands over resolve in its own storage.
         child.tools.inherit_references(&self.tools);
-        // Confinement protects the whole Jecode home, not this agent's own part of it.
-        child.tools.configure_session_home(&home);
+
         child.skills.configure(&home);
         Ok(child)
     }

@@ -249,7 +249,7 @@ fn queued_init_starts_after_the_active_turn_and_keeps_its_visible_name() {
     assert_eq!(requests.len(), 2);
     assert_eq!(task_content(&requests[0]), "First task");
     assert!(task_content(&requests[1]).starts_with("/init\n\n"));
-    assert!(runtime_state(&requests[1]).contains("Permissions:"));
+    assert!(runtime_state(&requests[1]).contains("Mode:"));
 }
 
 #[test]

@@ -256,10 +256,7 @@ fn closing_idle_child_stops_its_persistent_process() {
         Tools::new(project.path()).unwrap(),
     );
     parent.enable_sessions(home.path()).unwrap();
-    parent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    parent.modes().set(crate::mode::Mode::Full).unwrap();
     parent.agent_tool(&create("shared")).unwrap();
     parent
         .collaboration()
@@ -278,6 +275,11 @@ fn closing_idle_child_stops_its_persistent_process() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+    parent.modes().set(crate::mode::Mode::Inspect).unwrap();
+    for name in ["close", "stop"] {
+        let result = parent.agent_tool(&action(name)).unwrap();
+        assert_eq!(result.get("outcome"), Some(&Value::string("unavailable")));
+    }
     let running_size = fs::metadata(&heartbeat).unwrap().len();
     let started = std::time::Instant::now();
     while fs::metadata(&heartbeat).unwrap().len() <= running_size {
@@ -287,6 +289,7 @@ fn closing_idle_child_stops_its_persistent_process() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+    parent.modes().set(crate::mode::Mode::Full).unwrap();
     parent.agent_tool(&action("close")).unwrap();
     let stopped_size = fs::metadata(&heartbeat).unwrap().len();
     std::thread::sleep(Duration::from_millis(400));

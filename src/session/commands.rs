@@ -13,7 +13,7 @@ impl Command {
         match self.name {
             "/new" | "/resume" | "/copy" | "/export" | "/agents" | "/ask" | "/todo" | "/goal"
             | "/exit" => GROUPS[0],
-            "/model" | "/effort" | "/routing" | "/permissions" => GROUPS[1],
+            "/model" | "/effort" | "/routing" | "/mode" => GROUPS[1],
             "/settings" | "/help" => GROUPS[3],
             _ => GROUPS[2],
         }
@@ -60,10 +60,10 @@ pub const COMMANDS: [Command; 19] = [
         plain_usage: Some("/routing"),
     },
     Command {
-        name: "/permissions",
-        description: "Choose what agents may do in this conversation",
-        tui_usage: "/permissions [LEVEL]",
-        plain_usage: Some("/permissions [LEVEL]"),
+        name: "/mode",
+        description: "Choose Inspect or Full for this conversation",
+        tui_usage: "/mode [inspect|full]",
+        plain_usage: Some("/mode [inspect|full]"),
     },
     Command {
         name: "/settings",
@@ -274,7 +274,15 @@ pub fn suggestions(query: &str) -> Vec<Match> {
             0
         }
     };
-    matches.sort_by_key(|matched| (matched.score, grouped(matched), matched.index));
+    // An exact /mode must come before its longer prefix match /model.
+    matches.sort_by_key(|matched| {
+        (
+            matched.score,
+            grouped(matched),
+            !COMMANDS[matched.index].name.eq_ignore_ascii_case(query),
+            matched.index,
+        )
+    });
     matches
 }
 
@@ -318,7 +326,9 @@ mod tests {
         assert_eq!(matches[0].positions, [0, 1, 2]);
         assert_eq!(COMMANDS[suggestions("/mdl")[0].index].name, "/model");
         assert!(suggestions("/nonsense").is_empty());
-        assert!(unknown("/modle").contains("/model"));
+        assert_eq!(COMMANDS[suggestions("/mode")[0].index].name, "/mode");
+        assert!(unknown("/modle").ends_with("/mode?"));
+        assert!(unknown("/modell").ends_with("/model?"));
     }
 
     #[test]

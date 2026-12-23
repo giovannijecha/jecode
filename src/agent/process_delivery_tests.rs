@@ -11,10 +11,7 @@ fn agent(directory: &Directory, endpoint: &str) -> Agent {
         OpenRouter::fixture(endpoint.into()),
         Tools::new(directory.path()).unwrap(),
     );
-    agent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     agent
 }
 
@@ -399,10 +396,7 @@ fn a_refused_command_launches_nothing() {
         (200, completion("Refused.", vec![])),
     ]);
     let mut agent = agent(&directory, &fixture.endpoint);
-    agent
-        .permissions()
-        .set_level(crate::permissions::Level::Read)
-        .unwrap();
+    agent.modes().set(crate::mode::Mode::Inspect).unwrap();
     agent.run_turn("Build it", &mut |_| Ok(())).unwrap();
     assert!(agent.processes().processes().unwrap().is_empty());
     assert!(!agent.can_continue_processes());

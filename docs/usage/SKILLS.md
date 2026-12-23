@@ -89,8 +89,8 @@ Skill references are read-only and cannot reach outside their skill directory.
 Each file can be up to 2 MiB, with 8 MiB of skill content per turn. A read also
 returns the skill's directory path, so the model can locate scripts.
 
-Reading a skill never runs anything. The model can run a skill's script through
-`bash` or `exec` when appropriate, subject to your permission level and the
+Reading a skill never runs anything. In [Full](MODES.md#full), the model can
+run a skill's script through `bash` or `exec` when appropriate, subject to the
 script's own requirements. Relative paths inside a skill refer to the skill
 directory, not the project.
 

@@ -92,7 +92,7 @@ pub(super) fn shown(terminal: &Terminal, rows: Vec<Line>, columns: usize, expect
     );
 }
 
-/// A multi-file edit with a failed file (B19), the same call refused at Read
+/// A multi-file edit with a failed file (B19), the same call unavailable in Inspect
 /// (B12), and a multi-path read naming a terminal escape (B17), through the
 /// native console and the full frame renderer, collapsed and after Ctrl+O.
 pub(super) fn console(terminal: &Terminal) {
@@ -149,15 +149,7 @@ pub(super) fn console(terminal: &Terminal) {
         .collect();
     let result = Value::object([("files", Value::Array(entries))]);
     let change = Change::several(changes).unwrap();
-    let refused = Value::object([
-        ("outcome", Value::string("unavailable")),
-        (
-            "reason",
-            Value::string(
-                "Not available at the Read permission level: editing src/limit.rs, src/window.rs, tests/limit.rs.",
-            ),
-        ),
-    ]);
+    let refused = crate::mode::Mode::unavailable("edit");
     let hostile = "src/\x1b[2Jlimit.rs";
     let read = Value::object([(
         "paths",

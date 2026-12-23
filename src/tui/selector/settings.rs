@@ -17,7 +17,7 @@ impl Selector {
         auto_compact: u8,
         cache_retention: CacheRetention,
         routing: &Routing,
-        permissions: crate::permissions::Level,
+        mode: crate::mode::Mode,
         theme: Theme,
     ) -> Self {
         let mut menu = Self::new(
@@ -35,11 +35,7 @@ impl Selector {
                 ),
                 setting("Default effort", effort.name().into(), Setting::Effort),
                 setting("Default routing", routing.label(), Setting::Routing),
-                setting(
-                    "Default permissions",
-                    permissions.name().into(),
-                    Setting::Permissions,
-                ),
+                setting("Default mode", mode.name().into(), Setting::Mode),
                 setting(
                     CONTEXT,
                     format!("{auto_compact}% · {}", cache_retention.name()),

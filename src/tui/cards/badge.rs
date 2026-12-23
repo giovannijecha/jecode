@@ -1,6 +1,6 @@
 //! The badge that heads every tool row, and the `│` / `└` gutter its results hang on.
 use super::Status;
-use crate::permissions::Level;
+use crate::mode::Mode;
 use crate::tui::{
     line::{Line, Span},
     motion, text,
@@ -34,16 +34,14 @@ pub(super) fn ink(name: &str) -> Style {
     }
 }
 
-/// The conversation's level as a chip on the family surface of what it
-/// allows (B12.8): reading, editing, commands.
-pub(in crate::tui) fn level(level: Level) -> Line {
-    let surface = match level {
-        Level::Read => BADGE_READ,
-        Level::Workspace => BADGE_EDIT,
-        Level::Full => BADGE_SHELL,
+/// The conversation mode uses the read or command surface.
+pub(in crate::tui) fn mode(mode: Mode) -> Line {
+    let surface = match mode {
+        Mode::Inspect => BADGE_READ,
+        Mode::Full => BADGE_SHELL,
     };
     let mut line = Line::default();
-    line.push_on(&format!(" {} ", level.name()), BADGE_TEXT.bold(), surface);
+    line.push_on(&format!(" {} ", mode.name()), BADGE_TEXT.bold(), surface);
     line
 }
 

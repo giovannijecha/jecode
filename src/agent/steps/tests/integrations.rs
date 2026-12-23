@@ -116,10 +116,7 @@ fn a_background_command_timeout_stops_the_rest() {
         write("after.txt", "no"),
     ]);
     let mut agent = agent(&project, &fixture);
-    agent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     agent.run_turn("Do it", &mut |_| Ok(())).unwrap();
     let results = results(&agent);
     let steps = entries(&results[0].1);
@@ -179,10 +176,7 @@ fn browser(action: &str) -> Value {
 fn browser_agent(project: &Directory, home: &Directory, fixture: &HttpFixture) -> Agent {
     let mut agent = agent(project, fixture);
     agent.enable_sessions(home.path()).unwrap();
-    agent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     agent
 }
 

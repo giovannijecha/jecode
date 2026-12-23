@@ -62,7 +62,7 @@ pub const PROVIDERS: &[&str] = &[
 pub const EFFORTS: &[&str] = &[
     "default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
 ];
-pub const LEVELS: &[&str] = &["read", "workspace", "full"];
+pub const MODES: &[&str] = &["inspect", "full"];
 pub const SHELLS: &[&str] = &["bash", "zsh", "fish", "powershell"];
 
 pub static HELP: Opt = Opt {
@@ -96,12 +96,12 @@ pub static EFFORT: Opt = Opt {
     choices: EFFORTS,
     ..valued("effort", "NAME", "Reasoning effort for this run")
 };
-pub static PERMISSIONS: Opt = Opt {
-    choices: LEVELS,
+pub static MODE: Opt = Opt {
+    choices: MODES,
     ..valued(
-        "permissions",
-        "LEVEL",
-        "Permission level for this run: read, workspace or full",
+        "mode",
+        "inspect|full",
+        "Override the conversation mode without changing the saved default",
     )
 };
 pub static ATTACH: Opt = Opt {
@@ -132,15 +132,7 @@ pub static SETTING_PROVIDER: Opt = Opt {
 };
 
 const RUN: &[&Opt] = &[
-    &GOAL,
-    &PLAIN,
-    &PROVIDER,
-    &MODEL,
-    &ROUTING,
-    &EFFORT,
-    &PERMISSIONS,
-    &ATTACH,
-    &JSON,
+    &GOAL, &PLAIN, &PROVIDER, &MODEL, &ROUTING, &EFFORT, &MODE, &ATTACH, &JSON,
 ];
 const RESUME: &[&Opt] = &[
     &LAST,
@@ -150,11 +142,11 @@ const RESUME: &[&Opt] = &[
     &MODEL,
     &ROUTING,
     &EFFORT,
-    &PERMISSIONS,
+    &MODE,
     &ATTACH,
     &JSON,
 ];
-const INIT: &[&Opt] = &[&PROVIDER, &MODEL, &ROUTING, &EFFORT, &PERMISSIONS, &JSON];
+const INIT: &[&Opt] = &[&PROVIDER, &MODEL, &ROUTING, &EFFORT, &MODE, &JSON];
 const JSON_ONLY: &[&Opt] = &[&JSON];
 const NONE: &[&Opt] = &[];
 

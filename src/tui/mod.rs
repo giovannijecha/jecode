@@ -25,8 +25,8 @@ mod key_settings;
 mod keys;
 mod line;
 mod markdown;
+mod modes;
 mod motion;
-mod permission;
 mod persistence;
 mod poll;
 mod processes;
@@ -123,8 +123,8 @@ struct App {
     collaboration_observer: crate::collaboration::Observer,
     question_observer: crate::ask::Observer,
     goal_observer: crate::goal::Observer,
-    /// The conversation's permissions, shared with the agent and its collaborators.
-    permission_observer: crate::permissions::Permissions,
+    /// The conversation's mode, shared with the agent and its collaborators.
+    modes: crate::mode::Modes,
     todo_message_len: usize,
     /// When the chat draft was last typed in, until it is sent.
     typed: Option<Instant>,
@@ -175,7 +175,7 @@ impl App {
             collaboration_observer: agent.collaboration(),
             question_observer: agent.questions(),
             goal_observer: agent.goals(),
-            permission_observer: agent.permissions(),
+            modes: agent.modes(),
             todo_message_len: usize::MAX,
             typed: None,
             collaboration_cursor: 0,
@@ -228,10 +228,8 @@ impl App {
         app.question_observer.set_available(true);
         app.goal_observer.set_available(true);
         app.refresh_goal();
-        app.permission_observer
-            .set_surface(crate::permissions::Surface::Panel);
         app.refresh_question();
-        app.refresh_permission();
+        app.refresh_mode();
         app.refresh_todo();
         app.refresh_context();
         app
@@ -446,8 +444,6 @@ impl Drop for App {
     fn drop(&mut self) {
         // Waiting calls end unrun; resume records them as not run.
         self.goal_observer.set_available(false);
-        self.permission_observer
-            .set_surface(crate::permissions::Surface::None);
         if self
             .state
             .activity

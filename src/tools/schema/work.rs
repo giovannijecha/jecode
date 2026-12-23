@@ -56,7 +56,7 @@ pub(super) fn steps(tools: &[Value]) -> Value {
                 "Run several tools in order with one call, whenever you can already write the next calls without seeing earlier results: ",
                 "edit then bash to verify, several edits, todo_list then read, or read plus search. ",
                 "Every separate call sends the whole conversation again, so prefer this over consecutive calls. ",
-                "Each step keeps its own permission check and card. Results return in order. ",
+                "Each step uses the current mode and has its own card. Results return in order. ",
                 "The first failed or refused step, including a command with a non-zero exit, stops the rest, which report not_run. ",
                 "A command that yields from the default wait, or a wait the user moves to the background, also leaves the rest not_run. ",
                 "The process keeps running and the wait itself is not an error. An explicit wait_ms, even 0, lets later independent steps run ",

@@ -45,5 +45,5 @@ fn tui_submission_keeps_a_failed_draft_and_loads_rules_when_retried() {
             .as_str(),
         Some("Inspect the project")
     );
-    assert!(runtime_state(&requests[0]).contains("Permissions:"));
+    assert!(runtime_state(&requests[0]).contains("Mode:"));
 }

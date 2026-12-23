@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Breaking change: choose Inspect or Full.** Workspace, command confinement
+  and tool approvals are gone. Use `/mode`, `--mode`, the `mode` settings key
+  and the top-level `mode` in `config.json`. Read `mode` in JSON results.
+  Initial setup requires a choice. New conversations use your default; resume
+  restores the conversation's mode.
+  Missing choices, including in older files, mean Inspect, never automatic Full.
+  Choose Full explicitly to edit or run commands as your OS user. See
+  [Inspect and Full](docs/usage/MODES.md).
 - **Breaking change: macOS support has ended.** Jecode now supports only
   Windows x64 and Linux x64. Existing macOS installations are left in place.
   The last published macOS release, 0.11.2, remains available as a
@@ -159,8 +167,7 @@ Changes since 0.6.5.
   rules. See [Reference skills and files](docs/usage/INTERFACE.md#reference-skills-and-files).
 - **Batch read approvals.** Reading several files outside the workspace asks
   for approval once for the batch, naming every target. Denying it reads none
-  of the files; remembering approval covers each outside file separately. See
-  [Permissions](docs/usage/PERMISSIONS.md#approval-requests).
+  of the files; remembering approval covers each outside file separately.
 - **Tool cards and questions.** Tool badges share an eight-cell width across
   states and themes. Ask choices use the same empty and selected marks at every
   terminal width. See [Tool activity](docs/usage/TOOL_ACTIVITY.md) and
@@ -348,7 +355,7 @@ Changes since 0.2.5.
 
 - **Workspace runs commands on Linux and macOS.** In 0.2.5 the default permission
   level refused `bash` and `exec` outside Windows. They now run under
-  [operating-system confinement](docs/usage/PERMISSIONS.md#command-confinement):
+  operating-system confinement:
   Landlock on Linux and Seatbelt on macOS. Hosts without that support still need
   the Full level.
 - **More systems.** The npm package adds macOS on Intel and lowers the Linux

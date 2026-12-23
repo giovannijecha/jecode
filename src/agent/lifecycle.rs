@@ -58,7 +58,11 @@ impl Agent {
         let next = if let Some(old) = &self.persistence {
             let input = old.snapshot().input;
             let mut document = Document::new(self.tools.root().to_path_buf(), model, effort)?;
-            document.permissions = Some(self.permissions.default_level());
+            document.mode = Some(if self.child {
+                self.modes.current()
+            } else {
+                self.modes.default_mode()
+            });
             document.backend = backend.into();
             document.routing = routing;
             document.input = input.clone();
@@ -91,13 +95,13 @@ impl Agent {
         self.tools.stop_processes();
         self.clear_with_system(system);
         self.persistence = next;
+        self.bind_modes();
         self.bind_goals();
         self.sync_conversation();
         self.collaboration
             .bind(self.archive(), self.persistence.clone())?;
         self.questions
             .bind(self.archive(), self.persistence.clone());
-        self.bind_permissions();
         self.collaboration_seen = 0;
         if let Some(handle) = &self.persistence {
             self.tools.configure_output_store(
@@ -222,6 +226,7 @@ impl Agent {
         self.instruction_scope.reset();
         self.cancellation.reset();
         self.persistence = Some(handle);
+        self.bind_modes();
         self.bind_goals();
         self.sync_conversation();
         let reclaimed = self
@@ -229,7 +234,6 @@ impl Agent {
             .bind(self.archive(), self.persistence.clone())?;
         self.questions
             .bind(self.archive(), self.persistence.clone());
-        self.bind_permissions();
         if used_replacement {
             self.register_backend(self.client.services());
             self.checkpoint(crate::sessions::Stage::Selection)?;
@@ -283,7 +287,11 @@ impl Agent {
         let client = self.connection(backend, model.clone(), effort, routing.clone())?;
         let store = current.store();
         let mut document = Document::new(self.tools.root().to_path_buf(), model, effort)?;
-        document.permissions = Some(self.permissions.default_level());
+        document.mode = Some(if self.child {
+            self.modes.current()
+        } else {
+            self.modes.default_mode()
+        });
         document.backend = backend.into();
         document.routing = routing;
         document.input = current.snapshot().input;
@@ -303,6 +311,7 @@ impl Agent {
         self.clear();
         self.cancellation.reset();
         self.persistence = Some(next);
+        self.bind_modes();
         self.bind_goals();
         self.sync_conversation();
         self.collaboration
@@ -311,7 +320,6 @@ impl Agent {
         self.tools.configure_output_store(outputs);
         self.questions
             .bind(self.archive(), self.persistence.clone());
-        self.bind_permissions();
         self.tools.configure_temporary(temporary);
         Ok((report, true))
     }

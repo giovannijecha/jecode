@@ -106,8 +106,8 @@ fn run_options_are_validated_before_anything_runs() {
         "auto",
         "--effort",
         "high",
-        "--permissions",
-        "read",
+        "--mode",
+        "inspect",
         "--attach",
         "a.png",
         "--attach",
@@ -121,13 +121,24 @@ fn run_options_are_validated_before_anything_runs() {
             model: Some("claude-fixture".into()),
             routing: Some(crate::backend::Routing::Auto),
             effort: Some(Effort::High),
-            permissions: Some(Level::Read),
+            mode: Some(Mode::Inspect),
         }
     );
     assert_eq!(chosen.attachments, ["a.png", "b c.pdf"]);
     assert!(error(&["--provider", "chatgpt", "task"]).contains("openrouter, openai-api"));
     assert!(error(&["--effort", "extreme", "task"]).contains("invalid --effort"));
-    assert!(error(&["--permissions", "admin", "task"]).contains("read, workspace, full"));
+    assert!(error(&["--mode", "workspace", "task"]).contains("inspect, full"));
+    assert!(error(&["--permissions", "full", "task"]).contains("unknown option --permissions"));
+    assert_eq!(
+        run(&["init", "--mode=full"]).selection.mode,
+        Some(Mode::Full)
+    );
+    assert_eq!(
+        run(&["resume", "--last", "--mode", "inspect"])
+            .selection
+            .mode,
+        Some(Mode::Inspect)
+    );
     assert!(error(&["--model", "a", "--model", "b", "task"]).contains("only be supplied once"));
     assert!(error(&["--routing", "bad endpoint", "task"]).contains("endpoint tag"));
     assert_eq!(
@@ -343,6 +354,8 @@ fn commands_reject_inapplicable_options_and_wrong_operands() {
 fn completions_cover_every_command_and_option_in_each_shell() {
     for shell in grammar::SHELLS {
         let script = completions::script(shell);
+        assert!(script.contains("inspect") && script.contains("full"));
+        assert!(!script.contains("permissions"));
         for command in grammar::ROOT.subcommands {
             assert!(script.contains(command.name), "{shell}: {}", command.name);
             for sub in command.subcommands {
@@ -352,7 +365,7 @@ fn completions_cover_every_command_and_option_in_each_shell() {
         for option in [
             "--provider",
             "--routing",
-            "--permissions",
+            "--mode",
             "--cd",
             "--json",
             "--last",

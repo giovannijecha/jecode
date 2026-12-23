@@ -227,7 +227,7 @@ fn slash_menu_completion_dismissal_and_unknown_commands_are_local() {
         super::view::frame(&app.state, "fixture/model", "folder")
             .live
             .iter()
-            .any(|row| row.plain().contains("Did you mean /model"))
+            .any(|row| row.plain().contains("Did you mean /mode?"))
     );
     assert_eq!(app.archive.messages.lock().unwrap().len(), 1);
     fixture.finish();

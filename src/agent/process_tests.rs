@@ -96,10 +96,7 @@ fn persistent_processes_span_turns_and_end_only_with_their_conversation() {
         (200, completion("Still running", vec![])),
     ]);
     let mut agent = agent(&home, &directory, &fixture.endpoint);
-    agent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     agent
         .run_turn("Start the watcher", &mut |event| match event {
             Event::Recovering { error, .. } => Err(format!("Unexpected fixture recovery: {error}")),

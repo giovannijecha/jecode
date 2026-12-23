@@ -7,6 +7,14 @@ pub mod hash;
 pub mod lock;
 pub mod owned;
 
+pub fn plain(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{unc}");
+    }
+    text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
+}
+
 static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
 /// A fresh hidden name beside `path` for staging its replacement. One

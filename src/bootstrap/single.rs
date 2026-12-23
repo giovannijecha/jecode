@@ -97,10 +97,7 @@ fn write_result(
         ("provider", Value::string(agent.backend_id())),
         ("model", Value::string(agent.model())),
         ("effort", Value::string(agent.effort().name())),
-        (
-            "permissions",
-            Value::string(agent.permissions().level().id()),
-        ),
+        ("mode", Value::string(agent.modes().current().id())),
     ];
     if let Err(error) = result {
         fields.push(("error", Value::string(error)));

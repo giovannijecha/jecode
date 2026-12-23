@@ -119,10 +119,8 @@ pub struct State {
     pub question: Option<crate::ask::Request>,
     pub ask_panel: Option<super::ask::Panel>,
     pub ask_draft: Option<crate::ask::Draft>,
-    /// This conversation's level, beside the draft (B12.3).
-    pub permission_level: crate::permissions::Level,
-    /// The request in the composer's place (B12.4).
-    pub permission: Option<super::permission::Pending>,
+    /// The conversation mode beside the draft.
+    pub mode: crate::mode::Mode,
     pub goal: Option<crate::goal::Goal>,
     pub goal_sheet: Option<usize>,
     pub goal_confirmation: Option<super::goals::Confirmation>,
@@ -171,8 +169,7 @@ impl Default for State {
             question: None,
             ask_panel: None,
             ask_draft: None,
-            permission_level: Default::default(),
-            permission: None,
+            mode: Default::default(),
             goal: None,
             goal_sheet: None,
             goal_confirmation: None,

@@ -23,15 +23,9 @@ pub(super) fn config(directory: &Directory) -> SessionConfig {
         settings: Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap(),
     }
 }
-// These process fixtures exercise unrestricted Bash; permissions have dedicated tests.
+/// Keep the fixture settings in sync with Agent::new when starting another session.
 pub(super) fn full_app(mut app: App) -> App {
-    app.config.settings.default_permissions = crate::permissions::Level::Full;
-    app.permission_observer
-        .set_default(crate::permissions::Level::Full);
-    app.permission_observer
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
-    app.refresh_permission();
+    app.config.settings.default_mode = crate::mode::Mode::Full;
     app
 }
 fn app(directory: &Directory, fixture: &HttpFixture) -> App {

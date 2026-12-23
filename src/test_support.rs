@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 mod protocol;
-pub mod sandbox;
 pub mod server;
 pub use protocol::{completion, stored_tool_call, tool_call};
 

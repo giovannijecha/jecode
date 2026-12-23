@@ -38,7 +38,7 @@ pub struct Agent {
     questions: crate::ask::Observer,
     goals: crate::goal::Observer,
     goal_turn: goal::Turn,
-    permissions: crate::permissions::Permissions,
+    modes: crate::mode::Modes,
     child: bool,
     process_resume: processes::Resume,
     /// Generate a title after the first request (`name_sessions`).
@@ -74,7 +74,22 @@ impl Agent {
 
     #[cfg(test)]
     pub fn new<B: Backend + 'static>(client: B, tools: Tools) -> Self {
-        Self::with_backend(Box::new(client), tools)
+        // General test fixtures exercise unrestricted tool execution.
+        let mut agent = Self::with_backend(Box::new(client), tools);
+        agent.modes.set_default(crate::mode::Mode::Full);
+        agent.modes.set(crate::mode::Mode::Full).unwrap();
+        agent.clear();
+        agent
+    }
+
+    pub fn modes(&self) -> crate::mode::Modes {
+        self.modes.clone()
+    }
+
+    fn bind_modes(&self) {
+        if !self.child {
+            self.modes.bind(self.archive(), self.persistence.clone());
+        }
     }
 
     pub fn with_backend(mut client: Box<dyn Backend>, tools: Tools) -> Self {
@@ -111,7 +126,7 @@ impl Agent {
             questions: crate::ask::Observer::default(),
             goals: crate::goal::Observer::default(),
             goal_turn: goal::Turn::default(),
-            permissions: crate::permissions::Permissions::default(),
+            modes: crate::mode::Modes::default(),
             child: false,
             process_resume: processes::Resume::Automatic,
             naming: false,
@@ -454,10 +469,9 @@ pub(crate) use goal::goal_summary;
 mod history;
 mod input;
 mod lifecycle;
-mod naming;
-mod permission;
 #[cfg(test)]
-mod permission_tests;
+mod mode_tests;
+mod naming;
 mod persistence;
 mod processes;
 mod project_instructions;

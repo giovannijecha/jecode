@@ -141,6 +141,18 @@ impl Handle {
         context::validate(&document)?;
         let goal_paused = goal::reopen(&mut document, &redactor);
         let interrupted = document.recover();
+        // The lost tail might have lowered authority. Persist a safe recovery
+        // before any further calls, even if the previous checkpoint was Full.
+        if damaged && document.current_mode() == crate::mode::Mode::Full {
+            let mut event = crate::mode::Mode::Inspect.event();
+            if let crate::json::Value::Object(fields) = &mut event {
+                fields.insert(
+                    "after_message".into(),
+                    crate::json::Value::number(document.messages.len()),
+                );
+            }
+            document.events.push(event);
+        }
         context::validate(&document)?;
         let handle = Self::with_lease(store, document, redactor, Some(Arc::new(lease)));
         handle.flush()?;
@@ -161,7 +173,7 @@ impl Handle {
             format!(
                 "{}{}{}",
                 if damaged {
-                    "Recovered the last valid checkpoint. "
+                    "Recovered the last valid checkpoint in Inspect. "
                 } else {
                     ""
                 },

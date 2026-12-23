@@ -30,10 +30,7 @@ fn gzip_members_with_stored_fixed_and_dynamic_blocks_inflate_exactly() {
     );
     let text = gunzip(&dynamic, 1 << 20).unwrap();
     assert_eq!(text.len(), DYNAMIC_TEXT.1);
-    assert_eq!(
-        crate::permissions::identity::sha256_hex(&text).unwrap(),
-        DYNAMIC_TEXT.0
-    );
+    assert_eq!(crate::identity::sha256_hex(&text).unwrap(), DYNAMIC_TEXT.0);
 }
 
 #[test]

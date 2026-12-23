@@ -1,7 +1,7 @@
 use super::*;
-use crate::permissions::Level;
+use crate::mode::Mode;
 use crate::test_support::Directory;
-use crate::tools::{Begun, Tools};
+use crate::tools::Tools;
 use std::path::Path;
 
 mod application;
@@ -30,7 +30,7 @@ fn restrictive_job_fixture() {
     let tools = session_tools(&workspace);
     let result = exec(
         &tools,
-        Some(Level::Full),
+        Mode::Full,
         &arguments(&directory, &[]),
         &Cancellation::default(),
     );
@@ -190,17 +190,9 @@ fn arguments(directory: &Path, extra: &[(&str, Value)]) -> Value {
     arguments
 }
 
-fn exec(
-    tools: &Tools,
-    level: Option<Level>,
-    arguments: &Value,
-    cancellation: &Cancellation,
-) -> Value {
-    let begun = level.map_or_else(Begun::default, |level| {
-        Begun::default().with_permission(level, None)
-    });
+fn exec(tools: &Tools, mode: Mode, arguments: &Value, cancellation: &Cancellation) -> Value {
     tools
-        .execute_begun(begun, "exec", &arguments.encode(), cancellation)
+        .execute_in(mode, "exec", &arguments.encode(), cancellation)
         .result
 }
 
@@ -244,7 +236,7 @@ fn a_persistent_application_survives_the_call_and_the_conversation() {
     let tools = session_tools(&workspace);
     let result = exec(
         &tools,
-        Some(Level::Full),
+        Mode::Full,
         &arguments(fixture.path(), &[]),
         &Cancellation::default(),
     );
@@ -297,12 +289,7 @@ fn an_ordinary_launch_of_the_same_application_ends_with_the_conversation() {
         fields.remove("persistent");
         fields.insert("wait_ms".into(), Value::number(0));
     }
-    let result = exec(
-        &tools,
-        Some(Level::Full),
-        &ordinary,
-        &Cancellation::default(),
-    );
+    let result = exec(&tools, Mode::Full, &ordinary, &Cancellation::default());
     assert_eq!(
         result.get("status").and_then(Value::as_str),
         Some("running"),
@@ -332,12 +319,7 @@ fn an_application_that_exits_while_observed_reports_its_exit_not_a_launch() {
         env.insert("JECODE_LAUNCH_EXIT".into(), Value::string("1"));
     }
     let started = Instant::now();
-    let result = exec(
-        &tools,
-        Some(Level::Full),
-        &failing,
-        &Cancellation::default(),
-    );
+    let result = exec(&tools, Mode::Full, &failing, &Cancellation::default());
     assert!(
         started.elapsed() < Duration::from_secs(8),
         "observation must end at exit"
@@ -355,22 +337,13 @@ fn only_full_authorizes_a_persistent_launch_and_nothing_runs_otherwise() {
     let workspace = Directory::new();
     let fixture = Directory::new();
     let tools = session_tools(&workspace);
-    for level in [None, Some(Level::Workspace)] {
-        let result = exec(
-            &tools,
-            level,
-            &arguments(fixture.path(), &[]),
-            &Cancellation::default(),
-        );
-        let error = result
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        assert!(
-            error.contains("need the Full permission level"),
-            "{level:?}: {result:?}"
-        );
-    }
+    let result = exec(
+        &tools,
+        Mode::Inspect,
+        &arguments(fixture.path(), &[]),
+        &Cancellation::default(),
+    );
+    assert_eq!(result.get("outcome"), Some(&Value::string("unavailable")));
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(beats(fixture.path()), 0, "a refused launch ran");
 }
@@ -406,7 +379,7 @@ fn arguments_that_imply_ownership_are_rejected_before_launch() {
     ] {
         let result = exec(
             &tools,
-            Some(Level::Full),
+            Mode::Full,
             &arguments(fixture.path(), &[(name, value)]),
             &Cancellation::default(),
         );
@@ -418,7 +391,7 @@ fn arguments_that_imply_ownership_are_rejected_before_launch() {
     }
     let missing = exec(
         &tools,
-        Some(Level::Full),
+        Mode::Full,
         &Value::object([
             ("executable", Value::string("jecode-no-such-application")),
             ("persistent", Value::Bool(true)),
@@ -444,12 +417,7 @@ fn a_cancelled_request_never_starts_a_persistent_application() {
     let tools = session_tools(&workspace);
     let before = Cancellation::default();
     before.cancel();
-    let refused = exec(
-        &tools,
-        Some(Level::Full),
-        &arguments(fixture.path(), &[]),
-        &before,
-    );
+    let refused = exec(&tools, Mode::Full, &arguments(fixture.path(), &[]), &before);
     assert!(
         refused
             .get("error")
@@ -479,7 +447,7 @@ fn cancellation_ends_only_the_observation_once_the_application_started() {
     });
     let result = exec(
         &tools,
-        Some(Level::Full),
+        Mode::Full,
         &arguments(fixture.path(), &[("wait_ms", Value::number(30_000))]),
         &cancellation,
     );

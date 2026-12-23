@@ -6,7 +6,7 @@ mod copy;
 pub(crate) mod delete;
 mod goal;
 mod lines;
-mod permission;
+mod mode;
 mod persistence;
 mod processes;
 mod settings;
@@ -109,14 +109,17 @@ fn chat_inner(
 ) -> Result<(), String> {
     agent.set_process_resume_on_input();
     let previous = agent.sessions();
-    agent.enable_sessions(
-        config
-            .store
-            .path()
-            .parent()
-            .expect("configuration directory"),
-    )?;
-    writeln!(output, "Jecode - {}\nWorking directory: {}\nTools execute directly. Type a task, /help for commands, or /exit to quit.", agent.model(), std::env::current_dir().map_err(|error| error.to_string())?.display())
+    // Bootstrap has already bound the session and applied any --mode override.
+    if previous.is_none() {
+        agent.enable_sessions(
+            config
+                .store
+                .path()
+                .parent()
+                .expect("configuration directory"),
+        )?;
+    }
+    writeln!(output, "Jecode - {}\nWorking directory: {}\nType a task, /mode to check access, /help for commands, or /exit to quit.", agent.model(), std::env::current_dir().map_err(|error| error.to_string())?.display())
         .map_err(|error| error.to_string())?;
     let mut process_resume = true;
     if let Some(id) = start.resume {
@@ -294,7 +297,7 @@ fn chat_inner(
                 agent.record_local(line, "Settings closed · current conversation kept");
             }),
             ("/routing", "") => config.change_routing(agent, input, output),
-            ("/permissions", _) => permission::command(agent, arguments, output),
+            ("/mode", _) => mode::command(agent, arguments, output),
             ("/effort", "") => config.change_effort(agent, None, input, output),
             ("/effort", _) => config.change_effort(agent, Some(arguments), input, output),
             ("/model", "") => config.change_model(agent, None, input, output),
@@ -381,7 +384,6 @@ fn run_plain(
     status: &mut impl Write,
 ) -> Result<(), String> {
     let questions = agent.questions();
-    let permissions = agent.permissions();
     let goals = agent.goals();
     let active_goal = || {
         goals
@@ -395,7 +397,6 @@ fn run_plain(
     let redactor = agent.redactor();
     questions.set_available(true);
     goals.set_available(true);
-    permissions.set_surface(crate::permissions::Surface::Inline);
     let mut console = Console::new(output, status);
     let mut sink = |event: Event| -> Result<(), String> {
         if let Event::UserQuestion { request } = &event {
@@ -403,16 +404,6 @@ fn run_plain(
                 &questions,
                 request,
                 session.as_ref().ok_or("Question session is unavailable")?,
-                input,
-                console.output(),
-            );
-        }
-        if let Event::PermissionRequest { request, waiting } = &event {
-            return permission::decide(
-                &permissions,
-                &redactor,
-                request,
-                *waiting,
                 input,
                 console.output(),
             );
@@ -434,7 +425,6 @@ fn run_plain(
     };
     questions.set_available(false);
     goals.set_available(false);
-    permissions.set_surface(crate::permissions::Surface::None);
     result
 }
 
@@ -442,8 +432,6 @@ fn run_plain(
 mod ask_tests;
 #[cfg(test)]
 mod goal_tests;
-#[cfg(test)]
-mod permission_tests;
 #[cfg(test)]
 mod persistence_tests;
 #[cfg(test)]

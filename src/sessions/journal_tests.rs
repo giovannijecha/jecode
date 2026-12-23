@@ -233,6 +233,7 @@ fn long_history_passes_the_previous_save_limit_and_each_checkpoint_appends_only_
 #[test]
 fn a_torn_final_transaction_recovers_prior_work_and_preserves_the_uncommitted_bytes() {
     let (_directory, _home, store, mut doc) = fixture();
+    doc.mode = Some(crate::mode::Mode::Full);
     let lease = store.create(&doc.id).unwrap();
     lease.save(&doc).unwrap();
     doc.messages.push(message("assistant", "Already finished"));
@@ -249,6 +250,11 @@ fn a_torn_final_transaction_recovers_prior_work_and_preserves_the_uncommitted_by
     let (handle, status) =
         Handle::open(store.clone(), &doc.id, Redactor::new("fixture-key".into())).unwrap();
     assert!(status.contains("last valid checkpoint"));
+    assert_eq!(handle.snapshot().current_mode(), crate::mode::Mode::Inspect);
+    assert_eq!(
+        store.fixture_load(&doc.id).unwrap().current_mode(),
+        crate::mode::Mode::Inspect
+    );
     assert_eq!(handle.snapshot().messages, doc.messages);
     assert_eq!(store.fixture_load(&doc.id).unwrap().messages, doc.messages);
     let damaged = fs::read_dir(path.parent().unwrap())

@@ -317,6 +317,25 @@ impl Observer {
         })
     }
 
+    /// Dropping or cancelling a worker can stop processes started in Full.
+    /// A busy worker may be starting one, so only allow idle analysis workers.
+    pub(crate) fn idle_without_processes(&self, id: &str) -> bool {
+        let state = self.0.state.lock().unwrap();
+        let Some(worker) = state.workers.iter().find(|worker| worker.id == id) else {
+            return true;
+        };
+        if worker.busy {
+            return false;
+        }
+        let Ok(child) = worker.child.try_lock() else {
+            return false;
+        };
+        !child
+            .processes()
+            .processes()
+            .is_some_and(|processes| processes.iter().any(|process| process.active()))
+    }
+
     pub(crate) fn close(&self, id: &str) -> Result<Value, String> {
         let already_closed = {
             let state = self.0.state.lock().unwrap();

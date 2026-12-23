@@ -83,7 +83,6 @@ impl<O: Write, E: Write> EventSink for Console<'_, O, E> {
                 self.active.clear();
                 return Ok(());
             }
-            Event::ToolNote { text, .. } => format!("[{text}]"),
             Event::ProcessFinished { process } => format!(
                 "[process: {}] {} · {}",
                 process.label(),
@@ -118,7 +117,6 @@ impl<O: Write, E: Write> EventSink for Console<'_, O, E> {
             | Event::Accepted { .. }
             | Event::GoalProposal { .. }
             | Event::UserQuestion { .. }
-            | Event::PermissionRequest { .. }
             | Event::Context(_)
             | Event::Generated { .. } => return Ok(()),
         };

@@ -3,7 +3,7 @@
 //! files a step needs together saves those round trips.
 
 use super::Agent;
-use crate::{backend::ToolCall, json::Value, output, tools::Begun};
+use crate::{backend::ToolCall, json::Value, mode::Mode, output};
 
 /// Inline size of one call's results. Every path is still read: entries past
 /// this budget are saved in call order to a result file the model pages with
@@ -14,8 +14,8 @@ impl Agent {
     /// Reads each path with its default window, in order, through the same
     /// route as a single read. Every entry reports its own result or error,
     /// so one missing file needs no retry of the others.
-    pub(super) fn read_paths(&self, call: &ToolCall, arguments: &Value, begun: &Begun) -> Value {
-        self.read_paths_with(call, arguments, begun, |first| {
+    pub(super) fn read_paths(&self, call: &ToolCall, arguments: &Value, mode: Mode) -> Value {
+        self.read_paths_with(call, arguments, mode, |first| {
             Overflow::start(self.tools.outputs(), first)
         })
     }
@@ -24,7 +24,7 @@ impl Agent {
         &self,
         call: &ToolCall,
         arguments: &Value,
-        begun: &Begun,
+        mode: Mode,
         mut save: impl FnMut(usize) -> Result<Overflow, String>,
     ) -> Value {
         let Some(paths) = arguments.get("paths").and_then(Value::as_array) else {
@@ -39,6 +39,14 @@ impl Agent {
         if paths.is_empty() {
             return failure("paths must contain at least one path");
         }
+        if mode == Mode::Inspect
+            && paths
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|path| self.tools.outside_base(path, false).is_some())
+        {
+            return Mode::unavailable("Reading files outside the project");
+        }
         let mut inline = Vec::new();
         let mut used = 0usize;
         let mut overflow: Option<Overflow> = None;
@@ -46,7 +54,7 @@ impl Agent {
         let mut skills = std::collections::BTreeSet::new();
         for (index, path) in paths.iter().enumerate() {
             let result = match path.as_str() {
-                Some(path) => entry(path, self.read_one(call, path, begun.read_member(index))),
+                Some(path) => entry(path, self.read_one(call, path, mode)),
                 None => failure("paths must contain strings"),
             };
             if result.get("error").is_some() {
@@ -117,14 +125,14 @@ impl Agent {
         )
     }
 
-    fn read_one(&self, call: &ToolCall, path: &str, begun: Begun) -> Value {
+    fn read_one(&self, call: &ToolCall, path: &str, mode: Mode) -> Value {
         let single = Value::object([("path", Value::string(path))]);
         let read = ToolCall {
             id: call.id.clone(),
             name: "read".into(),
             arguments: single.encode(),
         };
-        shown_alone(self.execute_tool_with_change(&read, begun).result)
+        shown_alone(self.execute_tool_with_change(&read, mode).result)
     }
 }
 

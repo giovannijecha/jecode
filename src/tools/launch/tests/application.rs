@@ -72,7 +72,7 @@ fn the_guardian_is_not_a_child_of_the_application() {
     {
         env.insert("JECODE_LAUNCH_CHILDREN".into(), Value::string("1"));
     }
-    let result = exec(&tools, Some(Level::Full), &args, &Cancellation::default());
+    let result = exec(&tools, Mode::Full, &args, &Cancellation::default());
     wait_for_beats(fixture.path());
     let children = std::fs::read_to_string(fixture.path().join("children")).unwrap();
     finish(fixture.path());

@@ -20,7 +20,7 @@ fn owner_fixture() {
     let wait = Value::number(OBSERVATION.as_millis());
     exec(
         &tools,
-        Some(Level::Full),
+        Mode::Full,
         &arguments(Path::new(&fixture), &[("wait_ms", wait)]),
         &Cancellation::default(),
     );

@@ -173,6 +173,8 @@ fn piped_one_shots_persist_a_late_native_title_before_the_result_and_process_exi
                 .find(|value| value.get("type").and_then(Value::as_str) == Some("result"))
                 .unwrap();
             assert!(result.get("goal").is_none());
+            assert_eq!(result.get("mode").and_then(Value::as_str), Some("full"));
+            assert!(result.get("permissions").is_none());
             assert_eq!(
                 result.get("status").and_then(Value::as_str),
                 Some(if output_error { "failed" } else { "completed" })
@@ -233,6 +235,7 @@ fn single_process_fixture() {
     let mut agent = Agent::new(client, Tools::new(&project).unwrap());
     agent.set_effort(Effort::High);
     agent.enable_sessions(&home).unwrap();
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     agent.name_sessions();
     let input = crate::bootstrap::input::read(&mut std::io::stdin().lock()).unwrap();
     let prompt = crate::bootstrap::input::compose(None, Some(input)).unwrap();

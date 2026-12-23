@@ -27,6 +27,8 @@ attachments.
 Wait for an import to finish before sending; pressing Enter early keeps the
 draft and sends nothing. Any regular file up to 1 GiB can be attached, including
 binaries and files outside the project. A single drop accepts up to 64 paths.
+In [Inspect](MODES.md#inspect), attaching an outside file makes its copy
+available to the model without granting access to the original path.
 
 Use your terminal's paste shortcut (such as Ctrl+Shift+V, or Ctrl+V on Windows)
 for text. Jecode reads the clipboard only for image shortcuts. If no image is

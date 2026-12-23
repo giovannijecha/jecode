@@ -38,13 +38,13 @@ and does not run. The Ctrl+G sheet never queues: commands that wait stay listed 
 | `/model [ID]` | Choose API keys or Credentials, then provider, model and effort for this conversation. An ID switches the current provider's model directly. | Opens |
 | `/effort [NAME]` | Choose the reasoning effort for this conversation. | Opens |
 | `/routing` | Choose an OpenRouter endpoint for this conversation. See [Configuration](CONFIGURATION.md#openrouter-endpoint-routing). | Opens |
-| `/permissions [LEVEL]` | Choose Read, Workspace or Full for this conversation, or review remembered approvals. See [Permissions](../usage/PERMISSIONS.md). | Now |
+| `/mode [inspect\|full]` | Choose Inspect or Full for this conversation. See [Modes](../usage/MODES.md). | Now |
 
-### Workspace
+### Project
 
 | Command | Purpose | During a turn |
 | --- | --- | --- |
-| `/init` | Have the model create or update the project's `AGENTS.md`. See [Project instructions](../usage/PROJECT_INSTRUCTIONS.md). | Waits |
+| `/init` | In Full, have the model create or update the project's `AGENTS.md`. See [Project instructions](../usage/PROJECT_INSTRUCTIONS.md). | Waits |
 | `/skills` | List your personal skills. See [Skills](../usage/SKILLS.md). | Opens |
 | `/tmp [clean]` | Show, or clear, the conversation's temporary files. See [Temporary files](../usage/TEMPORARY.md). | Waits |
 | `/process [ID]` | Inspect, stop, background or type into running and recent processes; `/process stop ID` stops one. See [Terminal interface](../usage/INTERFACE.md#processes). | Now |
@@ -81,7 +81,7 @@ a real one.
 | `$` | Typed as a word of its own, open the **Skills** sheet; Enter or Tab writes `$name` into the draft. See [Reference skills and files](../usage/INTERFACE.md#reference-skills-and-files). |
 | `@` | Typed as a word of its own, open the **Files** sheet at the working directory; Enter or Tab opens a folder or writes `@path` for a file. |
 | Tab | With the caret at either end of a `$` or `@` reference, reopen its sheet to replace it. |
-| Ctrl+G | Open the **Commands** sheet whenever the composer holds the keys, also during a turn, but not over a question or a permission request. A **Filter** field narrows the list; Enter runs the selected command. Your draft is untouched and waits above the sheet as `draft kept`. A command that opens a menu shows it over the draft, Esc goes back one level, and a choice returns to the composer. `/new` and `/resume` carry the draft into the conversation they open; a resumed conversation's own saved draft joins below it. |
+| Ctrl+G | Open the **Commands** sheet whenever the composer holds the keys, also during a turn, but not over a question. A **Filter** field narrows the list; Enter runs the selected command. Your draft is untouched and waits above the sheet as `draft kept`. A command that opens a menu shows it over the draft, Esc goes back one level, and a choice returns to the composer. `/new` and `/resume` carry the draft into the conversation they open; a resumed conversation's own saved draft joins below it. |
 
 ### Conversation and work
 
@@ -108,7 +108,7 @@ message also returns to the latest output.
 | Backspace | In **Files**, with an empty filter, go to the parent folder. |
 | Left, Right | Switch tabs, such as **Commands**, **Keys** and **Shell** in `/help`. |
 | Esc | Go back or close; first cancels a pending deletion mark. **Skills** and **Files** return the draft as it was when they opened. |
-| Ctrl+D | In `/resume`, mark the selected conversation for deletion; in `/process`, ask to stop the selected process; in Settings → Providers → **API keys**, mark a saved key for removal. Enter confirms all three. In `/permissions` → **Remembered**, revoke the selected approval at once, with no confirmation. |
+| Ctrl+D | In `/resume`, mark the selected conversation for deletion; in `/process`, ask to stop the selected process; in Settings → Providers → **API keys**, mark a saved key for removal. Enter confirms all three. |
 | `b` | In `/process`, when a call is waiting for the selected process, move it to the background: the call returns and the command keeps running. |
 
 ### Background process output
@@ -133,8 +133,8 @@ and `-h`/`--help`; `--json` prints one JSON document. See
 | --- | --- | --- |
 | `jecode [PROMPT]` | run options | Open the TUI or plain chat, or run one task. |
 | `jecode resume [--last \| SESSION_ID] [PROMPT]` | run options | Continue a saved conversation; with a prompt or piped stdin, send one message and exit. |
-| `jecode init` | `--provider`, `--model`, `--effort`, `--routing`, `--permissions`, `--json` | Run the `/init` task once. |
-| `jecode setup` | | Guided provider, account and model configuration. |
+| `jecode init` | `--provider`, `--model`, `--effort`, `--routing`, `--mode`, `--json` | Run the `/init` task once. Writing requires Full. |
+| `jecode setup` | | Guided provider, account, model and mode configuration. |
 | `jecode settings [show]` | `--json` | Show every saved default and where it is saved. |
 | `jecode settings get KEY` | `--json` | Print one saved default. |
 | `jecode settings set KEY VALUE` | `--provider ID` (for `model`) | Change one saved default. |
@@ -159,16 +159,16 @@ and `-h`/`--help`; `--json` prints one JSON document. See
 | `jecode update` | `--check`, `--json` | Update this installation, or only report whether one is published. See [Installation](../usage/INSTALLATION.md#update-jecode). |
 | `jecode uninstall` | `--yes`, `--json` | Remove this installation; the Jecode home is kept. |
 
-Run options are `--plain`, `--provider`, `--model`, `--effort`, `--routing`, `--permissions`,
+Run options are `--plain`, `--provider`, `--model`, `--effort`, `--routing`, `--mode`,
 `--attach` (repeatable) and `--json`. Setting keys are `model`, `effort`,
-`routing`, `permissions`, `auto-compact`, `prompt-cache` and `theme`; see
+`routing`, `mode`, `auto-compact`, `prompt-cache` and `theme`; see
 [Configuration](CONFIGURATION.md#change-settings).
 
 ### The same capability in each interface
 
 | Capability | TUI | Plain chat | Command line |
 | --- | --- | --- | --- |
-| Model, effort, permissions for a conversation | `/model`, `/effort`, `/permissions` | the same | `--provider`, `--model`, `--effort`, `--permissions` |
+| Model, effort, mode for a conversation | `/model`, `/effort`, `/mode` | the same | `--provider`, `--model`, `--effort`, `--mode` |
 | Endpoint routing for a conversation | `/routing` | `/routing` | `--routing` (saved default: `settings set routing`) |
 | Saved defaults | `/settings` | `/settings` (guided) | `jecode settings`, `jecode setup` |
 | API keys and accounts | Settings → Providers | `/settings` (guided) | `jecode providers` |

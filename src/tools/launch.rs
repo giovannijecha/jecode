@@ -20,7 +20,6 @@ const DEFAULT_OBSERVATION: Duration = Duration::from_secs(2);
 const MAX_OBSERVATION: Duration = Duration::from_secs(60);
 const OWNERSHIP: &str =
     "Survives Jecode exit. Stop with process stop or delete the session. Output is discarded.";
-const FULL_ONLY: &str = "Persistent launches need the Full permission level: the application runs outside Workspace confinement and survives Jecode exit. The user can choose Full with /permissions; nothing ran";
 
 /// Extra native facts for the launch result.
 type Notes = Vec<(&'static str, Value)>;
@@ -37,21 +36,13 @@ pub(super) fn requested(arguments: &Value) -> Result<bool, String> {
     }
 }
 
-/// The refusal for a level below Full, shared with the permission gate.
-pub fn refusal() -> &'static str {
-    FULL_ONLY
-}
-
 pub(super) fn execute(
     root: &std::path::Path,
     temporary: Option<&std::path::Path>,
     arguments: &Value,
-    full: bool,
+
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
-    if !full {
-        return Err(FULL_ONLY.into());
-    }
     for (name, reason) in [
         ("tty", "a persistent application has no Jecode terminal"),
         (

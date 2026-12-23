@@ -9,6 +9,7 @@ pub(crate) use terminal::native_sign_in_fixture;
 
 use crate::backend::{self, Services};
 use crate::config::{Settings, Store};
+use crate::mode::Mode;
 use crate::redact::Redactor;
 
 pub trait Prompter {
@@ -85,6 +86,33 @@ fn choose_provider(ui: &mut impl Prompter) -> Result<Option<&'static str>, Strin
     }
 }
 
+// Choose before collecting a key or starting an account sign-in, which can
+// itself store credentials. Reconfiguration keeps the saved default.
+fn choose_mode(current: Option<&Settings>, ui: &mut impl Prompter) -> Result<Option<Mode>, String> {
+    if let Some(settings) = current.filter(|settings| settings.has_model()) {
+        return Ok(Some(settings.default_mode));
+    }
+    ui.message("Default mode for new conversations:")?;
+    for (index, mode) in Mode::ALL.iter().enumerate() {
+        ui.message(&format!("{}. {} · {}", index + 1, mode.name(), mode.fact()))?;
+    }
+    loop {
+        let Some(value) = answer(ui.input("Choose a mode (1 or 2; /cancel leaves unchanged): ")?)
+        else {
+            return Ok(None);
+        };
+        let mode = match value.as_str() {
+            "1" => Some(Mode::Inspect),
+            "2" => Some(Mode::Full),
+            _ => Mode::parse(&value.to_ascii_lowercase()),
+        };
+        if mode.is_some() {
+            return Ok(mode);
+        }
+        ui.message("Choose 1 for Inspect or 2 for Full.")?;
+    }
+}
+
 fn configure_with(
     store: &Store,
     current: Option<&Settings>,
@@ -92,6 +120,9 @@ fn configure_with(
     backend_id: &str,
     make_services: impl Fn(&str, &str) -> Result<Services, String>,
 ) -> Result<Option<Settings>, String> {
+    let Some(mode) = choose_mode(current, ui)? else {
+        return cancelled(ui);
+    };
     let selected = backend::info(backend_id).unwrap();
     let name = selected.name;
     let key_name = selected.key_label();
@@ -146,10 +177,10 @@ fn configure_with(
     };
     settings.select_backend(backend_id, api_key.clone())?;
     settings.model = model;
+    settings.default_mode = mode;
     if let Some(current) = current {
         settings.auto_compact = current.auto_compact;
         settings.cache_retention = current.cache_retention;
-        settings.default_permissions = current.default_permissions;
         if current.backend_id == settings.backend_id {
             settings.routing = current.routing.clone();
         }

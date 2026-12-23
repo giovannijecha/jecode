@@ -27,7 +27,7 @@ pub fn tarball(version: &str, binary: &[u8]) -> Vec<u8> {
     let package = format!(r#"{{"name":"@giovannijecha/jecode","version":"{version}"}}"#);
     let manifest = format!(
         r#"{{"format":1,"version":"{version}","artifacts":[{{"target":"{key}","version":"{version}","sha256":"{}"}}]}}"#,
-        crate::permissions::identity::sha256_hex(binary).unwrap()
+        crate::identity::sha256_hex(binary).unwrap()
     );
     let path = format!("package/native/{key}/{name}");
     gzip(&crate::install::archive::tests::tar(&[

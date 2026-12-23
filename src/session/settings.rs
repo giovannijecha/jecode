@@ -34,9 +34,7 @@ impl SessionConfig {
             }
             agent.set_auto_compact(settings.auto_compact);
             agent.set_cache_retention(settings.cache_retention);
-            agent
-                .permissions()
-                .set_default(settings.default_permissions);
+            agent.modes().set_default(settings.default_mode);
             agent.set_backend_routing_preferences(&settings.backend_id, settings.routing.clone());
             self.settings = settings;
             writeln!(

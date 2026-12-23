@@ -61,7 +61,6 @@ pub(super) fn confirmation_drawn(
     if state.width < 2
         || state.height < 2
         || state.quitting.is_some()
-        || state.permission.is_some()
         || state.processes.is_some()
         || state.agents_panel.is_some()
         || state.ask_panel.is_some()
@@ -297,7 +296,6 @@ impl App {
             || self.state.information.is_some()
             || self.state.quitting.is_some()
             || self.state.question.is_some()
-            || self.state.permission.is_some()
             || self.state.goal_confirmation.is_some()
             || self
                 .agent

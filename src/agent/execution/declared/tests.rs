@@ -25,9 +25,8 @@ fn fast_completion_reaches_controller_before_the_first_worker_finishes() {
     let mut order = Vec::new();
     run_workers(
         &[call("slow"), call("fast")],
-        vec![Begun::default(), Begun::default()],
         Clock::new(),
-        &|call, _| {
+        &|call| {
             started.wait();
             if call.id == "slow" {
                 let (released, timeout) = release
@@ -64,9 +63,8 @@ fn worker_panic_after_an_effect_is_an_unknown_outcome_without_reexecution() {
     let mut results = Vec::new();
     run_workers(
         &[call("one")],
-        vec![Begun::default()],
         Clock::new(),
-        &|_, _| {
+        &|_| {
             fs::write(&path, "once").unwrap();
             panic!("fixture failure after effect");
         },
@@ -127,10 +125,7 @@ fn independent_commands_overlap_and_a_dependent_read_waits_for_both() {
         Tools::new(project.path()).unwrap(),
     );
     agent.enable_sessions(home.path()).unwrap();
-    agent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     agent
         .run_turn(
             "Run independent jobs, then inspect their results",

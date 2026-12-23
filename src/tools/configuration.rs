@@ -70,10 +70,6 @@ impl Tools {
         self.browser_profiles = Some(home.join("browser/profiles"));
     }
 
-    pub fn configure_session_home(&mut self, home: &Path) {
-        self.session_home = Some(home.to_path_buf());
-    }
-
     /// Local inspection and stop control for the current conversation's processes.
     pub fn observe_processes(&self, redactor: crate::redact::Redactor) -> processes::Observer {
         self.processes.observer(redactor)

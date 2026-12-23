@@ -187,7 +187,7 @@ fn first_run_uses_real_facts_and_keeps_the_key_row() {
             .iter()
             .any(|span| span.text == "Start here" && span.style == DIM)
     );
-    for (offset, command) in ["/model", "/permissions", "/help"].into_iter().enumerate() {
+    for (offset, command) in ["/model", "/mode", "/help"].into_iter().enumerate() {
         let row = &rows[start + 1 + offset];
         assert!(
             row.plain().trim_start().starts_with(command),

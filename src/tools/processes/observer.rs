@@ -83,7 +83,7 @@ impl Process {
         matches!(self.status, "running" | "stopping")
     }
 
-    /// A persistent launch, which survives quitting and permission changes.
+    /// A persistent launch, which survives quitting and mode changes.
     pub fn persistent(&self) -> bool {
         tracking::is_record(&self.id)
     }

@@ -11,10 +11,14 @@ fn progressive_jpeg() -> Vec<u8> {
 }
 
 fn read(tools: &Tools, path: &str) -> Value {
-    tools.execute(
-        "read",
-        &Value::object([("path", Value::string(path))]).encode(),
-    )
+    tools
+        .execute_in(
+            Mode::Inspect,
+            "read",
+            &Value::object([("path", Value::string(path))]).encode(),
+            &Cancellation::default(),
+        )
+        .result
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use super::{
     agents, ask, footer, goal, information, menus,
     panel::{self, Part, Sheet},
-    permission, processes, status, todo,
+    processes, status, todo,
 };
 mod editor;
 mod field;
@@ -24,19 +24,6 @@ pub(super) fn render(
     height: usize,
 ) -> (Vec<Line>, Option<(usize, usize)>) {
     let contextual = state.history.is_browsing();
-    // A permission request holds the keys until a choice; only the quit
-    // question goes above it.
-    if let Some(pending) = state
-        .permission
-        .as_ref()
-        .filter(|_| state.quitting.is_none())
-    {
-        let status = status::row(state, columns, false);
-        let room = height.saturating_sub(kept_row(state, true));
-        let (rows, cursor) =
-            permission::block(pending, state.permission_level, status, columns, room);
-        return above(state, rows, cursor, true, columns, height);
-    }
     // A question takes the composer's place unless a panel opened over it.
     let question = state
         .question
@@ -423,20 +410,20 @@ fn draft(
     let position = Line::new(&input.position, MUTED);
     let mut lines = vec![rule(columns, style, &draft_label(state), &position)];
     lines.extend(input.lines);
-    // The level stays beside the draft as its chip. A draft also names the commands key,
-    // which leaves first when narrow, because the rule would drop the level first.
-    let level = crate::tui::cards::level(state.permission_level);
+    // The mode stays beside the draft as its chip. A draft also names the commands key,
+    // which leaves first when narrow, because the rule would drop the mode first.
+    let mode = crate::tui::cards::mode(state.mode);
     let mut hint = Line::new("Ctrl+G", MUTED.bold());
     hint.push(" commands", DIM);
     let named = !state.editor.text.is_empty()
         && !state.history.is_browsing()
-        && panel::cells(&hint) + panel::cells(&level) + 10 <= columns;
+        && panel::cells(&hint) + panel::cells(&mode) + 10 <= columns;
     let label: &[Line] = if named {
         std::slice::from_ref(&hint)
     } else {
         &[]
     };
-    lines.push(rule(columns, style, label, &level));
+    lines.push(rule(columns, style, label, &mode));
     if columns >= 7 {
         lines.push(match hints(state) {
             Some(keys) => {

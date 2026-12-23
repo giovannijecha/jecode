@@ -47,11 +47,7 @@ fn turn_fixture() {
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(&project).unwrap(),
     );
-    #[cfg(not(windows))]
-    agent
-        .permissions()
-        .set_level(crate::permissions::Level::Full)
-        .unwrap();
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     agent
         .run_turn("Create and inspect the fixture", &mut |_| Ok(()))
         .unwrap();

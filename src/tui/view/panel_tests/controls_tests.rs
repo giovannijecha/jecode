@@ -110,7 +110,7 @@ fn narrow_key_rows_keep_enter_and_escape_before_movement() {
     }
 
     let wide_labels = [
-        panel::key("Enter", "approve and remember"),
+        panel::key("Enter", "use for this session"),
         panel::key("↑↓", "move"),
         panel::key("Esc", "close"),
     ];

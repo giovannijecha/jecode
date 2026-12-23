@@ -8,6 +8,7 @@ use crate::backend::{CacheRetention, Routing};
 pub use crate::backend::{validate_id as validate_backend_id, validate_model};
 use crate::effort::Effort;
 use crate::json::Value;
+use crate::mode::Mode;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -28,8 +29,8 @@ pub struct Settings {
     pub theme: Theme,
     /// Optional routing for the selected backend, scoped by backend in the file.
     pub routing: BTreeMap<String, Routing>,
-    /// `permissions.default`: the level new conversations start at.
-    pub default_permissions: crate::permissions::Level,
+    /// `mode`: the default for new conversations.
+    pub default_mode: Mode,
 }
 
 pub struct ServiceError {
@@ -68,7 +69,7 @@ impl Settings {
             cache_retention: CacheRetention::default(),
             theme: Theme::default(),
             routing: BTreeMap::new(),
-            default_permissions: crate::permissions::Level::default(),
+            default_mode: Mode::default(),
         }
     }
 
@@ -148,7 +149,7 @@ impl Settings {
             cache_retention: CacheRetention::default(),
             theme: Theme::default(),
             routing: BTreeMap::new(),
-            default_permissions: crate::permissions::Level::default(),
+            default_mode: Mode::default(),
         })
     }
 
@@ -249,7 +250,7 @@ impl Settings {
             cache_retention: CacheRetention::default(),
             theme: Theme::default(),
             routing: BTreeMap::new(),
-            default_permissions: crate::permissions::Level::default(),
+            default_mode: Mode::default(),
         };
         if !api_key.is_empty() {
             settings
@@ -307,18 +308,11 @@ impl Settings {
                     .map_err(|error| format!("Invalid appearance.theme: {error}"))?;
             }
         }
-        // Configurations written before permissions start new conversations
-        // at Workspace.
-        if let Some(permissions) = document.get("permissions") {
-            if !matches!(permissions, Value::Object(_)) {
-                return Err("permissions must be an object".into());
-            }
-            if let Some(value) = permissions.get("default") {
-                settings.default_permissions = value
-                    .as_str()
-                    .and_then(crate::permissions::Level::parse)
-                    .ok_or("Invalid permissions.default: use read, workspace or full")?;
-            }
+        if let Some(value) = document.get("mode") {
+            settings.default_mode = value
+                .as_str()
+                .and_then(Mode::parse)
+                .ok_or("Invalid mode: use inspect or full")?;
         }
         Ok(settings)
     }

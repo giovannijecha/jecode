@@ -8,7 +8,7 @@ use crate::cli::{Failure, Manage, usage};
 use crate::config::{Settings, Theme};
 use crate::effort::Effort;
 use crate::json::Value;
-use crate::permissions::Level;
+use crate::mode::Mode;
 
 #[cfg(test)]
 mod tests;
@@ -17,7 +17,7 @@ pub const KEYS: &[&str] = &[
     "model",
     "effort",
     "routing",
-    "permissions",
+    "mode",
     "auto-compact",
     "prompt-cache",
     "theme",
@@ -100,9 +100,9 @@ fn values(settings: &Settings, configured: bool) -> Vec<(&'static str, String, V
         ),
         ("routing", routing_text(&routing), routing_value(&routing)),
         (
-            "permissions",
-            settings.default_permissions.id().into(),
-            Value::string(settings.default_permissions.id()),
+            "mode",
+            settings.default_mode.id().into(),
+            Value::string(settings.default_mode.id()),
         ),
         (
             "auto-compact",
@@ -250,9 +250,9 @@ fn set(
             };
             settings.routing.insert(settings.model.clone(), routing);
         }
-        "permissions" => {
-            settings.default_permissions = Level::parse(value)
-                .ok_or_else(|| usage("permissions must be read, workspace or full"))?;
+        "mode" => {
+            settings.default_mode =
+                Mode::parse(value).ok_or_else(|| usage("mode must be inspect or full"))?;
         }
         "auto-compact" => {
             let number = value

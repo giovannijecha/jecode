@@ -40,8 +40,8 @@ mod native_direct_input;
 #[path = "native_npm.rs"]
 mod native_npm;
 
-#[path = "native_permissions.rs"]
-mod native_permissions;
+#[path = "native_modes.rs"]
+mod native_modes;
 
 #[path = "native_background.rs"]
 mod native_background;
@@ -97,7 +97,7 @@ fn native_pty_source() -> String {
     format!(
         "{}\n{}\n{}\n{}",
         include_str!("native_pty.cs"),
-        include_str!("native_permissions.cs"),
+        include_str!("native_modes.cs"),
         include_str!("native_splash.cs"),
         include_str!("native_title.cs")
     )
@@ -177,6 +177,7 @@ fn native_windows_fullscreen_controls_and_terminal_lifetime() {
         "startup-key-removed",
         "startup-plain",
         "startup-setup-empty",
+        "startup-setup-fresh",
         "auth-panels",
     ] {
         let directory = Directory::new();
@@ -362,10 +363,10 @@ fn native_console_fixture() {
         println!("NATIVE_ACTIVE_HISTORY_RESTORED");
         return;
     }
-    if scenario == "permissions" {
-        fixtures::permissions(&path);
+    if scenario == "modes" {
+        fixtures::modes(&path);
         restored(&path);
-        println!("NATIVE_PERMISSIONS_RESTORED");
+        println!("NATIVE_MODES_RESTORED");
         return;
     }
     if scenario == "auth-panels" {

@@ -28,10 +28,10 @@ fn escape_for(style: impl std::fmt::Display) -> Vec<u8> {
 /// Runs a conversation in the fixture process. False for the cases handled elsewhere.
 pub(super) fn fixture(case: &str, path: &Path, tty: &File, saved: &str) -> bool {
     match case {
-        "permissions" => {
-            fixtures::permissions(path);
+        "modes" => {
+            fixtures::modes(path);
             assert_mode_restored(tty, saved);
-            println!("NATIVE_PERMISSIONS_RESTORED");
+            println!("NATIVE_MODES_RESTORED");
         }
         "direct-input" => {
             fixtures::direct_input(path);
@@ -128,7 +128,7 @@ fn palette_conversation(path: &Path) {
     assert_eq!(fixture.finish().len(), 2);
 }
 
-/// Workspace's default level, under a process that does have a controlling terminal.
+/// A Full command started from a process that has a controlling terminal.
 fn terminal_probe_conversation(path: &Path) {
     let probe =
         "if (: < /dev/tty) 2> /dev/null; then echo reachable; else echo detached; fi > tty-probe";
@@ -158,16 +158,12 @@ fn terminal_probe_conversation(path: &Path) {
         settings,
     };
     config.store.save(&config.settings).unwrap();
-    // Workspace refuses a working folder that holds the Jecode home.
     let project = path.join("project");
     std::fs::create_dir(&project).unwrap();
     let agent = Agent::new(
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(&project).unwrap(),
     );
-    agent
-        .permissions()
-        .set_default(crate::permissions::Level::Workspace);
     crate::tui::launch(
         agent,
         config,
@@ -189,10 +185,10 @@ fn terminal_probe_conversation(path: &Path) {
     );
 }
 
-/// With the terminal, a command could type `/permissions full` into Jecode (TIOCSTI).
+/// The command cannot type into the user's controlling terminal (TIOCSTI).
 #[test]
 #[ignore = "requires the system script tool for a native Unix PTY"]
-fn native_unix_confined_commands_have_no_terminal() {
+fn native_unix_full_commands_have_no_terminal() {
     let mut t = Pty::new("terminal-probe");
     t.wait("Ask anything");
     command(&mut t, "probe");
@@ -202,78 +198,45 @@ fn native_unix_confined_commands_have_no_terminal() {
 
 #[test]
 #[ignore = "requires the system script tool for a native Unix PTY"]
-fn native_unix_permissions() {
-    let mut t = Pty::new("permissions");
+fn native_unix_modes() {
+    let mut t = Pty::new("modes");
     t.wait("Ask anything");
-    command(&mut t, "/permissions");
-    t.wait("Permissions");
-    t.wait("this conversation");
+    t.wait(" Inspect ");
+    command(&mut t, "/mode");
+    t.wait("new conversations use Inspect");
+    t.wait("Read project files and consult the web");
+    t.wait("Edit and run commands as your user");
     let narrowed = t.mark();
     t.resize(44, 12);
-    t.wait_after("Permissions", narrowed);
-    t.send(b"1");
-    t.wait("Read");
+    t.wait_after("Mode", narrowed);
+    t.send(b"\x1b");
+    t.wait_screen("Ask anything", "Mode");
     t.resize(80, 24);
-
     command(&mut t, "/settings");
-    t.wait("Default permissions");
+    t.wait("Default mode");
     let defaults = t.mark();
     t.send(b"4");
-    t.wait_after("Read and analyze; no project changes", defaults);
+    t.wait_after("Edit and run commands as your user", defaults);
     let saved = t.mark();
-    t.send(b"3");
-    t.wait_after("this conversation stays Read", saved);
+    t.send(b"2");
+    t.wait_after("this conversation stays Inspect", saved);
     t.send(b"\x1b");
     t.wait_screen("Ask anything", "Settings");
-
-    let level = t.mark();
-    command(&mut t, "/permissions");
-    t.wait_after("new conversations use Full", level);
+    let menu = t.mark();
+    command(&mut t, "/mode");
+    t.wait_after("new conversations use Full", menu);
     let applied = t.mark();
     t.send(b"2");
-    t.wait_after("this conversation", applied);
-    command(&mut t, "read outside");
-    t.wait("Waiting for permission");
-    t.wait("Read access outside this folder");
-    t.wait("Approve and remember");
-    t.send(b"2");
-    t.wait("Native first read complete.");
-
-    let remembered = t.mark();
-    command(&mut t, "/permissions");
-    t.wait_after("1 for this conversation", remembered);
-    let grants = t.mark();
-    t.send(b"4");
-    t.wait_after("outside-note.txt", grants);
-    t.send(b"\x04");
-    t.wait("Nothing remembered");
-    t.send(b"\x1b");
-    t.wait_screen("Permissions", "Permissions › Remembered");
-    t.send(b"\x1b");
-    t.wait_screen("Ask anything", "Permissions");
-
-    let request = t.mark();
-    command(&mut t, "read outside again");
-    t.wait_after("Waiting for permission", request);
-    t.send(b"3");
-    t.wait("Native second read complete.");
-
-    // A call too long for the dock pages to its end; the choices still decide.
-    let paged = t.mark();
-    command(&mut t, "run the long command");
-    t.wait_after("PgUp/PgDn", paged);
-    t.wait_after("native-step-01", paged);
-    for _ in 0..5 {
-        t.send(b"\x1b[6~");
-        pause(120);
-    }
-    t.wait_after("native-step-40", paged);
-    t.send(b"3");
-    t.wait_after("nothing ran; the agent was told", paged);
-    t.wait_after("Native long command denied.", paged);
+    t.wait_after("Inspect → Full", applied);
+    command(&mut t, "make the first file");
+    t.wait("Native first call complete.");
+    command(&mut t, "/mode inspect");
+    t.wait("Full → Inspect");
+    command(&mut t, "make the second file");
+    t.wait("Native second call complete.");
     t.send(b"kept draft");
     t.wait("kept draft");
-    t.quit_with(b"\x11", "NATIVE_PERMISSIONS_RESTORED");
+    t.quit_with(b"\x11", "NATIVE_MODES_RESTORED");
 }
 
 #[test]
@@ -333,11 +296,11 @@ fn light_escape(style: impl std::fmt::Display) -> Vec<u8> {
     escape
 }
 
-/// The live opening paints only the caret, level chip and AGENTS badge; every
+/// The live opening paints only the caret, mode chip and AGENTS badge; every
 /// other cell must retain the terminal background. Check all complete SGR fills,
 /// as well as the resulting screen, rather than banning those intentional fills.
 fn opening_backgrounds(raw: &[u8], painted: usize) {
-    use crate::tui::theme::{BADGE_EDIT, BADGE_IDLE, CURSOR};
+    use crate::tui::theme::{BADGE_IDLE, BADGE_READ, CURSOR};
 
     let background = |escape: Vec<u8>| {
         let start = escape
@@ -351,8 +314,8 @@ fn opening_backgrounds(raw: &[u8], painted: usize) {
         background(light_escape(CURSOR)),
         escape_for(BADGE_IDLE),
         light_escape(BADGE_IDLE),
-        escape_for(BADGE_EDIT),
-        light_escape(BADGE_EDIT),
+        escape_for(BADGE_READ),
+        light_escape(BADGE_READ),
     ];
     let mut position = 0;
     let mut fills = 0;
@@ -378,7 +341,7 @@ fn opening_backgrounds(raw: &[u8], painted: usize) {
         contains(raw, b";49m"),
         "default background was never restored"
     );
-    let max_painted = " Workspace ".len() + " AGENTS ".len() + 1; // one caret
+    let max_painted = " Inspect ".len() + " AGENTS ".len() + 1; // one caret
     assert!(painted > 0, "no complete opening frame was inspected");
     assert!(
         painted <= max_painted,
@@ -516,6 +479,22 @@ fn native_unix_startup() {
     t.send(b"/cancel\r");
     t.finish("NATIVE_STARTUP_RESTORED");
 
+    let mut t = Pty::new("startup-setup-fresh");
+    t.wait("Providers:");
+    t.send(b"1\r");
+    t.wait("Default mode for new conversations:");
+    t.wait("1. Inspect");
+    t.wait("2. Full");
+    let prompt = "Choose a mode (1 or 2; /cancel leaves unchanged):";
+    t.wait(prompt);
+    let retry = t.mark();
+    t.send(b"\r");
+    t.wait_after(prompt, retry);
+    t.send(b"1\r");
+    t.wait("OpenRouter API key (hidden):");
+    t.send(b"/cancel\r");
+    t.finish("NATIVE_STARTUP_RESTORED");
+
     let mut t = Pty::new("startup-setup-empty");
     t.wait("Providers:");
     t.send(b"1\r");
@@ -565,7 +544,7 @@ fn native_unix_startup_splash() {
     let filtered = t.mark();
     t.send(b"mod");
     t.wait_after(
-        &format!("1 of {} commands", crate::session::commands::COMMANDS.len()),
+        &format!("2 of {} commands", crate::session::commands::COMMANDS.len()),
         filtered,
     );
     let returned = t.mark();

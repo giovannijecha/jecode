@@ -75,7 +75,7 @@ fn direct_api_setup_checks_models_and_saves_the_selected_route_without_inference
         let fixture = HttpFixture::new(vec![(200, catalog.clone()), (200, catalog)]);
         let endpoint = fixture.endpoint.trim_end_matches("/chat/completions");
         let key = "isolated-api-setup-key";
-        let mut ui = Prompts::new(&["fixture", "1"], &[key]);
+        let mut ui = Prompts::new(&["1", "fixture", "1"], &[key]);
         let saved = configure_with(&store, None, &mut ui, provider, |id, entered| {
             Ok(match id {
                 "openai-api" => Services::from_service(
@@ -89,6 +89,7 @@ fn direct_api_setup_checks_models_and_saves_the_selected_route_without_inference
         })
         .unwrap()
         .unwrap();
+        assert_eq!(saved.default_mode, Mode::Inspect);
         assert_eq!(saved.backend_id, provider);
         assert_eq!(saved.model, "fixture-model");
         assert_eq!(saved.credential_for(provider), Some(key));
@@ -119,7 +120,7 @@ fn direct_api_setup_uses_one_api_label_and_keeps_keys_hidden() {
     ] {
         let directory = Directory::new();
         let store = Store::new(directory.path().to_path_buf());
-        let mut ui = Prompts::new(&[], &["/cancel"]);
+        let mut ui = Prompts::new(&["inspect"], &["/cancel"]);
         assert!(
             configure_with(&store, None, &mut ui, provider, |_, _| {
                 panic!("no provider request after cancellation")
@@ -238,13 +239,24 @@ fn guided_setup_validates_searches_saves_and_reopens_without_environment() {
     let directory = Directory::new();
     let store = Store::new(directory.path().join(".jecode"));
     let fixture = HttpFixture::new(vec![(200, key_response()), (200, catalog())]);
-    let mut ui = Prompts::new(&["fixture & tools", "9", "1"], &["isolated-fixture-key"]);
+    let mut ui = Prompts::new(
+        &["", "workspace", "2", "fixture & tools", "9", "1"],
+        &["isolated-fixture-key"],
+    );
     let saved = configure_with(&store, None, &mut ui, "openrouter", |_, key| {
         crate::config::validate_key(key)?;
         Ok(Services::fixture(&fixture.endpoint))
     })
     .unwrap()
     .unwrap();
+    assert_eq!(
+        ui.messages
+            .matches("Choose 1 for Inspect or 2 for Full.")
+            .count(),
+        2
+    );
+    assert_eq!(saved.default_mode, Mode::Full);
+    assert_eq!(store.load().unwrap().unwrap().default_mode, Mode::Full);
     assert_eq!(saved.model, "fixture/model");
     assert_eq!(store.load().unwrap().unwrap().model, "fixture/model");
     assert!(!ui.messages.contains("isolated-fixture-key"));
@@ -339,7 +351,7 @@ fn catalog_failure_can_be_retried_and_cancelled_without_saving() {
         (200, catalog()),
     ]);
     let mut ui = Prompts::new(
-        &["fixture", "fixture", "/cancel"],
+        &["full", "fixture", "fixture", "/cancel"],
         &["isolated-fixture-key"],
     );
     assert!(
@@ -353,6 +365,43 @@ fn catalog_failure_can_be_retried_and_cancelled_without_saving() {
     assert!(ui.messages.contains("HTTP 503"));
     assert!(ui.messages.contains("Setup cancelled"));
     assert_eq!(fixture.finish().len(), 3);
+}
+
+#[test]
+fn unconfigured_settings_are_not_a_saved_mode_choice() {
+    let mut ui = Prompts::new(&["", "full"], &[]);
+    assert_eq!(
+        choose_mode(Some(&Settings::unconfigured()), &mut ui).unwrap(),
+        Some(Mode::Full)
+    );
+    assert!(ui.inputs.is_empty());
+}
+
+#[test]
+fn new_setup_explains_modes_and_can_cancel_before_credentials_for_every_provider() {
+    for (index, _) in backend::available().iter().enumerate() {
+        let directory = Directory::new();
+        let store = Store::new(directory.path().join("absent"));
+        let mut ui = Prompts::new(&[&(index + 1).to_string(), "/cancel"], &[]);
+        assert!(configure(&store, None, &mut ui).unwrap().is_none());
+        assert!(ui.messages.contains("Default mode for new conversations:"));
+        assert!(
+            ui.messages
+                .contains(&format!("1. Inspect · {}", Mode::Inspect.fact()))
+        );
+        assert!(
+            ui.messages
+                .contains(&format!("2. Full · {}", Mode::Full.fact()))
+        );
+        assert!(
+            ui.messages
+                .contains("Choose a mode (1 or 2; /cancel leaves unchanged): ")
+        );
+        assert!(ui.messages.contains("Setup cancelled"));
+        assert!(!ui.messages.contains("Enter opens your browser"));
+        assert!(!ui.messages.contains("(hidden)"));
+        assert!(!store.path().parent().unwrap().exists());
+    }
 }
 
 #[test]
@@ -371,12 +420,13 @@ fn eof_at_first_prompt_leaves_no_directory_or_config() {
 }
 
 #[test]
-fn setup_keeps_the_auto_compact_preference_across_key_and_model_changes() {
+fn setup_keeps_preferences_across_key_and_model_changes() {
     let directory = Directory::new();
     let store = Store::new(directory.path().to_path_buf());
     let mut settings =
         Settings::new("isolated-fixture-key".into(), "fixture/original".into()).unwrap();
     settings.auto_compact = 42;
+    settings.default_mode = Mode::Full;
     store.save(&settings).unwrap();
     let fixture = HttpFixture::new(vec![(200, key_response()), (200, key_response())]);
     for (inputs, model) in [
@@ -390,6 +440,8 @@ fn setup_keeps_the_auto_compact_preference_across_key_and_model_changes() {
         .unwrap()
         .unwrap();
         assert_eq!(saved.model, model);
+        assert_eq!(saved.default_mode, Mode::Full);
+        assert!(!ui.messages.contains("Choose a mode"));
         assert_eq!(saved.auto_compact, 42);
         assert_eq!(store.load().unwrap().unwrap().auto_compact, 42);
     }

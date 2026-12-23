@@ -135,10 +135,9 @@ impl App {
                         effort: None,
                     }),
                     Setting::Routing => self.open_routing(true),
-                    Setting::Permissions => {
-                        self.state.selector = Some(Selector::default_permissions(
-                            self.config.settings.default_permissions,
-                        ))
+                    Setting::Mode => {
+                        self.state.selector =
+                            Some(Selector::default_mode(self.config.settings.default_mode))
                     }
                     Setting::Context => self.state.selector = Some(self.context_menu()),
                     Setting::AutoCompact => {
@@ -161,12 +160,8 @@ impl App {
                 self.save_prompt_cache(retention)
             }
             (Choice::Theme(theme), Purpose::Theme) => self.save_theme(theme),
-            (
-                _,
-                Purpose::Permissions { .. }
-                | Purpose::DefaultPermissions
-                | Purpose::Remembered { .. },
-            ) => self.choose_permissions(choice, menu),
+            (Choice::Mode(mode), Purpose::Mode { .. }) => self.apply_mode(mode),
+            (Choice::Mode(mode), Purpose::DefaultMode) => self.save_default_mode(mode),
             _ => {
                 self.state.selector = Some(menu);
             }

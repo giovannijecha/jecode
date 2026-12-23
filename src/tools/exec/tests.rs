@@ -70,46 +70,10 @@ fn run(root: &Path, arguments: &Value) -> Result<Value, String> {
             outputs: &outputs,
             temporary: None,
             processes: &processes,
-            sandbox: None,
         },
         arguments,
         &Cancellation::default(),
     )
-}
-
-#[test]
-fn user_exec_env_cannot_replace_the_trusted_sandbox_policy() {
-    let directory = Directory::new();
-    let arguments = Value::object([
-        ("executable", Value::string("example")),
-        (
-            "env",
-            Value::object([(crate::sandbox::MARKER, Value::string("forged user policy"))]),
-        ),
-    ]);
-    let (mut command, _, _) = command(directory.path(), None, &arguments).unwrap();
-    let policy = crate::sandbox::Policy::for_command(
-        crate::permissions::Level::Workspace,
-        directory.path(),
-        None,
-        None,
-    )
-    .unwrap()
-    .unwrap();
-    crate::sandbox::apply(&mut command, Some(&policy)).unwrap();
-    let marker = command
-        .get_envs()
-        .find(|(key, _)| *key == crate::sandbox::MARKER)
-        .unwrap()
-        .1
-        .unwrap();
-    assert_ne!(marker.to_string_lossy(), "forged user policy");
-    crate::sandbox::apply(&mut command, None).unwrap();
-    assert!(
-        command
-            .get_envs()
-            .all(|(key, value)| key != crate::sandbox::MARKER || value.is_none())
-    );
 }
 
 #[test]
@@ -335,7 +299,6 @@ fn persistent_exec_receives_stdin_until_eof_and_preserves_saved_output() {
             outputs: &outputs,
             temporary: None,
             processes: &processes,
-            sandbox: None,
         },
         &Value::object([
             ("executable", Value::string(fixture().to_string_lossy())),

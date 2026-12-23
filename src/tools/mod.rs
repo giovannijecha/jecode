@@ -46,47 +46,7 @@ pub struct Execution {
     pub change: Option<crate::file_change::Change>,
 }
 
-/// Work done before a tool call runs, so it can be shown before the result.
-#[derive(Default)]
-pub struct Begun {
-    /// An approved file access outside the working folder uses this
-    /// directory as its root; see `Tools::access`.
-    base: Option<PathBuf>,
-    permission: Option<(
-        crate::permissions::Level,
-        Option<crate::permissions::Access>,
-    )>,
-}
-
-impl Begun {
-    pub fn with_base(mut self, base: Option<PathBuf>) -> Self {
-        self.base = base;
-        self
-    }
-
-    pub fn with_permission(
-        mut self,
-        level: crate::permissions::Level,
-        access: Option<crate::permissions::Access>,
-    ) -> Self {
-        self.permission = Some((level, access));
-        self
-    }
-
-    /// The approved access for one `read paths[]` slot. Without the batch's
-    /// permission state, the slot keeps the ordinary workspace boundary.
-    pub fn read_member(&self, index: usize) -> Self {
-        let Some((level, Some(access))) = &self.permission else {
-            return Self::default();
-        };
-        let Some(member) = access.members.get(index) else {
-            return Self::default();
-        };
-        Self::default()
-            .with_base(member.base.clone())
-            .with_permission(*level, Some(member.clone()))
-    }
-}
+use crate::mode::Mode;
 
 pub struct Tools {
     root: PathBuf,
@@ -100,7 +60,6 @@ pub struct Tools {
     processes: processes::Registry,
     browsers: crate::browser::Registry,
     browser_profiles: Option<PathBuf>,
-    session_home: Option<PathBuf>,
 }
 
 impl Tools {
@@ -123,7 +82,6 @@ impl Tools {
             processes: processes::Registry::default(),
             browsers: crate::browser::Registry::default(),
             browser_profiles: None,
-            session_home: None,
         })
     }
 
@@ -167,27 +125,32 @@ impl Tools {
         arguments: &str,
         cancellation: &Cancellation,
     ) -> Value {
-        self.execute_begun(Begun::default(), name, arguments, cancellation)
+        self.execute_in(Mode::Full, name, arguments, cancellation)
             .result
     }
 
-    pub fn execute_begun(
+    pub fn execute_in(
         &self,
-        begun: Begun,
+        mode: Mode,
         name: &str,
         arguments: &str,
         cancellation: &Cancellation,
     ) -> Execution {
-        let base = begun.base.clone();
-        let base = base.as_deref();
-        let permission = begun.permission.as_ref();
         let result: Result<(Value, Option<crate::file_change::Change>), String> =
             json::parse(arguments).and_then(|arguments| {
                 if !matches!(arguments, Value::Object(_)) {
                     return Err("Tool arguments must be a JSON object".into());
                 }
                 parallel(&arguments)?;
+                if !mode.allows(name,&arguments) { return Ok((Mode::unavailable(name), None)); }
                 let named = arguments.get("path").and_then(Value::as_str);
+                let outside = match name {
+                    "list"|"search" => named.and_then(|path|self.outside_base(path,true)),
+                    "read"|"write"|"edit" => named.and_then(|path|self.outside_base(path,false)),
+                    _ => None,
+                };
+                if mode==Mode::Inspect && outside.is_some(){ return Ok((Mode::unavailable("Access outside the project"),None)); }
+                let base=outside.as_deref();
                 let temporary = matches!(name, "list" | "search")
                     && named.is_some_and(|path| self.temporary_alias(path).is_some());
                 match name {
@@ -256,10 +219,7 @@ impl Tools {
                         }
                     }
                     "edit" if edit::several(&arguments) => {
-                        let outside = permission
-                            .and_then(|(_, access)| access.as_ref())
-                            .is_some_and(|access| access.outside);
-                        self.edit_files(&arguments, outside, cancellation)
+self.edit_files(&arguments, cancellation)
                     }
                     "write" | "edit" => self.change_file(name, &arguments, base, cancellation),
                     "bash" | "exec" | "process" => {
@@ -269,33 +229,13 @@ impl Tools {
                             .filter(|_| name != "process")
                             .map(|area| area.ensure())
                             .transpose()?;
-                        let mut sandbox = if name == "process" {
-                            None
-                        } else if let Some((level, access)) = permission {
-                            crate::sandbox::Policy::for_command(
-                                *level,
-                                &self.root,
-                                temporary.as_deref(),
-                                access.as_ref(),
-                            )?
-                        } else {
-                            None
-                        };
-                        if let Some(policy) = &mut sandbox {
-                            policy.protect_session_home(self.session_home.as_deref())?;
-                            policy.allow_installed_rust_tools(self.session_home.as_deref())?;
-                            policy.allow_installed_node_tools(self.session_home.as_deref())?;
-                            policy.allow_path_tools(self.session_home.as_deref())?;
-                            if name == "bash" {
-                                policy.allow_owned_shell()?;
-                            }
-                        }
+
                         let context = shell::Context {
                             root: &self.root,
                             outputs: &self.outputs,
                             temporary: temporary.as_deref(),
                             processes: &self.processes,
-                            sandbox: sandbox.as_ref(),
+
                         };
                         let result = match name {
                             "bash" => shell::execute(context, &arguments, cancellation),
@@ -310,11 +250,7 @@ impl Tools {
                                     &self.root,
                                     temporary.as_deref(),
                                     &arguments,
-                                    // Only an explicit Full level authorizes it.
-                                    matches!(
-                                        permission,
-                                        Some((crate::permissions::Level::Full, _))
-                                    ),
+
                                     cancellation,
                                 ),
                                 Ok(false) => match arguments.get("tty") {

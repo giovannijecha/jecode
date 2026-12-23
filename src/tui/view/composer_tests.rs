@@ -8,7 +8,7 @@ use crate::{
         activity::Activity,
         selector::Selector,
         theme::{
-            ACCENT, BADGE_EDIT, BADGE_READ, BADGE_SHELL, BADGE_TEXT, CURSOR, DIM, HAIRLINE, MUTED,
+            ACCENT, BADGE_READ, BADGE_SHELL, BADGE_TEXT, CURSOR, DIM, HAIRLINE, MUTED,
             SELECTED_SURFACE, STRONG, USER_SURFACE, WARNING,
         },
     },
@@ -108,25 +108,21 @@ fn the_idle_dock_has_an_empty_status_row_hairline_rules_and_a_dim_path() {
 }
 
 #[test]
-fn the_level_is_a_chip_on_the_family_surface_and_drops_first_when_narrow() {
-    use crate::permissions::Level;
+fn the_mode_is_a_chip_on_the_family_surface_and_drops_first_when_narrow() {
+    use crate::mode::Mode;
     let mut state = State::default();
-    for (level, surface) in [
-        (Level::Read, BADGE_READ),
-        (Level::Workspace, BADGE_EDIT),
-        (Level::Full, BADGE_SHELL),
-    ] {
-        state.permission_level = level;
+    for (mode, surface) in [(Mode::Inspect, BADGE_READ), (Mode::Full, BADGE_SHELL)] {
+        state.mode = mode;
         let rule = &frame(&state, "model", "dir").live[3];
-        assert!(rule.plain().ends_with(&format!(" {}  ─", level.name())));
+        assert!(rule.plain().ends_with(&format!(" {}  ─", mode.name())));
         let chip = &rule.spans[rule.spans.len() - 2];
-        assert_eq!(chip.text, format!(" {} ", level.name()));
+        assert_eq!(chip.text, format!(" {} ", mode.name()));
         assert_eq!(
             (chip.style, chip.background),
             (BADGE_TEXT.bold(), Some(surface))
         );
     }
-    state.permission_level = Level::Workspace;
+    state.mode = Mode::Inspect;
     state.width = 12;
     assert_eq!(
         frame(&state, "model", "dir").live[3].plain(),

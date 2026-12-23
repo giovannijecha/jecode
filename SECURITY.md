@@ -14,7 +14,7 @@ The maintainer will assess the report and coordinate a fix and disclosure. There
 is no guaranteed response time.
 
 Relevant reports include unintended credential exposure, access to files,
-history or attachments outside the documented scope, permission checks that can
+history or attachments outside the documented scope, mode checks that can
 be bypassed, and owned processes that are not cleaned up.
 
 ## Data sent to providers
@@ -76,15 +76,25 @@ Git ignores such as `.env`.
 
 ## Boundaries
 
-[Permission levels](docs/usage/PERMISSIONS.md) govern the agent's local file and
-command tools, web requests that can change something, and browser control. On
-supported hosts, Workspace commands and their descendants run under an
-OS-enforced filesystem policy (Process Security Environment on Windows or Landlock
-on Linux). Without that support, commands require Full and run unconfined.
-Full commands run with your normal user permissions.
+[Inspect and Full](docs/usage/MODES.md) limit the model's tools, not your own
+controls. Without a saved mode or explicit choice, Jecode uses Inspect. It never
+switches to Full automatically.
 
-Permissions do not isolate the whole Jecode process, remote services or
-everything a browser does.
+In **Inspect**, local file tools can inspect the launch directory and supported
+Jecode references, including authorized attachments. There are no file edits,
+command launches or browser controls. Inspect still makes provider requests and
+allows web retrieval. URLs and headers can carry sensitive data, and even GET
+requests can have side effects. Switching to Inspect does not revoke data
+already read, cancel active Full calls or stop running processes. Use `/process`
+to stop a process yourself.
+
+In **Full**, tools run with your OS user's access, without a sandbox or
+per-action prompts. A command can read other files your account can access,
+including local credentials, change files outside the project and contact
+services. File-tool path checks, credential masking and removal of registered
+credential variables from command environments still apply. They do not isolate
+programs or guarantee that secrets cannot be disclosed. Use a separate OS
+account or environment if you need isolation.
 
 The `web` tool uses Jecode's native HTTP support with operating-system TLS and
 certificate verification. The `browser` tool controls an installed browser

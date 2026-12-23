@@ -52,8 +52,8 @@ selector. See [Reference skills and files](https://github.com/giovannijecha/jeco
 Use [project instructions](https://github.com/giovannijecha/jecode/blob/main/docs/usage/PROJECT_INSTRUCTIONS.md)
 to set `AGENTS.md` rules for a workspace, a project or a specific directory.
 
-The default permission level is Workspace; see [Permissions](https://github.com/giovannijecha/jecode/blob/main/docs/usage/PERMISSIONS.md)
-for command confinement, approvals and platform limits. Read
+Choose [Inspect or Full](https://github.com/giovannijecha/jecode/blob/main/docs/usage/MODES.md)
+during setup. Without a saved mode, Jecode uses Inspect. Read
 [Security](https://github.com/giovannijecha/jecode/blob/main/SECURITY.md) for data
 sent to providers and local credential storage.
 

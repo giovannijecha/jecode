@@ -77,7 +77,7 @@ improvement.
 
 1. Record the source baseline, task-owned paths, initial dirty state, exact user
    request, loaded instruction/skill revisions, model, effort, provider route
-   and permission level. Start in the intended worktree when that is the task's
+   and mode. Start in the intended worktree when that is the task's
    working folder. Record `git rev-parse HEAD` and `jecode --version` when the
    task starts; the latter identifies the command launched then. If the session
    was already running, keep its build as unknown rather than inferring it from

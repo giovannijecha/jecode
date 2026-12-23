@@ -137,7 +137,7 @@ fn references_keep_their_workspace_relative_suffix() {
         tools.addressed_path("api").as_deref(),
         Some(Path::new("api"))
     );
-    let absolute = crate::permissions::plain(&tools.root().join("web/src/app.ts"));
+    let absolute = crate::disk::plain(&tools.root().join("web/src/app.ts"));
     assert_eq!(
         tools.addressed_path(&absolute),
         tools.addressed_path("web/src/app.ts"),

@@ -1,5 +1,4 @@
 use super::*;
-use crate::sandbox::MARKER;
 use crate::test_support::Directory;
 
 fn shell(directory: &Directory, text: &str) -> Command {
@@ -66,16 +65,6 @@ fn killed_supervisor_still_reports_cancellation() {
 }
 
 #[test]
-fn empty_sandbox_marker_is_treated_as_absent() {
-    let mut command = Command::new("cmd.exe");
-    assert!(sandbox_policy(&command).is_none());
-    command.env(MARKER, "");
-    assert!(sandbox_policy(&command).is_none());
-    command.env(MARKER.to_ascii_lowercase(), "{}");
-    assert_eq!(sandbox_policy(&command), Some(std::ffi::OsStr::new("{}")));
-}
-
-#[test]
 fn verbatim_directories_become_ordinary_paths() {
     use std::path::Path;
     assert_eq!(
@@ -87,29 +76,4 @@ fn verbatim_directories_become_ordinary_paths() {
         Path::new(r"\\server\share\dir")
     );
     assert_eq!(ordinary_path(Path::new(r"C:\Work")), Path::new(r"C:\Work"));
-}
-
-#[test]
-fn malformed_sandbox_policy_never_starts_the_command() {
-    let directory = Directory::new();
-    for (policy, expected) in [
-        (
-            r#"{"read":["C:\\x"],"network":true"#,
-            "Invalid Windows sandbox policy",
-        ),
-        // Escapes are decoded before the paths are validated.
-        (
-            r#"{"deny":[],"enumerate":[],"network":true,"read":["\u0041:relative"],"write":[]}"#,
-            "Sandbox paths must be canonical and absolute",
-        ),
-    ] {
-        let mut command = shell(&directory, "printf ran > marker");
-        command.env(MARKER, policy);
-        let error = windows::spawn(&command, None, &Cancellation::default())
-            .err()
-            .unwrap();
-        assert!(!error.started);
-        assert!(error.message.contains(expected), "{}", error.message);
-    }
-    assert!(!directory.path().join("marker").exists());
 }
