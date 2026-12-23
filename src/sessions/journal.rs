@@ -7,7 +7,7 @@ use super::{
 use crate::disk::private_options;
 use crate::json::{self, Value};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, Read as _, Seek, SeekFrom, Write};
 use std::path::Path;
 
 mod state;
@@ -15,6 +15,7 @@ mod state;
 #[derive(Default)]
 pub(super) struct Position {
     bytes: u64,
+    repair: bool,
     messages: usize,
     events: usize,
     sequence: usize,
@@ -168,17 +169,15 @@ pub(super) fn append(
         if path.exists() {
             match read(path, &document.id, &document.directory)? {
                 Read::Saved(saved) => {
-                    let saved = *saved;
-                    if saved.damaged {
-                        preserve_tail(path, saved.position.bytes)?;
-                    }
+                    let mut saved = *saved;
+                    saved.position.repair = saved.damaged;
                     *position = Some(saved.position);
                 }
                 Read::NoCheckpoint => {
-                    if fs::metadata(path).map_err(|error| error.to_string())?.len() > 0 {
-                        preserve_tail(path, 0)?;
-                    }
-                    *position = Some(Position::default());
+                    *position = Some(Position {
+                        repair: fs::metadata(path).map_err(|error| error.to_string())?.len() > 0,
+                        ..Position::default()
+                    });
                 }
             }
         } else {
@@ -216,31 +215,13 @@ pub(super) fn append(
         ),
     ]);
     let bytes = format!("{}\n", record.encode()).into_bytes();
-    let mut file = private_options()
-        .read(true)
-        .write(true)
-        .create_new(current.bytes == 0 && !path.exists())
-        .open(path)
-        .map_err(|error| format!("Could not open session journal: {error}"))?;
-    if file.metadata().map_err(|error| error.to_string())?.len() != current.bytes {
-        return Err(
-            "Session journal changed outside this session; saved data left unchanged".into(),
-        );
-    }
-    file.seek(SeekFrom::End(0))
-        .map_err(|error| error.to_string())?;
-    if let Err(error) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
-        // A failed checkpoint must not become a later, apparently accepted turn.
-        // Keep the acknowledged prefix so a staged preparation can be reverted.
-        if let Err(rollback) = file.set_len(current.bytes).and_then(|_| file.sync_all()) {
-            *position = None;
-            return Err(format!(
-                "Could not save session checkpoint: {error}; could not restore the preceding checkpoint: {rollback}. Reopen the session before continuing."
-            ));
-        }
-        return Err(format!("Could not save session checkpoint: {error}"));
+    if current.repair {
+        repair(path, current.bytes, &bytes)?;
+    } else {
+        append_record(path, current.bytes, &bytes, position)?;
     }
     let current = position.as_mut().unwrap();
+    current.repair = false;
     current.bytes += bytes.len() as u64;
     current.sequence += 1;
     current.messages = messages;
@@ -250,7 +231,42 @@ pub(super) fn append(
     Ok(())
 }
 
-fn preserve_tail(path: &Path, length: u64) -> Result<(), String> {
+fn append_record(
+    path: &Path,
+    length: u64,
+    bytes: &[u8],
+    position: &mut Option<Position>,
+) -> Result<(), String> {
+    let mut file = private_options()
+        .read(true)
+        .write(true)
+        .create_new(length == 0 && !path.exists())
+        .open(path)
+        .map_err(|error| format!("Could not open session journal: {error}"))?;
+    if file.metadata().map_err(|error| error.to_string())?.len() != length {
+        return Err(
+            "Session journal changed outside this session; saved data left unchanged".into(),
+        );
+    }
+    file.seek(SeekFrom::End(0))
+        .map_err(|error| error.to_string())?;
+    if let Err(error) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+        // A failed checkpoint must not become a later, apparently accepted turn.
+        // Keep the acknowledged prefix so a staged preparation can be reverted.
+        if let Err(rollback) = file.set_len(length).and_then(|_| file.sync_all()) {
+            *position = None;
+            return Err(format!(
+                "Could not save session checkpoint: {error}; could not restore the preceding checkpoint: {rollback}. Reopen the session before continuing."
+            ));
+        }
+        return Err(format!("Could not save session checkpoint: {error}"));
+    }
+    Ok(())
+}
+
+/// Never expose the last intact (possibly Full) checkpoint as a clean journal
+/// without its recovery record, even if the write fails or Jecode exits.
+fn repair(path: &Path, length: u64, record: &[u8]) -> Result<(), String> {
     let mut source = File::open(path).map_err(|error| error.to_string())?;
     source
         .seek(SeekFrom::Start(length))
@@ -264,14 +280,16 @@ fn preserve_tail(path: &Path, length: u64) -> Result<(), String> {
     std::io::copy(&mut source, &mut copy)
         .and_then(|_| copy.sync_all())
         .map_err(|error| format!("Could not preserve incomplete checkpoint: {error}"))?;
-    private_options()
-        .write(true)
-        .open(path)
-        .and_then(|file| {
-            file.set_len(length)?;
-            file.sync_all()
-        })
-        .map_err(|error| format!("Could not repair incomplete checkpoint: {error}"))
+    crate::disk::atomic_write_with(path, |file| {
+        source.rewind()?;
+        if std::io::copy(&mut source.take(length), file)? != length {
+            return Err(std::io::Error::other(
+                "Session journal shrank during repair",
+            ));
+        }
+        file.write_all(record)
+    })
+    .map_err(|error| format!("Could not repair incomplete checkpoint: {error}"))
 }
 
 #[cfg(test)]

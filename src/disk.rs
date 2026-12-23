@@ -118,15 +118,23 @@ pub fn ensure_private_directory(path: &Path) -> std::io::Result<bool> {
 /// Replace a private file with a synced staging file in the same directory.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    atomic_write_with(path, |file| file.write_all(bytes))
+}
+
+/// Stream large replacements without keeping the whole file in memory.
+pub fn atomic_write_with(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let parent = path.parent().unwrap_or(Path::new("."));
     private_directory(parent)?;
     let temporary = temporary_beside(path);
+    let mut file = private_options()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
     let result = (|| {
-        let mut file = private_options()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        file.write_all(bytes)?;
+        write(&mut file)?;
         file.sync_all()?;
         drop(file);
         fs::rename(&temporary, path)?;

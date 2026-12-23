@@ -231,6 +231,31 @@ fn long_history_passes_the_previous_save_limit_and_each_checkpoint_appends_only_
 }
 
 #[test]
+fn a_failed_repair_keeps_the_torn_tail_until_inspect_is_durable() {
+    let (_directory, _home, store, mut doc) = fixture();
+    doc.mode = Some(crate::mode::Mode::Full);
+    let lease = store.create(&doc.id).unwrap();
+    lease.save(&doc).unwrap();
+    drop(lease);
+    let path = store.journal_path(&doc.id);
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all(b"{unfinished")
+        .unwrap();
+    let damaged = fs::read(&path).unwrap();
+    let lease = store.acquire(&doc.id).unwrap();
+    let mut incomplete = doc.clone();
+    incomplete.messages.clear();
+    assert!(lease.save(&incomplete).is_err());
+    drop(lease);
+    assert_eq!(fs::read(path).unwrap(), damaged);
+    let (handle, _) = Handle::open(store, &doc.id, Redactor::empty()).unwrap();
+    assert_eq!(handle.snapshot().current_mode(), crate::mode::Mode::Inspect);
+}
+
+#[test]
 fn a_torn_final_transaction_recovers_prior_work_and_preserves_the_uncommitted_bytes() {
     let (_directory, _home, store, mut doc) = fixture();
     doc.mode = Some(crate::mode::Mode::Full);
