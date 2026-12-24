@@ -43,7 +43,7 @@ pub(super) fn limit(tools: &mut Vec<Value>) {
             "web" => {
                 properties.remove("body");
                 properties.insert("method".into(), choices(&["GET", "HEAD"]));
-                "Consult online sources over HTTP(S). fetch or download a url with GET or HEAD and no body. crawl uses GET only: start with urls or resume with crawl_id. Results include temporary paths for read. Both headers and URLs can transmit information."
+                "Consult online sources over HTTP(S). fetch or download a url with GET or HEAD and no body. crawl: GET only, urls and optional path_prefix (/docs/) or resume via crawl_id. Search pages_path with pattern *.txt. Both headers and URLs can transmit information."
             }
             "agent" => "Delegate analysis in this project only when requested or justified by independent work. Collaborators use the same mode. Verify reports before review with id, report_version and note. Only stop or close idle collaborators without active processes, including close:true on review.",
             _ => unreachable!(),

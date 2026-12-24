@@ -1,71 +1,117 @@
+#[path = "html/outline.rs"]
+mod outline;
+#[path = "html/scan.rs"]
+mod scan;
+
 use super::url::Url;
+use outline::{Outline, Selection};
+use scan::{Scanner, Token, attribute};
 use std::collections::HashSet;
 
 pub(super) struct Document {
     pub title: Option<String>,
     pub text: String,
     pub links: Vec<String>,
+    pub links_truncated: bool,
+    selection: Option<Selection>,
 }
 
-pub(super) fn extract(source: &str, base: &Url) -> Document {
+impl Document {
+    // The full priority region, before the fetch response's byte limit.
+    pub fn preview(&self) -> &str {
+        self.selection.as_ref().map_or(&self.text, |s| &s.text)
+    }
+
+    pub fn preview_source(&self) -> &'static str {
+        self.selection.as_ref().map_or("full", |s| s.source)
+    }
+}
+
+// A page-supplied base can expand many tiny relative links. Bound the total
+// resolution work, including duplicates, separately from the input limit.
+const LINK_BYTES: usize = 4 * super::EXTRACT_BYTES;
+
+pub(super) fn extract(source: &str, base: &Url, complete: bool, xhtml: bool) -> Document {
     let mut text = String::new();
     let mut title = String::new();
-    let mut in_title = false;
-    let mut skip = None::<String>;
+    let mut svg_depth = 0usize;
+    let mut template_depth = 0usize;
     let mut code = false;
-    let mut links = Vec::new();
-    let mut seen = HashSet::new();
-    let mut position = 0;
-    let bytes = source.as_bytes();
-    while position < source.len() {
-        let Some(open) = source[position..].find('<').map(|offset| position + offset) else {
-            append_text(
-                &source[position..],
-                &mut text,
-                &mut title,
-                in_title,
-                skip.is_some(),
-                code,
-            );
-            break;
+    let mut hrefs = Vec::new();
+    let mut page_base = None;
+    let mut outline = Outline::default();
+    let mut scanner = Scanner::new(source);
+    while let Some(token) = scanner.next() {
+        let (tag, attrs, closing) = match token {
+            Token::Text(fragment) => {
+                if svg_depth == 0 && template_depth == 0 {
+                    let decoded = decode(fragment);
+                    outline.content(&decoded);
+                    append_text(&decoded, &mut text, code);
+                }
+                continue;
+            }
+            Token::Tag {
+                name,
+                attrs,
+                closing,
+            } => (name, attrs, closing),
         };
-        append_text(
-            &source[position..open],
-            &mut text,
-            &mut title,
-            in_title,
-            skip.is_some(),
-            code,
-        );
-        let Some(close) = tag_end(bytes, open + 1) else {
-            append_text(
-                &source[open..],
-                &mut text,
-                &mut title,
-                in_title,
-                skip.is_some(),
-                code,
-            );
-            break;
-        };
-        let raw = source[open + 1..close].trim();
-        position = close + 1;
-        if raw.starts_with('!') || raw.starts_with('?') {
+        let name = tag.to_ascii_lowercase();
+        let empty = xhtml && !closing && attrs.trim_end().ends_with('/');
+        if empty
+            && matches!(
+                name.as_str(),
+                "script" | "style" | "title" | "textarea" | "template"
+            )
+        {
             continue;
         }
-        let closing = raw.starts_with('/');
-        let content = raw.trim_start_matches('/').trim_start();
-        let end = content
-            .find(|ch: char| ch.is_whitespace() || ch == '/')
-            .unwrap_or(content.len());
-        let name = content[..end].to_ascii_lowercase();
-        if closing {
-            if skip.as_deref() == Some(name.as_str()) {
-                skip = None;
+        if name == "svg" {
+            if closing {
+                svg_depth = svg_depth.saturating_sub(1);
+            } else if !attrs.trim_end().ends_with('/') {
+                svg_depth += 1;
+            }
+            continue;
+        }
+        if !closing && matches!(name.as_str(), "script" | "style") {
+            if svg_depth == 0 || !attrs.trim_end().ends_with('/') {
+                scanner.raw_text(tag);
+            }
+            continue;
+        }
+        if svg_depth != 0 {
+            continue;
+        }
+        // In HTML these elements contain text, never live tags such as base or a.
+        if !closing && matches!(name.as_str(), "title" | "textarea") {
+            let decoded = decode(scanner.raw_text(tag));
+            if template_depth != 0 {
+                continue;
             }
             if name == "title" {
-                in_title = false;
+                title.push_str(&decoded);
+            } else {
+                outline.content(&decoded);
+                append_text(&decoded, &mut text, code);
             }
+            continue;
+        }
+        // Template contents are inert. Still consume raw text above, so a
+        // literal closing template tag inside a script cannot escape it.
+        if name == "template" {
+            if closing {
+                template_depth = template_depth.saturating_sub(1);
+            } else {
+                template_depth += 1;
+            }
+            continue;
+        }
+        if template_depth != 0 {
+            continue;
+        }
+        if closing {
             if name == "pre" && code {
                 text.push_str("\n```\n");
                 code = false;
@@ -86,18 +132,11 @@ pub(super) fn extract(source: &str, base: &Url) -> Document {
             ) {
                 line_break(&mut text);
             }
+            outline.close(tag, &mut text, hrefs.len());
             continue;
         }
-        if skip.is_some() {
-            continue;
-        }
-        if matches!(name.as_str(), "script" | "style" | "svg") {
-            skip = Some(name);
-            continue;
-        }
-        if name == "title" {
-            in_title = true;
-            continue;
+        if !empty {
+            outline.open(tag, &name, attrs, &mut text, hrefs.len());
         }
         if let Some(level) = name
             .strip_prefix('h')
@@ -108,7 +147,7 @@ pub(super) fn extract(source: &str, base: &Url) -> Document {
                 text.push_str(&"#".repeat(level));
                 text.push(' ');
             }
-        } else if name == "pre" {
+        } else if name == "pre" && !empty {
             line_break(&mut text);
             text.push_str("```\n");
             code = true;
@@ -124,38 +163,73 @@ pub(super) fn extract(source: &str, base: &Url) -> Document {
             text.push_str(" | ");
         }
         if name == "a"
-            && let Some(href) = attribute(&content[end..], "href")
-            && let Some(url) = base.resolve(&decode(&href))
-            && seen.insert(url.value.clone())
+            && let Some(href) = attribute(attrs, "href")
         {
+            hrefs.push((href, outline.included()));
+        } else if name == "base"
+            && page_base.is_none()
+            && let Some(href) = attribute(attrs, "href")
+        {
+            let href = decode(href);
+            page_base = if href.trim().is_empty() || href.trim().starts_with('#') {
+                Some(base.clone())
+            } else {
+                base.resolve(&href)
+            };
+        }
+    }
+    // Even a closed landmark may have a sibling beyond the extraction cap.
+    let selection = if complete && scanner.complete && svg_depth == 0 && template_depth == 0 {
+        outline.finish()
+    } else {
+        None
+    };
+    // Resolve only after seeing the first usable base, even for earlier links.
+    // Deduplicate after prioritizing so a menu cannot claim a body link first.
+    let base = page_base.as_ref().unwrap_or(base);
+    let priority = selection.as_ref().map_or(0..0, |s| s.links.clone());
+    let mut links = Vec::new();
+    let mut seen = HashSet::new();
+    let mut remaining = LINK_BYTES;
+    let mut links_truncated = false;
+    let ordered = [true, false].into_iter().flat_map(|first| {
+        let priority = &priority;
+        hrefs
+            .iter()
+            .enumerate()
+            .filter_map(move |(i, &(href, included))| {
+                ((included && priority.contains(&i)) == first).then_some(href)
+            })
+    });
+    for href in ordered {
+        let Some(absolute) = base.absolute(&decode(href)) else {
+            continue;
+        };
+        if absolute.len() > remaining {
+            links_truncated = true;
+            break;
+        }
+        remaining -= absolute.len();
+        let Ok(url) = Url::parse(&absolute) else {
+            continue;
+        };
+        if seen.insert(url.value.clone()) {
             links.push(url.value);
         }
     }
+    text.truncate(text.trim_end().len());
     Document {
         title: (!title.trim().is_empty()).then(|| title.trim().to_string()),
-        text: text.trim().to_string(),
+        text,
         links,
+        links_truncated,
+        selection,
     }
 }
 
-fn append_text(
-    fragment: &str,
-    text: &mut String,
-    title: &mut String,
-    in_title: bool,
-    skipped: bool,
-    code: bool,
-) {
-    if skipped {
-        return;
-    }
-    let decoded = decode(fragment);
-    if in_title {
-        title.push_str(&decoded);
-        return;
-    }
+fn append_text(decoded: &str, text: &mut String, code: bool) {
     if code {
-        text.push_str(&decoded);
+        text.push_str(decoded);
         return;
     }
     for ch in decoded.chars() {
@@ -178,84 +252,13 @@ fn line_break(text: &mut String) {
     }
 }
 
-fn tag_end(bytes: &[u8], start: usize) -> Option<usize> {
-    let mut quote = 0;
-    for (index, &byte) in bytes.iter().enumerate().skip(start) {
-        if quote != 0 {
-            if byte == quote {
-                quote = 0;
-            }
-        } else if byte == b'\'' || byte == b'"' {
-            quote = byte;
-        } else if byte == b'>' {
-            return Some(index);
-        }
-    }
-    None
-}
-
-fn attribute(input: &str, wanted: &str) -> Option<String> {
-    let bytes = input.as_bytes();
-    let mut index = 0;
-    while index < bytes.len() {
-        while index < bytes.len() && (bytes[index].is_ascii_whitespace() || bytes[index] == b'/') {
-            index += 1;
-        }
-        let start = index;
-        while index < bytes.len()
-            && !bytes[index].is_ascii_whitespace()
-            && !matches!(bytes[index], b'=' | b'/' | b'>')
-        {
-            index += 1;
-        }
-        if index == start {
-            index += 1;
-            continue;
-        }
-        let name = &input[start..index];
-        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
-        if bytes.get(index) != Some(&b'=') {
-            continue;
-        }
-        index += 1;
-        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
-        let value = if let Some(&quote @ (b'\'' | b'"')) = bytes.get(index) {
-            index += 1;
-            let start = index;
-            while index < bytes.len() && bytes[index] != quote {
-                index += 1;
-            }
-            let value = &input[start..index];
-            if index < bytes.len() {
-                index += 1;
-            }
-            value
-        } else {
-            let start = index;
-            while index < bytes.len() && !bytes[index].is_ascii_whitespace() && bytes[index] != b'>'
-            {
-                index += 1;
-            }
-            &input[start..index]
-        };
-        if name.eq_ignore_ascii_case(wanted) {
-            return Some(value.to_string());
-        }
-    }
-    None
-}
-
 fn decode(input: &str) -> String {
     let mut output = String::new();
     let mut rest = input;
     while let Some(index) = rest.find('&') {
         output.push_str(&rest[..index]);
         rest = &rest[index..];
-        let Some(end) = rest.find(';').filter(|&end| end <= 12) else {
+        let Some(end) = rest.bytes().take(13).position(|b| b == b';') else {
             output.push('&');
             rest = &rest[1..];
             continue;
@@ -286,21 +289,5 @@ fn decode(input: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn extracts_links_title_and_structure() {
-        let base = Url::parse("http://example.com/a/page").unwrap();
-        let document = extract(
-            "<title>A &amp; B</title><script>hidden</script><h2>Heading</h2><p>Hello <a href='../b?x=1&amp;y=2'>there</a></p><pre>x\ny</pre><table><tr><td>one</td><td>two</td></tr></table>",
-            &base,
-        );
-        assert_eq!(document.title.as_deref(), Some("A & B"));
-        assert_eq!(document.links, ["http://example.com/b?x=1&y=2"]);
-        assert!(document.text.contains("## Heading"));
-        assert!(document.text.contains("```"));
-        assert!(document.text.contains("one | two"));
-        assert!(!document.text.contains("hidden"));
-    }
-}
+#[path = "tests/html.rs"]
+mod tests;

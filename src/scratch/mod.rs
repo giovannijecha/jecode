@@ -128,6 +128,10 @@ impl Area {
             ),
             ("file_path_format", Value::string("tmp:relative/path")),
             ("absolute_file_paths", Value::Bool(true)),
+            (
+                "list_search_directories",
+                Value::string("tmp: or tmp:subdir/ (own area only)"),
+            ),
             ("write_creates_parents", Value::Bool(true)),
             (
                 "bash_environment",
@@ -296,10 +300,7 @@ fn relative(alias: &str) -> Result<PathBuf, String> {
     let relative = PathBuf::from(alias.replace('\\', "/"));
     if relative.as_os_str().is_empty()
         || relative.components().any(|part| match part {
-            Component::Normal(name) => {
-                name.to_string_lossy().contains(':')
-                    || name.to_string_lossy().eq_ignore_ascii_case(MARKER)
-            }
+            Component::Normal(name) => !alias_name(&name.to_string_lossy()),
             _ => true,
         })
     {
@@ -308,6 +309,15 @@ fn relative(alias: &str) -> Result<PathBuf, String> {
         );
     }
     Ok(relative)
+}
+
+/// Names returned by discovery must round-trip through the same alias grammar.
+pub(crate) fn alias_name(name: &str) -> bool {
+    !name.contains([':', '\\']) && !reserved_name(name)
+}
+
+pub(crate) fn reserved_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case(MARKER)
 }
 
 fn inspect(path: &Path) -> Result<Metadata, String> {

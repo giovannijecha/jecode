@@ -3,8 +3,8 @@
 //! from its collaborators; `tmp:<agent>:path` names one collaborator. Writes
 //! and edits stay in the agent's own area.
 
-use super::Tools;
-use crate::json::Value;
+use super::{Tools, discovery, files};
+use crate::{cancel::Cancellation, json::Value};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
@@ -17,36 +17,78 @@ impl Tools {
     }
 
     pub(super) fn read_arguments(&self, arguments: &Value) -> Result<(PathBuf, Value), String> {
-        let alias = arguments
-            .get("path")
-            .and_then(Value::as_str)
-            .and_then(|path| path.strip_prefix("tmp:"));
-        if let Some((agent, file)) = alias.and_then(collaborator) {
+        let error = match self.file_arguments(arguments, false) {
+            Err(error) => error,
+            found => return found,
+        };
+        let reference = super::required_string(arguments, "path")?;
+        let (root, path) = self.shared_temporary(reference, error)?;
+        Ok((root, located(arguments, &path)))
+    }
+
+    /// Only a successful lookup in our own area can authorize a directory walk.
+    /// A fallback, even when it resolves to a directory, stays a single file.
+    pub(super) fn discover_temporary(
+        &self,
+        name: &str,
+        reference: &str,
+        alias: &str,
+        arguments: &Value,
+        cancellation: &Cancellation,
+    ) -> Result<Value, String> {
+        let own = self.temporary().and_then(|area| {
+            if alias.is_empty() {
+                let root = area.ensure()?;
+                Ok((root.clone(), root))
+            } else {
+                area.file(alias, false)
+            }
+        });
+        let directory_allowed = own.is_ok();
+        let (root, path) = match own {
+            Err(error) if name == "search" && !alias.is_empty() => {
+                self.shared_temporary(reference, error)?
+            }
+            result => result?,
+        };
+        let path = files::existing_path(&root, path.to_str().ok_or("Path is not UTF-8")?)?;
+        let file = if directory_allowed && path.is_dir() {
+            None
+        } else if name == "list" {
+            return Err("list needs a directory; use read or search on a temporary file".into());
+        } else {
+            Some(reference)
+        };
+        discovery::temporary(&root, path, file, name, arguments, cancellation)
+    }
+
+    fn shared_temporary(
+        &self,
+        reference: &str,
+        error: String,
+    ) -> Result<(PathBuf, PathBuf), String> {
+        let Some(alias) = reference.strip_prefix("tmp:") else {
+            return Err(error);
+        };
+        if let Some((agent, file)) = collaborator(alias) {
             let (_, root, path) = self
                 .collaborators
                 .temporary_files(Some(agent), file)?
                 .into_iter()
                 .next()
                 .ok_or_else(|| format!("No agent {agent} of this conversation has tmp:{file}"))?;
-            return Ok((root, located(arguments, &path)));
+            return Ok((root, path));
         }
-        let error = match self.file_arguments(arguments, false) {
-            Err(error) => error,
-            found => return found,
-        };
-        let Some(alias) = alias else {
-            return Err(error);
-        };
         if let Some((root, path)) = self
             .inherited_temporary
             .iter()
             .find_map(|area| area.existing(alias))
         {
-            return Ok((root, located(arguments, &path)));
+            return Ok((root, path));
         }
         match self.collaborators.temporary_files(None, alias)?.as_slice() {
             [] => Err(error),
-            [(_, root, path)] => Ok((root.clone(), located(arguments, path))),
+            [(_, root, path)] => Ok((root.clone(), path.clone())),
             found => {
                 let agents: Vec<_> = found.iter().map(|(agent, ..)| agent.as_str()).collect();
                 Err(format!(

@@ -49,8 +49,9 @@ Jecode limits the tools and actions offered to the model:
 
 [Supported Jecode references](../reference/TOOL_REFERENCE.md#read) remain
 available: `read` can open `history:`, `skill:`, `output:`, `tmp:` and authorized
-`attachment:` references. `search` also accepts a single `tmp:` file or `output:`
-stream. Attaching an outside file shares the copy, not its containing directory.
+`attachment:` references. `list` and `search` can walk the agent's own `tmp:`
+area. `search` also accepts a shared temporary file or a saved `output:` stream.
+Attaching an outside file shares the copy, not its containing directory.
 
 There is no `write` or `edit`, even for `tmp:`, and no `bash`, `exec` or `browser`.
 Inspect limits model calls, not your own actions or Jecode's storage of

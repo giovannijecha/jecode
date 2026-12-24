@@ -18,7 +18,7 @@ conversation's `collaboration/` folder.
 
 ## How the agent uses it
 
-In [Inspect](MODES.md#inspect), the model can read and search temporary files.
+In [Inspect](MODES.md#inspect), the model can read, list and search temporary material.
 Jecode still saves data here, such as web responses. Only Full lets the model
 use `write`, `edit` or commands, even inside this area.
 
@@ -36,8 +36,11 @@ use `write`, `edit` or commands, even inside this area.
   `tmp:<agent>:path`, for example `tmp:a2:report.txt`, names one collaborator's
   file. Other agents' files are read-only; `write` and `edit` stay in the
   agent's own area.
-- `search` searches one named text file, not a temporary directory. Pass its
-  match `path` and `byte_offset` to `read` to open the match.
+- Use `list` or `search` on `tmp:` or a directory such as `tmp:reports/` in the
+  agent's own area. For example, search a crawl's `pages_path` with
+  `pattern: "*.txt"` to scan the extracted text instead of raw responses.
+  Pass a match's `path` and `byte_offset` to `read`. Directory walks do not
+  extend to other agents' areas.
 - The `web` and `browser` tools save responses, crawl data, snapshots,
   screenshots, logs and unnamed browser profiles here.
 

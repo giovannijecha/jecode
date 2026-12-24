@@ -161,8 +161,6 @@ impl Tools {
                     return Ok((Mode::unavailable("Access outside the project"), None));
                 }
                 let base = outside.as_deref();
-                let temporary = matches!(name, "list" | "search")
-                    && named.is_some_and(|path| self.temporary_alias(path).is_some());
                 match name {
                     "list" | "search" if named.is_some_and(crate::output::is_reference) => {
                         // The same resolver, ownership and permission as read.
@@ -178,16 +176,13 @@ impl Tools {
                         )
                         .map(|value| (value, None))
                     }
-                    "list" if temporary => Err("list needs a project directory; a session temporary path is not listed: use read or search on one tmp: file".into()),
-                    "search" if temporary => {
-                        // The same resolver, collaborator fallback and permission as read.
-                        let reference = required_string(&arguments, "path")?;
-                        let (root, located) = self.read_arguments(&arguments)?;
-                        let path = files::existing_path(&root, required_string(&located, "path")?)?;
-                        discovery::search_temporary(reference, &path, &arguments, cancellation)
-                            .map(|value| (value, None))
-                    }
                     "list" | "search" => {
+                        if let Some(reference) = named
+                            && let Some(alias) = self.temporary_alias(reference)
+                        {
+                            return self.discover_temporary(name, reference, &alias, &arguments, cancellation)
+                                .map(|value| (value, None));
+                        }
                         let rebased;
                         let args = if base.is_some() {
                             rebased = self.absolute_arguments(&arguments)?;

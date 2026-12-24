@@ -2,10 +2,10 @@ use super::{
     boolean,
     page::Page,
     text::{Failure, Line, Lines, Needle},
-    walk::{ReferenceKind, Walk},
+    walk::Walk,
 };
 use crate::{cancel::Cancellation, json::Value, tools::optional_number};
-use std::{collections::VecDeque, fs::File, io::BufReader, path::Path};
+use std::{collections::VecDeque, io::BufReader};
 
 struct Match {
     path: String,
@@ -28,32 +28,7 @@ impl Match {
     }
 }
 
-pub(super) fn execute(
-    root: &Path,
-    outside: bool,
-    arguments: &Value,
-    cancellation: &Cancellation,
-) -> Result<Value, String> {
-    run(arguments, cancellation, || {
-        Walk::new(root, arguments, true, true, cancellation)
-            .map(|walk| walk.with_absolute_results(outside))
-    })
-}
-
-/// Searches one file reference that `read` would resolve the same way.
-pub(super) fn reference(
-    reference: &str,
-    path: &Path,
-    kind: ReferenceKind,
-    arguments: &Value,
-    cancellation: &Cancellation,
-) -> Result<Value, String> {
-    run(arguments, cancellation, || {
-        Walk::reference(reference, path.to_path_buf(), kind, arguments, cancellation)
-    })
-}
-
-fn run<'a>(
+pub(super) fn run<'a>(
     arguments: &Value,
     cancellation: &Cancellation,
     walk: impl FnOnce() -> Result<Walk<'a>, String>,
@@ -84,7 +59,7 @@ fn run<'a>(
         if !walk.selected(&entry)? {
             continue;
         }
-        let file = match File::open(&entry.absolute) {
+        let file = match walk.open_file(&entry.absolute) {
             Ok(file) => file,
             Err(error) => {
                 walk.error(&entry.relative, error);

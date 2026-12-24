@@ -17,6 +17,7 @@ pub(super) struct Options {
     pub body: Option<String>,
     pub timeout_seconds: usize,
     pub max_bytes: Option<usize>,
+    pub path_prefix: Option<super::url::PathPrefix>,
 }
 
 impl Options {
@@ -56,7 +57,22 @@ impl Options {
             .get("max_bytes")
             .map(|_| positive(arguments, "max_bytes", 0))
             .transpose()?;
+        let path_prefix = arguments
+            .get("path_prefix")
+            .map(|value| {
+                if matches!(
+                    arguments.get("action").and_then(Value::as_str),
+                    Some("fetch" | "download")
+                ) {
+                    return Err("path_prefix is only for crawl".to_string());
+                }
+                super::url::PathPrefix::parse(
+                    value.as_str().ok_or("path_prefix must be a URL path")?,
+                )
+            })
+            .transpose()?;
         Ok(Self {
+            path_prefix,
             method: method.to_string(),
             headers,
             body,
@@ -162,11 +178,39 @@ fn interrupted(
     }
 }
 
+/// Headers are always restricted to seed origins. Requests can opt out of
+/// that restriction (including plain fetch/download following redirects).
+#[derive(Clone, Copy)]
+pub(super) struct Origins<'a> {
+    pub seeds: &'a [Url],
+    pub same_origin: bool,
+}
+
+impl Origins<'_> {
+    fn includes(&self, url: &Url) -> bool {
+        self.seeds.iter().any(|seed| seed.same_origin(url))
+    }
+
+    pub fn check(&self, url: &Url, options: &Options) -> Result<(), &'static str> {
+        if self.same_origin && !self.includes(url) {
+            return Err("URL outside crawl same_origin scope");
+        }
+        if options
+            .path_prefix
+            .as_ref()
+            .is_some_and(|scope| !scope.allows(url))
+        {
+            return Err("URL outside crawl path_prefix");
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn fetch(
     area: &Area,
     url: &Url,
     options: &Options,
-    header_origins: &[Url],
+    origins: Origins<'_>,
     prefix: &str,
     cancellation: &Cancellation,
 ) -> Result<Response, Failure> {
@@ -175,7 +219,7 @@ pub(super) fn fetch(
     }
     let alias = format!("{prefix}/{}.body", unique_id());
     let (_, path) = area.file(&alias, true)?;
-    let result = run(&path, url, options, header_origins, cancellation);
+    let result = run(&path, url, options, origins, cancellation);
     match result {
         Ok((status, final_url, mime)) => {
             let bytes = fs::metadata(&path)
@@ -206,16 +250,15 @@ fn run(
     path: &PathBuf,
     url: &Url,
     options: &Options,
-    header_origins: &[Url],
+    origins: Origins<'_>,
     cancellation: &Cancellation,
 ) -> Result<(u16, Url, Option<String>), Failure> {
     let started = Instant::now();
     let mut current = url.clone();
     let mut options = options.clone();
     for redirects in 0..=50 {
-        let send_headers = header_origins
-            .iter()
-            .any(|origin| origin.same_origin(&current));
+        origins.check(&current, &options)?;
+        let send_headers = origins.includes(&current);
         let (status, final_url, mime, redirect) = run_once(
             path,
             &current,

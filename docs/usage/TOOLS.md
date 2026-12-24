@@ -81,9 +81,9 @@ and anything ignored by the project's `.gitignore` files or the repository's
 `info/exclude`. Your global Git excludes file is not read. Both can be asked to
 include hidden or ignored entries. `search` matches literal text; for regular
 expressions in Full the model can run a program through `bash` or `exec`.
-`search` also searches a single `tmp:` file, such as the `text_path` from a
-web fetch, or a command's complete saved `output:` stream. Both use the same
-access as `read`, and the match's `path` and `byte_offset` work with `read`.
+Both tools also work on directories in the agent's own `tmp:` area. `search`
+can also search a single temporary file or saved `output:` stream. The match's
+`path` and `byte_offset` work with `read`.
 
 Recursive `list` returns shallower entries first. Its `exclude` argument accepts
 path globs such as `["node_modules", "dist/"]` and skips matching entries before
@@ -187,12 +187,21 @@ See [the tool reference](../reference/TOOL_REFERENCE.md#process) for details.
 
 ## Web and browser
 
-`web` makes HTTP(S) requests through Jecode's native HTTP support. `fetch`
-returns the status, a text preview and links; `download` saves a response;
-`crawl` follows links from starting pages, 20 pages per call by default and
-staying on the same site unless asked otherwise. Responses are saved in the
-temporary area. In Inspect, `fetch` and `download` accept only GET or HEAD
-without a body. `crawl` always uses GET. Jecode provides no search engine;
+`web` makes native HTTP(S) requests. Use `fetch` for a page and `download` for
+raw bytes. HTML previews favor the main content when identifiable. The saved
+`text_path` still includes the rest of the extracted text, even when the preview
+skips a menu. The raw response remains available beyond the 4 MiB extraction limit.
+
+For example, ask: “Read the documentation under /docs/ and find where it
+explains refresh tokens.” The model can use `crawl` with `path_prefix: "/docs/"`,
+then search the returned `pages_path` with `pattern: "*.txt"`. This looks through
+pages already saved in the temporary area without contacting the site again.
+The manifest maps each file back to its source. Use `crawl_id` to continue
+visiting queued pages, or start a fresh request to check for changes.
+
+By default a crawl follows links on the starting origins, one level deep,
+up to 20 pages per call. In Inspect, `fetch` and `download` accept only GET or
+HEAD without a body. `crawl` always uses GET. Jecode provides no search engine;
 in Full the model can browse to a search site with `browser`.
 
 `browser` drives an installed browser through its local DevTools interface: it

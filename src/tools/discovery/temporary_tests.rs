@@ -1,4 +1,6 @@
-//! Search uses the same temporary references and Inspect scope as read.
+//! Only own temporary directories are walkable. File references retain read access.
+mod pinned;
+use super::tests::{paths, put};
 use crate::{
     cancel::Cancellation,
     json::Value,
@@ -44,6 +46,14 @@ impl Fixture {
         self.tools
             .execute_in(Mode::Inspect, name, &arguments, &Cancellation::default())
             .result
+    }
+
+    fn root(&self) -> std::path::PathBuf {
+        self.tools.temporary().unwrap().ensure().unwrap()
+    }
+
+    fn list(&self, path: &str) -> Value {
+        self.call("list", Value::object([("path", Value::string(path))]))
     }
 
     fn search(&self, path: &str, query: &str) -> Value {
@@ -160,30 +170,10 @@ fn absolute_path_in_the_current_area_keeps_its_read_access() {
 }
 
 #[test]
-fn a_temporary_reference_does_not_search_a_directory_or_accept_a_pattern() {
+fn a_single_file_refuses_listing_and_patterns() {
     let fixture = Fixture::new();
-    let (_, file) = fixture
-        .tools
-        .temporary()
-        .unwrap()
-        .file("nested/probe.txt", true)
-        .unwrap();
-    fs::write(file, "needle\n").unwrap();
-    let directory = fixture.search("tmp:nested", "needle");
-    assert_eq!(
-        directory.get("complete"),
-        Some(&Value::Bool(false)),
-        "{directory:?}"
-    );
-    assert_eq!(directory.get("files_searched"), Some(&Value::number(0)));
-    assert_eq!(directory.get("matches"), Some(&Value::Array(Vec::new())));
-    let errors = directory.get("errors").and_then(Value::as_array).unwrap();
-    assert_eq!(errors.len(), 1);
-    assert_eq!(
-        errors[0].get("path").and_then(Value::as_str),
-        Some("tmp:nested")
-    );
-
+    put(&fixture.root(), "nested/probe.txt", "needle");
+    assert!(fixture.list("tmp:nested/probe.txt").get("error").is_some());
     let patterned = fixture.call(
         "search",
         Value::object([
@@ -202,32 +192,258 @@ fn a_temporary_reference_does_not_search_a_directory_or_accept_a_pattern() {
 }
 
 #[test]
-fn list_on_a_temporary_path_points_to_read_and_search() {
+fn directory_aliases_and_absolute_paths_return_reusable_tmp_paths_in_inspect() {
     let fixture = Fixture::new();
-    let (root, file) = fixture
-        .tools
-        .temporary()
-        .unwrap()
-        .file("nested/probe.txt", true)
-        .unwrap();
-    fs::write(&file, "needle\n").unwrap();
-    let root = environment_path(&root);
-    let absolute = environment_path(file.parent().unwrap());
-    for path in [
-        "tmp:nested",
-        absolute.to_str().unwrap(),
-        "tmp:",
-        root.to_str().unwrap(),
-    ] {
-        let listed = fixture.call("list", Value::object([("path", Value::string(path))]));
+    let root = fixture.root();
+    put(&root, "nested/probe.txt", "a.b");
+    put(&root, "other.txt", "axb");
+    put(fixture.tools.root(), "sentinel.txt", "a.b");
+    let absolute = environment_path(&root);
+    for path in ["tmp:", absolute.to_str().unwrap()] {
+        let list = fixture.list(path);
+        assert_eq!(list.get("path"), Some(&Value::string("tmp:")));
+        assert_eq!(paths(&list, "entries"), ["tmp:nested", "tmp:other.txt"]);
         assert_eq!(
-            listed.get("error").and_then(Value::as_str),
-            Some(
-                "list needs a project directory; a session temporary path is not listed: use read or search on one tmp: file"
-            ),
-            "{listed:?}"
+            paths(&fixture.search(path, "a.b"), "matches"),
+            ["tmp:nested/probe.txt"]
         );
     }
+    let absolute = environment_path(&root.join("nested"));
+    for path in ["tmp:nested", "tmp:nested/", absolute.to_str().unwrap()] {
+        let list = fixture.list(path);
+        assert_eq!(list.get("path"), Some(&Value::string("tmp:nested")));
+        let files = paths(&list, "entries");
+        assert_eq!(files, ["tmp:nested/probe.txt"]);
+        assert_eq!(paths(&fixture.search(path, "a.b"), "matches"), files);
+        assert_eq!(paths(&fixture.search(files[0], "a.b"), "matches"), files);
+        let read = fixture.call(
+            "read",
+            Value::object([
+                ("path", Value::string(files[0])),
+                ("byte_offset", Value::number(0)),
+            ]),
+        );
+        assert_eq!(read.get("content"), Some(&Value::string("a.b")));
+    }
+}
+
+#[test]
+fn area_relative_globs_page_without_project_or_nested_gitignore_rules() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    put(fixture.tools.root(), ".gitignore", "*.txt\n");
+    put(&root, ".gitignore", "*.txt\n");
+    put(&root, "web/.gitignore", "deep/\n");
+    for path in [
+        "web/a.txt",
+        "web/deep/b.txt",
+        "web/deep/c.md",
+        "web/.hidden.txt",
+        "outside.txt",
+    ] {
+        put(&root, path, "needle");
+    }
+    for (name, key) in [("list", "entries"), ("search", "matches")] {
+        let page = |pattern: &str, offset| {
+            let option = if name == "list" {
+                ("recursive", Value::Bool(true))
+            } else {
+                ("query", Value::string("needle"))
+            };
+            fixture.call(
+                name,
+                Value::object([
+                    ("path", Value::string("tmp:web/")),
+                    option,
+                    ("pattern", Value::string(pattern)),
+                    ("offset", Value::number(offset)),
+                    ("limit", Value::number(1)),
+                ]),
+            )
+        };
+        let first = page("*.txt", 1);
+        assert_eq!(paths(&first, key), ["tmp:web/a.txt"]);
+        assert_eq!(first.get("next_offset"), Some(&Value::number(2)));
+        let next = page("*.txt", 2);
+        assert_eq!(paths(&next, key), ["tmp:web/deep/b.txt"]);
+        assert_eq!(next.get("complete"), Some(&Value::Bool(true)));
+        assert_eq!(
+            paths(&page("web/deep/*.txt", 1), key),
+            ["tmp:web/deep/b.txt"]
+        );
+        assert!(paths(&page("tmp:web/deep/*.txt", 1), key).is_empty());
+    }
+    let list = fixture.call(
+        "list",
+        Value::object([
+            ("path", Value::string("tmp:web/")),
+            ("recursive", Value::Bool(true)),
+            ("include_hidden", Value::Bool(true)),
+            ("pattern", Value::string("*.txt")),
+            ("exclude", Value::Array(vec![Value::string("web/deep/")])),
+        ]),
+    );
+    assert_eq!(
+        paths(&list, "entries"),
+        ["tmp:web/.hidden.txt", "tmp:web/a.txt"]
+    );
+}
+
+#[test]
+fn reserved_metadata_is_not_content_even_with_hidden_and_ignored_entries_enabled() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    put(&root, "nested/.JECODE-TMP.JSON", "jecode.temporary");
+    put(&root, ".jecode-tmp.json-copy", "ordinary");
+    for name in ["list", "search"] {
+        let option = if name == "list" {
+            ("recursive", Value::Bool(true))
+        } else {
+            ("query", Value::string("jecode.temporary"))
+        };
+        let result = fixture.call(
+            name,
+            Value::object([
+                ("path", Value::string("tmp:")),
+                option,
+                ("include_hidden", Value::Bool(true)),
+                ("include_ignored", Value::Bool(true)),
+            ]),
+        );
+        assert_eq!(
+            result.get("complete"),
+            Some(&Value::Bool(true)),
+            "{result:?}"
+        );
+        assert_eq!(
+            result.get("skipped").unwrap().get("other"),
+            Some(&Value::number(0))
+        );
+        if name == "list" {
+            assert_eq!(
+                paths(&result, "entries"),
+                ["tmp:.jecode-tmp.json-copy", "tmp:nested"]
+            );
+        } else {
+            assert!(paths(&result, "matches").is_empty());
+            assert_eq!(result.get("files_searched"), Some(&Value::number(1)));
+        }
+    }
+    for path in [
+        "tmp:.jecode-tmp.json",
+        "tmp:nested/.JECODE-TMP.JSON",
+        "tmp:../",
+        "tmp:/",
+        "tmp:a1:nested/",
+    ] {
+        assert!(fixture.list(path).get("error").is_some());
+        assert!(fixture.search(path, "jecode").get("error").is_some());
+    }
+    fs::write(root.join(".jecode-tmp.json"), "{}").unwrap();
+    assert!(fixture.list("tmp:").get("error").is_some());
+    assert!(
+        fixture
+            .search("tmp:nested/", "jecode")
+            .get("error")
+            .is_some()
+    );
+}
+
+#[test]
+fn inherited_files_are_searchable_but_inherited_directories_are_never_walked() {
+    let parent = Fixture::new();
+    let mut child = Fixture::new();
+    child.tools.inherit_references(&parent.tools);
+    put(&parent.root(), "shared/report.txt", "needle");
+    assert!(paths(&child.search("tmp:", "needle"), "matches").is_empty());
+    for path in ["tmp:shared", "tmp:shared/"] {
+        assert!(child.list(path).get("error").is_some());
+        let result = child.search(path, "needle");
+        assert_eq!(result.get("files_searched"), Some(&Value::number(0)));
+        assert_eq!(paths(&result, "errors"), [path]);
+    }
+    let file = "tmp:shared/report.txt";
+    assert_eq!(paths(&child.search(file, "needle"), "matches"), [file]);
+}
+
+#[test]
+fn a_link_replacing_a_pending_parent_or_queued_directory_is_not_followed() {
+    use super::walk::{Source, Walk};
+    let outside = Directory::new();
+    put(outside.path(), "probe.txt", "outside");
+    for breadth_first in [false, true] {
+        let fixture = Fixture::new();
+        let root = fixture.root();
+        put(&root, "child/probe.txt", "inside");
+        let token = Cancellation::default();
+        let mut walk = Walk::start(
+            &root,
+            root.clone(),
+            Source::Temporary,
+            &Value::object([]),
+            true,
+            &token,
+        )
+        .unwrap();
+        if breadth_first {
+            walk = walk.shallower_first();
+        }
+        assert_eq!(walk.next().unwrap().unwrap().relative, "child");
+        fs::rename(root.join("child"), root.join("moved")).unwrap();
+        link_directory(outside.path(), &root.join("child"));
+        assert!(walk.next().unwrap().is_none());
+        assert_eq!(walk.errors_count, 1);
+        let path = if breadth_first {
+            "tmp:child"
+        } else {
+            "tmp:child/probe.txt"
+        };
+        assert_eq!(walk.errors[0].get("path"), Some(&Value::string(path)));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn special_files_and_names_that_cannot_round_trip_are_not_searched() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    // UNIX socket paths are short. WSL mounts of Windows drives may not
+    // support sockets at all; still exercise the link and invalid aliases.
+    use std::os::fd::AsRawFd;
+    let dir = fs::File::open(&root).unwrap();
+    let socket = match std::os::unix::net::UnixListener::bind(format!(
+        "/proc/self/fd/{}/socket",
+        dir.as_raw_fd()
+    )) {
+        Ok(listener) => Some(listener),
+        Err(error) if error.kind() == std::io::ErrorKind::Unsupported => None,
+        Err(error) => panic!("Cannot create socket fixture: {error}"),
+    };
+    std::os::unix::fs::symlink(fixture.tools.root().join("secret.txt"), root.join("link")).unwrap();
+    put(fixture.tools.root(), "secret.txt", "needle");
+    put(&root, "a1:file", "needle");
+    put(&root, r"one\two", "needle");
+    let result = fixture.search("tmp:", "needle");
+    assert_eq!(result.get("files_searched"), Some(&Value::number(0)));
+    assert_eq!(result.get("complete"), Some(&Value::Bool(true)));
+    assert_eq!(
+        result.get("skipped").unwrap().get("other"),
+        Some(&Value::number(2 + usize::from(socket.is_some())))
+    );
+    assert_eq!(
+        result.get("skipped").unwrap().get("links"),
+        Some(&Value::number(1))
+    );
+    let mut expected = vec!["tmp:link"];
+    if socket.is_some() {
+        expected.push("tmp:socket");
+    }
+    let listed = fixture.list("tmp:");
+    assert_eq!(paths(&listed, "entries"), expected);
+    assert_eq!(
+        listed.get("skipped").unwrap().get("other"),
+        Some(&Value::number(2))
+    );
 }
 
 #[test]
@@ -238,6 +454,21 @@ fn temporary_search_refuses_invalid_paths_and_links_as_read_does() {
     fs::write(&file, "needle\n").unwrap();
     let root = fixture.tools.temporary().unwrap().ensure().unwrap();
     link_directory(outside.path(), &root.join("linked"));
+    let listed = fixture.call(
+        "list",
+        Value::object([
+            ("path", Value::string("tmp:")),
+            ("recursive", Value::Bool(true)),
+        ]),
+    );
+    assert_eq!(paths(&listed, "entries"), ["tmp:linked"]);
+    assert!(fixture.list("tmp:linked/").get("error").is_some());
+    let result = fixture.search("tmp:", "needle");
+    assert_eq!(result.get("files_searched"), Some(&Value::number(0)));
+    assert_eq!(
+        result.get("skipped").unwrap().get("links"),
+        Some(&Value::number(1))
+    );
 
     for (path, reason) in [
         ("tmp:linked/probe.txt", "link or junction"),
@@ -265,5 +496,37 @@ fn temporary_search_refuses_invalid_paths_and_links_as_read_does() {
     assert_eq!(
         fixture.call("search", arguments).get("outcome"),
         Some(&Value::string("unavailable"))
+    );
+}
+
+#[test]
+fn a_parent_swapped_after_discovery_cannot_redirect_a_search() {
+    use super::walk::{Source, Walk};
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let outside = Directory::new();
+    put(outside.path(), "probe.txt", "outside");
+    put(&root, "child/probe.txt", "inside");
+    let token = Cancellation::default();
+    let mut walk = Walk::start(
+        &root,
+        root.clone(),
+        Source::Temporary,
+        &Value::object([]),
+        true,
+        &token,
+    )
+    .unwrap();
+    assert_eq!(walk.next().unwrap().unwrap().relative, "child");
+    let file = walk.next().unwrap().unwrap();
+    assert_eq!(file.relative, "child/probe.txt");
+    fs::rename(root.join("child"), root.join("moved")).unwrap();
+    link_directory(outside.path(), &root.join("child"));
+    assert!(walk.open_file(&file.absolute).is_err());
+    assert!(
+        super::pinned::Root::new(&root)
+            .unwrap()
+            .read_dir(&root.join("child"))
+            .is_err()
     );
 }

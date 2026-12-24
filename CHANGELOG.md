@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Web previews and links now favor a page's main content without dropping
+  navigation from the saved extraction. Limit a crawl with `path_prefix` and
+  search its `pages_path` locally. Both modes can list and search directories
+  in the agent's own [temporary area](docs/usage/TEMPORARY.md).
+
 - **Live process alerts.** Ask for matches in new stdout or stderr lines at
   launch or on an existing non-TTY process. Press `m` in `/process` to mute or
   resume alerts without stopping the command. Consecutive alerts share a

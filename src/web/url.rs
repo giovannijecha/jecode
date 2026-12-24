@@ -52,6 +52,12 @@ impl Url {
     }
 
     pub fn resolve(&self, reference: &str) -> Option<Self> {
+        Self::parse(&self.absolute(reference)?).ok()
+    }
+
+    // Let HTML account for the expanded bytes before parsing, even if a
+    // relative path normalizes away a long base segment or fails to parse.
+    pub fn absolute(&self, reference: &str) -> Option<String> {
         let reference = reference.trim();
         if reference.is_empty()
             || reference.starts_with('#')
@@ -60,7 +66,7 @@ impl Url {
             return None;
         }
         if reference.split(['/', '?', '#']).next()?.contains(':') {
-            return Self::parse(reference).ok();
+            return Some(reference.to_owned());
         }
         let absolute = if reference.starts_with("//") {
             format!("{}:{reference}", self.value.split(':').next()?)
@@ -73,12 +79,62 @@ impl Url {
             let base = path.rsplit_once('/').map_or(path, |(base, _)| base);
             format!("{base}/{reference}")
         };
-        Self::parse(&absolute).ok()
+        Some(absolute)
+    }
+
+    fn path(&self) -> &str {
+        self.value[self.origin.len()..].split('?').next().unwrap()
     }
 
     pub fn same_origin(&self, other: &Self) -> bool {
         self.origin == other.origin
     }
+}
+
+/// A crawl selects a subtree, not similarly named paths or query strings.
+#[derive(Clone)]
+pub(super) struct PathPrefix(String);
+
+impl PathPrefix {
+    pub fn parse(path: &str) -> Result<Self, String> {
+        if !path.starts_with('/')
+            || path.contains("//")
+            || path.contains(['?', '#'])
+            || path.chars().any(|c| c.is_whitespace() || c.is_control())
+            || !unambiguous(path)
+        {
+            return Err("path_prefix must be an absolute URL path like /docs/ without query, fragment or dot segments".into());
+        }
+        Ok(Self(path.strip_suffix('/').unwrap_or(path).to_owned()))
+    }
+
+    pub fn as_path(&self) -> &str {
+        if self.0.is_empty() { "/" } else { &self.0 }
+    }
+
+    pub fn allows(&self, url: &Url) -> bool {
+        let path = url.path();
+        path.strip_prefix(&self.0)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            && unambiguous(path)
+    }
+}
+
+// Native clients can interpret escaped dot segments or separators differently.
+// Don't follow ambiguous links under an explicit path restriction.
+fn unambiguous(path: &str) -> bool {
+    if path.contains('\\') {
+        return false;
+    }
+    path.split('/').all(|segment| {
+        if !segment.contains('%') {
+            return !matches!(segment, "." | "..");
+        }
+        let folded = segment.to_ascii_lowercase();
+        !folded.contains("%2f")
+            && !folded.contains("%5c")
+            && !matches!(folded.replace("%2e", ".").as_str(), "." | "..")
+    })
 }
 
 fn normalize_path(path: &str) -> String {

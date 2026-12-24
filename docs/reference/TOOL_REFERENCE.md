@@ -28,7 +28,7 @@ Neither changes what the call does.
 | `bash` | `command` | `timeout_seconds`, `wait_ms`, `output_limit_bytes` |
 | `exec` | `executable` | `args`, `cwd`, `env`, `stdin`, `tty`, `cols`, `rows`, `wait_ms`, `timeout_seconds`, `output_limit_bytes` |
 | `process` | `action` | `process_id`, `text`, `key`, `cols`, `rows`, `wait_ms`, `output_limit_bytes`, `output_mode` |
-| `web` | `action`; `url` for `fetch` and `download`; `urls` or `crawl_id` for `crawl` | `method`, `headers`, `body`, `timeout_seconds`, `max_bytes`, `max_pages`, `max_depth`, `same_origin` |
+| `web` | `action`; `url` for `fetch` and `download`; `urls` or `crawl_id` for `crawl` | `method`, `headers`, `body`, `timeout_seconds`, `max_bytes`, `max_pages`, `max_depth`, `same_origin`, `path_prefix` |
 | `browser` | `action`; `url` for `navigate`; `key` for `press`; `text` for `fill`/`type`; `expression` for `evaluate`; `method` for `cdp` | `url`, `visible`, `profile`, `browser_id`, `tab_id`, `selector`, `text`, `key`, `modifiers`, `params`, `timeout_ms`, `x`, `y`, `delta_y`, `width`, `height`, `filter`, `limit`, `cursor` |
 | `agent` | `action` | See [Collaborating agents](../usage/COLLABORATION.md#agent-actions). |
 | `ask_user` | `questions` | See [Questions and plans](../usage/QUESTIONS_AND_PLANS.md#question-format). |
@@ -253,13 +253,13 @@ reference; `include_hidden` and `include_ignored` are accepted and have no
 effect, as for any explicitly named path. `list` on a reference is an error,
 and `write` and `edit` still refuse saved output.
 
-`search` also accepts `tmp:` paths such as the `text_path` returned by `web.fetch`.
-It uses the same temporary-file resolution and access checks as `read`, including
-collaborator aliases and absolute file paths recognized in the agent's own
-area. It searches only the named file, not a directory, and does not apply
-project filters. The result and each match keep the supplied path, so `read`
-can open a match directly with its `path` and `byte_offset`. `list` on a
-temporary path is an error that points to `read` and `search`.
+Use `tmp:` or `tmp:subdir/` to list or search the agent's own temporary area
+in either mode. The same glob, recursion and paging rules apply. Globs with
+slashes are relative to the temporary root. Project ignore rules do not apply.
+Matches have reusable `tmp:` paths. A single file such as a `text_path` from
+`web` can still be searched directly with the same access checks as `read`,
+including collaborator references and absolute paths recognized in this area.
+Directory walks never extend to a collaborator's area or follow links.
 
 ## bash and exec
 
@@ -435,7 +435,7 @@ See [live process alerts](../usage/TOOLS.md#live-process-alerts).
 
 | Action | Behavior |
 | --- | --- |
-| `fetch` | Returns status, final URL, MIME type, size, a text preview and up to 100 links, with paths to the raw response (`tmp:web/`), the extracted text and the full link list. Text extraction reads at most the first 4 MiB. |
+| `fetch` | Returns status, final URL, MIME type, size, a text preview and up to 100 links, with paths to the raw response (`tmp:web/`), the extracted text and the extracted links. Text extraction reads at most the first 4 MiB. |
 | `download` | Saves the raw response and returns its path and metadata, without extraction. |
 | `crawl` | Starts from `urls`, or continues a previous crawl with `crawl_id`. Returns up to 20 page summaries and a `manifest_path` (JSON lines) with every fetched page. |
 
@@ -456,8 +456,34 @@ See [live process alerts](../usage/TOOLS.md#live-process-alerts).
 - Redirects: POST becomes GET after 301, 302 or 303; 307 and 308 keep the method
   and body. Custom headers follow redirects only within the same origin.
 - `crawl` uses GET only. Defaults: `same_origin: true`, `max_depth: 1`,
-  `max_pages: 20` per call. Headers are sent only to the starting origins. The
-  crawl's headers, timeout and size limit are saved and reused when continuing.
+  `max_pages: 20` per call. By default, links and redirects must stay on the
+  starting origins. Even with `same_origin: false`, only those origins receive
+  the supplied headers. Resume reuses the saved headers, timeout, size limit
+  and scope. Change `max_pages` per call; start a new crawl to change other
+  options or seeds.
+- Optional `path_prefix` selects a case-sensitive path subtree, not a string
+  in the query. `/docs` and `/docs/` both cover `/docs` and `/docs/api`, not
+  `/docs-old`. Use an absolute URL path without query, fragment, repeated
+  slashes or dot segments. Every seed must match. Links outside the subtree
+  are skipped; a redirect outside it is reported as a page error before
+  requesting the target. Encoded separators and escaped dot segments are
+  excluded under a prefix. This is a path filter, not an origin restriction.
+- For HTML, `preview_source` indicates `main`, `article` or `full`. When a
+  main region is clear, its content takes priority over nested navigation,
+  including during link discovery. `preview_truncated` indicates omissions
+  from the 6,000-byte preview. `text_path` and `links_path` cover the saved
+  extraction. To bound expansion from HTML base URLs, link resolution stops
+  at 16 MiB of expanded URLs per page before deduplication. If this happens,
+  `links_truncated` and `extraction_truncated` are true; the raw response and
+  text extraction are unaffected. Crawl summaries cap titles at 256 bytes
+  (`title_truncated: true`); the manifest keeps the extracted title.
+- Crawl summaries include `extraction_truncated: true` when the text input or
+  expanded links reached their limit. A short preview alone does not set it.
+  If the text is partial, check the raw `path` before ruling out a match.
+- Search the returned `pages_path` with `pattern: "*.txt"` for local matches
+  across the crawl, including earlier calls. It is null before the first page.
+  Use a match's `path` and `byte_offset` with `read`. Match its path to
+  `text_path` in the page summaries or search `manifest_path` for the source URL.
 
 ## browser
 

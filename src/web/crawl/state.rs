@@ -24,6 +24,36 @@ pub(super) fn append(area: &Area, id: &str, record: &Record) -> Result<(), Strin
         .map_err(|error| format!("Could not append crawl manifest: {error}"))
 }
 
+// A crash can separate a durable append from the rename. Replay finishes
+// the same operation before advancing the checkpoint, without a new fetch.
+pub(super) fn publish_text(area: &Area, id: &str, page: &Value) -> Result<(), String> {
+    let Some(reference) = page.get("text_path").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    let prefix = format!("web/crawls/{id}/pages/");
+    let name = reference
+        .strip_prefix("tmp:")
+        .and_then(|alias| alias.strip_prefix(&prefix))
+        .and_then(|file| file.strip_suffix(".txt"))
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
+        .ok_or("Invalid crawl text path")?;
+    let (_, path) = area.file(&format!("{prefix}{name}.txt"), true)?;
+    let pending = path.with_extension("txt.pending");
+    match fs::symlink_metadata(&pending) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("Could not inspect staged page: {error}")),
+        Ok(meta)
+            if !meta.is_file()
+                || crate::disk::linked(&meta)
+                || path.try_exists().unwrap_or(true) =>
+        {
+            Err("Cannot publish staged page over a changed path".into())
+        }
+        Ok(_) => fs::rename(pending, path)
+            .map_err(|error| format!("Could not publish page text: {error}")),
+    }
+}
+
 pub(super) fn replay(area: &Area, state: &mut State) -> Result<bool, String> {
     let path = manifest_file(area, &state.id)?;
     let file =
@@ -64,7 +94,7 @@ pub(super) fn replay(area: &Area, state: &mut State) -> Result<bool, String> {
             break;
         };
         if count >= state.pages_total {
-            apply(state, &record)?;
+            apply(area, state, &record)?;
         }
         count += 1;
         complete_bytes += length as u64;

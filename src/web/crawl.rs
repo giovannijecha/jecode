@@ -1,10 +1,10 @@
-use super::describe_page;
 use super::transport::{self, Options};
 use super::url::Url;
+use super::{Extraction, describe_page};
 use crate::cancel::Cancellation;
 use crate::json::Value;
 use crate::scratch::Area;
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::fs::OpenOptions;
 
 mod options;
@@ -12,6 +12,9 @@ mod state;
 use state::{append, boolean, integer, load, manifest_file, replay, save};
 
 const RESULT_PAGES: usize = 20;
+// Every page is synced to the manifest. Rewriting the whole queue and
+// visited set is only necessary for a checkpoint or at a call boundary.
+const CHECKPOINT_PAGES: usize = 20;
 
 #[derive(Clone)]
 struct Pending {
@@ -41,10 +44,25 @@ pub(super) fn execute(
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
+    let max_pages = integer(arguments, "max_pages", 20, true)?;
+    if arguments
+        .get("crawl_id")
+        .is_some_and(|id| id.as_str().is_none())
+    {
+        return Err("crawl_id must be a string".into());
+    }
     let (mut state, manifest_repaired) =
         if let Some(id) = arguments.get("crawl_id").and_then(Value::as_str) {
             let mut state = load(area, id)?;
             options::resume(arguments, &state.options)?;
+            if arguments.get("urls").is_some()
+                || boolean(arguments, "same_origin", state.same_origin)? != state.same_origin
+                || integer(arguments, "max_depth", state.max_depth, false)? != state.max_depth
+            {
+                return Err(
+                    "Resume with crawl_id only; start a new crawl to change seeds or scope".into(),
+                );
+            }
             let repaired = replay(area, &mut state)?;
             (state, repaired)
         } else {
@@ -55,10 +73,18 @@ pub(super) fn execute(
             if urls.is_empty() {
                 return Err("urls must contain at least one URL".into());
             }
+            let options = options::parse(arguments)?;
             let mut seeds = Vec::new();
             let mut seen = HashSet::new();
             for value in urls {
                 let url = Url::parse(value.as_str().ok_or("urls must contain strings")?)?;
+                if options
+                    .path_prefix
+                    .as_ref()
+                    .is_some_and(|prefix| !prefix.allows(&url))
+                {
+                    return Err("Every starting URL must be within path_prefix".into());
+                }
                 if seen.insert(url.value.clone()) {
                     seeds.push(url.value);
                 }
@@ -80,7 +106,7 @@ pub(super) fn execute(
                 queue,
                 visited: HashSet::new(),
                 pages_total: 0,
-                options: options::parse(arguments)?,
+                options,
             };
             let path = manifest_file(area, &state.id)?;
             OpenOptions::new()
@@ -90,13 +116,23 @@ pub(super) fn execute(
                 .map_err(|error| format!("Could not create crawl manifest: {error}"))?;
             (state, false)
         };
-    let max_pages = integer(arguments, "max_pages", 20, true)?;
+    skip_visited(&mut state);
+    let pages_dir = format!("web/crawls/{}/pages", state.id);
+    // Build membership once per call, not from scratch for every page.
+    let mut known = state.visited.clone();
+    known.extend(state.queue.iter().map(|pending| pending.url.clone()));
     let header_origins = state
         .seeds
         .iter()
         .map(|seed| Url::parse(seed))
         .collect::<Result<Vec<_>, _>>()?;
-    save(area, &mut state)?;
+    let origins = transport::Origins {
+        seeds: &header_origins,
+        same_origin: state.same_origin,
+    };
+    if state.sequence == 0 {
+        save(area, &mut state)?;
+    }
     let mut pages_in_call = 0;
     let mut fresh = Vec::new();
     let mut cancelled = false;
@@ -108,56 +144,40 @@ pub(super) fn execute(
         let Some(pending) = state.queue.front().cloned() else {
             break;
         };
-        if state.visited.contains(&pending.url) {
-            state.queue.pop_front();
-            save(area, &mut state)?;
-            continue;
-        }
+
         let url = Url::parse(&pending.url)?;
         let result = transport::fetch(
             area,
             &url,
             &state.options,
-            &header_origins,
-            &format!("web/crawls/{}/pages", state.id),
+            origins,
+            &pages_dir,
             cancellation,
         )
         .map_err(|failure| failure.message)
-        .and_then(|response| describe_page(area, &url, &response, true, cancellation));
-        if cancellation.requested() {
+        .and_then(|response| {
+            let description =
+                describe_page(area, &url, &response, Extraction::Crawl, cancellation)?;
+            known.insert(response.final_url.value);
+            Ok(description)
+        });
+        // Commit a completed extraction before honoring cancellation. Only
+        // an interrupted request stays at the head of the queue for resume.
+        if result.is_err() && cancellation.requested() {
             cancelled = true;
             break;
         }
         let record = match result {
             Ok(description) => {
-                let final_url = description
-                    .value
-                    .get("final_url")
-                    .and_then(Value::as_str)
-                    .and_then(|url| Url::parse(url).ok());
-                let final_in_scope = final_url.as_ref().is_some_and(|final_url| {
-                    !state.same_origin
-                        || state.seeds.iter().any(|seed| {
-                            Url::parse(seed).is_ok_and(|seed| seed.same_origin(final_url))
-                        })
-                });
-                let mut known: HashSet<String> =
-                    state.queue.iter().map(|item| item.url.clone()).collect();
-                known.extend(state.visited.iter().cloned());
-                if let Some(final_url) = &final_url {
-                    known.insert(final_url.value.clone());
-                }
                 let mut discovered = Vec::new();
-                if pending.depth < state.max_depth && final_in_scope {
+                if pending.depth < state.max_depth {
                     for link in description.links {
                         let Ok(link) = Url::parse(&link) else {
                             continue;
                         };
-                        let allowed = !state.same_origin
-                            || state.seeds.iter().any(|seed| {
-                                Url::parse(seed).is_ok_and(|seed| seed.same_origin(&link))
-                            });
-                        if allowed && known.insert(link.value.clone()) {
+                        if origins.check(&link, &state.options).is_ok()
+                            && known.insert(link.value.clone())
+                        {
                             discovered.push(Pending {
                                 url: link.value,
                                 depth: pending.depth + 1,
@@ -181,24 +201,39 @@ pub(super) fn execute(
             },
         };
         append(area, &state.id, &record)?;
-        apply(&mut state, &record)?;
+        apply(area, &mut state, &record)?;
         pages_in_call += 1;
         if fresh.len() < RESULT_PAGES {
             fresh.push(summary(&record.page));
         }
+        if pages_in_call.is_multiple_of(CHECKPOINT_PAGES) {
+            save(area, &mut state)?;
+        }
+    }
+    cancelled |= cancellation.requested();
+    if !pages_in_call.is_multiple_of(CHECKPOINT_PAGES) {
         save(area, &mut state)?;
     }
     let manifest_path = format!("tmp:web/crawls/{}/manifest.jsonl", state.id);
     Ok(Value::object([
         ("crawl_id", Value::string(&state.id)),
         ("manifest_path", Value::string(manifest_path)),
+        (
+            "pages_path",
+            if state.pages_total == 0 {
+                Value::Null
+            } else {
+                Value::string(format!("tmp:{pages_dir}/"))
+            },
+        ),
         ("complete", Value::Bool(state.queue.is_empty())),
         ("cancelled", Value::Bool(cancelled)),
         ("pages_total", Value::number(state.pages_total)),
         ("pages_in_call", Value::number(pages_in_call)),
         ("pages_truncated", Value::Bool(pages_in_call > fresh.len())),
         ("manifest_repaired", Value::Bool(manifest_repaired)),
-        ("queued", Value::number(state.queue.len())),
+        // Redirect targets may still be behind pending entries in the deque.
+        ("queued", Value::number(known.len() - state.visited.len())),
         ("pages", Value::Array(fresh)),
     ]))
 }
@@ -214,18 +249,34 @@ fn summary(page: &Value) -> Value {
         "path",
         "text_path",
         "links_count",
+        "links_truncated",
         "depth",
         "error",
     ];
-    Value::Object(
-        fields
-            .into_iter()
-            .filter_map(|key| page.get(key).map(|value| (key.into(), value.clone())))
-            .collect::<BTreeMap<_, _>>(),
-    )
+    let mut summary = std::collections::BTreeMap::new();
+    // An empty search of the saved text is not conclusive for a partial page.
+    if page.get("extraction_truncated") == Some(&Value::Bool(true)) {
+        summary.insert("extraction_truncated".into(), Value::Bool(true));
+    }
+    for key in fields {
+        let Some(value) = page.get(key) else { continue };
+        if key == "title"
+            && let Some(title) = value.as_str()
+            && title.len() > 256
+        {
+            summary.insert(
+                "title".into(),
+                Value::string(super::first_bytes(title, 256)),
+            );
+            summary.insert("title_truncated".into(), Value::Bool(true));
+        } else {
+            summary.insert(key.into(), value.clone());
+        }
+    }
+    Value::Object(summary)
 }
 
-fn apply(state: &mut State, record: &Record) -> Result<(), String> {
+fn apply(area: &Area, state: &mut State, record: &Record) -> Result<(), String> {
     let requested = record
         .page
         .get("requested_url")
@@ -234,12 +285,26 @@ fn apply(state: &mut State, record: &Record) -> Result<(), String> {
     if state.queue.front().is_none_or(|item| item.url != requested) {
         return Err("Crawl manifest does not match queued URL".into());
     }
+    state::publish_text(area, &state.id, &record.page)?;
     state.queue.pop_front();
     state.visited.insert(requested.to_string());
     if let Some(final_url) = record.page.get("final_url").and_then(Value::as_str) {
         state.visited.insert(final_url.to_string());
     }
     state.queue.extend(record.discovered.iter().cloned());
+    // A redirect can satisfy another queued URL. Replay must advance past
+    // those entries too, before matching the next durable manifest record.
+    skip_visited(state);
     state.pages_total += 1;
     Ok(())
+}
+
+fn skip_visited(state: &mut State) {
+    while state
+        .queue
+        .front()
+        .is_some_and(|item| state.visited.contains(&item.url))
+    {
+        state.queue.pop_front();
+    }
 }
