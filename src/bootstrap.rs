@@ -1,4 +1,4 @@
-use crate::agent::Agent;
+use crate::agent::{Agent, ProcessResume};
 use crate::attachments::Prompt;
 use crate::cli::{Failure, Resume, Run, Selection, Start, usage};
 use crate::config::{self, Settings, Store};
@@ -139,7 +139,19 @@ pub fn run(run: Run) -> Result<(), Failure> {
     // unavailable default provider only matters for a new conversation.
     let (client, notice) =
         startup::client(&store, &settings, &new_selection, tui || resume.is_some())?;
-    let mut agent = Agent::with_backend(client, tools);
+    let process_resume = if single {
+        ProcessResume::None
+    } else if tui {
+        ProcessResume::Automatic
+    } else {
+        ProcessResume::OnInput
+    };
+    let mut agent = Agent::for_run(
+        client,
+        tools,
+        new_selection.mode.unwrap_or(settings.default_mode),
+        process_resume,
+    );
     agent.include_credentials(account_redactor(config_home, &mut status)?);
     for services in settings.configured_services(config_home) {
         agent.register_backend(services);

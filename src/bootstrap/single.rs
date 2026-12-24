@@ -9,7 +9,6 @@ pub(super) fn run(
     output: &mut impl Write,
     status: &mut impl Write,
 ) -> Result<(), String> {
-    agent.set_single_run();
     if json {
         let mut lines = jsonl::Lines::new(output, agent.redactor());
         let result = agent.run_turn(prompt, &mut lines);

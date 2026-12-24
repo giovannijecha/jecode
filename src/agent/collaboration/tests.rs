@@ -44,6 +44,11 @@ fn existing_collaborator_uses_updated_auto_compact_for_later_requests() {
     );
     parent.enable_sessions(home.path()).unwrap();
     let mut child = parent.new_child(project.path()).unwrap();
+    let archived = child.sessions().unwrap().snapshot();
+    assert_eq!(
+        archived.messages[0].get("content"),
+        child.current_system_message().get("content")
+    );
     assert_eq!(
         child.auto_compact_percent(),
         crate::context::AUTO_COMPACT_DEFAULT

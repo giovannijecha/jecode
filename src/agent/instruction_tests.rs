@@ -101,6 +101,7 @@ fn resumed_requests_use_current_environment_and_keep_original_history() {
     drop(first);
 
     let mut resumed = make_agent();
+    resumed.set_process_resume_on_input();
     resumed.resume(&id).unwrap();
     resumed.context.reset_usage();
     resumed.prepare_turn("Continue").unwrap();
@@ -144,11 +145,12 @@ fn resumed_requests_use_current_environment_and_keep_original_history() {
     assert!(sent.encode().contains("Environment:"));
     assert!(!sent.encode().contains("Legacy harness instructions"));
     let temporary = resumed.tools.temporary_instructions();
-    for request in &requests {
+    for (request, policy) in requests.iter().zip(["automatic", "on_input"]) {
         let system = request.body.get("messages").unwrap().as_array().unwrap()[0]
             .get("content")
             .and_then(Value::as_str)
             .unwrap();
+        assert!(system.contains(&format!(r#""background_resume":"{policy}""#)));
         assert_eq!(system.matches("Working files and verification:").count(), 1);
         assert!(system.contains("useful durable tests"));
         assert!(system.contains("one-off verification"));

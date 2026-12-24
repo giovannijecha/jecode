@@ -85,6 +85,10 @@ fn piped_one_shots_make_one_provider_request_and_save_only_completion_usage() {
         let (handle, _) = Handle::open(store, &id, crate::redact::Redactor::empty()).unwrap();
         let saved = handle.snapshot();
         assert!(saved.title.is_none());
+        let sent = &request.get("messages").unwrap().as_array().unwrap()[0];
+        let content = sent.get("content").unwrap().as_str().unwrap();
+        assert!(content.contains(r#""background_resume":"none""#));
+        assert_eq!(saved.messages[0].get("content"), sent.get("content"));
         assert!(saved.events.iter().all(|event| {
             event.get("operation").and_then(Value::as_str) != Some("session_title")
         }));
@@ -180,7 +184,12 @@ fn single_process_fixture() {
     assert!(project.canonicalize().unwrap().starts_with(&root));
     let endpoint = std::env::var("JECODE_SINGLE_ENDPOINT").unwrap();
     let client = OpenRouter::fixture(endpoint);
-    let mut agent = Agent::new(client, Tools::new(&project).unwrap());
+    let mut agent = Agent::for_run(
+        Box::new(client),
+        Tools::new(&project).unwrap(),
+        crate::mode::Mode::Full,
+        crate::agent::ProcessResume::None,
+    );
     agent.set_effort(Effort::High);
     agent.enable_sessions(&home).unwrap();
     agent.modes().set(crate::mode::Mode::Full).unwrap();

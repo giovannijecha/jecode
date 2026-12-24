@@ -32,9 +32,9 @@ fn join<const N: usize>(parts: [String; N]) -> String {
 }
 
 impl Agent {
-    pub(super) fn initial_system_message(&self) -> Value {
+    pub(super) fn initial_system_message(&self, mode: Mode) -> Value {
         let browser = crate::browser::executable_available();
-        let mut message = self.system_message_for(browser);
+        let mut message = self.message_for_mode(mode, self.native_prompt(mode, browser));
         if !browser && let Value::Object(fields) = &mut message {
             fields.insert(crate::tools::NO_BROWSER.into(), Value::Bool(true));
         }
@@ -43,12 +43,8 @@ impl Agent {
 
     #[cfg(test)]
     pub(super) fn system_message(&self) -> Value {
-        self.system_message_for(true)
-    }
-
-    fn system_message_for(&self, browser: bool) -> Value {
         let mode = self.modes.current();
-        self.message_for_mode(mode, self.native_prompt(mode, browser))
+        self.message_for_mode(mode, self.native_prompt(mode, true))
     }
 
     fn message_for_mode(&self, mode: Mode, prompt: &str) -> Value {

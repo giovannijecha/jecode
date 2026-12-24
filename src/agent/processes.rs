@@ -6,18 +6,13 @@ use crate::json::Value;
 use crate::tools::processes::{Completion, Notice, RootNotice};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Resume {
+pub(crate) enum Resume {
     Automatic,
     OnInput,
     None,
 }
 
 impl Agent {
-    /// This agent answers one prompt and the program exits.
-    pub fn set_single_run(&mut self) {
-        self.process_resume = Resume::None;
-    }
-
     /// A blocking line reader can continue only after the next entered line.
     pub fn set_process_resume_on_input(&mut self) {
         self.process_resume = Resume::OnInput;

@@ -173,8 +173,10 @@ instructions. Only the TUI receives live alert guidance. Selection uses the
 current mode and the conversation's original browser flag, not task text.
 
 `agent/prompts.rs` assembles each prefix once. The request uses its UTF-8 byte
-length for the cache boundary, before the environment JSON. Changing the
-frontend on resume selects the current instructions without editing history.
+length for the cache boundary, before the environment JSON. New conversations
+archive their initial role, mode and continuation policy. Changing mode or
+resuming in another frontend selects the current instructions without editing
+history.
 Mode, temporary paths, plans and collaboration state form request-only
 session-state messages (`context/state.rs`). Project instructions and the skill
 catalog form a separate kind, instruction snapshots, recognized by their fixed
