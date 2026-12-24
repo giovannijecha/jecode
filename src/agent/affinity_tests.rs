@@ -99,42 +99,13 @@ fn a_collaborator_sends_the_main_conversation_id() {
 #[test]
 fn compaction_and_recovery_keep_cache_affinity_without_an_endpoint_override() {
     let directory = Directory::new();
-    // Leave summary room after a rejection of the native prompt and tool contract.
-    let prompt = "original objective ".repeat(1500);
-    let fixture = HttpFixture::new(vec![
-        (
-            400,
-            Value::object([(
-                "error",
-                Value::object([
-                    ("code", Value::string("context_length_exceeded")),
-                    ("message", Value::string("Maximum context length exceeded")),
-                ]),
-            )]),
-        ),
-        (200, completion("Original objective retained.", vec![])),
-        (200, completion("Original objective retained.", vec![])),
-        (200, completion("Original objective retained.", vec![])),
-        (200, completion("Original objective retained.", vec![])),
-        (200, completion("Finished.", vec![])),
-    ]);
+    let (mut agent, fixture, prompt) = compaction_tests::rejected_turn(&directory);
     let home = Directory::new();
-    let mut agent = agent(&directory, &fixture.endpoint);
     agent.enable_sessions(home.path()).unwrap();
     let id = agent.sessions().unwrap().id();
-    let fixed = agent.current_system_message().encode().len()
-        + crate::tools::encoded_size()
-        + agent.request_environment().len()
-        + prompt.len();
     agent
-        .messages
-        .lock()
-        .unwrap()
-        .extend(crate::test_support::prior_compactable_exchange(
-            fixed.saturating_mul(3),
-        ));
-    agent.set_auto_compact(90);
-    agent.run_turn(&prompt, &mut |_| Ok(())).unwrap();
+        .run_turn(&prompt, &mut crate::test_support::reject_unexpected_retry)
+        .unwrap();
     let requests = fixture.finish();
     assert_eq!(requests.len(), 6);
     assert!(requests[0].body.get("tools").is_some());

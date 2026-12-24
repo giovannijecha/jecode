@@ -152,41 +152,8 @@ fn a_summary_shows_its_estimate_without_ordinary_usage() {
 #[test]
 fn provider_recovery_keeps_the_meter_unknown_when_catalog_capacity_was_unknown() {
     let directory = Directory::new();
-    let prompt = "original objective ".repeat(1500);
-    let fixture = HttpFixture::new(vec![
-        (
-            400,
-            Value::object([(
-                "error",
-                Value::object([
-                    ("code", Value::string("context_length_exceeded")),
-                    ("message", Value::string("Maximum context length exceeded")),
-                ]),
-            )]),
-        ),
-        (200, completion("Original objective retained.", vec![])),
-        (200, completion("Original objective retained.", vec![])),
-        (200, completion("Original objective retained.", vec![])),
-        (200, completion("Original objective retained.", vec![])),
-        (200, completion("Finished.", vec![])),
-    ]);
-    let mut agent = Agent::new(
-        OpenRouter::fixture(fixture.endpoint.clone()),
-        Tools::new(directory.path()).unwrap(),
-    );
+    let (mut agent, fixture, prompt) = compaction_tests::rejected_turn(&directory);
     agent.client.fixture_unknown_limits();
-    let fixed = agent.current_system_message().encode().len()
-        + crate::tools::encoded_size()
-        + agent.request_environment().len()
-        + prompt.len();
-    agent
-        .messages
-        .lock()
-        .unwrap()
-        .extend(crate::test_support::prior_compactable_exchange(
-            fixed.saturating_mul(3),
-        ));
-    agent.set_auto_compact(90);
     let (result, trace) = trace(&mut agent, &prompt);
     result.unwrap();
     let discarded = trace

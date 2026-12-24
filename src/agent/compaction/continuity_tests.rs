@@ -408,9 +408,8 @@ fn compaction_saves_skill_references_even_when_the_model_summary_omits_them() {
             ("role", Value::string("assistant")),
             (
                 "content",
-                Value::string(
-                    "Earlier inspection notes. ".repeat(crate::tools::encoded_size() / 32),
-                ),
+                // Push the skill read out of the recent tail, but fit one summary portion.
+                Value::string("Earlier inspection notes. ".repeat(800)),
             ),
         ]),
         Value::object([
@@ -425,7 +424,7 @@ fn compaction_saves_skill_references_even_when_the_model_summary_omits_them() {
                 Some(4096),
             )),
             true,
-            &mut |_| Ok(()),
+            &mut crate::test_support::reject_unexpected_retry,
         )
         .unwrap();
     assert!(agent.context.skill_references.contains("skill:audit"));

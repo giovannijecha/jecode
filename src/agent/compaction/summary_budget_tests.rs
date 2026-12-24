@@ -1,6 +1,6 @@
 use super::super::*;
 use crate::backend::openrouter::Limits;
-use crate::test_support::{Directory, HttpFixture, completion};
+use crate::test_support::{Directory, HttpFixture, completion, reject_unexpected_retry};
 
 fn candidate() -> String {
     "Inspect only".into()
@@ -26,13 +26,6 @@ fn recovery_capacity(agent: &Agent) -> usize {
     // The 12 KB transcript must still fit in one portion after the retry
     // doubles the output allowance, even with a small tool catalog.
     agent.fixture_capacity(8_192, 90).max(12_800)
-}
-
-fn reject_unexpected_retry(event: Event) -> Result<(), String> {
-    if matches!(event, Event::Recovering { .. }) {
-        return Err("Unexpected fixture request".into());
-    }
-    Ok(())
 }
 
 fn historical_notes(agent: &Agent) {
