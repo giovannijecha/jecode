@@ -85,23 +85,7 @@ fn discover<'a>(
         .shallower_first();
     let mut page = Page::new(arguments, 200, 2000, &walk)?;
     while let Some(entry) = walk.next()? {
-        if !walk.selected(&entry)? {
-            continue;
-        }
-        let mut fields = std::collections::BTreeMap::from([
-            (
-                "path".into(),
-                Value::string(walk.result_path(&entry.relative)),
-            ),
-            ("type".into(), Value::string(entry.kind)),
-        ]);
-        if entry.depth != 1 {
-            fields.insert("depth".into(), Value::number(entry.depth));
-        }
-        if entry.kind == "file" {
-            fields.insert("size".into(), Value::number(entry.size));
-        }
-        if !page.offer(Value::Object(fields)) {
+        if walk.selected(&entry)? && !page.offer_entry(&walk, &entry) {
             break;
         }
     }

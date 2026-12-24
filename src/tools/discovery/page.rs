@@ -1,6 +1,6 @@
 use super::{
     text::Line,
-    walk::{ERROR_BYTES, Walk},
+    walk::{ERROR_BYTES, Entry, Walk},
 };
 use crate::{
     json::Value,
@@ -59,11 +59,24 @@ impl Page {
         self.seen >= self.offset && !self.more
     }
 
-    pub fn offer(&mut self, row: Value) -> bool {
+    pub(super) fn offer_entry(&mut self, walk: &Walk<'_>, entry: &Entry) -> bool {
         if !self.requested() {
             return !self.more;
         }
-        self.push_row(row)
+        let mut fields = std::collections::BTreeMap::from([
+            (
+                "path".into(),
+                Value::string(walk.result_path(&entry.relative)),
+            ),
+            ("type".into(), Value::string(entry.kind)),
+        ]);
+        if entry.depth != 1 {
+            fields.insert("depth".into(), Value::number(entry.depth));
+        }
+        if entry.kind == "file" {
+            fields.insert("size".into(), Value::number(entry.size));
+        }
+        self.push_row(Value::Object(fields))
     }
 
     fn push_row(&mut self, mut row: Value) -> bool {

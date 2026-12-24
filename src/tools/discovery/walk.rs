@@ -32,12 +32,11 @@ impl Skipped {
             ("non_utf8", self.non_utf8),
             ("other", self.other),
         ];
-        Value::Object(
+        Value::entries(
             counts
                 .into_iter()
                 .filter(|(_, count)| *count != 0)
-                .map(|(key, count)| (key.into(), Value::number(count)))
-                .collect(),
+                .map(|(key, count)| (key, Value::number(count))),
         )
     }
 }
