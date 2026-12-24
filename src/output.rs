@@ -17,7 +17,7 @@ pub struct Store {
     /// For a session's store, the folder holding its project's session
     /// folders, each with its own `outputs`; otherwise the output directory.
     root: PathBuf,
-    redactor: Redactor,
+    redactor: Arc<Mutex<Redactor>>,
     owner: Option<ownership::Identity>,
     establishment: Arc<Mutex<()>>,
     /// The agents above this one in its conversation, nearest first: a
@@ -35,12 +35,12 @@ pub struct Logs {
     pub stderr_ref: String,
 }
 
-type OutputListener = Box<dyn FnMut(&[u8]) + Send>;
+type OutputListener = Box<dyn FnMut(&[u8], bool) + Send>;
 
 pub struct Spool {
     listener: Option<OutputListener>,
     file: File,
-    redactor: Redactor,
+    redactor: Arc<Mutex<Redactor>>,
     pending: Vec<u8>,
 }
 
@@ -48,7 +48,7 @@ impl Store {
     pub fn new(root: PathBuf, redactor: Redactor) -> Self {
         Self {
             root,
-            redactor,
+            redactor: Arc::new(Mutex::new(redactor)),
             owner: None,
             establishment: Arc::new(Mutex::new(())),
             ancestors: Vec::new(),
@@ -68,7 +68,7 @@ impl Store {
         }
         Ok(Self {
             root: sessions,
-            redactor,
+            redactor: Arc::new(Mutex::new(redactor)),
             owner: Some(ownership::Identity::new(project, session)?),
             establishment: Arc::new(Mutex::new(())),
             ancestors: Vec::new(),
@@ -91,11 +91,11 @@ impl Store {
         }
     }
     pub fn include(&mut self, redactor: Redactor) {
-        self.redactor.include(redactor);
+        self.redactor.lock().unwrap().include(redactor);
     }
 
-    pub fn redactor(&self) -> &Redactor {
-        &self.redactor
+    pub fn redactor(&self) -> Redactor {
+        self.redactor.lock().unwrap().clone()
     }
 
     fn owned_directory(&self) -> Result<PathBuf, String> {
@@ -204,34 +204,43 @@ impl Spool {
         Self {
             listener: None,
             file: File::open(path).unwrap(),
-            redactor: Redactor::empty(),
+            redactor: Arc::new(Mutex::new(Redactor::empty())),
             pending: vec![],
         }
     }
 
-    /// Observe only bytes already masked and written, never raw capture chunks.
-    pub fn on_output(&mut self, listener: impl FnMut(&[u8]) + Send + 'static) {
+    /// Observe only masked, written bytes. The flag reports whether the
+    /// redactor is withholding a possible secret, never the fragment itself.
+    pub fn on_output(&mut self, listener: impl FnMut(&[u8], bool) + Send + 'static) {
         self.listener = Some(Box::new(listener));
     }
 
-    fn append(&mut self, redacted: &[u8]) -> std::io::Result<()> {
+    fn append(&mut self, redacted: &[u8], withheld: bool) -> std::io::Result<()> {
         self.file.write_all(redacted)?;
         if let Some(listener) = &mut self.listener {
-            listener(redacted);
+            listener(redacted, withheld);
         }
         Ok(())
     }
 
     pub fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
         self.pending.extend_from_slice(bytes);
-        let (consumed, redacted) = self.redactor.byte_prefix(&self.pending, false);
-        self.append(&redacted)?;
+        let (consumed, redacted) = self
+            .redactor
+            .lock()
+            .unwrap()
+            .byte_prefix(&self.pending, false);
+        self.append(&redacted, consumed < self.pending.len())?;
         self.pending.drain(..consumed);
         Ok(())
     }
     pub fn finish(&mut self) -> std::io::Result<()> {
-        let (_, redacted) = self.redactor.byte_prefix(&self.pending, true);
-        self.append(&redacted)?;
+        let (_, redacted) = self
+            .redactor
+            .lock()
+            .unwrap()
+            .byte_prefix(&self.pending, true);
+        self.append(&redacted, false)?;
         self.pending.clear();
         self.file.sync_all()
     }

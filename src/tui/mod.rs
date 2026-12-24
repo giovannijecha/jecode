@@ -73,6 +73,15 @@ pub(crate) struct StartupNotice {
     pub action: (&'static str, &'static str),
 }
 
+/// The latest uncommitted revision of one consecutive run of local alerts.
+struct PendingAlert {
+    due: Instant,
+    retrying: bool,
+    at: usize,
+    event: crate::json::Value,
+    in_turn: bool,
+}
+
 struct App {
     started: Instant,
     agent: Option<Agent>,
@@ -115,6 +124,7 @@ struct App {
     /// The completions this interface has shown.
     process_cursor: usize,
     process_update_due: Option<Instant>,
+    pending_alert: Option<PendingAlert>,
     /// A process that ends by itself may continue the conversation. False
     /// after a stopped or failed turn, until the user sends something.
     process_auto_resume: bool,
@@ -168,6 +178,7 @@ impl App {
             process_observer: agent.processes(),
             process_cursor: 0,
             process_update_due: None,
+            pending_alert: None,
             process_auto_resume: true,
             collaboration_observer: agent.collaboration(),
             question_observer: agent.questions(),
@@ -424,7 +435,8 @@ impl Drop for App {
         // The worker may have accepted input whose event was never polled.
         self.reconcile_accepted();
         drop(self.job.take());
-        let deletion_error = self.finish_delete(true).err();
+        let alert_error = self.flush_alert().err();
+        let deletion_error = self.finish_delete(true).err().or(alert_error);
         let checkpoint_error = self
             .agent
             .as_ref()

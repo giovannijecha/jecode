@@ -10,6 +10,7 @@ fn process(status: &'static str) -> Process {
         started: std::time::Instant::now(),
         finished: None,
         awaited: false,
+        alerts: None,
         root: None,
     }
 }
@@ -38,10 +39,81 @@ fn logs(stream: usize) -> Logs {
 }
 
 #[test]
+fn alerts_share_the_time_and_tab_rows_without_replacing_status_or_controls() {
+    let mut running = process("running");
+    running.alerts = Some(true);
+    running.awaited = true;
+    running.command = "watch changes ".repeat(12);
+    running.id = "process-1793119373364-13804-6".into();
+    let mut panel = Panel::new(vec![running.clone()]);
+    for width in [44, 72, 80, 120] {
+        let text = plain(&panel, width, 24);
+        for part in [
+            "› running  watch",
+            "alerts on · ",
+            "b background",
+            "m mute",
+            "Ctrl+D stop",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+        if width >= 80 {
+            assert!(text.contains(&running.id), "{text}");
+        }
+    }
+    panel.confirm_stop = Some(running.clone());
+    assert!(!plain(&panel, 80, 24).contains("m mute"));
+    panel.confirm_stop = None;
+    running.alerts = Some(false);
+    panel.logs = Some(Logs {
+        id: running.id.clone(),
+        process: Some(running),
+        ..logs(0)
+    });
+    for width in [24, 40, 44, 80] {
+        let text = plain(&panel, width, 24);
+        assert!(text.contains("m unmute"), "{text}");
+        if width >= 44 {
+            assert!(text.contains("muted · following"), "{text}");
+        }
+        if width >= 40 {
+            assert!(text.contains("Output   Errors"), "{text}");
+        }
+        assert!(
+            render(&panel, width, 24)
+                .iter()
+                .all(|line| panel::cells(line) <= width)
+        );
+    }
+}
+
+#[test]
+fn a_filter_alone_does_not_enable_controls_on_stale_or_interactive_logs() {
+    let mut panel = Panel::new(vec![process("running")]);
+    assert!(panel.selected_monitor().is_none());
+    for status in ["exited", "stopping", "running"] {
+        let mut target = process(status);
+        target.alerts = Some(true);
+        panel.logs = Some(Logs {
+            interactive: status == "running",
+            process: Some(target),
+            ..logs(0)
+        });
+        assert!(panel.selected_monitor().is_none());
+        let text = plain(&panel, 80, 24);
+        assert!(
+            !text.contains("alerts on") && !text.contains("m mute"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn a_legacy_app_keeps_manual_stop_without_background_or_input_controls() {
     let legacy = Process {
         id: "persistent-1-2-3".into(),
         command: "Legacy · app.exe".into(),
+        alerts: Some(true),
         ..process("running")
     };
     assert!(legacy.legacy());
@@ -53,7 +125,7 @@ fn a_legacy_app_keeps_manual_stop_without_background_or_input_controls() {
     );
     assert!(list.contains("Ctrl+D stop"), "{list}");
     assert!(
-        !list.contains("background") && !list.contains("input"),
+        !list.contains("background") && !list.contains("input") && !list.contains("m mute"),
         "{list}"
     );
     panel.confirm_stop = Some(legacy);
@@ -65,6 +137,7 @@ fn a_legacy_app_keeps_manual_stop_without_background_or_input_controls() {
 fn a_root_exit_keeps_the_running_descendants_visible() {
     let mut output = logs(0);
     let running = output.process.as_mut().unwrap();
+    running.alerts = Some(false);
     running.root = Some(crate::process::RootExit {
         pid: 40,
         exit_code: Some(7),
@@ -75,6 +148,7 @@ fn a_root_exit_keeps_the_running_descendants_visible() {
         }),
     });
     let mut panel = Panel::new(vec![running.clone()]);
+    assert!(plain(&panel, 24, 24).contains("› root exited 7"));
     panel.logs = Some(output);
     for width in [44, 80, 100] {
         let text = plain(&panel, width, 24);
@@ -86,6 +160,7 @@ fn a_root_exit_keeps_the_running_descendants_visible() {
             text.contains("child.exe") && text.contains("java.exe"),
             "{text}"
         );
+        assert!(text.contains("m unmute"), "{text}");
         assert!(!text.contains("exited 0"), "{text}");
         assert!(
             render(&panel, width, 24)

@@ -81,15 +81,27 @@ fn integer(min: usize, max: Option<usize>) -> Value {
     value
 }
 
-fn notify_prefix() -> Value {
+fn notify() -> Value {
     Value::object([
-        ("type", Value::string("string")),
+        ("type", Value::string("object")),
         (
-            "description",
-            Value::string(
-                "Only for a requested live monitor in the terminal UI (not tty). A 1–64 character ASCII token (letters, digits, _ or -). Flush stdout lines starting with this token, a space and a message to show grouped updates to the user, never to start a model turn.",
-            ),
+            "properties",
+            Value::object([
+                ("contains", strings()),
+                ("prefix", string()),
+                (
+                    "stream",
+                    Value::object([
+                        ("type", Value::string("string")),
+                        (
+                            "enum",
+                            Value::Array(["stdout", "stderr", "both"].map(Value::string).into()),
+                        ),
+                    ]),
+                ),
+            ]),
         ),
+        ("additionalProperties", Value::Bool(false)),
     ])
 }
 
@@ -330,7 +342,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
                     ]),
                 ),
                 ("output_limit_bytes", integer(1, None)),
-                ("notify_prefix", notify_prefix()),
+                ("notify", notify()),
             ]),
             &["command"],
         ),
@@ -345,14 +357,24 @@ fn base_definitions(browser: bool) -> Vec<Value> {
                         (
                             "enum",
                             Value::Array(
-                                ["list", "poll", "stop", "write", "resize", "interrupt"]
-                                    .map(Value::string)
-                                    .into(),
+                                [
+                                    "list",
+                                    "poll",
+                                    "stop",
+                                    "write",
+                                    "resize",
+                                    "interrupt",
+                                    "watch",
+                                    "unwatch",
+                                ]
+                                .map(Value::string)
+                                .into(),
                             ),
                         ),
                     ]),
                 ),
                 ("process_id", string()),
+                ("notify", notify()),
                 ("text", string()),
                 (
                     "key",
@@ -431,7 +453,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
                 ("wait_ms", integer(0, None)),
                 ("timeout_seconds", integer(1, None)),
                 ("output_limit_bytes", integer(1, None)),
-                ("notify_prefix", notify_prefix()),
+                ("notify", notify()),
             ]),
             &["executable"],
         ),

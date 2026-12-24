@@ -30,6 +30,10 @@ impl App {
     }
 
     pub(super) fn new_conversation(&mut self) {
+        if let Err(error) = self.flush_alert() {
+            self.warn(&error);
+            return;
+        }
         let (backend, model, effort) = match self.new_conversation_selection() {
             Ok(selection) => selection,
             Err(notice) => {

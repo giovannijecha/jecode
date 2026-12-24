@@ -7,7 +7,7 @@ use crate::tools::processes::Process;
 use crate::tui::{
     activity,
     line::Line,
-    processes::{Logs, Panel, STREAMS},
+    processes::{Logs, Panel, STREAMS, alerts},
     text,
     theme::{BAD, BODY, CODE_SURFACE, GOOD, MUTED, STRONG, Style, WARNING},
 };
@@ -49,6 +49,28 @@ fn ending(panel: &Panel, keys: &[Key], width: usize, overflow: bool) -> Vec<Line
     }
 }
 
+fn alert_label(enabled: bool) -> &'static str {
+    if enabled { "alerts on" } else { "muted" }
+}
+
+fn controls(panel: &Panel, keys: &mut Vec<Key<'static>>) {
+    let Some(process) = panel.selected_process() else {
+        return;
+    };
+    if process.awaited {
+        keys.push(key("b", "background"));
+    }
+    if let Some((_, enabled)) = panel.selected_monitor() {
+        keys.push(key("m", if enabled { "mute" } else { "unmute" }));
+    }
+    if process.active() {
+        if panel.logs.as_ref().is_some_and(|logs| logs.interactive) {
+            keys.push(key("i", "input"));
+        }
+        keys.push(key("Ctrl+D", "stop"));
+    }
+}
+
 fn list(panel: &Panel, columns: usize) -> Sheet<'_> {
     let total = panel.processes.len();
     let running = panel.processes.iter().filter(|p| p.active()).count();
@@ -59,18 +81,12 @@ fn list(panel: &Panel, columns: usize) -> Sheet<'_> {
         (0, recent) => format!("{recent} recent"),
         (running, recent) => format!("{running} running · {recent} recent"),
     };
-    let selected = panel.processes.get(panel.selected);
     let mut keys: Vec<Key> = Vec::new();
     if total > 0 {
         keys.push(key("↑↓", "move").optional());
         keys.push(key("Enter", "output"));
     }
-    if selected.is_some_and(|process| process.awaited) {
-        keys.push(key("b", "background"));
-    }
-    if selected.is_some_and(Process::active) {
-        keys.push(key("Ctrl+D", "stop"));
-    }
+    controls(panel, &mut keys);
     keys.push(key("Esc", "close"));
     let width = panel::text_width(columns);
     Sheet {
@@ -121,12 +137,7 @@ fn processes(panel: &Panel, columns: usize, room: usize) -> Vec<(Line, Part)> {
                 &single_line(&process.command),
                 if deleting { BAD } else { STRONG },
             );
-            let time = activity::duration(process.elapsed());
-            let facts = if columns >= ID_COLUMNS {
-                format!("{time} · {}", process.id)
-            } else {
-                time
-            };
+            let facts = facts(process, columns, labels);
             let line = panel::spread(line, Line::new(&facts, MUTED), end, None);
             panel::choice(line, on, columns)
         })
@@ -144,6 +155,31 @@ fn processes(panel: &Panel, columns: usize, room: usize) -> Vec<(Line, Part)> {
             (line, part)
         })
         .collect()
+}
+
+/// Leave room for the status and a few cells of the command before the facts.
+fn facts(process: &Process, columns: usize, labels: usize) -> String {
+    let mut facts = activity::duration(process.elapsed());
+    if let Some(enabled) = alerts(process) {
+        // Two-cell marker, label gap, facts gap and inset, plus four command cells.
+        let room = columns.saturating_sub(labels + 12);
+        let label = alert_label(enabled);
+        if text::cells(label) > room {
+            return String::new();
+        }
+        if text::cells(label) + 3 + text::cells(&facts) > room {
+            return label.into();
+        }
+        facts = format!("{label} · {facts}");
+        if text::cells(&facts) + 3 + text::cells(&process.id) > room {
+            return facts;
+        }
+    }
+    if columns >= ID_COLUMNS {
+        format!("{facts} · {}", process.id)
+    } else {
+        facts
+    }
 }
 
 /// The log rows of `text` wrapped at spaces to `width` cells.
@@ -198,7 +234,7 @@ pub(in crate::tui) fn row_at(starts: &[usize], anchor: usize) -> usize {
         .saturating_sub(1)
 }
 
-fn keys(process: Option<&Process>, logs: &Logs) -> Vec<Key<'static>> {
+fn keys(panel: &Panel, logs: &Logs) -> Vec<Key<'static>> {
     if logs.input_mode {
         return vec![key("Ctrl+]", "back"), key("Ctrl+C", "interrupt")];
     }
@@ -210,15 +246,7 @@ fn keys(process: Option<&Process>, logs: &Logs) -> Vec<Key<'static>> {
         key("End", "follow").scrolling()
     });
     keys.push(key("PgUp/PgDn", "page").scrolling().optional());
-    if process.is_some_and(|process| process.awaited) {
-        keys.push(key("b", "background"));
-    }
-    if process.is_some_and(Process::active) {
-        if logs.interactive {
-            keys.push(key("i", "input"));
-        }
-        keys.push(key("Ctrl+D", "stop"));
-    }
+    controls(panel, &mut keys);
     keys.push(key("Esc", "back"));
     keys
 }
@@ -327,8 +355,15 @@ fn output<'a>(panel: &'a Panel, logs: &'a Logs, columns: usize) -> Sheet<'a> {
     } else {
         Line::new("paused", WARNING)
     };
-    let total = notes(panel, logs, columns).len() + rows(&stream(logs), text_width(columns)).len();
     let width = panel::text_width(columns);
+    // Never squeeze the tabs or the follow state to fit the alert label.
+    let mode = match panel.selected_monitor() {
+        Some((_, enabled)) if width >= 38 => {
+            Line::new(&format!("{} · ", alert_label(enabled)), MUTED).append(mode)
+        }
+        _ => mode,
+    };
+    let total = notes(panel, logs, columns).len() + rows(&stream(logs), text_width(columns)).len();
     Sheet {
         title: panel::title(Some("Processes"), &title, ""),
         aside,
@@ -337,14 +372,7 @@ fn output<'a>(panel: &'a Panel, logs: &'a Logs, columns: usize) -> Sheet<'a> {
         head: panel::tabs(&STREAMS, logs.stream, mode, columns).to_vec(),
         body: Box::new(move |room| log(panel, logs, columns, room)),
         total: Some(total),
-        tail: Box::new(move |overflow| {
-            ending(
-                panel,
-                &keys(panel.selected_process(), logs),
-                width,
-                overflow,
-            )
-        }),
+        tail: Box::new(move |overflow| ending(panel, &keys(panel, logs), width, overflow)),
         confirming: panel.confirm_stop.is_some(),
     }
 }

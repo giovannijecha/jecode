@@ -16,6 +16,7 @@ pub(super) struct Job {
 
 impl App {
     pub(super) fn start_delete(&mut self, id: &str) -> Result<(), String> {
+        self.flush_alert()?;
         let agent = self
             .agent
             .as_ref()
@@ -90,6 +91,9 @@ impl App {
         match result {
             Ok((report, current)) => {
                 if current {
+                    // A final batch can arrive while deletion runs off-thread.
+                    // It belongs to the deleted journal, never to its replacement.
+                    self.pending_alert = None;
                     self.cancel_copy();
                     self.todo_message_len = usize::MAX;
                     self.state.todo_plan = None;

@@ -2,6 +2,11 @@
 //! count, the completion row and the idle continuation.
 
 use crate::json::Value;
+use std::time::{Duration, Instant};
+
+// The journal is append-only. Save the first row immediately and checkpoint
+// a busy row at most twice a minute, plus a final snapshot when it closes.
+const ALERT_INTERVAL: Duration = Duration::from_secs(30);
 use crate::tui::{App, Worker, activity, state::Item};
 
 impl App {
@@ -37,10 +42,55 @@ impl App {
         });
         for event in seen.updates.into_iter().chain(outcomes) {
             let in_turn = self.state.tool_details.active;
+            if let Some((at, event)) = self.state.extend_alert(&event) {
+                let due = self
+                    .pending_alert
+                    .as_ref()
+                    .map_or_else(|| Instant::now() + ALERT_INTERVAL, |alert| alert.due);
+                self.pending_alert = Some(crate::tui::PendingAlert {
+                    due,
+                    retrying: self
+                        .pending_alert
+                        .as_ref()
+                        .is_some_and(|alert| alert.retrying),
+                    at,
+                    event,
+                    in_turn,
+                });
+                continue;
+            }
+            if self
+                .pending_alert
+                .as_ref()
+                .is_some_and(|alert| !alert.retrying)
+                && let Err(error) = self.flush_alert()
+            {
+                self.warn(&error);
+            }
+
             let at = self.state.process_receipt(event.clone());
             if let Err(error) = self.save_process_event(event, at, in_turn) {
                 self.warn(&format!("Process result could not be saved: {error}"));
             }
+        }
+        if let Some(alert) = &self.pending_alert {
+            let end = self.state.items.len()
+                - usize::from(matches!(
+                    self.state.items.last(),
+                    Some(Item::Streaming { .. })
+                ));
+            if (Instant::now() >= alert.due || (!alert.retrying && end != alert.at + 1))
+                && let Err(error) = self.flush_alert()
+            {
+                self.warn(&error);
+                dirty = true;
+            }
+        }
+        if let Some(alert) = &self.pending_alert {
+            self.process_update_due = Some(
+                self.process_update_due
+                    .map_or(alert.due, |due| due.min(alert.due)),
+            );
         }
         let background = self.process_observer.background_count();
         if self.state.background_processes != background {
@@ -48,6 +98,25 @@ impl App {
             dirty = true;
         }
         dirty
+    }
+
+    pub(in crate::tui) fn flush_alert(&mut self) -> Result<(), String> {
+        if let Some(alert) = &self.pending_alert {
+            if let Err(error) = self.save_process_event(
+                alert.event.clone(),
+                alert.at.min(self.state.items.len()),
+                alert.in_turn,
+            ) {
+                // A failed journal must not turn every UI poll into another write.
+                // Explicit saves (switch, quit) can still retry immediately.
+                let alert = self.pending_alert.as_mut().unwrap();
+                alert.due = Instant::now() + ALERT_INTERVAL;
+                alert.retrying = true;
+                return Err(format!("Process update could not be saved: {error}"));
+            }
+            self.pending_alert = None;
+        }
+        Ok(())
     }
 
     /// Save the visible row independently of delivery to the model. The

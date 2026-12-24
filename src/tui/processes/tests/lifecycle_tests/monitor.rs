@@ -8,7 +8,10 @@ fn monitor(command: &str) -> Value {
         Value::object([
             ("command", Value::string(command)),
             ("wait_ms", Value::number(0)),
-            ("notify_prefix", Value::string("WATCH_CHANGES")),
+            (
+                "notify",
+                Value::object([("prefix", Value::string("WATCH_CHANGES"))]),
+            ),
         ]),
     )
 }
@@ -51,7 +54,7 @@ fn one_live_monitor_wakes_the_ui_twice_without_a_model_turn() {
     }));
     for (index, gate, summary) in [
         (0, "first", "1 update · Added"),
-        (1, "next", "2 updates · Moved"),
+        (1, "next", "3 updates · Moved"),
     ] {
         create(&directory, gate);
         // No process poll, user input or periodic redraw. Only wake and timer.
@@ -61,11 +64,10 @@ fn one_live_monitor_wakes_the_ui_twice_without_a_model_turn() {
             thread::sleep(deadline.saturating_duration_since(Instant::now()));
             app.poll().unwrap();
         }
-        assert_eq!(updates(&app).len(), index + 1);
+        assert_eq!(updates(&app).len(), 1);
+        assert_eq!(app.pending_alert.is_some(), index == 1);
         assert_eq!(
-            updates(&app)[index]
-                .get("process_id")
-                .and_then(Value::as_str),
+            updates(&app)[0].get("process_id").and_then(Value::as_str),
             Some(id.as_str())
         );
         assert!(rows(&app).contains(summary), "{}", rows(&app));
@@ -98,10 +100,89 @@ fn one_live_monitor_wakes_the_ui_twice_without_a_model_turn() {
 
     let mut resumed = session_app(&home, &directory, &fixture);
     resumed.resume_session(&session);
-    assert_eq!(updates(&resumed).len(), 2);
+    assert_eq!(updates(&resumed).len(), 1);
+    let update = updates(&resumed)[0];
+    assert_eq!(update.get("count").and_then(Value::as_usize), Some(3));
+    assert_eq!(
+        update.get("stdout").and_then(Value::as_str),
+        Some("Added\nEdited\nMoved")
+    );
     assert_eq!(completion_rows(&resumed), 1);
     assert!(!resumed.agent.as_ref().unwrap().can_continue_processes());
     let requests = fixture.finish();
     assert_eq!(requests.len(), 3);
     assert!(delivered(&requests[2].body));
+}
+
+fn pending() -> crate::tui::PendingAlert {
+    crate::tui::PendingAlert {
+        due: Instant::now(),
+        retrying: false,
+        at: 0,
+        in_turn: false,
+        event: Value::object([
+            ("type", Value::string("process_update")),
+            ("process_id", Value::string("process-1")),
+            ("update_id", Value::string("update-1")),
+            ("command", Value::string("build")),
+            ("count", Value::number(4)),
+            ("stdout", Value::string("original session only")),
+        ]),
+    }
+}
+
+#[test]
+fn pending_alert_cannot_cross_an_async_session_deletion() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let mut app = crate::tui::delete_tests::app(&home, &directory);
+    crate::tui::delete_tests::seed(&mut app, "Delete this conversation");
+    let id = app.persistence.as_ref().unwrap().id();
+    crate::tui::delete_tests::confirm(&mut app, &id);
+    app.pending_alert = Some(pending()); // batch while the deletion worker runs
+    app.finish_delete(true).unwrap();
+    assert_ne!(app.persistence.as_ref().unwrap().id(), id);
+    app.poll_processes();
+    assert!(app.pending_alert.is_none());
+    assert!(
+        app.archive
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|e| e.get("update_id").is_none())
+    );
+}
+
+#[test]
+fn a_failed_alert_checkpoint_remains_available_for_retry() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let mut app = crate::tui::delete_tests::app(&home, &directory);
+    crate::tui::delete_tests::seed(&mut app, "Retry this snapshot");
+    let handle = app.persistence.as_ref().unwrap().clone();
+    let journal = handle.store().fixture_journal(&handle.id());
+    let parked = journal.with_extension("parked");
+    std::fs::rename(&journal, &parked).unwrap();
+    std::fs::create_dir(&journal).unwrap();
+    app.pending_alert = Some(pending());
+    let result = app.flush_alert();
+    std::fs::remove_dir(&journal).unwrap();
+    std::fs::rename(&parked, &journal).unwrap();
+    assert!(result.is_err());
+    let retry = app.pending_alert.as_ref().unwrap().due;
+    assert!(retry > Instant::now());
+    app.poll_processes();
+    assert_eq!(app.process_update_due, Some(retry));
+    app.flush_alert().unwrap();
+    assert!(app.pending_alert.is_none());
+    assert_eq!(
+        handle
+            .snapshot()
+            .events
+            .iter()
+            .filter(|e| e.get("update_id").is_some())
+            .count(),
+        1
+    );
 }

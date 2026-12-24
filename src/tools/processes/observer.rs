@@ -90,6 +90,8 @@ pub struct Process {
     pub finished: Option<Instant>,
     /// A tool call is waiting for it, and can be released into the background.
     pub awaited: bool,
+    /// None for ordinary processes, otherwise true unless the user muted alerts.
+    pub alerts: Option<bool>,
 }
 
 impl Process {
@@ -313,6 +315,20 @@ impl Observer {
         }
     }
 
+    /// The local UI can mute or resume an existing filter, never edit it.
+    pub fn toggle_alerts(&self, id: &str) -> Result<bool, String> {
+        let scope = self.scope.upgrade().ok_or(ENDED)?;
+        let entry = scope
+            .entries
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|entry| entry.id == id)
+            .cloned()
+            .ok_or("Process is no longer available")?;
+        entry.change_alerts(|updates| updates.toggle())
+    }
+
     /// Returns control from any call waiting for this process, leaving the
     /// process running; nothing restarts and no output is consumed.
     pub fn move_to_background(&self, id: &str) -> Result<Process, String> {
@@ -426,6 +442,7 @@ impl Observer {
                 .map(|root| super::root::redacted(root, &self.redactor)),
             started: entry.started,
             finished: state.finished,
+            alerts: state.alerts(),
             awaited: state.outcome.is_none() && state.waiters > 0,
         }
     }

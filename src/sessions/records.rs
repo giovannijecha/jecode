@@ -62,6 +62,7 @@ impl Document {
         let mut calls = HashMap::new();
         let mut display_numbers = HashMap::new();
         let mut latest_tool = None;
+        let mut alerts = HashMap::new();
         for (index, events) in events.into_iter().enumerate() {
             for event in events {
                 if hidden(event, index, &self.context.returned) {
@@ -78,6 +79,25 @@ impl Document {
                         {
                             display_numbers.insert(id.to_owned(), number);
                         }
+                    }
+                }
+                // Later checkpoints replace only the displayed content. The first
+                // receipt anchors the group even if a worker checkpoint raced it.
+                if event.get("type").and_then(Value::as_str) == Some("process_update")
+                    && let (Ok(process), Ok(update)) =
+                        (string(event, "process_id"), string(event, "update_id"))
+                {
+                    let at = *alerts.entry((process, update)).or_insert(records.len());
+                    if let Some(Record::ProcessUpdate {
+                        event: Value::Object(fields),
+                    }) = records.get_mut(at)
+                    {
+                        for key in ["count", "stdout", "stderr_file"] {
+                            if let Some(value) = event.get(key) {
+                                fields.insert(key.into(), value.clone());
+                            }
+                        }
+                        continue;
                     }
                 }
                 append_event(&mut records, event, latest_tool);

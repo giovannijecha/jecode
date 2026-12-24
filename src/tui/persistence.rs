@@ -187,6 +187,7 @@ impl App {
         id: &str,
         selection: &crate::cli::Selection,
     ) -> Result<(), String> {
+        self.flush_alert()?;
         self.cancel_copy();
         // A draft still in the composer, from the commands sheet, comes along.
         let carried = self.take_composer();

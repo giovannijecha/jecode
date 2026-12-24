@@ -215,6 +215,13 @@ alive. Starting a new conversation, successfully switching conversations,
 deleting the live session or dropping the agent stops and joins registered
 processes. Turn completion, model or mode changes and compaction do not.
 
+Interactive non-TTY commands observe both saved streams after credential
+masking. An idle observer tracks line boundaries without retaining the text.
+The TUI consumes bounded batches independently of process notices and model
+output cursors. Adjacent batches share a receipt ID; the first snapshot, a
+checkpoint at most every 30 seconds and the end of the group go to the
+append-only journal. Replay updates the original row, not the model history.
+
 [Legacy launch records](../reference/FILES.md#locks) are separate from that
 registry. Only the user's `/process` controls expose active legacy guardians,
 not the model's `process` tool. Exit leaves those groups running. Session

@@ -295,7 +295,7 @@ fn exec_is_appended_without_moving_browser_and_advertises_structured_terminal_in
         .unwrap()
         .as_array()
         .unwrap();
-    for action in ["write", "resize", "interrupt"] {
+    for action in ["write", "resize", "interrupt", "watch", "unwatch"] {
         assert!(actions.contains(&Value::string(action)));
     }
     assert!(
@@ -423,6 +423,40 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
                 fields.get("recursive").unwrap().get("type"),
                 Some(&Value::string("boolean"))
             );
+        }
+    }
+}
+
+#[test]
+fn alerts_are_explicit_and_never_advertised_in_inspect() {
+    for delegated in [false, true] {
+        let full = definitions_for(delegated);
+        let inspect = build_definitions(delegated, true, Mode::Inspect);
+        for (tools, enabled) in [(full, true), (&inspect, false)] {
+            let mut found = 0;
+            for tool in tools.as_array().unwrap() {
+                let name = tool.get("name").unwrap().as_str().unwrap();
+                let properties = tool.get("parameters").unwrap().get("properties").unwrap();
+                assert!(properties.get("notify_prefix").is_none());
+                let supports = enabled && matches!(name, "bash" | "exec" | "process");
+                assert_eq!(properties.get("notify").is_some(), supports, "{name}");
+                if supports {
+                    found += 1;
+                }
+                if name == "process" {
+                    let actions = properties
+                        .get("action")
+                        .unwrap()
+                        .get("enum")
+                        .unwrap()
+                        .as_array()
+                        .unwrap();
+                    for action in ["watch", "unwatch"] {
+                        assert_eq!(actions.contains(&Value::string(action)), enabled);
+                    }
+                }
+            }
+            assert_eq!(found, if enabled { 3 } else { 0 });
         }
     }
 }

@@ -20,6 +20,65 @@ impl State {
         }
     }
 
+    /// Only merge a live update into its immediate predecessor. Keep the
+    /// original position, turn, expansion and receipt ID. Replay already has
+    /// the final snapshots and never has to guess which groups were adjacent.
+    pub(in crate::tui) fn extend_alert(&mut self, next: &Value) -> Option<(usize, Value)> {
+        if next.get("type")?.as_str()? != "process_update" {
+            return None;
+        }
+        let at = self.items.len().checked_sub(
+            1 + usize::from(matches!(self.items.last(), Some(Item::Streaming { .. }))),
+        )?;
+        let Item::Tool {
+            id,
+            result: Some(previous),
+            summary,
+            presentation,
+            ..
+        } = &mut self.items[at]
+        else {
+            return None;
+        };
+        if !id.starts_with("process-update:")
+            || previous.get("process_id") != next.get("process_id")
+            || presentation.turn_id != self.tool_details.turn_id
+        {
+            return None;
+        }
+        let count = previous
+            .get("count")?
+            .as_usize()?
+            .saturating_add(next.get("count")?.as_usize()?);
+        let mut lines = previous
+            .get("stdout")?
+            .as_str()?
+            .lines()
+            .chain(next.get("stdout")?.as_str()?.lines())
+            .collect::<Vec<_>>();
+        lines.dedup();
+        let text = lines[lines.len().saturating_sub(5)..].join("\n");
+        let Value::Object(fields) = previous else {
+            return None;
+        };
+        fields.insert("count".into(), Value::number(count));
+        fields.insert("stdout".into(), Value::string(text));
+        if let Some(reference) = next.get("stderr_file") {
+            fields.insert("stderr_file".into(), reference.clone());
+        }
+        *summary = crate::events::tool_summary("process", previous);
+        let event = previous.clone();
+        // Restoring an unanswered prompt clears the expandable range even
+        // when this receipt remains the final visible item.
+        if self.tool_details.turn.is_none() {
+            self.tool_details.turn = Some(at..at + 1);
+        }
+        self.tool_changed(at..at + 1);
+        self.output_changed();
+        self.changed();
+        Some((at, event))
+    }
+
     /// Insert a receipt before any streaming prose, returning its position for
     /// persistence. Outside a turn it gets its own Ctrl+O range.
     pub fn process_receipt(&mut self, result: Value) -> usize {
@@ -108,7 +167,7 @@ mod tests {
             .join("\n")
     }
 
-    fn state() -> State {
+    pub(super) fn state() -> State {
         State {
             width: 80,
             height: 24,
@@ -209,5 +268,46 @@ mod tests {
         let shown = rows(&state);
         assert!(shown.contains("WORK"), "{shown}");
         assert!(shown.contains("cargo test --locked"), "{shown}");
+    }
+}
+
+#[cfg(test)]
+mod alert_tests {
+    use super::*;
+
+    fn alert(process: &str, message: &str, count: usize) -> Value {
+        Value::object([
+            ("type", Value::string("process_update")),
+            ("process_id", Value::string(process)),
+            ("command", Value::string("build")),
+            ("update_id", Value::string("first")),
+            ("stdout", Value::string(message)),
+            ("count", Value::number(count)),
+        ])
+    }
+
+    #[test]
+    fn adjacent_alerts_keep_their_anchor_and_only_five_recent_messages() {
+        let mut state = super::tests::state();
+        let first = state.process_receipt(alert("a", "one\ntwo\nthree", 3));
+        let length = state.items.len();
+        state.toggle_tools();
+        let (at, merged) = state
+            .extend_alert(&alert("a", "three\nfour\nfive\nsix", 4))
+            .unwrap();
+        assert_eq!(at, first);
+        assert_eq!(length, state.items.len());
+        assert_eq!(merged.get("count").and_then(Value::as_usize), Some(7));
+        assert_eq!(
+            merged.get("stdout").and_then(Value::as_str),
+            Some("two\nthree\nfour\nfive\nsix")
+        );
+        assert!(matches!(&state.items[at], Item::Tool {presentation, ..} if presentation.expanded));
+        state.reset_tool_details(); // unanswered prompt restored to the composer
+        state.extend_alert(&alert("a", "after cancel", 1)).unwrap();
+        assert!(state.toggle_tools().is_some());
+        assert!(state.extend_alert(&alert("b", "other", 1)).is_none());
+        state.begin_tool_turn();
+        assert!(state.extend_alert(&alert("a", "new turn", 1)).is_none());
     }
 }

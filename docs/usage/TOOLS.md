@@ -145,20 +145,6 @@ one included, because reading a line blocks; a failed turn holds it until your n
 prompt. A single prompt (`jecode "..."` or piped input) ends with its answer, and
 that stops its processes.
 
-For live change alerts in the interactive terminal, ask the model to start a
-monitor. It can set `notify_prefix: "WATCH_CHANGES"` on that `bash` or non-TTY
-`exec` launch and flush a line like `WATCH_CHANGES Card moved` to stdout for
-each change. The prefix is a token of 1–64 ASCII letters, digits, underscores or
-hyphens, followed in the output by a space and a nonempty message. Only complete
-UTF-8 lines of up to 4096 bytes including the newline qualify. Ordinary output,
-stderr and other processes do not trigger alerts.
-
-A `PROC` row shows the number of updates and the latest message. Jecode groups
-lines for 500 ms from the first match; Ctrl+O shows up to the last five messages.
-The full log stays available in `/process`, where you can also stop the monitor.
-These rows stay in the conversation but do not start a model turn or replace the
-final process result. Plain chat and single prompts do not support live alerts.
-
 On Windows, the supervised boundary includes the command and all its descendants
 in its Job Object. On Linux, stopping a command covers its private session;
 [a descendant that starts a separate session](PLATFORMS.md) can escape it. When the
@@ -173,6 +159,31 @@ Resuming a conversation does not restart its commands. Saved completion rows
 remain available, including in plain chat. The model can read saved output
 through its `output:` references and recorded outcomes through `history:processes`
 even when the original process ID is no longer live.
+
+## Live process alerts
+
+In the interactive TUI, ask for a filter when starting a command or while it
+runs. For example: “Tell me when the running dev server prints ‘error’ or
+‘failed’.” The model can attach a filter to the current process without
+restarting it. A match is just a line of output, not proof of failure: even
+`0 errors` contains `error`. Use a more specific phrase to reduce noise.
+
+A `PROC` row shows the total matches and latest message. Ctrl+O expands the last
+five messages, collapsing consecutive repeats without losing their count.
+Matches are grouped for 500 ms from the first one. Consecutive batches from
+the same process update one row. The full saved streams stay available in
+`/process`. A normal exit or session switch saves the latest displayed group;
+a crash may lose up to 30 seconds of revisions after the first snapshot.
+
+In the process list or its log, press `m` to mute or unmute an existing filter.
+Muted messages do not replay, and changing the filter does not undo a mute.
+Ask the model to remove the filter entirely if you no longer want it. None
+of these actions stops the process or advances the model's output cursors.
+
+These alerts do not wake the model. The usual root and completion notices
+are independent. Filters only live as long as their processes. Plain chat,
+single prompts and interactive child terminals do not support live alerts.
+See [the tool reference](../reference/TOOL_REFERENCE.md#process) for details.
 
 ## Web and browser
 

@@ -40,6 +40,13 @@ pub(super) struct Stream {
     pub error: Option<String>,
 }
 
+/// Only a live, monitored command has notifications to control.
+pub(super) fn alerts(process: &Process) -> Option<bool> {
+    process
+        .alerts
+        .filter(|_| process.status == "running" && !process.legacy())
+}
+
 impl Panel {
     pub fn new(processes: Vec<Process>) -> Self {
         Self {
@@ -84,6 +91,18 @@ impl Panel {
         changed |= self.processes != processes;
         self.processes = processes;
         changed
+    }
+
+    pub fn selected_monitor(&self) -> Option<(&str, bool)> {
+        if self
+            .logs
+            .as_ref()
+            .is_some_and(|logs| logs.interactive || logs.input_mode)
+        {
+            return None;
+        }
+        let process = self.selected_process()?;
+        Some((&process.id, alerts(process)?))
     }
 
     pub fn selected_process(&self) -> Option<&Process> {

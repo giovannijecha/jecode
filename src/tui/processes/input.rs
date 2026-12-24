@@ -19,19 +19,26 @@ impl App {
             self.send_direct(text.as_bytes());
             return;
         }
-        if text == "b" && !pasted && panel.confirm_stop.is_none() {
+        if pasted || panel.confirm_stop.is_some() {
+            return;
+        }
+        if text.eq_ignore_ascii_case("m") {
+            if let Some((id, _)) = panel.selected_monitor() {
+                if let Err(error) = self.process_observer.toggle_alerts(id) {
+                    self.warn(&error);
+                }
+                self.refresh_processes(true);
+            }
+            return;
+        }
+        if text == "b" {
             self.move_process_to_background();
             return;
         }
         let Some(logs) = panel.logs.as_ref() else {
             return;
         };
-        if pasted
-            || text != "i"
-            || panel.confirm_stop.is_some()
-            || !logs.interactive
-            || !logs.process.as_ref().is_some_and(|p| p.active())
-        {
+        if text != "i" || !logs.interactive || !logs.process.as_ref().is_some_and(|p| p.active()) {
             return;
         }
         let logs = self
