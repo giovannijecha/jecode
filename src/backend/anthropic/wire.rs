@@ -86,6 +86,7 @@ fn build_request(
     let mut views = Vec::new();
     // Wire positions of request-state messages, in order.
     let mut states: Vec<usize> = Vec::new();
+    let mid_system = subscription && supports_mid_system(model);
     // The system block every conversation shares, cached on its own.
     let mut shared = None;
     // With one-hour retention every breakpoint lasts an hour, so a break
@@ -127,21 +128,10 @@ fn build_request(
             Some("user") => {
                 // Runtime state keeps its first position, so it is cacheable history.
                 let request_state = message.get("jecode_request_state") == Some(&Value::Bool(true));
-                let mut mapped = user(message, pool)?;
-                // A mid-conversation system message must follow a user turn;
-                // state after an answer, such as a continuation, stays a user turn.
-                let after_user = matches!(
-                    wire.last()
-                        .and_then(|previous: &Value| previous.get("role"))
-                        .and_then(Value::as_str),
-                    Some("user" | "system")
-                );
-                let system =
-                    request_state && after_user && subscription && supports_mid_system(model);
-                // Adjacent snapshots and runtime state share one message:
-                // a system message must precede an assistant turn or end the
-                // request. Saved adjacency keeps the joined bytes stable.
-                if system
+                let mapped = user(message, pool)?;
+                // Join adjacent updates before deciding the role of the group.
+                if mid_system
+                    && request_state
                     && states.last().is_some_and(|last| last + 1 == wire.len())
                     && let Some(Value::String(text)) = mapped.get("content")
                     && let Some(Value::Object(previous)) = wire.last_mut()
@@ -150,9 +140,6 @@ fn build_request(
                     joined.push_str("\n\n");
                     joined.push_str(text);
                     continue;
-                }
-                if system && let Value::Object(fields) = &mut mapped {
-                    fields.insert("role".into(), Value::string("system"));
                 }
                 if request_state {
                     states.push(wire.len());
@@ -190,6 +177,22 @@ fn build_request(
     }
     if !views.is_empty() {
         wire.push(shown(views, pool)?);
+    }
+    // A mid-conversation system message must follow a user turn and end
+    // the request or precede an assistant. In-place compaction, for example,
+    // appends a user instruction after the pending snapshots.
+    if mid_system {
+        for &at in &states {
+            if at > 0
+                && wire[at - 1].get("role").and_then(Value::as_str) == Some("user")
+                && wire.get(at + 1).is_none_or(|next| {
+                    next.get("role").and_then(Value::as_str) == Some("assistant")
+                })
+                && let Value::Object(fields) = &mut wire[at]
+            {
+                fields.insert("role".into(), Value::string("system"));
+            }
+        }
     }
     // A tool-result batch can exceed the 20-block lookback window. Preserve
     // recent user-message ends, including earlier batched tool results.

@@ -303,7 +303,7 @@ fn mid_system_is_limited_to_documented_model_ids() {
 }
 
 #[test]
-fn state_after_an_answer_or_first_stays_a_user_turn() {
+fn state_outside_a_valid_mid_system_position_stays_a_user_turn() {
     let state = |text: &str| {
         Value::object([
             ("role", Value::string("user")),
@@ -342,13 +342,28 @@ fn state_after_an_answer_or_first_stays_a_user_turn() {
             })
             .collect::<Vec<_>>()
     };
+    // In-place compaction appends a user instruction after pending updates.
+    let prompt = |text: &str| {
+        Value::object([
+            ("role", Value::string("user")),
+            ("content", Value::string(text)),
+        ])
+    };
+    let summary = roles(&[
+        prompt("Prompt"),
+        state("Project rules"),
+        state("Skill catalog"),
+        prompt("Context checkpoint"),
+    ]);
+    assert_eq!(summary.len(), 3);
+    assert!(
+        summary.iter().all(|(role, _)| role == "user"),
+        "{summary:?}"
+    );
     // A mid-conversation system message must follow a user turn.
     assert_eq!(roles(&[state("First")])[0].0, "user");
     let answered = roles(&[
-        Value::object([
-            ("role", Value::string("user")),
-            ("content", Value::string("Prompt")),
-        ]),
+        prompt("Prompt"),
         Value::object([
             ("role", Value::string("assistant")),
             ("content", Value::string("Answer")),
