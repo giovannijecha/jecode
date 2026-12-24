@@ -202,9 +202,10 @@ impl Agent {
         let mut backend = self.services().create(self.model().to_owned())?;
         backend.set_effort(self.effort());
         backend.set_delegation(false);
-        let mut child = Agent::with_backend(backend, Tools::new(root)?);
+        let mut child = Agent::unbound(backend, Tools::new(root)?);
         child.child = true;
         child.modes = self.modes.clone();
+        child.clear();
         child.accounts = self.accounts.clone();
         child.auto_compact = self.auto_compact_preference();
         child.cache_retention = self.cache_retention_preference();

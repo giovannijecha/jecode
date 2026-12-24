@@ -165,8 +165,18 @@ keeping the first and the latest user requests within its byte budget.
 `agent/history.rs` exposes original messages to the model through
 `read history:N`.
 
-The built-in instructions live in `agent/PROMPT.md` and are compiled into the
-executable; with the environment they form the stable system prefix.
+The executable embeds the static sections in `agent/prompts/`. The main agent
+gets the user-facing persona; collaborators get assignment and reporting rules
+instead. Inspect gets analysis guidance. Full adds file and process guidance,
+including the applicable continuation policy and, when available, browser
+instructions. Only the TUI receives live alert guidance. Selection uses the
+current mode and the conversation's original browser flag, not task text.
+
+`agent/prompts.rs` assembles each prefix once. The request uses its UTF-8 byte
+length for the cache boundary, before the environment JSON. New conversations
+archive their initial role, mode and continuation policy. Changing mode or
+resuming in another frontend selects the current instructions without editing
+history.
 Mode, temporary paths, plans and collaboration state form request-only
 session-state messages (`context/state.rs`). Project instructions and the skill
 catalog form a separate kind, instruction snapshots, recognized by their fixed

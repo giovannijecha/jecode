@@ -31,11 +31,7 @@ impl Agent {
                 },
                 self.effort(),
             )?;
-            document.mode = Some(if self.child {
-                self.modes.current()
-            } else {
-                self.modes.default_mode()
-            });
+            document.mode = Some(self.new_session_mode());
             document.backend = self.backend_id().into();
             self.tools
                 .configure_output_store(store.outputs(&document.id, self.redactor.clone())?);

@@ -259,6 +259,24 @@ fn inspect_catalog_restricts_nested_actions_and_respects_delegation() {
 }
 
 #[test]
+fn new_session_archives_its_own_mode_not_the_previous_sessions() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let mut agent = fixture(&project);
+    agent.enable_sessions(home.path()).unwrap();
+    agent.modes().set(Mode::Full).unwrap();
+    agent
+        .start_new(agent.model().into(), agent.effort())
+        .unwrap();
+    assert_eq!(agent.modes().current(), Mode::Inspect);
+    let saved = agent.sessions().unwrap().snapshot();
+    assert_eq!(
+        saved.messages[0].get("content"),
+        agent.current_system_message().get("content")
+    );
+}
+
+#[test]
 fn resume_restores_the_last_mode_not_the_users_new_default() {
     let home = Directory::new();
     let project = Directory::new();

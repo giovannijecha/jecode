@@ -419,7 +419,7 @@ fn background_resume_tells_the_model_what_happens_after_its_answer() {
     assert!(content(&agent).contains(r#""background_resume":"automatic""#));
     agent.set_process_resume_on_input();
     assert!(content(&agent).contains(r#""background_resume":"on_input""#));
-    agent.set_single_run();
+    agent.process_resume = ProcessResume::None;
     assert!(content(&agent).contains(r#""background_resume":"none""#));
 }
 
@@ -432,7 +432,7 @@ fn a_single_run_ends_with_its_answer_even_when_a_process_ends_during_it() {
         (200, completion("Unexpected second answer.", vec![])),
     ]);
     let mut agent = agent(&directory, &fixture.endpoint);
-    agent.set_single_run();
+    agent.process_resume = ProcessResume::None;
     let observer = agent.processes();
     agent
         .run_turn("Build it", &mut |event| {

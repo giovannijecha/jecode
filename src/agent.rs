@@ -7,6 +7,7 @@ use crate::events::{Event, EventSink};
 use crate::export::{Archive, Messages};
 use crate::json::Value;
 use crate::tools::Tools;
+pub(crate) use processes::Resume as ProcessResume;
 pub use retraction::TurnInput;
 use std::sync::{Arc, Mutex, atomic::AtomicU8};
 
@@ -50,8 +51,8 @@ impl Agent {
         // Keep fixture budgets relative to native prompt/tool overhead, not
         // to the conversation whose compaction the test exercises.
         // The caller can already hold the conversation's history lock.
-        let initial = self.initial_system_message();
         let environment = self.environment();
+        let initial = self.initial_system_message(environment.mode);
         let system = self.current_system_message_for(&[initial], environment.mode);
         let fixed = system.encode().len()
             + crate::tools::encoded_size_for(!self.child, Some(&system))
@@ -64,16 +65,6 @@ impl Agent {
             .div_ceil(usize::from(auto_percent))
     }
 
-    #[cfg(test)]
-    pub fn new<B: Backend + 'static>(client: B, tools: Tools) -> Self {
-        // General test fixtures exercise unrestricted tool execution.
-        let mut agent = Self::with_backend(Box::new(client), tools);
-        agent.modes.set_default(crate::mode::Mode::Full);
-        agent.modes.set(crate::mode::Mode::Full).unwrap();
-        agent.clear();
-        agent
-    }
-
     pub fn modes(&self) -> crate::mode::Modes {
         self.modes.clone()
     }
@@ -84,7 +75,8 @@ impl Agent {
         }
     }
 
-    pub fn with_backend(mut client: Box<dyn Backend>, tools: Tools) -> Self {
+    // The caller supplies the initial system message once the role is known.
+    fn unbound(mut client: Box<dyn Backend>, tools: Tools) -> Self {
         let cancellation = Cancellation::default();
         client.set_cancellation(cancellation.clone());
         let redactor = client.redactor();
@@ -124,7 +116,6 @@ impl Agent {
             parent_conversation: None,
         };
         agent.register_backend(agent.client.services());
-        agent.clear();
         agent
     }
 
@@ -167,7 +158,7 @@ impl Agent {
     }
 
     pub fn clear(&mut self) {
-        self.clear_with_system(self.initial_system_message());
+        self.clear_with_system(self.initial_system_message(self.modes.current()));
     }
 
     fn clear_with_system(&mut self, system: Value) {
@@ -447,6 +438,7 @@ mod persistence;
 mod processes;
 mod project_instructions;
 mod projection;
+mod prompts;
 pub(crate) mod read_paths;
 mod recovery;
 mod retraction;

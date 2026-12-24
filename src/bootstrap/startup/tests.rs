@@ -29,11 +29,23 @@ fn new_conversation_mode_overrides_apply_after_session_binding() {
             ..Selection::default()
         };
         let (backend, _) = client(&store, &settings, &selection, false).unwrap();
-        let mut agent = Agent::with_backend(backend, Tools::new(project.path()).unwrap());
+        let mut agent = Agent::for_run(
+            backend,
+            Tools::new(project.path()).unwrap(),
+            selection.mode.unwrap_or(settings.default_mode),
+            ProcessResume::OnInput,
+        );
         assert_eq!(agent.modes().current(), Inspect);
         bind(&mut agent, home.path(), &settings, &selection).unwrap();
         assert_eq!(agent.modes().current(), expected);
         assert_eq!(agent.modes().default_mode(), default);
+        let saved = agent.sessions().unwrap().snapshot();
+        let content = saved.messages[0].get("content").unwrap().as_str().unwrap();
+        assert_eq!(
+            content.contains("\"bash_access\":\"Full\""),
+            expected == Full
+        );
+        assert!(content.contains("\"background_resume\":\"on_input\""));
         assert!(!store.path().exists());
     }
 }

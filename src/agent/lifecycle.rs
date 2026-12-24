@@ -1,11 +1,53 @@
-use super::Agent;
+use super::{Agent, ProcessResume};
 use crate::{
     backend::{Backend, Charges},
     effort::Effort,
+    mode::Mode,
     sessions::{Document, Handle, Input},
+    tools::Tools,
 };
 
 impl Agent {
+    /// Archive the launch profile before session binding journals any mode override.
+    pub(crate) fn for_run(
+        client: Box<dyn Backend>,
+        tools: Tools,
+        launch_mode: Mode,
+        resume: ProcessResume,
+    ) -> Self {
+        let mut agent = Self::unbound(client, tools);
+        agent.process_resume = resume;
+        agent.clear_with_system(agent.initial_system_message(launch_mode));
+        agent
+    }
+
+    #[cfg(test)]
+    pub fn with_backend(client: Box<dyn Backend>, tools: Tools) -> Self {
+        Self::for_run(client, tools, Mode::Inspect, ProcessResume::Automatic)
+    }
+
+    #[cfg(test)]
+    pub fn new<B: Backend + 'static>(client: B, tools: Tools) -> Self {
+        // General test fixtures exercise unrestricted tool execution.
+        let agent = Self::for_run(
+            Box::new(client),
+            tools,
+            Mode::Full,
+            ProcessResume::Automatic,
+        );
+        agent.modes.set_default(Mode::Full);
+        agent.modes.set(Mode::Full).unwrap();
+        agent
+    }
+
+    pub(super) fn new_session_mode(&self) -> Mode {
+        if self.child {
+            self.modes.current()
+        } else {
+            self.modes.default_mode()
+        }
+    }
+
     fn connection(
         &self,
         backend: &str,
@@ -37,15 +79,12 @@ impl Agent {
     ) -> Result<(), String> {
         let client = self.connection(backend, model.clone(), effort)?;
         self.save_session()?;
-        let system = self.initial_system_message();
+        let mode = self.new_session_mode();
+        let system = self.initial_system_message(mode);
         let next = if let Some(old) = &self.persistence {
             let input = old.snapshot().input;
             let mut document = Document::new(self.tools.root().to_path_buf(), model, effort)?;
-            document.mode = Some(if self.child {
-                self.modes.current()
-            } else {
-                self.modes.default_mode()
-            });
+            document.mode = Some(mode);
             document.backend = backend.into();
             document.input = input.clone();
             document.input.question = None;
@@ -257,11 +296,8 @@ impl Agent {
         let client = self.connection(backend, model.clone(), effort)?;
         let store = current.store();
         let mut document = Document::new(self.tools.root().to_path_buf(), model, effort)?;
-        document.mode = Some(if self.child {
-            self.modes.current()
-        } else {
-            self.modes.default_mode()
-        });
+        let mode = self.new_session_mode();
+        document.mode = Some(mode);
         document.backend = backend.into();
         document.input = current.snapshot().input;
         document.input.history.clear();
@@ -276,7 +312,7 @@ impl Agent {
         self.client = client;
         self.redactor.include(self.client.redactor());
         self.tools.include_credentials(self.redactor.clone());
-        self.clear();
+        self.clear_with_system(self.initial_system_message(mode));
         self.cancellation.reset();
         self.persistence = Some(next);
         self.bind_modes();

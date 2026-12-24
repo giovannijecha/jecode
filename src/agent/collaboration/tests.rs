@@ -44,6 +44,11 @@ fn existing_collaborator_uses_updated_auto_compact_for_later_requests() {
     );
     parent.enable_sessions(home.path()).unwrap();
     let mut child = parent.new_child(project.path()).unwrap();
+    let archived = child.sessions().unwrap().snapshot();
+    assert_eq!(
+        archived.messages[0].get("content"),
+        child.current_system_message().get("content")
+    );
     assert_eq!(
         child.auto_compact_percent(),
         crate::context::AUTO_COMPACT_DEFAULT
@@ -328,6 +333,14 @@ fn child_cannot_execute_agent_tool_even_if_backend_returns_one() {
     observer.stop_all();
     let requests = fixture.finish();
     assert_eq!(requests.len(), 2);
+    for request in &requests {
+        let messages = request.body.get("messages").unwrap().as_array().unwrap();
+        let system = messages[0].get("content").unwrap().as_str().unwrap();
+        assert!(system.contains("Reported files:"));
+        assert!(!system.contains("A thoughtful collaborator"));
+        assert!(messages[1].encode().contains("Assignment v1:"));
+        assert!(!messages[1].encode().contains("Reported files:"));
+    }
     let second = requests[1].body.encode();
     assert!(second.contains("Collaborators cannot delegate"));
     assert!(second.contains("owned source"));
