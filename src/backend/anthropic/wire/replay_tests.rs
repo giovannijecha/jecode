@@ -2,17 +2,17 @@ use super::*;
 
 #[test]
 fn native_replay_keeps_received_tool_input_while_canonical_call_holds_executed_arguments() {
-    let original = r#"{"paths":"[\"a.rs\",\"b.rs\"]"}"#;
-    let decoded = crate::tools::coerce::arguments("read", original).unwrap();
+    let original = r#"{"exclude":"[\"a.rs\",\"b.rs\"]"}"#;
+    let decoded = crate::tools::coerce::arguments("list", original).unwrap();
     let thinking = Value::object([
         ("type", Value::string("thinking")),
-        ("thinking", Value::string("Inspect both files")),
+        ("thinking", Value::string("List all but two files")),
         ("signature", Value::string("fixture-signature")),
     ]);
     let tool = Value::object([
         ("type", Value::string("tool_use")),
-        ("id", Value::string("read-1")),
-        ("name", Value::string("read")),
+        ("id", Value::string("list-1")),
+        ("name", Value::string("list")),
         ("input", crate::json::parse(original).unwrap()),
         ("provider_extension", Value::Bool(true)),
     ]);
@@ -27,8 +27,8 @@ fn native_replay_keeps_received_tool_input_while_canonical_call_holds_executed_a
             "tool_calls",
             Value::Array(vec![
                 ToolCall {
-                    id: "read-1".into(),
-                    name: "read".into(),
+                    id: "list-1".into(),
+                    name: "list".into(),
                     arguments: decoded.clone(),
                 }
                 .value(),

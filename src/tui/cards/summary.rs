@@ -242,7 +242,7 @@ pub(super) fn counts(added: usize, removed: usize) -> Line {
     line
 }
 
-/// The paths of a multi-path read, as given.
+/// Original path order in a recorded multi-path receipt.
 pub(super) fn paths(arguments: &Value) -> String {
     arguments
         .get("paths")

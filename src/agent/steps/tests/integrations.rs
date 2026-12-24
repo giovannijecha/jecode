@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn provider_marks_partial_edits_but_not_partial_reads_as_errors() {
+fn provider_marks_partial_edits_as_errors() {
     let files = Value::object([(
         "files",
         Value::Array(vec![
@@ -10,7 +10,6 @@ fn provider_marks_partial_edits_but_not_partial_reads_as_errors() {
         ]),
     )]);
     assert!(result_failed("edit", &files));
-    assert!(!result_failed("read", &files));
 }
 
 #[test]

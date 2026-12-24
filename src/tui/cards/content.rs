@@ -128,7 +128,7 @@ fn read(arguments: &Value, result: &Value, columns: usize) -> Vec<Line> {
         .collect()
 }
 
-/// Each file of a multi-path read under its path; failures name their cause.
+/// Show the files and failures preserved in a recorded multi-path receipt.
 fn files(result: &Value, columns: usize) -> Vec<Line> {
     let mut rows = Vec::new();
     let mut origin = 2;

@@ -61,8 +61,8 @@ impl Agent {
     }
 }
 
-/// Skill references retained by successful reads, including results saved to
-/// a file. A reference does not claim the model has seen the resource's text.
+/// Recorded tool results can also contain skill references in saved file groups.
+/// A reference does not claim the model has seen the resource's text.
 pub(super) fn delivered(result: &Value) -> impl Iterator<Item = &str> {
     let steps = result
         .get("steps")

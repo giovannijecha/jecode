@@ -363,7 +363,7 @@ fn a_namespaced_tool_name_runs_the_tool() {
 }
 
 #[test]
-fn a_partly_failed_edit_stops_the_rest_and_a_partial_read_does_not() {
+fn a_partly_failed_edit_stops_the_rest() {
     let project = Directory::new();
     fs::write(project.path().join("a.txt"), "old").unwrap();
     let edits = |path: &str| {
@@ -379,13 +379,7 @@ fn a_partly_failed_edit_stops_the_rest_and_a_partial_read_does_not() {
         ])
     };
     let fixture = fixture(vec![
-        step(
-            "read",
-            Value::object([(
-                "paths",
-                Value::Array(vec![Value::string("missing.txt"), Value::string("a.txt")]),
-            )]),
-        ),
+        read("a.txt"),
         step(
             "edit",
             Value::object([(
@@ -400,7 +394,7 @@ fn a_partly_failed_edit_stops_the_rest_and_a_partial_read_does_not() {
     let results = results(&agent);
     let steps = entries(&results[0].1);
     assert!(steps[0].get("result").is_some());
-    assert!(steps[1].get("result").is_some(), "the read went on");
+    assert!(steps[1].get("result").is_some());
     assert_eq!(
         steps[2].get("outcome").and_then(Value::as_str),
         Some("not_run")

@@ -20,7 +20,7 @@ Neither changes what the call does.
 
 | Tool | Required | Optional |
 | --- | --- | --- |
-| `read` | `path` or `paths` | `offset`, `limit`, `byte_offset` (with `path` only), `encoding` (single `output:` path only) |
+| `read` | `path` | `offset`, `limit`, `byte_offset`, `encoding` (`output:` only) |
 | `write` | `path`, `content` | — |
 | `edit` | `path` and `edits`, or `files` | — |
 | `list` | — | `path`, `recursive`, `pattern`, `exclude`, `include_hidden`, `include_ignored`, `offset`, `limit` |
@@ -68,14 +68,14 @@ check before repeating it.
 ## Scheduling
 
 These calls run in parallel automatically when adjacent, up to four at a time:
-`list`, `search`, single-path `read` (except `history:` and `skill:` references),
+`list`, `search`, `read` (except `history:` and `skill:` references),
 `process list` and `web fetch` or `download` using GET
 or HEAD without a body.
 
 `parallel: true` on adjacent calls declares them independent, including writes
 and commands; they run in waves of at most four. A call without it ends the
 declared group. `parallel: false` always runs in order. `agent`, `ask_user`,
-`steps`, `todo_list`, multi-path `read`, `history:` and `skill:` reads always run
+`steps`, `todo_list`, `history:` and `skill:` reads always run
 in order. Jecode never infers independence from different paths.
 
 In a declared group, each result is saved as it completes and shown in the TUI;
@@ -103,26 +103,14 @@ line mode reports `total_lines`. The `partial_line` flag appears only for a
 split line. These limits apply per page, not per file. Images and PDFs are
 not paged.
 
-Instead of `path`, `paths` reads any number of files in one call (not both).
-Each file uses the default window and the results come back in order, each with
-its own result or error. In Inspect, local files must be under the launch
-directory, just as for a single read. Jecode references below remain available,
-including authorized attachments. Reading outside paths such as files in a
-sibling worktree requires Full. Images and PDFs still need their own `path` call
-to be shown. Every attempted path has a result or error.
-Results up to 96 KiB come back inline in `files`; the rest, in call order, are
-saved to `result_file` as one JSON object per path, and `saved_files` and
-`notice` say how many and from which path on. Read `result_file` with `offset`
-and `limit` like saved command output. `files_read`, `files_not_read` and
-`lines_read` count the entire batch when results are saved, including failures
-in the result file. Successful skill references remain available to the
-conversation's instruction checkpoints after compaction or resume.
+Each call reads one `path`. For independent files or ranges, send separate
+`read` calls in the same model response. Each has its own access check,
+page limit, result and continuation. A missing file does not stop independent
+reads. Use `steps` only for ordered work that should stop on failure.
 
-If saving fails, completed inline reads remain in `files` alongside `error`.
-`paths_processed` counts attempted paths and `next_path_index`, when non-null,
-is the zero-based index of the first remaining path in the original `paths`.
-An existing saved prefix keeps its `result_file` reference with
-`result_file_incomplete: true`; that file may end with a partial entry.
+In Inspect, local files must be under the launch directory. Jecode references
+below remain available, including authorized attachments. A sibling worktree
+outside the launch directory requires Full.
 
 Images and PDFs are recognized from their contents. The result returns an
 `attachment:ID` reference to a stored copy, which stays readable after the

@@ -41,6 +41,7 @@ impl Tools {
         match name {
             "read" | "list" | "search" | "write" | "edit" => {
                 path.into_iter().for_each(&mut note);
+                // Saved calls can still name several project instruction scopes.
                 let paths = arguments.get("paths").and_then(Value::as_array);
                 paths
                     .into_iter()

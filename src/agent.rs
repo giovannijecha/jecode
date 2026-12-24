@@ -439,7 +439,8 @@ mod processes;
 mod project_instructions;
 mod projection;
 mod prompts;
-pub(crate) mod read_paths;
+#[cfg(test)]
+mod read_tests;
 mod recovery;
 mod retraction;
 mod skills;

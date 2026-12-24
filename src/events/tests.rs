@@ -65,7 +65,7 @@ fn a_restored_root_notice_keeps_the_root_code() {
 }
 
 #[test]
-fn several_read_paths_are_named_together() {
+fn recorded_read_paths_are_named_together() {
     let arguments = Value::object([(
         "paths",
         Value::Array(vec![Value::string("src/a.rs"), Value::string("README.md")]),
@@ -113,7 +113,7 @@ fn batch(members: Vec<Value>) -> Value {
 }
 
 #[test]
-fn multi_path_reads_count_the_files_they_could_not_read() {
+fn recorded_multi_path_reads_count_the_files_they_could_not_read() {
     let read = |path| member(path, ("content", Value::string("1: a\n")));
     let missed = |path| member(path, ("error", Value::string("not found")));
     for (members, expected) in [

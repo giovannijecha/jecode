@@ -69,7 +69,7 @@ repeated-command refusals or validation of model output.
 ### Tool scheduling
 
 Up to four adjacent eligible reads run together automatically: `list`,
-`search`, a single-path `read` (except `history:` and `skill:` references),
+`search`, `read` (except `history:` and `skill:` references),
 `process list` and `web fetch` or `download` using GET
 or HEAD without a body.
 
@@ -77,8 +77,8 @@ A model can declare adjacent calls independent with `parallel: true`, including
 writes and commands. Declared groups run in waves of at most four. `parallel:
 false` forces serial execution, and omitted modifying calls stay serial.
 Declared and automatic groups never merge, and the agent never infers
-independence from paths. `agent`, `ask_user`, `todo_list` and `steps` calls and
-multi-path `read` calls are always serial boundaries.
+independence from paths. `agent`, `ask_user`, `todo_list`, `steps` and reads of
+`history:` or `skill:` references are always serial boundaries.
 
 `agent/steps.rs` runs one `steps` call as several tools in order. The transcript
 keeps the model's call with one combined result, because `openai_items` and

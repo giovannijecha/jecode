@@ -32,7 +32,7 @@ The main agent has 14 tools in Full when `browser` is available, 13 without it.
 
 | Tool | What it does |
 | --- | --- |
-| `read` | Read a text file a page at a time, any number of files in one call, or show an image or PDF to the model. Also reads saved command output, earlier conversation history, skills and attachments. |
+| `read` | Read a page of text, show an image or PDF, or consult saved command output, conversation history, skills and attachments. |
 | `write` | Create or replace a whole text file. |
 | `edit` | Apply exact text replacements to one file, or to any number of files in one call. Each file changes all or nothing; with several files, one that fails does not stop or undo the others. |
 | `list` | List files and directories, optionally recursively and filtered by a pattern. |
@@ -57,7 +57,8 @@ only when they have no active processes.
 
 In Inspect, local file reads, listings and searches stay under the launch
 directory. Jecode references and authorized attachments are also readable.
-A `read` call can name several files; the same limits apply to each path.
+Each `read` takes one path. The model can request independent reads together,
+choosing a different range for each. Each result carries its own status.
 Access to a sibling worktree outside the launch directory requires Full.
 
 Only Full offers `write` and `edit`, even for `tmp:`. `write` creates missing

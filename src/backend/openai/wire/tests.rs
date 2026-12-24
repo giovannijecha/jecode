@@ -214,17 +214,17 @@ fn opaque_reasoning_is_not_replayed_for_another_account() {
 
 #[test]
 fn native_replay_uses_executed_arguments_and_preserves_encrypted_reasoning() {
-    let original = r#"{"paths":"[\"a.rs\",\"b.rs\"]"}"#;
-    let decoded = crate::tools::coerce::arguments("read", original).unwrap();
+    let original = r#"{"exclude":"[\"a.rs\",\"b.rs\"]"}"#;
+    let decoded = crate::tools::coerce::arguments("list", original).unwrap();
     let reasoning = Value::object([
         ("type", Value::string("reasoning")),
         ("encrypted_content", Value::string("fixture-reasoning")),
     ]);
     let tool = Value::object([
         ("type", Value::string("function_call")),
-        ("call_id", Value::string("read-1")),
+        ("call_id", Value::string("list-1")),
         ("namespace", Value::string("jecode")),
-        ("name", Value::string("read")),
+        ("name", Value::string("list")),
         ("arguments", Value::string(original)),
         ("provider_extension", Value::Bool(true)),
     ]);
@@ -234,8 +234,8 @@ fn native_replay_uses_executed_arguments_and_preserves_encrypted_reasoning() {
             "tool_calls",
             Value::Array(vec![
                 ToolCall {
-                    id: "read-1".into(),
-                    name: "read".into(),
+                    id: "list-1".into(),
+                    name: "list".into(),
                     arguments: decoded.clone(),
                 }
                 .value(),

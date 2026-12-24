@@ -163,8 +163,7 @@ fn blocks_following_steps(tool: &str, result: &Value) -> bool {
         || result.get("moved_to_background") == Some(&Value::Bool(true))
 }
 
-/// Errors or failures reported by an executed step. A multi-file edit fails
-/// when any file does; a multi-file read reports each path and goes on.
+/// A multi-file edit fails the step when any file fails.
 fn step_failed(tool: &str, result: &Value) -> bool {
     tool_reported_failure(tool, result)
         || result
@@ -235,7 +234,13 @@ fn step_result(tool: &str, mut result: Value) -> Value {
         );
         return result;
     }
-    super::read_paths::shown_alone(result)
+    if result.get("view").is_some() {
+        return Value::object([(
+            "error",
+            Value::string("Media file: read it alone with path to view it"),
+        )]);
+    }
+    result
 }
 
 fn combined(steps: &[ToolCall], results: &[(String, Value)]) -> Value {

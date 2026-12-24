@@ -21,6 +21,17 @@ fn catalog_guidance_matches_the_available_tools() {
                         .and_then(|tool| tool.get("description"))
                         .and_then(Value::as_str)
                 };
+                let read = tools
+                    .iter()
+                    .find(|t| t.get("name").and_then(Value::as_str) == Some("read"))
+                    .unwrap()
+                    .get("parameters")
+                    .unwrap();
+                assert_eq!(
+                    read.get("required"),
+                    Some(&Value::Array(vec![Value::string("path")]))
+                );
+                assert!(read.get("properties").unwrap().get("paths").is_none());
                 assert_eq!(help("ask_user").is_some(), main);
                 assert_eq!(help("agent").is_some(), main);
                 if !main {

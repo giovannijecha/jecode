@@ -256,7 +256,7 @@ timeout or an unknown outcome. On a compact result it is the leading segment
 before ` · `, such as `Exit 101`; expanded command output keeps that marker on
 its closing row, such as `exit 101 · 6.0s`. Expanded failed non-shell receipts
 also retain an explicit outcome. A partial multi-file edit marks `N failed`
-and `not changed` in red; a batched Read marks `N not read` in amber. Paths
+and `not changed` in red; a recorded multi-path Read marks `N not read` in amber. Paths
 remain `DIM`, including paths in failed entries. Line-change counts remain
 `DIM`; the changed source itself carries the diff colours.
 An unstructured diagnostic without a short outcome gets `Failed` or `Not run`

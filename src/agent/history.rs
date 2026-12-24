@@ -18,7 +18,7 @@ impl Agent {
         mode: crate::mode::Mode,
     ) -> crate::tools::Execution {
         if let Ok(arguments) = json::parse(&call.arguments)
-            && let Err(error) = crate::tools::parallel(&arguments)
+            && let Err(error) = crate::tools::validate_options(&call.name, &arguments)
         {
             return crate::tools::Execution {
                 result: Value::object([("error", Value::string(error))]),
@@ -40,15 +40,6 @@ impl Agent {
                 .unwrap_or_else(|error| Value::object([("error", Value::string(error))]));
             return crate::tools::Execution {
                 result,
-                change: None,
-            };
-        }
-        if call.name == "read"
-            && let Ok(arguments) = json::parse(&call.arguments)
-            && arguments.get("paths").is_some()
-        {
-            return crate::tools::Execution {
-                result: self.read_paths(call, &arguments, mode),
                 change: None,
             };
         }
