@@ -5,6 +5,7 @@ use super::{Entry, Registry, Scope, lifecycle::bounded_command};
 use crate::{json::Value, output::Spool, redact::Redactor};
 use filter::Filter;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -29,6 +30,7 @@ pub(in crate::tools) struct Updates {
 
 #[derive(Default)]
 struct Monitor {
+    generation: Arc<AtomicUsize>,
     filter: Option<Filter>,
     // The user's choice outlives even an unwatch followed by another watch.
     muted: bool,
@@ -41,6 +43,15 @@ struct Line {
     bytes: Vec<u8>,
     skipping: bool,
     withheld: bool,
+}
+
+impl Line {
+    fn skip(&mut self, bytes: &[u8]) {
+        if let Some(&last) = bytes.last() {
+            self.skipping = last != b'\n';
+        }
+        self.skipping |= self.withheld;
+    }
 }
 
 struct Batch {
@@ -78,12 +89,12 @@ impl Updates {
         for (source, spool) in [(Source::Stdout, stdout), (Source::Stderr, stderr)] {
             let scope = self.scope.clone();
             let monitor = Arc::clone(&self.monitor);
-            spool.on_output(move |bytes, withheld| {
-                let wake = {
-                    let mut monitor = monitor.lock().unwrap();
-                    monitor.lines[source as usize].withheld = withheld;
-                    monitor.observe(source, bytes)
-                };
+            let generation = monitor.lock().unwrap().generation.clone();
+            spool.on_output(generation, move |bytes, withheld, started| {
+                let wake = monitor
+                    .lock()
+                    .unwrap()
+                    .published(source, bytes, withheld, started);
                 if wake && let Some(scope) = scope.upgrade() {
                     scope.notify();
                 }
@@ -123,12 +134,25 @@ impl Updates {
 
 impl Monitor {
     fn reset(&mut self) {
+        self.generation.fetch_add(1, Ordering::Release);
         self.pending = None;
         for line in &mut self.lines {
             // Never interpret the suffix of an old line under a new filter.
             line.skipping |= line.withheld || !line.bytes.is_empty();
             line.bytes.clear();
         }
+    }
+
+    fn published(&mut self, source: Source, bytes: &[u8], withheld: bool, started: usize) -> bool {
+        let line = &mut self.lines[source as usize];
+        line.withheld = withheld;
+        if started != self.generation.load(Ordering::Relaxed) {
+            // A filter change overtook this write. Track its final boundary,
+            // but never replay these bytes under the replacement filter.
+            line.skip(bytes);
+            return false;
+        }
+        self.observe(source, bytes)
     }
 
     /// Returns true only for the first match of a new batch. Wake the listener
@@ -141,9 +165,7 @@ impl Monitor {
             .filter(|f| !self.muted && f.watches(source))
         else {
             // Even while off, remember whether this stream is mid-line.
-            if let Some(&last) = bytes.last() {
-                line.skipping = last != b'\n';
-            }
+            line.skip(bytes);
             return false;
         };
         let empty = self.pending.is_none();

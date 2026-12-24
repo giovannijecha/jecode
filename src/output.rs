@@ -1,7 +1,8 @@
 use crate::redact::Redactor;
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod ownership;
@@ -35,13 +36,20 @@ pub struct Logs {
     pub stderr_ref: String,
 }
 
-type OutputListener = Box<dyn FnMut(&[u8], bool) + Send>;
+type Observe = Box<dyn FnMut(&[u8], bool, usize) + Send>;
+
+struct OutputListener {
+    generation: Arc<AtomicUsize>,
+    observe: Observe,
+}
 
 pub struct Spool {
     listener: Option<OutputListener>,
     file: File,
     redactor: Arc<Mutex<Redactor>>,
     pending: Vec<u8>,
+    published: usize,
+    pattern_count: Option<usize>,
 }
 
 impl Store {
@@ -114,6 +122,7 @@ impl Store {
         let id = crate::sessions::identifier();
         let make = |stream: &str| {
             let file = crate::disk::private_options()
+                .read(true)
                 .write(true)
                 .create_new(true)
                 .open(directory.join(format!("{id}.{stream}")))
@@ -123,6 +132,8 @@ impl Store {
                 file,
                 redactor: self.redactor.clone(),
                 pending: vec![],
+                published: 0,
+                pattern_count: None,
             })
         };
         Ok(Logs {
@@ -206,43 +217,67 @@ impl Spool {
             file: File::open(path).unwrap(),
             redactor: Arc::new(Mutex::new(Redactor::empty())),
             pending: vec![],
+            published: 0,
+            pattern_count: None,
         }
     }
 
     /// Observe only masked, written bytes. The flag reports whether the
     /// redactor is withholding a possible secret, never the fragment itself.
-    pub fn on_output(&mut self, listener: impl FnMut(&[u8], bool) + Send + 'static) {
-        self.listener = Some(Box::new(listener));
-    }
-
-    fn append(&mut self, redacted: &[u8], withheld: bool) -> std::io::Result<()> {
-        self.file.write_all(redacted)?;
-        if let Some(listener) = &mut self.listener {
-            listener(redacted, withheld);
-        }
-        Ok(())
+    pub fn on_output(
+        &mut self,
+        generation: Arc<AtomicUsize>,
+        observe: impl FnMut(&[u8], bool, usize) + Send + 'static,
+    ) {
+        self.listener = Some(OutputListener {
+            generation,
+            observe: Box::new(observe),
+        });
     }
 
     pub fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
         self.pending.extend_from_slice(bytes);
-        let (consumed, redacted) = self
-            .redactor
-            .lock()
-            .unwrap()
-            .byte_prefix(&self.pending, false);
-        self.append(&redacted, consumed < self.pending.len())?;
-        self.pending.drain(..consumed);
-        Ok(())
+        self.append(false)
     }
+
     pub fn finish(&mut self) -> std::io::Result<()> {
-        let (_, redacted) = self
-            .redactor
-            .lock()
-            .unwrap()
-            .byte_prefix(&self.pending, true);
-        self.append(&redacted, false)?;
-        self.pending.clear();
+        self.append(true)?;
         self.file.sync_all()
+    }
+
+    fn append(&mut self, finish: bool) -> std::io::Result<()> {
+        // Sample before publication. Do not hold a monitor lock across file I/O.
+        let generation = self
+            .listener
+            .as_ref()
+            .map(|l| l.generation.load(Ordering::Acquire));
+        // Release the store lock before scanning: other processes and the
+        // opposite stream can continue capturing output independently.
+        let patterns = self.redactor.lock().unwrap().byte_patterns();
+        // Secrets are only ever added. On a new registration a previously safe
+        // suffix may now begin a credential. Recheck just that boundary once.
+        if self
+            .pattern_count
+            .is_some_and(|count| count != patterns.count())
+        {
+            let end = self.file.stream_position()?;
+            let overlap = end.min(patterns.overlap() as u64) as usize;
+            self.file.seek(SeekFrom::Start(end - overlap as u64))?;
+            let mut context = vec![0; overlap];
+            self.file.read_exact(&mut context)?;
+            context.extend_from_slice(&self.pending[self.published..]);
+            self.pending = context;
+            self.published = overlap;
+        }
+        self.pattern_count = Some(patterns.count());
+        let (consumed, redacted) = patterns.prefix(&self.pending, finish, self.published);
+        self.file.write_all(&redacted)?;
+        if let (Some(listener), Some(generation)) = (&mut self.listener, generation) {
+            (listener.observe)(&redacted, consumed < self.pending.len(), generation);
+        }
+        self.pending.drain(..consumed);
+        self.published = self.published.saturating_sub(consumed);
+        Ok(())
     }
 }
 

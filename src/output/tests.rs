@@ -34,6 +34,25 @@ fn fragmented_credentials_are_masked_in_durable_output() {
 }
 
 #[test]
+fn credential_renewal_never_replays_published_bytes_or_drops_a_false_prefix() {
+    let directory = Directory::new();
+    let credentials = Redactor::new("initial-secret".into());
+    let store = Store::new(directory.path().join("logs"), credentials.clone());
+    let mut logs = store.create().unwrap();
+    logs.stdout.write(b"initial-secret prefix-").unwrap();
+    credentials.add_secret("prefix-value".into());
+    logs.stdout.write(b"val").unwrap();
+    credentials.add_secret("other-value".into());
+    logs.stdout.write(b"id and other-").unwrap();
+    logs.stdout.write(b"value").unwrap();
+    logs.stdout.finish().unwrap();
+    assert_eq!(
+        fs::read_to_string(store.resolve(&logs.stdout_ref).unwrap()).unwrap(),
+        "[redacted] prefix-valid and [redacted]"
+    );
+}
+
+#[test]
 fn owned_outputs_are_lazy_and_cross_session_references_survive_reconfiguration() {
     let home = Directory::new();
     let project = Directory::new();

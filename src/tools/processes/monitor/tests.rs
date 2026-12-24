@@ -131,6 +131,26 @@ fn late_watch_observes_only_masked_new_lines_on_independent_spools() {
 }
 
 #[test]
+fn a_filter_change_during_publication_skips_the_old_write_and_its_partial_line() {
+    let updates = configured(&prefix());
+    let before = updates
+        .monitor
+        .lock()
+        .unwrap()
+        .generation
+        .load(Ordering::Acquire);
+    updates.watch(&prefix()).unwrap();
+    let mut monitor = updates.monitor.lock().unwrap();
+    let after = monitor.generation.load(Ordering::Acquire);
+    assert!(!monitor.published(Stdout, b"MSG stale\nold", false, before));
+    assert!(monitor.published(Stdout, b"MSG suffix\nMSG new\n", false, after));
+    assert_eq!(monitor.pending.take().unwrap().messages, ["new"]);
+    // The old write ended in a fragment held back by credential masking.
+    assert!(!monitor.published(Stdout, b"MSG stale\n", true, before));
+    assert!(!monitor.published(Stdout, b"MSG withheld\n", false, after));
+}
+
+#[test]
 fn mute_survives_reconfiguration_and_unwatch_without_replaying_old_lines() {
     let updates = configured(&prefix());
     let send = |source, bytes: &[u8]| updates.monitor.lock().unwrap().observe(source, bytes);
@@ -220,6 +240,24 @@ fn a_withheld_secret_prefix_is_already_part_of_a_line_at_watch_and_unmute() {
     logs.stderr.write(b"error\nnew error\n").unwrap();
     let batch = updates.monitor.lock().unwrap().pending.take().unwrap();
     assert_eq!(batch.messages, ["new error"]);
+}
+
+#[test]
+fn registering_a_credential_mid_line_masks_its_remaining_bytes_before_matching() {
+    let home = Directory::new();
+    let mut store = Store::new(home.path().join("logs"), Redactor::empty());
+    let mut logs = store.create().unwrap();
+    let updates = configured(&parse(r#"{"contains":["error"]}"#).unwrap());
+    updates.attach(&mut logs.stdout, &mut logs.stderr);
+    logs.stdout.write(b"old\nfixture-").unwrap();
+    store.include(Redactor::new("fixture-error-token".into()));
+    logs.stdout.write(b"error-").unwrap();
+    logs.stdout.write(b"token\nreal error\n").unwrap();
+    logs.stdout.finish().unwrap();
+    let saved = std::fs::read_to_string(store.resolve(&logs.stdout_ref).unwrap()).unwrap();
+    assert_eq!(saved, "old\nfixture-[redacted]\nreal error\n");
+    let batch = updates.monitor.lock().unwrap().pending.take().unwrap();
+    assert_eq!(batch.messages, ["real error"]);
 }
 
 #[test]
