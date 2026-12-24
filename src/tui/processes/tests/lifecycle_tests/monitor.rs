@@ -65,7 +65,7 @@ fn one_live_monitor_wakes_the_ui_twice_without_a_model_turn() {
             app.poll().unwrap();
         }
         assert_eq!(updates(&app).len(), 1);
-        assert_eq!(app.pending_alert.is_some(), index == 1);
+        assert_eq!(!app.pending_alerts.is_empty(), index == 1);
         assert_eq!(
             updates(&app)[0].get("process_id").and_then(Value::as_str),
             Some(id.as_str())
@@ -139,11 +139,11 @@ fn pending_alert_cannot_cross_an_async_session_deletion() {
     crate::tui::delete_tests::seed(&mut app, "Delete this conversation");
     let id = app.persistence.as_ref().unwrap().id();
     crate::tui::delete_tests::confirm(&mut app, &id);
-    app.pending_alert = Some(pending()); // batch while the deletion worker runs
+    app.pending_alerts.push_back(pending()); // batch while the deletion worker runs
     app.finish_delete(true).unwrap();
     assert_ne!(app.persistence.as_ref().unwrap().id(), id);
     app.poll_processes();
-    assert!(app.pending_alert.is_none());
+    assert!(app.pending_alerts.is_empty());
     assert!(
         app.archive
             .events
@@ -152,6 +152,60 @@ fn pending_alert_cannot_cross_an_async_session_deletion() {
             .iter()
             .all(|e| e.get("update_id").is_none())
     );
+}
+
+fn batch(id: &str) -> Value {
+    Value::object([
+        ("type", Value::string("process_update")),
+        ("process_id", Value::string(id)),
+        ("update_id", Value::string(crate::sessions::identifier())),
+        ("command", Value::string("build")),
+        ("count", Value::number(1)),
+        ("stdout", Value::string(id)),
+    ])
+}
+
+#[test]
+fn journal_failure_preserves_first_and_revised_alerts_across_groups() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let mut app = crate::tui::delete_tests::app(&home, &directory);
+    crate::tui::delete_tests::seed(&mut app, "Recover alerts");
+    let handle = app.persistence.as_ref().unwrap().clone();
+    let journal = handle.store().fixture_journal(&handle.id());
+    let parked = journal.with_extension("parked");
+    app.record_process_event(batch("first"));
+    app.record_process_event(batch("first"));
+    std::fs::rename(&journal, &parked).unwrap();
+    std::fs::create_dir(&journal).unwrap();
+    app.record_process_event(batch("second"));
+    let deletion = app.start_delete(&handle.id());
+    assert!(app.deletion_job.is_none());
+    std::fs::remove_dir(&journal).unwrap();
+    std::fs::rename(&parked, &journal).unwrap();
+    app.record_process_event(batch("third"));
+    app.record_process_event(batch("third"));
+    app.flush_alerts().unwrap();
+    let saved: Vec<_> = handle
+        .snapshot()
+        .records()
+        .into_iter()
+        .filter_map(|record| {
+            let crate::sessions::Record::ProcessUpdate { event } = record else {
+                return None;
+            };
+            Some((text_of(&event, "stdout"), event.get("count")?.as_usize()?))
+        })
+        .collect();
+    assert_eq!(
+        saved,
+        [
+            ("first".into(), 2),
+            ("second".into(), 1),
+            ("third".into(), 2)
+        ]
+    );
+    deletion.unwrap();
 }
 
 #[test]
@@ -165,17 +219,17 @@ fn a_failed_alert_checkpoint_remains_available_for_retry() {
     let parked = journal.with_extension("parked");
     std::fs::rename(&journal, &parked).unwrap();
     std::fs::create_dir(&journal).unwrap();
-    app.pending_alert = Some(pending());
-    let result = app.flush_alert();
+    app.record_process_event(batch("first"));
+    let result = app.flush_alerts();
     std::fs::remove_dir(&journal).unwrap();
     std::fs::rename(&parked, &journal).unwrap();
     assert!(result.is_err());
-    let retry = app.pending_alert.as_ref().unwrap().due;
+    let retry = app.pending_alerts.front().unwrap().due;
     assert!(retry > Instant::now());
     app.poll_processes();
     assert_eq!(app.process_update_due, Some(retry));
-    app.flush_alert().unwrap();
-    assert!(app.pending_alert.is_none());
+    app.flush_alerts().unwrap();
+    assert!(app.pending_alerts.is_empty());
     assert_eq!(
         handle
             .snapshot()

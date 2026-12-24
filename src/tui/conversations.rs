@@ -30,7 +30,7 @@ impl App {
     }
 
     pub(super) fn new_conversation(&mut self) {
-        if let Err(error) = self.flush_alert() {
+        if let Err(error) = self.flush_alerts() {
             self.warn(&error);
             return;
         }
