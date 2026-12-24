@@ -37,28 +37,36 @@ fn each_request_uses_only_the_sections_for_its_capabilities() {
                     environment.get("background_resume").and_then(Value::as_str),
                     Some(policy)
                 );
-                assert_eq!(prefix, agent.native_prompt(mode, browser));
-                assert!(!prefix.contains("Archived instructions"));
-                let full = mode == Mode::Full;
-                for (section, expected) in [
-                    (CORE, true),
-                    (PERSONA, !child),
-                    (COLLABORATOR, child),
-                    (FULL, full),
-                    (INSPECT, !full),
-                    (PROCESSES, full),
-                    (BROWSER, full && browser),
-                    (TUI, full && follow_up == TUI),
-                    (PLAIN, full && follow_up == PLAIN),
-                    (SINGLE, full && follow_up == SINGLE),
-                ] {
-                    assert_eq!(
-                        prefix.matches(section.trim()).count(),
-                        usize::from(expected),
-                        "{mode:?} child={child} resume={policy} browser={browser}: {}",
-                        section.lines().next().unwrap()
-                    );
+                let tools = crate::tools::advertised_definitions(!child, Some(&message));
+                let offers = |name| {
+                    tools
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
+                };
+                assert_eq!(offers("agent"), !child);
+                assert_eq!(offers("bash"), mode == Mode::Full);
+                assert_eq!(offers("browser"), mode == Mode::Full && browser);
+
+                let mut sections = vec![CORE, if child { COLLABORATOR } else { PERSONA }];
+                if offers("bash") {
+                    sections.extend([FULL, PROCESSES, follow_up]);
+                } else {
+                    sections.push(INSPECT);
                 }
+                if offers("browser") {
+                    sections.push(BROWSER);
+                }
+                let expected = sections
+                    .into_iter()
+                    .map(str::trim)
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                assert_eq!(
+                    prefix, expected,
+                    "{mode:?} child={child} resume={policy} browser={browser}"
+                );
             }
         }
     }

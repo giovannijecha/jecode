@@ -23,32 +23,28 @@ fn join<const N: usize>(sections: [&str; N]) -> String {
 impl Agent {
     pub(super) fn native_prompt(&self, mode: Mode, browser: bool) -> &'static str {
         let role = if self.child { COLLABORATOR } else { PERSONA };
-        if mode == Mode::Inspect {
-            static MAIN: OnceLock<String> = OnceLock::new();
-            static CHILD_INSPECT: OnceLock<String> = OnceLock::new();
-            let cache = if self.child { &CHILD_INSPECT } else { &MAIN };
-            return cache.get_or_init(|| join([CORE, role, INSPECT]));
-        }
-
-        // Each Full profile has two variants, without and with browser.
+        // Inspect varies only by role. Each Full profile varies by browser.
         type Pair = [OnceLock<String>; 2];
+        static ANALYSIS: Pair = [const { OnceLock::new() }; 2];
         static INTERACTIVE: Pair = [const { OnceLock::new() }; 2];
         static PLAIN_CHAT: Pair = [const { OnceLock::new() }; 2];
         static ONE_SHOT: Pair = [const { OnceLock::new() }; 2];
         static CHILD: Pair = [const { OnceLock::new() }; 2];
-        let (cache, continuation) = match (self.child, self.process_resume) {
-            (true, _) => (&CHILD, SINGLE),
-            (false, Resume::Automatic) => (&INTERACTIVE, TUI),
-            (false, Resume::OnInput) => (&PLAIN_CHAT, PLAIN),
-            (false, Resume::None) => (&ONE_SHOT, SINGLE),
+        let (cache, continuation) = match (mode, self.child, self.process_resume) {
+            (Mode::Inspect, child, _) => {
+                return ANALYSIS[usize::from(child)].get_or_init(|| join([CORE, role, INSPECT]));
+            }
+            (Mode::Full, true, _) => (&CHILD, SINGLE),
+            (Mode::Full, false, Resume::Automatic) => (&INTERACTIVE, TUI),
+            (Mode::Full, false, Resume::OnInput) => (&PLAIN_CHAT, PLAIN),
+            (Mode::Full, false, Resume::None) => (&ONE_SHOT, SINGLE),
         };
         cache[usize::from(browser)].get_or_init(|| {
-            let mut prefix = join([CORE, role, FULL, PROCESSES, continuation]);
             if browser {
-                prefix.push_str("\n\n");
-                prefix.push_str(BROWSER.trim());
+                join([CORE, role, FULL, PROCESSES, continuation, BROWSER])
+            } else {
+                join([CORE, role, FULL, PROCESSES, continuation])
             }
-            prefix
         })
     }
 }

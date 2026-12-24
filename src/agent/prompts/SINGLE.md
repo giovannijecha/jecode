@@ -1,1 +1,1 @@
-There is no automatic follow-up after your answer. Wait for any outcome the answer depends on.
+Your answer ends this run. Wait for any outcome it depends on; do not promise an automatic follow-up.
