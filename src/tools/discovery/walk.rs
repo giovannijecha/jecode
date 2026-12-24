@@ -24,14 +24,20 @@ pub(crate) struct Skipped {
 
 impl Skipped {
     pub fn value(&self) -> Value {
-        Value::object([
-            ("hidden", Value::number(self.hidden)),
-            ("ignored", Value::number(self.ignored)),
-            ("links", Value::number(self.links)),
-            ("binary", Value::number(self.binary)),
-            ("non_utf8", Value::number(self.non_utf8)),
-            ("other", Value::number(self.other)),
-        ])
+        let counts = [
+            ("hidden", self.hidden),
+            ("ignored", self.ignored),
+            ("links", self.links),
+            ("binary", self.binary),
+            ("non_utf8", self.non_utf8),
+            ("other", self.other),
+        ];
+        Value::entries(
+            counts
+                .into_iter()
+                .filter(|(_, count)| *count != 0)
+                .map(|(key, count)| (key, Value::number(count))),
+        )
     }
 }
 

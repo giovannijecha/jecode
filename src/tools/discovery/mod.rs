@@ -85,23 +85,7 @@ fn discover<'a>(
         .shallower_first();
     let mut page = Page::new(arguments, 200, 2000, &walk)?;
     while let Some(entry) = walk.next()? {
-        if !walk.selected(&entry)? {
-            continue;
-        }
-        let value = Value::object([
-            ("path", Value::string(walk.result_path(&entry.relative))),
-            ("type", Value::string(entry.kind)),
-            ("depth", Value::number(entry.depth)),
-            (
-                "size",
-                if entry.kind == "file" {
-                    Value::number(entry.size)
-                } else {
-                    Value::Null
-                },
-            ),
-        ]);
-        if !page.offer(value) {
+        if walk.selected(&entry)? && !page.offer_entry(&walk, &entry) {
             break;
         }
     }

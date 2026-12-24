@@ -1,6 +1,6 @@
 use super::{
     text::Line,
-    walk::{ERROR_BYTES, Walk},
+    walk::{ERROR_BYTES, Entry, Walk},
 };
 use crate::{
     json::Value,
@@ -59,11 +59,24 @@ impl Page {
         self.seen >= self.offset && !self.more
     }
 
-    pub fn offer(&mut self, row: Value) -> bool {
+    pub(super) fn offer_entry(&mut self, walk: &Walk<'_>, entry: &Entry) -> bool {
         if !self.requested() {
             return !self.more;
         }
-        self.push_row(row)
+        let mut fields = std::collections::BTreeMap::from([
+            (
+                "path".into(),
+                Value::string(walk.result_path(&entry.relative)),
+            ),
+            ("type".into(), Value::string(entry.kind)),
+        ]);
+        if entry.depth != 1 {
+            fields.insert("depth".into(), Value::number(entry.depth));
+        }
+        if entry.kind == "file" {
+            fields.insert("size".into(), Value::number(entry.size));
+        }
+        self.push_row(Value::Object(fields))
     }
 
     fn push_row(&mut self, mut row: Value) -> bool {
@@ -128,9 +141,7 @@ impl Page {
                 Value::Bool(!self.more && walk.errors_count == 0),
             ),
             ("skipped".into(), walk.skipped.value()),
-            ("errors".into(), Value::Array(walk.errors)),
             ("errors_count".into(), Value::number(walk.errors_count)),
-            ("errors_truncated".into(), Value::Bool(errors_truncated)),
             (key.into(), Value::Array(self.rows)),
             (count_key.into(), Value::number(self.returned)),
             ("offset".into(), Value::number(self.offset)),
@@ -143,8 +154,13 @@ impl Page {
                 },
             ),
             ("truncated".into(), Value::Bool(self.more)),
-            ("output_limit_bytes".into(), Value::number(OUTPUT_LIMIT)),
         ]);
+        if walk.errors_count > 0 {
+            fields.insert("errors".into(), Value::Array(walk.errors));
+        }
+        if errors_truncated {
+            fields.insert("errors_truncated".into(), Value::Bool(true));
+        }
         if let Some(count) = files_searched {
             fields.insert("files_searched".into(), Value::number(count));
         }

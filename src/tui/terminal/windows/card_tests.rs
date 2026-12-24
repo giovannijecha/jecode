@@ -335,13 +335,11 @@ fn discovery_console(terminal: &Terminal) {
                             Value::object([
                                 ("path", Value::string("src/agent.rs")),
                                 ("type", Value::string("file")),
-                                ("depth", Value::number(0)),
                                 ("size", Value::number(100)),
                             ]),
                             Value::object([
                                 ("path", Value::string("src/tui")),
                                 ("type", Value::string("directory")),
-                                ("depth", Value::number(0)),
                             ]),
                         ]),
                     ),

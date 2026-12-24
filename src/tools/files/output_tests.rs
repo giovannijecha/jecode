@@ -70,7 +70,8 @@ fn windows_output_pages_use_saved_stream_coordinates() {
         assert_eq!(page.get("bytes_returned"), Some(&Value::number(next)));
         assert_eq!(page.get("next_byte_offset"), Some(&Value::number(next)));
         assert_eq!(page.get("next_offset"), Some(&Value::number(2)));
-        assert_eq!(page.get("partial_line"), Some(&Value::Bool(false)));
+        assert!(page.get("partial_line").is_none());
+        assert!(page.get("total_lines").is_none());
         let line = read(&tools, path, encoding, r#", "offset":2"#);
         assert_eq!(
             line.get("content"),
@@ -85,7 +86,11 @@ fn windows_output_pages_use_saved_stream_coordinates() {
             &format!(r#", "byte_offset":{next}, "offset":9"#),
         );
         assert_eq!(bytes.get("content"), Some(&Value::string(second)));
-        assert_eq!(bytes.get("next_byte_offset"), Some(&Value::Null));
+        assert_eq!(bytes.get("offset"), Some(&Value::Null));
+        assert_eq!(bytes.get("truncated"), Some(&Value::Bool(false)));
+        assert!(bytes.get("next_byte_offset").is_none());
+        assert!(bytes.get("next_offset").is_none());
+        assert!(bytes.get("total_lines").is_none());
     }
     assert_eq!(
         fs::read(tools.outputs().resolve(&out).unwrap()).unwrap(),
@@ -95,6 +100,33 @@ fn windows_output_pages_use_saved_stream_coordinates() {
         fs::read(tools.outputs().resolve(&err).unwrap()).unwrap(),
         stderr
     );
+}
+
+#[test]
+fn byte_pages_ignore_even_the_largest_valid_line_offset() {
+    let root = Directory::new();
+    let (tools, path, _) = fixture(&root, b"a\nb\n", &[]);
+    let page = read(
+        &tools,
+        &path,
+        "utf-8",
+        &format!(r#", "byte_offset":0, "offset":{}, "limit":1"#, usize::MAX),
+    );
+    assert_eq!(page.get("content"), Some(&Value::string("a\n")));
+    assert_eq!(page.get("offset"), Some(&Value::Null));
+    assert_eq!(page.get("next_byte_offset"), Some(&Value::number(2)));
+    assert!(page.get("next_offset").is_none());
+}
+
+#[test]
+fn utf16_bom_alone_counts_as_bytes_but_not_a_line() {
+    let root = Directory::new();
+    let (tools, path, _) = fixture(&root, &utf16("\u{feff}"), &[]);
+    let page = read(&tools, &path, "utf-16le", "");
+    assert_eq!(page.get("bytes_returned"), Some(&Value::number(2)));
+    assert_eq!(page.get("total_lines"), Some(&Value::number(0)));
+    let past = read(&tools, &path, "utf-16le", r#", "offset":2"#);
+    assert!(past.get("error").is_some(), "{past:?}");
 }
 
 #[test]

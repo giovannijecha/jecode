@@ -58,16 +58,44 @@ fn list_pages_shallower_entries_before_descendants() {
     assert_eq!(second.get("complete"), Some(&Value::Bool(true)));
     assert_eq!(second.get("next_offset"), Some(&Value::Null));
     let entries = second.get("entries").unwrap().as_array().unwrap();
-    assert_eq!(entries[0].get("depth"), Some(&Value::number(1)));
+    assert!(entries[0].get("depth").is_none());
     assert_eq!(entries[1].get("depth"), Some(&Value::number(2)));
     let shallow = run(&root, "list", []);
     assert_eq!(paths(&shallow, "entries"), ["a.txt", "src", "z.txt"]);
     let scoped = run(&root, "list", [("path", Value::string("src"))]);
     assert_eq!(paths(&scoped, "entries"), ["src/a.rs", "src/b.rs"]);
-    assert_eq!(
-        scoped.get("entries").unwrap().as_array().unwrap()[0].get("depth"),
-        Some(&Value::number(1))
-    );
+    let direct = &scoped.get("entries").unwrap().as_array().unwrap()[0];
+    assert!(direct.get("depth").is_none());
+    assert_eq!(direct.get("size"), Some(&Value::number(6)));
+}
+
+#[test]
+fn compact_list_resumes_at_the_first_entry_outside_the_byte_budget() {
+    let (_directory, root) = fixture();
+    // Stay below the entry limit but exceed a page even with implicit depth.
+    let suffix = "界".repeat(77);
+    let names: Vec<_> = (0..250).map(|i| format!("{i:03}{suffix}")).collect();
+    for name in &names {
+        put(&root, name, "");
+    }
+    let page = |offset| {
+        run(
+            &root,
+            "list",
+            [("offset", offset), ("limit", Value::number(500))],
+        )
+    };
+    let first = page(Value::number(1));
+    assert_eq!(first.get("truncated"), Some(&Value::Bool(true)));
+    let second = page(first.get("next_offset").unwrap().clone());
+    assert_eq!(second.get("complete"), Some(&Value::Bool(true)));
+    for result in [&first, &second] {
+        assert!(result.encode().len() <= crate::tools::OUTPUT_LIMIT);
+        assert_eq!(result.get("skipped"), Some(&Value::object([])));
+    }
+    let mut listed = paths(&first, "entries");
+    listed.extend(paths(&second, "entries"));
+    assert_eq!(listed, names);
 }
 
 #[test]

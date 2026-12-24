@@ -36,11 +36,14 @@ fn shallower_first_entries_are_drawn_under_their_directories() {
     let result = Value::object([(
         "entries",
         Value::Array(vec![
-            entry("a.txt", "file", 0),
-            entry("src", "directory", 0),
-            entry("z.txt", "file", 0),
-            entry("src/a.rs", "file", 1),
-            entry("src-old", "directory", 0),
+            entry("a.txt", "file", 1),
+            Value::object([
+                ("path", Value::string("src")),
+                ("type", Value::string("directory")),
+            ]),
+            entry("z.txt", "file", 1),
+            entry("src/a.rs", "file", 2),
+            entry("src-old", "directory", 1),
         ]),
     )]);
     let expanded = Presentation {
@@ -68,7 +71,7 @@ fn shallower_first_entries_are_drawn_under_their_directories() {
         ["a.txt", "src", "src/a.rs", "src-old", "z.txt"],
         "{plain:?}"
     );
-    assert!(entries[2].0 > entries[1].0, "{plain:?}");
+    assert_eq!(entries[2].0, entries[1].0 + 2, "{plain:?}");
     assert_eq!(entries[1].0, entries[3].0, "{plain:?}");
 }
 
@@ -220,6 +223,25 @@ fn search_no_matches_and_partial_errors_remain_legible() {
                 .all(|line| crate::tui::text::cells(&line.plain()) <= columns)
         );
     }
+}
+
+#[test]
+fn expanded_discovery_counts_an_error_even_when_no_diagnostic_fits() {
+    let result = Value::object([
+        ("entries", Value::Array(vec![])),
+        ("complete", Value::Bool(false)),
+        ("errors_count", Value::number(1)),
+        ("errors", Value::Array(vec![])),
+        ("errors_truncated", Value::Bool(true)),
+    ]);
+    let expanded = Presentation {
+        expanded: true,
+        ..Presentation::default()
+    };
+    let list = tool("list", &Value::Null, &result, &expanded);
+    let full = text(&card(list, 40, false));
+    assert!(full.contains("1 error not shown"), "{full}");
+    assert!(full.contains("Partial result"), "{full}");
 }
 
 #[test]

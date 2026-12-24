@@ -27,7 +27,11 @@ pub(super) fn render(name: &str, result: &Value, columns: usize, expanded: bool)
                 "file" => "file",
                 _ => "other",
             };
-            let depth = number(entry, "depth").min(6);
+            let depth = entry
+                .get("depth")
+                .and_then(Value::as_usize)
+                .unwrap_or(1)
+                .min(6);
             let path = text::clean(field(entry, "path"));
             let size = entry
                 .get("size")
@@ -102,20 +106,19 @@ pub(super) fn render(name: &str, result: &Value, columns: usize, expanded: bool)
             DIM,
         );
     }
-    for error in array(result, "errors") {
+    let errors = array(result, "errors");
+    for error in errors {
         let path = text::clean(field(error, "path"));
         let detail = text::clean(field(error, "error"));
         push(&mut rows, &format!("Error {path}: {detail}"), columns, DIM);
     }
-    let shown_errors = array(result, "errors").len();
-    let total_errors = result
-        .get("errors_count")
-        .and_then(Value::as_usize)
-        .unwrap_or(shown_errors);
-    if total_errors > shown_errors {
+    let omitted = number(result, "errors_count").saturating_sub(errors.len());
+    if omitted > 0 {
+        let more = if errors.is_empty() { "" } else { " more" };
+        let noun = if omitted == 1 { "error" } else { "errors" };
         push(
             &mut rows,
-            &format!("{} more errors not shown", total_errors - shown_errors),
+            &format!("{omitted}{more} {noun} not shown"),
             columns,
             DIM,
         );

@@ -16,6 +16,8 @@ fn listing() -> (Value, Value) {
         Value::object([
             ("path", Value::string("src")),
             ("description", Value::string("Inspect implementation files")),
+            ("recursive", Value::Bool(true)),
+            ("limit", Value::number(3)),
         ]),
         Value::object([
             ("path", Value::string("src")),
@@ -30,23 +32,22 @@ fn listing() -> (Value, Value) {
                     Value::object([
                         ("path", Value::string("src/agent.rs")),
                         ("type", Value::string("file")),
-                        ("depth", Value::number(0)),
                         ("size", Value::number(24576)),
                     ]),
                     Value::object([
                         ("path", Value::string("src/tui")),
                         ("type", Value::string("directory")),
-                        ("depth", Value::number(0)),
                     ]),
                     Value::object([
-                        ("path", Value::string("src/tui/cards/discovery.rs")),
+                        ("path", Value::string("src/tui/cards.rs")),
                         ("type", Value::string("file")),
-                        ("depth", Value::number(1)),
+                        ("depth", Value::number(2)),
                         ("size", Value::number(4096)),
                     ]),
                 ]),
             ),
-            ("errors", Value::Array(vec![])),
+            ("skipped", Value::object([])),
+            ("errors_count", Value::number(0)),
         ]),
     )
 }
@@ -60,7 +61,10 @@ fn search() -> (Value, Value) {
         ]),
         Value::object([
             ("path", Value::string("src")),
-            ("query", Value::string("tool_summary")),
+            ("offset", Value::number(1)),
+            ("next_offset", Value::Null),
+            ("truncated", Value::Bool(false)),
+            ("skipped", Value::object([])),
             ("matches_returned", Value::number(2)),
             ("files_searched", Value::number(12)),
             ("complete", Value::Bool(false)),
@@ -163,11 +167,13 @@ fn discovery_cards() {
                 assert!(!plain.contains("\"matches\""));
                 assert!(!plain.contains("\"entries\""));
                 if expanded {
-                    assert!(plain.contains(if name == "list" {
-                        "src/agent.rs"
+                    if name == "list" {
+                        assert!(plain.contains("src/agent.rs"));
+                        assert!(plain.contains("src/tui/cards.rs"));
                     } else {
-                        "src/events.rs:80"
-                    }));
+                        assert!(plain.contains("src/events.rs:80"));
+                        assert!(plain.contains("1 more error not shown"));
+                    }
                 } else {
                     assert!(plain.contains(if name == "list" {
                         "3 entries"

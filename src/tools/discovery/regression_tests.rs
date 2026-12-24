@@ -251,3 +251,57 @@ fn page_limits_past_their_maximum_return_a_full_page_instead_of_an_error() {
     assert!(read.get("error").is_none(), "{read:?}");
     assert_eq!(read.get("next_offset"), Some(&Value::number(2001)));
 }
+
+#[test]
+fn discovery_omits_empty_details_but_keeps_zero_sizes_and_page_status() {
+    let project = Directory::new();
+    let root = fs::canonicalize(project.path()).unwrap();
+    fs::create_dir(root.join("dir")).unwrap();
+    fs::write(root.join("empty"), "").unwrap();
+    fs::write(root.join(".hidden"), "hit").unwrap();
+    for name in ["list", "search"] {
+        let args = if name == "search" {
+            Value::object([("query", Value::string("hit"))])
+        } else {
+            Value::object([])
+        };
+        let page = execute(&root, name, &args, &Cancellation::default()).unwrap();
+        assert_eq!(
+            page.get("skipped"),
+            Some(&Value::object([("hidden", Value::number(1))]))
+        );
+        assert_eq!(page.get("errors_count"), Some(&Value::number(0)));
+        assert_eq!(page.get("complete"), Some(&Value::Bool(true)));
+        assert_eq!(page.get("truncated"), Some(&Value::Bool(false)));
+        assert_eq!(page.get("next_offset"), Some(&Value::Null));
+        for key in ["errors", "errors_truncated", "output_limit_bytes"] {
+            assert!(page.get(key).is_none(), "unexpected {key}");
+        }
+        if name == "list" {
+            let entries = page.get("entries").unwrap().as_array().unwrap();
+            assert_eq!(
+                entries[0].get("type").and_then(Value::as_str),
+                Some("directory")
+            );
+            assert!(entries[0].get("size").is_none());
+            assert_eq!(entries[1].get("size"), Some(&Value::number(0)));
+        }
+    }
+}
+
+#[test]
+fn a_diagnostic_over_budget_still_marks_the_page_incomplete() {
+    let project = Directory::new();
+    let root = fs::canonicalize(project.path()).unwrap();
+    let args = Value::object([]);
+    let cancel = Cancellation::default();
+    let mut walk = Walk::new(&root, &args, false, false, &cancel).unwrap();
+    let page = Page::new(&args, 200, 2000, &walk).unwrap();
+    walk.error("file", "x".repeat(walk::ERROR_BYTES));
+    let result = page.finish(walk, None).unwrap();
+    assert_eq!(result.get("errors_count"), Some(&Value::number(1)));
+    assert_eq!(result.get("errors"), Some(&Value::Array(vec![])));
+    assert_eq!(result.get("errors_truncated"), Some(&Value::Bool(true)));
+    assert_eq!(result.get("truncated"), Some(&Value::Bool(false)));
+    assert_eq!(result.get("complete"), Some(&Value::Bool(false)));
+}
