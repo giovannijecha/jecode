@@ -1,8 +1,9 @@
-//! Native workspace listing and literal text search.
+//! Native directory listing and literal text search.
 use crate::{cancel::Cancellation, json::Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub(crate) mod page;
+mod pinned;
 mod schema;
 mod search;
 mod text;
@@ -10,7 +11,7 @@ pub(crate) mod walk;
 
 use page::Page;
 pub(super) use schema::definitions;
-use walk::{ReferenceKind, Walk};
+use walk::{Source, Walk};
 
 /// `search` on a saved command stream that the output store resolved.
 pub(super) fn search_output(
@@ -19,29 +20,31 @@ pub(super) fn search_output(
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
-    search::reference(
-        reference,
-        path,
-        ReferenceKind::Output,
-        arguments,
-        cancellation,
-    )
+    search::run(arguments, cancellation, || {
+        Walk::start(
+            Path::new(""),
+            path.to_path_buf(),
+            Source::Output(reference),
+            arguments,
+            false,
+            cancellation,
+        )
+    })
 }
 
-/// `search` on a temporary reference resolved through `read`'s file boundary.
-pub(super) fn search_temporary(
-    reference: &str,
-    path: &Path,
+/// Resolved inside the session area, or a single file shared by another agent.
+pub(super) fn temporary(
+    root: &Path,
+    path: PathBuf,
+    file: Option<&str>,
+    name: &str,
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
-    search::reference(
-        reference,
-        path,
-        ReferenceKind::Temporary,
-        arguments,
-        cancellation,
-    )
+    discover(name, arguments, cancellation, |recursive| {
+        let source = file.map_or(Source::Temporary, Source::TemporaryFile);
+        Walk::start(root, path, source, arguments, recursive, cancellation)
+    })
 }
 
 #[cfg(test)]
@@ -61,14 +64,25 @@ pub(super) fn execute_at(
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
+    discover(name, arguments, cancellation, |recursive| {
+        Walk::new(root, arguments, recursive, name == "search", cancellation)
+            .map(|walk| walk.with_absolute_results(outside))
+    })
+}
+
+fn discover<'a>(
+    name: &str,
+    arguments: &Value,
+    cancellation: &Cancellation,
+    walk: impl FnOnce(bool) -> Result<Walk<'a>, String>,
+) -> Result<Value, String> {
     if name == "search" {
-        return search::execute(root, outside, arguments, cancellation);
+        return search::run(arguments, cancellation, || walk(true));
     }
     let recursive = boolean(arguments, "recursive", false)?;
-    let mut walk = Walk::new(root, arguments, recursive, false, cancellation)?
+    let mut walk = walk(recursive)?
         .with_exclusions(arguments)?
-        .shallower_first()
-        .with_absolute_results(outside);
+        .shallower_first();
     let mut page = Page::new(arguments, 200, 2000)?;
     while let Some(entry) = walk.next()? {
         if !walk.selected(&entry)? {

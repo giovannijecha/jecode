@@ -1,0 +1,241 @@
+use super::{
+    area,
+    http::{Reply, site},
+    run,
+};
+use crate::{cancel::Cancellation, json::Value, mode::Mode, tools::Tools, web::execute};
+
+#[test]
+fn prefix_filters_links_and_redirects_before_request_and_survives_resume() {
+    let server = site(|req| match req.path.as_str() {
+        "/docs" => Reply::page(
+            "<a href='/docs-v2'>sibling</a><a href='/blog?path=/docs/'>blog</a>
+        <a href='/docs/../other'>up</a><a href='/docs/%2E%2e/off'>escaped</a>
+        <a href='/docs/%2fother'>slash</a><a href='/docs/topic?a=1#one'>topic</a>
+        <a href='/docs/topic?a=1#two'>again</a><a href='/docs/exit'>redirect</a>",
+        ),
+        "/docs/exit" => Reply::redirect(302, "/other"),
+        _ => Reply::page("<a href='/docs/two'>next</a><a href='/other'>outside</a>"),
+    });
+    let (_home, _project, area) = area();
+    let first = run(
+        &area,
+        vec![
+            ("action", Value::string("crawl")),
+            (
+                "urls",
+                Value::Array(vec![Value::string(format!("{}/docs", server.endpoint))]),
+            ),
+            ("max_pages", Value::number(1)),
+            ("max_depth", Value::number(2)),
+            ("path_prefix", Value::string("/docs/")),
+        ],
+    );
+    assert_eq!(first.get("queued"), Some(&Value::number(2)));
+    let id = first.get("crawl_id").unwrap();
+    for (key, value) in [
+        ("path_prefix", Value::string("/")),
+        ("same_origin", Value::Bool(false)),
+        ("max_depth", Value::number(8)),
+    ] {
+        let changed = Value::object([
+            ("action", Value::string("crawl")),
+            ("crawl_id", id.clone()),
+            (key, value),
+        ]);
+        assert!(execute(&area, &changed, &Cancellation::default()).is_err());
+    }
+    let resumed = run(
+        &area,
+        vec![("action", Value::string("crawl")), ("crawl_id", id.clone())],
+    );
+    assert_eq!(resumed.get("pages_path"), first.get("pages_path"));
+    assert_eq!(resumed.get("complete"), Some(&Value::Bool(true)));
+    let pages = resumed.get("pages").unwrap().as_array().unwrap();
+    assert_eq!(pages.len(), 3);
+    assert!(
+        pages[1]
+            .get("error")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .contains("path_prefix")
+    );
+    let paths = server
+        .finish()
+        .into_iter()
+        .map(|r| r.path)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        paths,
+        ["/docs", "/docs/topic?a=1", "/docs/exit", "/docs/two"]
+    );
+}
+
+#[test]
+fn invalid_scope_or_outside_seed_never_starts_a_request() {
+    let server = site(|_| Reply::page("not expected"));
+    let (_home, _project, area) = area();
+    for path in [
+        "docs",
+        "",
+        "//host",
+        "/d?x=1",
+        "/d#f",
+        "/docs/../",
+        "/%2e.",
+        "/bad\\path",
+        "/other",
+        "/docs//",
+    ] {
+        let args = Value::object([
+            ("action", Value::string("crawl")),
+            (
+                "urls",
+                Value::Array(vec![Value::string(format!("{}/docs/", server.endpoint))]),
+            ),
+            ("path_prefix", Value::string(path)),
+        ]);
+        assert!(
+            execute(&area, &args, &Cancellation::default())
+                .unwrap_err()
+                .contains("path_prefix")
+        );
+    }
+    assert!(server.finish().is_empty());
+}
+
+#[test]
+fn inspect_searches_the_whole_crawl_offline_without_inline_snippets() {
+    let server = site(|req| {
+        if req.path == "/docs/" {
+            let links = (1..20)
+                .map(|i| format!("<a href='/docs/{i}'>page {i}</a>"))
+                .collect::<String>();
+            Reply::page(format!("<title>Index</title><main>{links}</main>"))
+        } else {
+            let answer = if req.path == "/docs/19" {
+                "refresh_token"
+            } else {
+                "unrelated"
+            };
+            Reply::page(format!(
+                "<title>Reference</title><main><p>{}</p><p>{answer}</p></main>",
+                "intro ".repeat(45)
+            ))
+        }
+    });
+    let (_home, project, area) = area();
+    let mut tools = Tools::new(project.path()).unwrap();
+    tools.configure_temporary(area);
+    let call = |name: &str, args: Value| {
+        tools
+            .execute_in(
+                Mode::Inspect,
+                name,
+                &args.encode(),
+                &Cancellation::default(),
+            )
+            .result
+    };
+    let result = call(
+        "web",
+        Value::object([
+            ("action", Value::string("crawl")),
+            (
+                "urls",
+                Value::Array(vec![Value::string(format!("{}/docs/", server.endpoint))]),
+            ),
+            ("path_prefix", Value::string("/docs")),
+        ]),
+    );
+    assert_eq!(
+        result.get("pages_total"),
+        Some(&Value::number(20)),
+        "{result:?}"
+    );
+    assert_eq!(server.finish().len(), 20);
+    assert!(!result.encode().contains("refresh_token"));
+    let dir = result.get("pages_path").unwrap();
+    let listed = call(
+        "list",
+        Value::object([("path", dir.clone()), ("pattern", Value::string("*.txt"))]),
+    );
+    assert_eq!(listed.get("entries").unwrap().as_array().unwrap().len(), 20);
+    let found = call(
+        "search",
+        Value::object([
+            ("path", dir.clone()),
+            ("pattern", Value::string("*.txt")),
+            ("query", Value::string("refresh_token")),
+            ("context", Value::number(0)),
+        ]),
+    );
+    assert_eq!(
+        found.get("files_searched"),
+        Some(&Value::number(20)),
+        "{found:?}"
+    );
+    let hits = found.get("matches").unwrap().as_array().unwrap();
+    assert_eq!(hits.len(), 1);
+    let hit = &hits[0];
+    let path = hit.get("path").unwrap();
+    assert_eq!(
+        Some(path),
+        result.get("pages").unwrap().as_array().unwrap()[19].get("text_path")
+    );
+    let read = call(
+        "read",
+        Value::object([
+            ("path", path.clone()),
+            ("byte_offset", hit.get("byte_offset").unwrap().clone()),
+        ]),
+    );
+    assert!(
+        read.get("content")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .starts_with("refresh_token")
+    );
+}
+
+#[test]
+fn replay_skips_queued_redirect_targets_between_checkpoints() {
+    let server = site(|req| match req.path.as_str() {
+        "/docs/" => {
+            Reply::page("<a href='alias'>alias</a><a href='topic'>topic</a><a href='end'>end</a>")
+        }
+        "/docs/alias" => Reply::redirect(302, "/docs/topic"),
+        _ => Reply::page("ok"),
+    });
+    let (_home, _project, area) = area();
+    let first = run(
+        &area,
+        vec![
+            ("action", Value::string("crawl")),
+            (
+                "urls",
+                Value::Array(vec![Value::string(format!("{}/docs/", server.endpoint))]),
+            ),
+            ("path_prefix", Value::string("/docs")),
+        ],
+    );
+    let id = first.get("crawl_id").unwrap().as_str().unwrap();
+    let newest = area
+        .file(&format!("web/crawls/{id}/state-0.json"), false)
+        .unwrap()
+        .1;
+    std::fs::remove_file(newest).unwrap();
+    let replayed = run(
+        &area,
+        vec![
+            ("action", Value::string("crawl")),
+            ("crawl_id", Value::string(id)),
+        ],
+    );
+    assert_eq!(replayed.get("pages_total"), Some(&Value::number(3)));
+    assert_eq!(replayed.get("pages_in_call"), Some(&Value::number(0)));
+    assert_eq!(replayed.get("complete"), Some(&Value::Bool(true)));
+    assert_eq!(server.finish().len(), 4);
+}

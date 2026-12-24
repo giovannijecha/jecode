@@ -45,8 +45,6 @@ struct Pending {
     absolute: PathBuf,
     depth: usize,
     explicit: bool,
-    /// The name results use instead of a workspace-relative path.
-    label: Option<String>,
 }
 
 struct ListedDirectory {
@@ -56,9 +54,21 @@ struct ListedDirectory {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum ReferenceKind {
-    Output,
+pub(super) enum Source<'a> {
+    Project,
+    Outside,
     Temporary,
+    TemporaryFile(&'a str),
+    Output(&'a str),
+}
+
+impl Source<'_> {
+    fn label(self, root: &Path, path: &Path) -> Result<String, String> {
+        match self {
+            Self::TemporaryFile(reference) | Self::Output(reference) => Ok(reference.to_owned()),
+            _ => relative(root, path),
+        }
+    }
 }
 
 pub(crate) struct Walk<'a> {
@@ -73,9 +83,7 @@ pub(crate) struct Walk<'a> {
     include_hidden: bool,
     include_ignored: bool,
     recursive: bool,
-    /// A resolved reference must remain one ordinary file.
-    reference: Option<ReferenceKind>,
-    absolute_results: bool,
+    source: Source<'a>,
     pub scope: String,
     pub skipped: Skipped,
     pub errors: Vec<Value>,
@@ -108,81 +116,65 @@ impl<'a> Walk<'a> {
             }
             .into());
         }
-        let scope = relative(root, &absolute)?;
-        let pattern = arguments
-            .get("pattern")
-            .map(|value| glob(value).ok_or("pattern must be a nonempty path glob"))
-            .transpose()?;
-        Ok(Self {
+        Self::start(
             root,
-            cancellation,
-            pending: vec![Pending {
-                absolute,
-                depth: 0,
-                explicit: true,
-                label: None,
-            }],
-            listed_directories: None,
-            ignore: Some(Ignore::new(root)),
-            pattern,
-            exclusions: Vec::new(),
-            include_hidden: boolean(arguments, "include_hidden", false)?,
-            include_ignored: boolean(arguments, "include_ignored", false)?,
+            absolute,
+            Source::Project,
+            arguments,
             recursive,
-            reference: None,
-            absolute_results: false,
-            scope,
-            skipped: Skipped::default(),
-            errors: Vec::new(),
-            errors_count: 0,
-            error_bytes: 0,
-        })
+            cancellation,
+        )
     }
 
-    /// One resolved file, named by the caller's `reference` in every result
-    /// and error. Project filters must not consult the reference's storage.
-    pub(super) fn reference(
-        reference: &str,
+    pub(super) fn start(
+        root: &'a Path,
         absolute: PathBuf,
-        kind: ReferenceKind,
+        source: Source<'a>,
         arguments: &Value,
+        recursive: bool,
         cancellation: &'a Cancellation,
     ) -> Result<Self, String> {
         if cancellation.requested() {
             return Err("Operation cancelled".into());
         }
         if arguments.get("pattern").is_some() {
-            return Err(match kind {
-                ReferenceKind::Output => "pattern selects project paths; it does not apply to an output reference, which is searched as one stream",
-                ReferenceKind::Temporary => "pattern selects project paths; it does not apply to a temporary path, which is searched as one file",
-            }.into());
+            match source {
+                Source::Output(_) => return Err("pattern selects project paths; it does not apply to an output reference, which is searched as one stream".into()),
+                Source::TemporaryFile(_) => return Err("pattern selects project paths or temporary directory entries, not a single temporary file".into()),
+                _ => {}
+            }
         }
-        boolean(arguments, "include_hidden", false)?;
-        boolean(arguments, "include_ignored", false)?;
-        Ok(Self {
-            root: Path::new(""),
+        let scope = source.label(root, &absolute)?;
+        let pattern = arguments
+            .get("pattern")
+            .map(|value| glob(value).ok_or("pattern must be a nonempty path glob"))
+            .transpose()?;
+        let mut walk = Self {
+            root,
             cancellation,
-            ignore: None,
             pending: vec![Pending {
                 absolute,
                 depth: 0,
                 explicit: true,
-                label: Some(reference.into()),
             }],
             listed_directories: None,
-            pattern: None,
+            ignore: matches!(source, Source::Project | Source::Outside).then(|| Ignore::new(root)),
+            pattern,
             exclusions: Vec::new(),
-            include_hidden: true,
-            include_ignored: true,
-            recursive: false,
-            reference: Some(kind),
-            absolute_results: false,
-            scope: reference.into(),
+            include_hidden: boolean(arguments, "include_hidden", false)?,
+            include_ignored: boolean(arguments, "include_ignored", false)?,
+            recursive,
+            source,
+            scope,
             skipped: Skipped::default(),
             errors: Vec::new(),
             errors_count: 0,
             error_bytes: 0,
-        })
+        };
+        if matches!(source, Source::Temporary) {
+            walk.scope = walk.result_path(&walk.scope);
+        }
+        Ok(walk)
     }
 
     /// Defer opening each directory until the entries at its depth have been offered.
@@ -218,22 +210,40 @@ impl<'a> Walk<'a> {
     // Keep glob and ignore matching relative to the walk root. Only the
     // returned paths need to round-trip from the original working directory.
     pub(super) fn with_absolute_results(mut self, outside: bool) -> Self {
-        self.absolute_results = outside;
-        self.scope = self.result_path(&self.scope);
+        if outside {
+            self.source = Source::Outside;
+            self.scope = self.result_path(&self.scope);
+        }
         self
     }
 
     pub(super) fn result_path(&self, relative: &str) -> String {
-        if self.absolute_results {
-            crate::disk::plain(&self.root.join(relative))
-        } else {
-            relative.to_owned()
+        match self.source {
+            Source::Outside => crate::disk::plain(&self.root.join(relative)),
+            Source::Temporary if relative == "." => "tmp:".into(),
+            Source::Temporary => format!("tmp:{relative}"),
+            _ => relative.to_owned(),
         }
     }
 
-    /// True for one resolved file reference rather than a project scope.
     pub(super) fn named_file(&self) -> bool {
-        self.reference.is_some()
+        matches!(self.source, Source::TemporaryFile(_) | Source::Output(_))
+    }
+
+    pub(super) fn open_file(&self, path: &Path) -> std::io::Result<fs::File> {
+        if matches!(self.source, Source::Temporary | Source::TemporaryFile(_)) {
+            super::pinned::read_file(self.root, path)
+        } else {
+            fs::File::open(path)
+        }
+    }
+
+    fn metadata(&self, path: &Path) -> Result<fs::Metadata, String> {
+        if matches!(self.source, Source::Temporary | Source::TemporaryFile(_)) {
+            crate::scratch::entry_metadata(self.root, path)
+        } else {
+            fs::symlink_metadata(path).map_err(|error| error.to_string())
+        }
     }
 
     pub fn selected(&self, entry: &Entry) -> Result<bool, String> {
@@ -267,58 +277,71 @@ impl<'a> Walk<'a> {
                 }
                 continue;
             };
-            let path = match pending
-                .label
-                .map_or_else(|| relative(self.root, &pending.absolute), Ok)
-            {
+            let path = match self.source.label(self.root, &pending.absolute) {
                 Ok(path) => path,
                 Err(error) => {
                     self.skipped.non_utf8 += 1;
-                    self.error(&pending.absolute.to_string_lossy(), error);
+                    let label = if matches!(self.source, Source::Temporary) {
+                        pending
+                            .absolute
+                            .strip_prefix(self.root)
+                            .unwrap_or(Path::new("."))
+                    } else {
+                        &pending.absolute
+                    };
+                    self.error(&label.to_string_lossy(), error);
                     continue;
                 }
             };
+            let name = pending
+                .absolute
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
+            if !pending.explicit
+                && matches!(self.source, Source::Temporary)
+                && !crate::scratch::alias_name(name)
+            {
+                continue;
+            }
             if !pending.explicit && self.excluded(&path, false)? {
                 continue;
             }
-            let metadata = match fs::symlink_metadata(&pending.absolute) {
+            let metadata = match self.metadata(&pending.absolute) {
                 Ok(metadata) => metadata,
                 Err(error) => {
                     self.error(&path, error);
                     continue;
                 }
             };
-            // On Windows, std reports only name-surrogate reparse points
-            // (symbolic links, junctions and mount points) as links. Other
-            // reparse points, such as cloud-file placeholders, are content.
-            let linked = metadata.file_type().is_symlink();
-            if let Some(kind) = self.reference
-                && (!metadata.is_file()
-                    || match kind {
-                        ReferenceKind::Output => linked,
-                        ReferenceKind::Temporary => crate::disk::linked(&metadata),
-                    })
-            {
-                self.error(
-                    &path,
-                    match kind {
-                        ReferenceKind::Output => {
-                            "Saved output reference no longer names a regular file"
-                        }
-                        ReferenceKind::Temporary => "Temporary path must refer to a regular file",
-                    },
-                );
-                continue;
-            }
+            // Project walks allow cloud placeholders. Temporary storage rejects
+            // all reparse points, not just Windows name surrogates.
+            let linked = match self.source {
+                Source::Temporary | Source::TemporaryFile(_) => crate::disk::linked(&metadata),
+                _ => metadata.file_type().is_symlink(),
+            };
             let directory = metadata.is_dir() && !linked;
+            if pending.explicit {
+                let error = match self.source {
+                    Source::Temporary if !directory => {
+                        Some("Temporary path must refer to a directory")
+                    }
+                    Source::TemporaryFile(_) if linked || !metadata.is_file() => {
+                        Some("Temporary path must refer to a regular file")
+                    }
+                    Source::Output(_) if linked || !metadata.is_file() => {
+                        Some("Saved output reference no longer names a regular file")
+                    }
+                    _ => None,
+                };
+                if let Some(error) = error {
+                    self.error(&path, error);
+                    continue;
+                }
+            }
             if directory && !pending.explicit && self.excluded(&path, true)? {
                 continue;
             }
-            let name = pending
-                .absolute
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("");
             if !pending.explicit {
                 if !self.include_hidden && name.starts_with('.') {
                     self.skipped.hidden += 1;
@@ -378,11 +401,17 @@ impl<'a> Walk<'a> {
             return false;
         };
         // A queued directory can become a link before its page is built.
-        match fs::canonicalize(&directory.absolute) {
-            Ok(resolved) if resolved == directory.absolute => {
-                self.descend(&resolved, &directory.relative, directory.depth);
-            }
-            Ok(_) => self.error(
+        let unchanged = if matches!(self.source, Source::Temporary) {
+            self.metadata(&directory.absolute)
+                .map(|metadata| crate::disk::ordinary_directory(&metadata))
+        } else {
+            fs::canonicalize(&directory.absolute)
+                .map(|resolved| resolved == directory.absolute)
+                .map_err(|error| error.to_string())
+        };
+        match unchanged {
+            Ok(true) => self.descend(&directory.absolute, &directory.relative, directory.depth),
+            Ok(false) => self.error(
                 &directory.relative,
                 "Directory changed before it could be listed",
             ),
@@ -392,7 +421,12 @@ impl<'a> Walk<'a> {
     }
 
     fn descend(&mut self, absolute: &Path, relative: &str, depth: usize) {
-        let directory = match fs::read_dir(absolute) {
+        let opened = if matches!(self.source, Source::Temporary) {
+            super::pinned::read_dir(self.root, absolute)
+        } else {
+            fs::read_dir(absolute)
+        };
+        let directory = match opened {
             Ok(directory) => directory,
             Err(error) => {
                 self.error(relative, error);
@@ -405,7 +439,7 @@ impl<'a> Walk<'a> {
                 break;
             }
             match entry {
-                Ok(entry) => children.push(entry.path()),
+                Ok(entry) => children.push(absolute.join(entry.file_name())),
                 Err(error) => self.error(relative, error),
             }
         }
@@ -423,7 +457,6 @@ impl<'a> Walk<'a> {
                 absolute,
                 depth: depth + 1,
                 explicit: false,
-                label: None,
             }));
     }
 }

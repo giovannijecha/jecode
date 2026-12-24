@@ -6,6 +6,9 @@ mod transport;
 mod url;
 
 #[cfg(test)]
+#[path = "tests/html_fetch.rs"]
+mod html_fetch;
+#[cfg(test)]
 mod tests;
 
 use crate::cancel::Cancellation;
@@ -126,6 +129,7 @@ fn describe_page(
     let mut title = None;
     let mut text_alias = None;
     let mut preview = None;
+    let mut preview_source = None;
     let mut preview_truncated = false;
     let mut extraction_truncated = false;
     let mut links_alias = None;
@@ -143,7 +147,13 @@ fn describe_page(
         bytes.truncate(EXTRACT_BYTES);
         let source = String::from_utf8_lossy(&bytes).into_owned();
         let text = if is_html {
-            let document = html::extract(&source, &response.final_url);
+            let document = if extraction_truncated {
+                html::extract_prefix(&source, &response.final_url)
+            } else {
+                html::extract(&source, &response.final_url)
+            };
+            preview_source = Some(document.preview_source());
+            preview = Some(first_bytes(document.preview(), PREVIEW_BYTES));
             title = document.title;
             links = document.links;
             let alias = format!("{}.links.json", response.alias.trim_end_matches(".body"));
@@ -162,8 +172,8 @@ fn describe_page(
         let (_, path) = area.file(&alias, true)?;
         fs::write(&path, text.as_bytes())
             .map_err(|error| format!("Could not save page text: {error}"))?;
-        preview_truncated = text.len() > PREVIEW_BYTES || extraction_truncated;
-        preview = Some(first_bytes(&text, PREVIEW_BYTES));
+        let shown = preview.get_or_insert_with(|| first_bytes(&text, PREVIEW_BYTES));
+        preview_truncated = shown.len() < text.len() || extraction_truncated;
         text_alias = Some(alias);
     }
     let mut fields = Value::object([
@@ -201,6 +211,9 @@ fn describe_page(
         && let Value::Object(map) = &mut fields
     {
         map.insert("preview".into(), Value::string(preview));
+        if let Some(source) = preview_source {
+            map.insert("preview_source".into(), Value::string(source));
+        }
         map.insert("preview_truncated".into(), Value::Bool(preview_truncated));
     }
     Ok(Description {

@@ -8,7 +8,7 @@ fn fixture() -> (Directory, std::path::PathBuf) {
     (directory, root)
 }
 
-fn put(root: &Path, path: &str, content: impl AsRef<[u8]>) {
+pub(super) fn put(root: &Path, path: &str, content: impl AsRef<[u8]>) {
     let path = root.join(path);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, content).unwrap();
@@ -18,7 +18,7 @@ fn run<const N: usize>(root: &Path, name: &str, fields: [(&str, Value); N]) -> V
     execute(root, name, &Value::object(fields), &Cancellation::default()).unwrap()
 }
 
-fn paths<'a>(value: &'a Value, key: &str) -> Vec<&'a str> {
+pub(super) fn paths<'a>(value: &'a Value, key: &str) -> Vec<&'a str> {
     value
         .get(key)
         .unwrap()

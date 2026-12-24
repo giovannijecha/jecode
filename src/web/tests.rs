@@ -7,6 +7,7 @@ use std::time::Duration;
 
 mod crawl_options;
 mod http;
+mod scoped;
 mod server;
 mod transport;
 use server::Server;

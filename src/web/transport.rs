@@ -17,6 +17,7 @@ pub(super) struct Options {
     pub body: Option<String>,
     pub timeout_seconds: usize,
     pub max_bytes: Option<usize>,
+    pub path_prefix: Option<super::url::PathPrefix>,
 }
 
 impl Options {
@@ -56,7 +57,22 @@ impl Options {
             .get("max_bytes")
             .map(|_| positive(arguments, "max_bytes", 0))
             .transpose()?;
+        let path_prefix = arguments
+            .get("path_prefix")
+            .map(|value| {
+                if matches!(
+                    arguments.get("action").and_then(Value::as_str),
+                    Some("fetch" | "download")
+                ) {
+                    return Err("path_prefix is only for crawl".to_string());
+                }
+                super::url::PathPrefix::parse(
+                    value.as_str().ok_or("path_prefix must be a URL path")?,
+                )
+            })
+            .transpose()?;
         Ok(Self {
+            path_prefix,
             method: method.to_string(),
             headers,
             body,
@@ -213,6 +229,13 @@ fn run(
     let mut current = url.clone();
     let mut options = options.clone();
     for redirects in 0..=50 {
+        if options
+            .path_prefix
+            .as_ref()
+            .is_some_and(|scope| !scope.allows(&current))
+        {
+            return Err("URL outside crawl path_prefix".into());
+        }
         let send_headers = header_origins
             .iter()
             .any(|origin| origin.same_origin(&current));

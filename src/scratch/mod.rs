@@ -128,6 +128,10 @@ impl Area {
             ),
             ("file_path_format", Value::string("tmp:relative/path")),
             ("absolute_file_paths", Value::Bool(true)),
+            (
+                "list_search_directories",
+                Value::string("tmp: or tmp:subdir/ (own area only)"),
+            ),
             ("write_creates_parents", Value::Bool(true)),
             (
                 "bash_environment",
@@ -296,10 +300,7 @@ fn relative(alias: &str) -> Result<PathBuf, String> {
     let relative = PathBuf::from(alias.replace('\\', "/"));
     if relative.as_os_str().is_empty()
         || relative.components().any(|part| match part {
-            Component::Normal(name) => {
-                name.to_string_lossy().contains(':')
-                    || name.to_string_lossy().eq_ignore_ascii_case(MARKER)
-            }
+            Component::Normal(name) => !alias_name(&name.to_string_lossy()),
             _ => true,
         })
     {
@@ -308,6 +309,34 @@ fn relative(alias: &str) -> Result<PathBuf, String> {
         );
     }
     Ok(relative)
+}
+
+/// Names returned by discovery must round-trip through the same alias grammar.
+pub(crate) fn alias_name(name: &str) -> bool {
+    !name.contains([':', '\\']) && !name.eq_ignore_ascii_case(MARKER)
+}
+
+/// Recheck the parents of a pending entry: while walking, an earlier directory
+/// could have been replaced by a link, junction or other reparse point.
+pub(crate) fn entry_metadata(root: &Path, path: &Path) -> Result<Metadata, String> {
+    let below = path
+        .strip_prefix(root)
+        .map_err(|_| "Path outside temporary area")?;
+    if below.as_os_str().is_empty() {
+        return inspect(root);
+    }
+    let mut parent = root.to_path_buf();
+    for component in below.components() {
+        // Validate resolved names too (e.g. an expanded Windows short name).
+        if !matches!(component, Component::Normal(name) if alias_name(&name.to_string_lossy())) {
+            return Err("Invalid or reserved temporary path".into());
+        }
+        if !inspect(&parent)?.is_dir() {
+            return Err("Temporary file parent must be a directory".into());
+        }
+        parent.push(component);
+    }
+    fs::symlink_metadata(path).map_err(|error| error.to_string())
 }
 
 fn inspect(path: &Path) -> Result<Metadata, String> {

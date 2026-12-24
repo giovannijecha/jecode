@@ -25,10 +25,13 @@ pub(super) fn encode(options: &Options) -> Value {
         ),
         ("timeout_seconds", Value::number(options.timeout_seconds)),
     ]);
-    if let Some(limit) = options.max_bytes
-        && let Value::Object(fields) = &mut value
-    {
-        fields.insert("max_bytes".into(), Value::number(limit));
+    if let Value::Object(fields) = &mut value {
+        if let Some(limit) = options.max_bytes {
+            fields.insert("max_bytes".into(), Value::number(limit));
+        }
+        if let Some(prefix) = &options.path_prefix {
+            fields.insert("path_prefix".into(), Value::string(prefix.as_path()));
+        }
     }
     value
 }
@@ -36,7 +39,7 @@ pub(super) fn encode(options: &Options) -> Value {
 pub(super) fn resume(arguments: &Value, saved: &Options) -> Result<(), String> {
     let supplied = encode(&parse(arguments)?);
     let saved = encode(saved);
-    for key in ["headers", "timeout_seconds", "max_bytes"] {
+    for key in ["headers", "timeout_seconds", "max_bytes", "path_prefix"] {
         if arguments.get(key).is_some() && supplied.get(key) != saved.get(key) {
             return Err(format!(
                 "{key} differs from the saved crawl options; start a new crawl to change it"
