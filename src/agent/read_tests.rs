@@ -166,6 +166,7 @@ fn retired_paths_never_silently_run_a_subset() {
         r#"{"paths":["file"]}"#,
         r#"{"path":"file","paths":["missing"]}"#,
         r#"{"path":"history:requests","paths":["file"]}"#,
+        r#"{"path":"skill:audit","paths":"[\"file\"]"}"#,
     ] {
         let call = ToolCall {
             id: "invalid".into(),
