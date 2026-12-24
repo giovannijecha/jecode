@@ -1,4 +1,5 @@
 //! Only own temporary directories are walkable. File references retain read access.
+mod paging;
 mod pinned;
 use super::tests::{paths, put};
 use crate::{

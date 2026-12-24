@@ -19,9 +19,9 @@ pub(super) fn run<'a>(
     let sensitive = boolean(arguments, "case_sensitive", true)?;
     let needle = Needle::new(query, sensitive);
     let context = optional_number(arguments, "context", 2, 0, 10)?;
-    let mut page = Page::new(arguments, 100, 1000)?;
     let mut walk = walk()?;
-    let mut searched = 0;
+    let mut page = Page::new(arguments, 100, 1000, &walk)?;
+    let mut searched = 0usize;
     'files: while let Some(entry) = walk.next()? {
         match entry.kind {
             "directory" => continue,
@@ -51,7 +51,6 @@ pub(super) fn run<'a>(
         // trailing context is available, or until the file ends.
         let path = walk.result_path(&entry.relative);
         let mut window: VecDeque<Line> = VecDeque::with_capacity(context * 2 + 1);
-        let mut valid_lines = 0;
         loop {
             let line = match lines.next(&needle, cancellation) {
                 Ok(Some(line)) => line,
@@ -74,13 +73,12 @@ pub(super) fn run<'a>(
                     // leave valid earlier matches, so its unsearched tail needs a warning.
                     // A named file is the whole scope: no match would otherwise
                     // read as absent text.
-                    if valid_lines > 0 || io_error || walk.named_file() {
+                    if !window.is_empty() || io_error || walk.named_file() {
                         walk.error(&entry.relative, message);
                     }
                     break;
                 }
             };
-            valid_lines += 1;
             if window.len() == context * 2 + 1 {
                 window.pop_front();
             }
@@ -106,9 +104,5 @@ pub(super) fn run<'a>(
             }
         }
     }
-    page.finish(
-        "blocks",
-        &walk,
-        [("files_searched", Value::number(searched))],
-    )
+    page.finish(walk, Some(searched))
 }

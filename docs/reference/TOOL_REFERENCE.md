@@ -241,9 +241,10 @@ Absolute paths inside the project are accepted. In Inspect, the launch directory
   on one page can be a hit on another. `context: 0` returns just the hits.
 - Long lines are searched in chunks. Shortened previews set `text_truncated: true`;
   otherwise the flag is absent. If one window exceeds the page budget its block
-  sets `clipped: true` and context is shortened before the hit. Pass the block's
-  `path` and the hit's `byte_offset` to `read` to resume at the match, or use
-  `offset: line` to read a line from the start.
+  sets `clipped: true` and shortens context to preserve the matching preview.
+  Pass the block's `path` and the hit's `byte_offset` to `read` to resume at the
+  match, or use `offset: line` to read a line from the start. If the path itself
+  makes a page too large, retry with a shorter path.
 - Binary and non-UTF-8 files are counted in `skipped`. Unreadable paths appear in
   `errors`. `complete` is `false` when more results exist or errors prevented a
   full search, so an empty result proves absence only within the readable scope.
@@ -264,7 +265,7 @@ and `write` and `edit` still refuse saved output.
 Use `tmp:` or `tmp:subdir/` to list or search the agent's own temporary area
 in either mode. The same glob, recursion and paging rules apply. Globs with
 slashes are relative to the temporary root. Project ignore rules do not apply.
-Matches have reusable `tmp:` paths. A single file such as a `text_path` from
+Blocks have reusable `tmp:` paths. A single file such as a `text_path` from
 `web` can still be searched directly with the same access checks as `read`,
 including collaborator references and absolute paths recognized in this area.
 Directory walks never extend to a collaborator's area or follow links.

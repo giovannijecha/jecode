@@ -10,6 +10,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(super) const ERROR_BYTES: usize = 8 * 1024;
+
 #[derive(Default)]
 pub(crate) struct Skipped {
     pub hidden: usize,
@@ -265,7 +267,7 @@ impl<'a> Walk<'a> {
             ("error", Value::string(error.to_string())),
         ]);
         let size = error.encode().len();
-        if self.error_bytes + size <= 8 * 1024 {
+        if self.error_bytes + size <= ERROR_BYTES {
             self.error_bytes += size;
             self.errors.push(error);
         }

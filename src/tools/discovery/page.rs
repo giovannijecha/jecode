@@ -1,27 +1,51 @@
-use super::{text::Line, walk::Walk};
-use crate::{json::Value, tools::optional_number};
+use super::{
+    text::Line,
+    walk::{ERROR_BYTES, Walk},
+};
+use crate::{
+    json::Value,
+    tools::{OUTPUT_LIMIT, optional_number},
+};
 
 const RESULT_BYTES: usize = 48 * 1024;
+// Fixed keys, counters, pagination metadata and separators between diagnostics.
+const METADATA_BYTES: usize = 1024;
 
-pub(crate) struct Page {
+pub(super) struct Page {
     rows: Vec<Value>,
     offset: usize,
     limit: usize,
     seen: usize,
     returned: usize,
-    bytes: usize,
+    remaining: usize,
     more: bool,
 }
 
 impl Page {
-    pub fn new(arguments: &Value, default: usize, maximum: usize) -> Result<Self, String> {
+    pub fn new(
+        arguments: &Value,
+        default: usize,
+        maximum: usize,
+        walk: &Walk<'_>,
+    ) -> Result<Self, String> {
+        // Reserve the scope before grouping hits. Refitting a whole block at
+        // the end could shorten every hit instead of paging the last ones.
+        let scope = Value::string(&walk.scope).encode().len();
+        // A named stream's sole diagnostic repeats its reference. If that
+        // alone exceeds the error budget, only the error count is returned.
+        let errors = if walk.named_file() && scope > ERROR_BYTES {
+            0
+        } else {
+            ERROR_BYTES
+        };
+        let remaining = OUTPUT_LIMIT.saturating_sub(scope + errors + METADATA_BYTES);
         Ok(Self {
             rows: Vec::new(),
             offset: optional_number(arguments, "offset", 1, 1, usize::MAX)?,
             limit: crate::tools::page_limit(arguments, "limit", default, maximum)?,
             seen: 0,
             returned: 0,
-            bytes: 0,
+            remaining: remaining.min(RESULT_BYTES),
             more: false,
         })
     }
@@ -43,17 +67,16 @@ impl Page {
     }
 
     fn push_row(&mut self, mut row: Value) -> bool {
-        let mut size = row.encode().len();
-        if self.bytes.saturating_add(size) > RESULT_BYTES {
+        let mut size = row.encode().len() + usize::from(!self.rows.is_empty());
+        if size > self.remaining {
             if !self.rows.is_empty() {
                 self.more = true;
                 return false;
             }
-            // A page always holds its first row, shortened if it must be.
-            row = fit(row, RESULT_BYTES);
-            size = row.encode().len();
+            // Make progress even if the first window needs shorter previews.
+            size = fit(&mut row, size, self.remaining);
         }
-        self.bytes += size;
+        self.remaining = self.remaining.saturating_sub(size);
         self.rows.push(row);
         self.returned += 1;
         true
@@ -62,15 +85,6 @@ impl Page {
     pub(super) fn offer_match(&mut self, path: &str, window: &[Line], hit: usize) -> bool {
         if !self.requested() {
             return !self.more;
-        }
-        // A clipped window already used this page's entire preview budget.
-        if self
-            .rows
-            .last()
-            .is_some_and(|row| row.get("clipped").is_some())
-        {
-            self.more = true;
-            return false;
         }
         if let Some(Value::Object(block)) = self.rows.last_mut()
             && block.get("path").and_then(Value::as_str) == Some(path)
@@ -81,34 +95,11 @@ impl Page {
                 .and_then(Value::as_usize)
             && window[0].number <= end + 1
         {
-            // Only budget new lines and the offset on a promoted context line.
-            // A hit off this page stays plain context, even if its text matches.
             let overlap = end + 1 - window[0].number;
-            let extra: Vec<_> = window
-                .iter()
-                .enumerate()
-                .skip(overlap)
-                .map(|(i, line)| line.value(i == hit))
-                .collect();
-            let mut size = extra
-                .iter()
-                .map(|line| line.encode().len() + 1)
-                .sum::<usize>();
-            let promoted = (hit < overlap).then(|| {
-                let index = lines.len() - overlap + hit;
-                let line = window[hit].value(true);
-                size += line.encode().len() - lines[index].encode().len();
-                (index, line)
-            });
-            if self.bytes + size > RESULT_BYTES {
+            if !extend_block(lines, window, hit, overlap, &mut self.remaining) {
                 self.more = true;
                 return false;
             }
-            if let Some((index, line)) = promoted {
-                lines[index] = line;
-            }
-            lines.extend(extra);
-            self.bytes += size;
             self.returned += 1;
             return true;
         }
@@ -123,146 +114,124 @@ impl Page {
         ]))
     }
 
-    pub fn finish<const N: usize>(
-        self,
-        key: &str,
-        walk: &Walk<'_>,
-        extra: [(&str, Value); N],
-    ) -> Result<Value, String> {
-        let mut fields = std::collections::BTreeMap::from([
-            ("path".into(), Value::string(&walk.scope)),
-            ("complete".into(), Value::Bool(walk.errors_count == 0)),
-            ("skipped".into(), walk.skipped.value()),
-            ("errors".into(), Value::Array(walk.errors.clone())),
-            ("errors_count".into(), Value::number(walk.errors_count)),
-            (
-                "errors_truncated".into(),
-                Value::Bool(walk.errors_count > walk.errors.len()),
-            ),
-        ]);
-        fields.extend(extra.into_iter().map(|(key, value)| (key.into(), value)));
-        self.finish_with(key, fields)
-    }
-
-    pub fn finish_with(
-        self,
-        key: &str,
-        mut fields: std::collections::BTreeMap<String, Value>,
-    ) -> Result<Value, String> {
-        let mut count = self.returned;
-        let count_key = if key == "blocks" {
-            "matches_returned"
+    pub fn finish(self, walk: Walk<'_>, files_searched: Option<usize>) -> Result<Value, String> {
+        let (key, count_key) = if files_searched.is_some() {
+            ("blocks", "matches_returned")
         } else {
-            "entries_returned"
+            ("entries", "entries_returned")
         };
-        let incomplete = fields.get("complete") == Some(&Value::Bool(false));
-        let truncated = fields.get("truncated") == Some(&Value::Bool(true));
-        fields.extend([
+        let errors_truncated = walk.errors_count > walk.errors.len();
+        let mut fields = std::collections::BTreeMap::from([
+            ("path".into(), Value::string(walk.scope)),
+            (
+                "complete".into(),
+                Value::Bool(!self.more && walk.errors_count == 0),
+            ),
+            ("skipped".into(), walk.skipped.value()),
+            ("errors".into(), Value::Array(walk.errors)),
+            ("errors_count".into(), Value::number(walk.errors_count)),
+            ("errors_truncated".into(), Value::Bool(errors_truncated)),
             (key.into(), Value::Array(self.rows)),
-            (count_key.into(), Value::number(count)),
+            (count_key.into(), Value::number(self.returned)),
             ("offset".into(), Value::number(self.offset)),
             (
                 "next_offset".into(),
                 if self.more {
-                    Value::number(self.offset.saturating_add(count))
+                    Value::number(self.offset.saturating_add(self.returned))
                 } else {
                     Value::Null
                 },
             ),
-            ("truncated".into(), Value::Bool(self.more || truncated)),
-            ("complete".into(), Value::Bool(!self.more && !incomplete)),
-            (
-                "output_limit_bytes".into(),
-                Value::number(super::super::OUTPUT_LIMIT),
-            ),
+            ("truncated".into(), Value::Bool(self.more)),
+            ("output_limit_bytes".into(), Value::number(OUTPUT_LIMIT)),
         ]);
-        let mut result = Value::Object(fields);
-        let mut refitted = false;
-        while result.encode().len() > super::super::OUTPUT_LIMIT {
-            let Value::Object(fields) = &mut result else {
-                unreachable!()
-            };
-            let Some(Value::Array(rows)) = fields.get_mut(key) else {
-                unreachable!()
-            };
-            if rows.len() <= 1 {
-                // A lone row shrinks rather than failing the call; anything
-                // still over is previewed in context with its history kept.
-                match rows.first_mut() {
-                    Some(row) if !refitted => {
-                        refitted = true;
-                        *row = fit(std::mem::replace(row, Value::Null), RESULT_BYTES / 4);
-                        continue;
-                    }
-                    _ => break,
-                }
-            }
-            let removed = rows.pop().unwrap();
-            count -= removed
-                .get("lines")
-                .and_then(Value::as_array)
-                .map_or(1, |lines| {
-                    lines
-                        .iter()
-                        .filter(|line| line.get("byte_offset").is_some())
-                        .count()
-                });
-            fields.insert(count_key.into(), Value::number(count));
-            fields.insert(
-                "next_offset".into(),
-                Value::number(self.offset.saturating_add(count)),
-            );
-            fields.insert("truncated".into(), Value::Bool(true));
-            fields.insert("complete".into(), Value::Bool(false));
+        if let Some(count) = files_searched {
+            fields.insert("files_searched".into(), Value::number(count));
+        }
+        let result = Value::Object(fields);
+        if result.encode().len() > OUTPUT_LIMIT {
+            return Err("Discovery paths are too long for one page; use a shorter path".into());
         }
         Ok(result)
     }
 }
 
-/// Shorten context before the matching line. Never drop paths or offsets.
-fn fit(mut row: Value, budget: usize) -> Value {
-    let mut clipped = false;
-    for include_hits in [false, true] {
-        let mut limit = 1024;
-        while row.encode().len() > budget && limit > 16 {
-            limit /= 2;
-            clipped = true;
-            shorten(&mut row, limit, include_hits);
+/// Commit the promotion and trailing lines together. If they don't fit, the
+/// next page's hit must remain plain context here.
+fn extend_block(
+    lines: &mut Vec<Value>,
+    window: &[Line],
+    hit: usize,
+    overlap: usize,
+    remaining: &mut usize,
+) -> bool {
+    let mut available = *remaining;
+    let mut extra = Vec::with_capacity(window.len() - overlap);
+    for (i, line) in window.iter().enumerate().skip(overlap) {
+        let line = line.value(i == hit);
+        let size = line.encode().len() + 1;
+        if size > available {
+            return false;
+        }
+        available -= size;
+        extra.push(line);
+    }
+    if hit < overlap {
+        let index = lines.len() - overlap + hit;
+        let context = &mut lines[index];
+        if context.get("text_truncated").is_some() {
+            // Clipping may have hidden the match. Restore the original preview.
+            let restored = window[hit].value(true);
+            let size = restored.encode().len();
+            available += context.encode().len();
+            if size > available {
+                return false;
+            }
+            available -= size;
+            *context = restored;
+        } else if let Value::Object(fields) = context {
+            // Only the offset changes. Don't copy and encode the text twice.
+            let offset = window[hit].match_byte.unwrap().to_string();
+            let size = r#","byte_offset":"#.len() + offset.len();
+            if size > available {
+                return false;
+            }
+            available -= size;
+            fields.insert("byte_offset".into(), Value::Number(offset));
         }
     }
-    if clipped && let Value::Object(fields) = &mut row {
-        fields.insert("clipped".into(), Value::Bool(true));
-    }
-    row
+    lines.extend(extra);
+    *remaining = available;
+    true
 }
 
-fn shorten(value: &mut Value, limit: usize, include_hits: bool) {
-    match value {
-        Value::String(text) if text.len() > limit => {
-            text.truncate(text.floor_char_boundary(limit));
-            text.push('…');
-        }
-        Value::Array(items) => items
-            .iter_mut()
-            .for_each(|item| shorten(item, limit, include_hits)),
-        Value::Object(fields) => {
-            if !include_hits && fields.contains_key("byte_offset") {
-                return;
-            }
-            let mut text_shortened = false;
-            for (key, item) in fields.iter_mut() {
-                if key == "path" {
-                    continue;
-                }
-                if key == "text" && matches!(item, Value::String(text) if text.len() > limit) {
-                    text_shortened = true;
-                }
-                shorten(item, limit, include_hits);
-            }
-            if text_shortened {
+/// Only shorten context. Never drop paths, offsets or the matching preview.
+fn fit(row: &mut Value, mut size: usize, budget: usize) -> usize {
+    for limit in [512, 256, 128, 64, 32, 16] {
+        let Value::Object(block) = row else { break };
+        let Some(Value::Array(lines)) = block.get_mut("lines") else {
+            break;
+        };
+        let mut shortened = false;
+        for line in lines {
+            if let Value::Object(fields) = line
+                && !fields.contains_key("byte_offset")
+                && let Some(Value::String(text)) = fields.get_mut("text")
+                && text.len() > limit
+            {
+                shortened = true;
+                text.truncate(text.floor_char_boundary(limit));
+                text.push('…');
                 fields.insert("text_truncated".into(), Value::Bool(true));
             }
         }
-        _ => {}
+        if shortened {
+            block.insert("clipped".into(), Value::Bool(true));
+            size = row.encode().len();
+            if size <= budget {
+                break;
+            }
+        }
     }
+    size
 }

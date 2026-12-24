@@ -141,3 +141,41 @@ fn an_encoded_page_boundary_never_promotes_a_hit_from_the_next_page() {
     assert!(pages > 1);
     assert_eq!(offset, 151);
 }
+
+#[test]
+fn clipped_context_can_be_promoted_without_losing_the_match_or_ending_the_page() {
+    let project = Directory::new();
+    let noise = "\u{1}".repeat(1000);
+    let prefix = format!("{noise}\n").repeat(10);
+    let hit = format!("{noise}hit\n");
+    let source = format!("{prefix}{hit}{hit}{prefix}");
+    fs::write(project.path().join("a"), &source).unwrap();
+    fs::write(project.path().join("b"), "hit").unwrap();
+
+    let first = page(&project, 10, 1, 1);
+    let clipped = &blocks(&first)[0];
+    assert_eq!(clipped.get("clipped"), Some(&Value::Bool(true)));
+    let context = &lines(clipped)[11];
+    assert!(context.get("byte_offset").is_none());
+    assert!(
+        !context
+            .get("text")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .contains("hit")
+    );
+    assert_eq!(first.get("next_offset"), Some(&Value::number(2)));
+
+    let result = page(&project, 10, 1, 10);
+    let hits = search_hits(&result);
+    assert_eq!(hits.len(), 3);
+    assert_eq!(lines(&blocks(&result)[0]).len(), 22);
+    assert_eq!(blocks(&result).len(), 2);
+    assert_eq!(result.get("complete"), Some(&Value::Bool(true)));
+    for entry in &hits[..2] {
+        let offset = entry.get("byte_offset").unwrap().as_usize().unwrap();
+        assert!(source[offset..].starts_with("hit"));
+        assert!(entry.get("text").unwrap().as_str().unwrap().contains("hit"));
+    }
+}

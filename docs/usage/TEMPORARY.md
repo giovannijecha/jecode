@@ -39,8 +39,8 @@ use `write`, `edit` or commands, even inside this area.
 - Use `list` or `search` on `tmp:` or a directory such as `tmp:reports/` in the
   agent's own area. For example, search a crawl's `pages_path` with
   `pattern: "*.txt"` to scan the extracted text instead of raw responses.
-  Pass a match's `path` and `byte_offset` to `read`. Directory walks do not
-  extend to other agents' areas.
+  Pass the block's `path` and the matching line's `byte_offset` to `read`.
+  Directory walks do not extend to other agents' areas.
 - The `web` and `browser` tools save responses, crawl data, snapshots,
   screenshots, logs and unnamed browser profiles here.
 
