@@ -69,7 +69,7 @@ pub(super) fn definition() -> Value {
             ),
             (
                 "id",
-                string("ID from create/list; optional for wait, required for other actions."),
+                string("Omit for create/list. Optional for wait; otherwise required."),
             ),
             (
                 "instructions",

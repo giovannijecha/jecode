@@ -210,7 +210,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
         routine(
             "read",
             concat!(
-                "Read a UTF-8 file by path. For several files use paths (default windows, results in order; Inspect rejects the whole batch for a path outside its scope). Page overflow via result_file, offset and limit. ",
+                "Read a UTF-8 file by path. Use paths for several files (default windows, per-file results in order; Inspect rejects the batch for a path outside its scope). Read overflow via result_file with offset and limit. ",
                 "UTF-8: offset 1, limit 200 (max 2000), 64 KiB/page. Continue with next_offset, or use next_byte_offset as byte_offset for split lines. byte_offset overrides offset and omits line numbers. total_lines at EOF in line mode. ",
                 "Use a single path for images/PDFs: detected by content, shown next request, saved as attachment:ID independent of source. Paging does not crop. ",
                 "Refs: tmp:relative/path; skill:name[/file] (default SKILL.md); attachment:ID (text, media or path); output:SESSION:ID:stdout or :stderr (also older output:ID refs; only a single output stream accepts encoding, repeat per page; offsets count saved bytes). ",

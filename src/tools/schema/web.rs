@@ -5,8 +5,8 @@ use crate::json::Value;
 
 pub(super) fn web(browser: bool) -> Value {
     let description = concat!(
-        "Native HTTP(S). fetch/download take url, optional method, headers and body. Headers stay on the original origin. download saves raw bytes; fetch adds status, final_url, MIME, preview and text_path. ",
-        "Text extraction: 4 MiB. HTML: 100 inline links, links_path for extracted links. Check extraction_truncated and links_truncated before inferring absence. ",
+        "Native HTTP(S). fetch/download take url, optional method (GET, or POST with body), headers and body. Headers stay on the original origin. Both return status, final_url, MIME and raw path. For text except HEAD, fetch adds preview and text_path. ",
+        "Extraction: 4 MiB. HTML: up to 100 inline links, links_path for extracted links. Check extraction_truncated (includes links_truncated) before inferring absence. ",
         "crawl: GET only. Start with urls; path_prefix (/docs/) limits seeds, links and redirects. Defaults: same_origin true, max_depth 1, max_pages 20/call. Resume via crawl_id with saved options. Search pages_path (*.txt); manifest_path has JSONL records. ",
         "Per request: timeout_seconds (30) includes redirects and body. max_bytes limits each response if set.",
     );

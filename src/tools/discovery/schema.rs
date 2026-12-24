@@ -26,7 +26,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         routine(
             "list",
             concat!(
-                "List a directory (default '.') or own tmp: root/subdirectory. recursive:true lists shallower entries first. Returns workspace-relative, absolute outside (Full) or tmp: paths, type, depth from 1 and file size. ",
+                "List a directory (default '.') or own tmp: root/subdirectory. Set recursive:true for breadth-first traversal (default false). Returns workspace-relative, absolute outside (Full) or tmp: paths, type, depth from 1 and file size. ",
                 "Set include_hidden and include_ignored separately (both default false); Git metadata needs include_ignored. Outside tmp: use local .gitignore and info/exclude, not global excludes. Explicit paths bypass their own exclusions. List links without following. ",
                 "pattern selects entries; exclude prunes before traversal (/ suffix: directories). Globs: * ? ** [classes]; basename unless containing /, then relative to workspace or tmp: root. Windows folds ASCII case. ",
                 "offset 1, limit 200 (max 2000). For list/search: 64 KiB/page; follow next_offset with other arguments unchanged. Restart after changes. complete:false means more pages or errors; check skipped before inferring absence.",
@@ -40,7 +40,7 @@ pub(crate) fn definitions() -> Vec<Value> {
                 "Find literal single-line query in UTF-8 (no regex). Recurse from path (default '.', or own tmp: directory) or name a file. case_sensitive defaults true; false folds ASCII. context defaults 2 (0-10). ",
                 "One hit per line: path, 1-based line, text, context and byte_offset of first match. text_truncated flags shortened lines; clipped flags oversized hits. Recover with read(path,byte_offset) or read(path,offset) for context. ",
                 "Use list path, glob, filter and paging rules; offset 1, limit 100 (max 1000). Check errors, skipped and next_offset before concluding absence. Skip implicit links and non-text. Read failures or invalid tails report errors without losing prior hits. ",
-                "Single tmp: files, absolute session files and output: streams use read access and keep the given path; no pattern, hidden/ignore flags have no effect.",
+                "Single tmp: files, absolute session temporary files and output: streams use read access and keep the given path; no pattern, hidden/ignore flags have no effect.",
             ),
             Value::Object(search),
             &["query"],

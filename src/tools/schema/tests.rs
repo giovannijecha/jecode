@@ -7,6 +7,34 @@ fn tool_catalog_and_encoded_size_are_reused() {
 }
 
 #[test]
+fn catalog_guidance_matches_the_available_tools() {
+    for mode in [Mode::Full, Mode::Inspect] {
+        for main in [true, false] {
+            for browser in [true, false] {
+                let (tools, size) = catalog(main, browser, mode);
+                assert_eq!(*size, tools.encode().len());
+                let tools = tools.as_array().unwrap();
+                let help = |name| {
+                    tools
+                        .iter()
+                        .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
+                        .and_then(|tool| tool.get("description"))
+                        .and_then(Value::as_str)
+                };
+                assert_eq!(help("ask_user").is_some(), main);
+                assert_eq!(help("agent").is_some(), main);
+                if !main {
+                    assert!(!help("steps").unwrap().contains("ask_user"), "{mode:?}");
+                }
+                let rendered = mode == Mode::Full && browser;
+                assert_eq!(help("browser").is_some(), rendered);
+                assert_eq!(help("web").unwrap().contains("Use browser"), rendered);
+            }
+        }
+    }
+}
+
+#[test]
 fn paging_inputs_have_no_schema_maximum() {
     for name in ["read", "list", "search", "browser"] {
         let tool = definitions()

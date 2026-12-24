@@ -55,7 +55,7 @@ pub(super) fn steps(tools: &[Value]) -> Value {
             Value::string(concat!(
                 "Run prepared calls in order when later arguments are already known (e.g. edit then verify). Each step uses the current mode; results stay in order. ",
                 "Failure, refusal, nonzero exit, default-wait yield or user backgrounding leaves later steps not_run. A pending process is not a failure. Explicit wait_ms (even 0) allows later independent steps after a running result. ",
-                "Do not nest steps. Call ask_user and read media separately.",
+                "No nesting. Read media separately. Per-file read errors do not stop steps; per-file edit errors do.",
             )),
         ),
         (
@@ -202,7 +202,7 @@ pub(super) fn ask_user() -> Value {
     super::tool(
         "ask_user",
         concat!(
-            "Send related questions together. The user answers one at a time; selected IDs and typed answers return together. Allow single or multiple choices and free text. No preselection; recommendations are not answers. ",
+            "Ask outside steps. Send related questions together. The user answers one at a time; selected IDs and typed answers return together. Allow single or multiple choices and free text. No preselection; recommendations are not answers. ",
             "If unavailable or dismissed, report no answer; never infer consent. Only the main agent can ask.",
         ),
         Value::object([(
