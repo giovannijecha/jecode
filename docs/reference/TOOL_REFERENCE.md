@@ -435,7 +435,7 @@ See [live process alerts](../usage/TOOLS.md#live-process-alerts).
 
 | Action | Behavior |
 | --- | --- |
-| `fetch` | Returns status, final URL, MIME type, size, a text preview and up to 100 links, with paths to the raw response (`tmp:web/`), the extracted text and the full link list. Text extraction reads at most the first 4 MiB. |
+| `fetch` | Returns status, final URL, MIME type, size, a text preview and up to 100 links, with paths to the raw response (`tmp:web/`), the extracted text and the extracted links. Text extraction reads at most the first 4 MiB. |
 | `download` | Saves the raw response and returns its path and metadata, without extraction. |
 | `crawl` | Starts from `urls`, or continues a previous crawl with `crawl_id`. Returns up to 20 page summaries and a `manifest_path` (JSON lines) with every fetched page. |
 
@@ -458,9 +458,9 @@ See [live process alerts](../usage/TOOLS.md#live-process-alerts).
 - `crawl` uses GET only. Defaults: `same_origin: true`, `max_depth: 1`,
   `max_pages: 20` per call. By default, links and redirects must stay on the
   starting origins. Even with `same_origin: false`, only those origins receive
-  the supplied headers. The
-  crawl's headers, timeout, size limit and scope are reused on resume. Change
-  `max_pages` per call; start a new crawl to change other options or seeds.
+  the supplied headers. Resume reuses the saved headers, timeout, size limit
+  and scope. Change `max_pages` per call; start a new crawl to change other
+  options or seeds.
 - Optional `path_prefix` selects a case-sensitive path subtree, not a string
   in the query. `/docs` and `/docs/` both cover `/docs` and `/docs/api`, not
   `/docs-old`. Use an absolute URL path without query, fragment, repeated
@@ -477,6 +477,9 @@ See [live process alerts](../usage/TOOLS.md#live-process-alerts).
   `links_truncated` and `extraction_truncated` are true; the raw response and
   text extraction are unaffected. Crawl summaries cap titles at 256 bytes
   (`title_truncated: true`); the manifest keeps the extracted title.
+- Crawl summaries include `extraction_truncated: true` when the text input or
+  expanded links reached their limit. A short preview alone does not set it.
+  If the text is partial, check the raw `path` before ruling out a match.
 - Search the returned `pages_path` with `pattern: "*.txt"` for local matches
   across the crawl, including earlier calls. It is null before the first page.
   Use a match's `path` and `byte_offset` with `read`. Match its path to

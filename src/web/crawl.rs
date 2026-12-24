@@ -254,6 +254,10 @@ fn summary(page: &Value) -> Value {
         "error",
     ];
     let mut summary = std::collections::BTreeMap::new();
+    // An empty search of the saved text is not conclusive for a partial page.
+    if page.get("extraction_truncated") == Some(&Value::Bool(true)) {
+        summary.insert("extraction_truncated".into(), Value::Bool(true));
+    }
     for key in fields {
         let Some(value) = page.get(key) else { continue };
         if key == "title"

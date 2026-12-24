@@ -345,3 +345,52 @@ fn replay_publishes_staged_text_and_preserves_a_long_title_in_the_manifest() {
     assert_eq!(std::fs::read_to_string(text).unwrap(), "Guide");
     assert!(!staged.exists());
 }
+
+#[test]
+fn crawl_distinguishes_partial_extractions_from_short_previews() {
+    let server = site(|request| {
+        if request.path == "/large" {
+            Reply::page(format!(
+                "{}outside extraction",
+                " ".repeat(crate::web::EXTRACT_BYTES)
+            ))
+        } else {
+            Reply::page("x".repeat(crate::web::PREVIEW_BYTES + 1))
+        }
+    });
+    let (_home, _project, area) = area();
+    let result = run(
+        &area,
+        vec![
+            ("action", Value::string("crawl")),
+            (
+                "urls",
+                Value::Array(
+                    ["/large", "/short"]
+                        .map(|path| Value::string(format!("{}{path}", server.endpoint)))
+                        .into(),
+                ),
+            ),
+        ],
+    );
+    assert_eq!(server.finish().len(), 2);
+    let pages = result.get("pages").unwrap().as_array().unwrap();
+    assert_eq!(
+        pages[0].get("extraction_truncated"),
+        Some(&Value::Bool(true))
+    );
+    assert!(pages[0].get("links_truncated").is_none());
+    assert!(pages[1].get("extraction_truncated").is_none());
+    let saved = |field| {
+        let alias = pages[0]
+            .get(field)
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .strip_prefix("tmp:")
+            .unwrap();
+        std::fs::read_to_string(area.file(alias, false).unwrap().1).unwrap()
+    };
+    assert!(!saved("text_path").contains("outside extraction"));
+    assert!(saved("path").ends_with("outside extraction"));
+}

@@ -29,7 +29,27 @@ fn a_session_parent_cannot_redirect_queued_metadata_listing_or_file_reads() {
         Err(error) if cfg!(windows) => assert!(matches!(error.raw_os_error(), Some(5 | 32))),
         Err(error) => panic!("could not replace the session directory: {error}"),
     }
-    let entry = walk.next().unwrap().unwrap();
+    let next = walk.next().unwrap();
+    #[cfg(windows)]
+    let entry = next.unwrap();
+    #[cfg(unix)]
+    let Some(entry) = next else {
+        // WSL's Windows mount can invalidate lookups through a moved descriptor
+        // (ENXIO). Only accept an explicit failure, never an empty success or
+        // a fallback read through the replacement path.
+        let error = walk.open_file(&root.join("child/report")).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(6));
+        assert_eq!(walk.errors_count, 1);
+        assert_eq!(
+            walk.errors[0].get("path"),
+            Some(&Value::string("tmp:child"))
+        );
+        assert_eq!(
+            walk.errors[0].get("error"),
+            Some(&Value::string(error.to_string()))
+        );
+        return;
+    };
     assert_eq!(entry.relative, "child/report");
     assert_eq!(entry.size, 6);
     let file = walk.open_file(&entry.absolute).unwrap();
