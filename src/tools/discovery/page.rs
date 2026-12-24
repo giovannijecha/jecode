@@ -221,7 +221,6 @@ fn fit(row: &mut Value, mut size: usize, budget: usize) -> usize {
             {
                 shortened = true;
                 text.truncate(text.floor_char_boundary(limit));
-                text.push('…');
                 fields.insert("text_truncated".into(), Value::Bool(true));
             }
         }

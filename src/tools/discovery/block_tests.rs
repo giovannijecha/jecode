@@ -157,13 +157,12 @@ fn clipped_context_can_be_promoted_without_losing_the_match_or_ending_the_page()
     assert_eq!(clipped.get("clipped"), Some(&Value::Bool(true)));
     let context = &lines(clipped)[11];
     assert!(context.get("byte_offset").is_none());
+    let preview = context.get("text").unwrap().as_str().unwrap();
+    assert_eq!(context.get("text_truncated"), Some(&Value::Bool(true)));
+    assert!(!preview.is_empty() && !preview.contains("hit"));
     assert!(
-        !context
-            .get("text")
-            .unwrap()
-            .as_str()
-            .unwrap()
-            .contains("hit")
+        hit.starts_with(preview),
+        "clipping must keep literal source text"
     );
     assert_eq!(first.get("next_offset"), Some(&Value::number(2)));
 
