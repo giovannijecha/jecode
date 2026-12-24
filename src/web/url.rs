@@ -52,6 +52,12 @@ impl Url {
     }
 
     pub fn resolve(&self, reference: &str) -> Option<Self> {
+        Self::parse(&self.absolute(reference)?).ok()
+    }
+
+    // Let HTML account for the expanded bytes before parsing, even if a
+    // relative path normalizes away a long base segment or fails to parse.
+    pub fn absolute(&self, reference: &str) -> Option<String> {
         let reference = reference.trim();
         if reference.is_empty()
             || reference.starts_with('#')
@@ -60,7 +66,7 @@ impl Url {
             return None;
         }
         if reference.split(['/', '?', '#']).next()?.contains(':') {
-            return Self::parse(reference).ok();
+            return Some(reference.to_owned());
         }
         let absolute = if reference.starts_with("//") {
             format!("{}:{reference}", self.value.split(':').next()?)
@@ -73,7 +79,7 @@ impl Url {
             let base = path.rsplit_once('/').map_or(path, |(base, _)| base);
             format!("{base}/{reference}")
         };
-        Self::parse(&absolute).ok()
+        Some(absolute)
     }
 
     fn path(&self) -> &str {

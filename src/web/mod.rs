@@ -49,20 +49,22 @@ pub fn execute(
                 area,
                 &url,
                 &options,
-                std::slice::from_ref(&url),
+                transport::Origins {
+                    seeds: std::slice::from_ref(&url),
+                    same_origin: false,
+                },
                 "web/fetches",
                 cancellation,
             ) {
                 Ok(response) => response,
                 Err(failure) => return describe_failure(failure, options.timeout_seconds),
             };
-            describe(
-                area,
-                &url,
-                &response,
-                action == "fetch" && options.method != "HEAD",
-                cancellation,
-            )
+            let extraction = if action == "fetch" && options.method != "HEAD" {
+                Extraction::Fetch
+            } else {
+                Extraction::None
+            };
+            Ok(describe_page(area, &url, &response, extraction, cancellation)?.value)
         }
         "crawl" => crawl::execute(area, arguments, cancellation),
         _ => Err("action must be fetch, download, or crawl".into()),
@@ -92,21 +94,18 @@ struct Description {
     links: Vec<String>,
 }
 
-fn describe(
-    area: &Area,
-    requested: &Url,
-    response: &Response,
-    include_preview: bool,
-    cancellation: &Cancellation,
-) -> Result<Value, String> {
-    Ok(describe_page(area, requested, response, include_preview, cancellation)?.value)
+#[derive(PartialEq)]
+enum Extraction {
+    None,
+    Fetch,
+    Crawl,
 }
 
 fn describe_page(
     area: &Area,
     requested: &Url,
     response: &Response,
-    include_preview: bool,
+    extraction: Extraction,
     cancellation: &Cancellation,
 ) -> Result<Description, String> {
     let mime = response
@@ -133,7 +132,8 @@ fn describe_page(
     let mut preview_truncated = false;
     let mut extraction_truncated = false;
     let mut links_alias = None;
-    if is_text && include_preview {
+    let mut links_truncated = false;
+    if is_text && extraction != Extraction::None {
         if cancellation.requested() {
             return Err("Operation cancelled".into());
         }
@@ -147,11 +147,13 @@ fn describe_page(
         bytes.truncate(EXTRACT_BYTES);
         let source = String::from_utf8_lossy(&bytes).into_owned();
         let text = if is_html {
-            let document = if extraction_truncated {
-                html::extract_prefix(&source, &response.final_url)
-            } else {
-                html::extract(&source, &response.final_url)
-            };
+            let document = html::extract(
+                &source,
+                &response.final_url,
+                !extraction_truncated,
+                mime == "application/xhtml+xml",
+            );
+            links_truncated = document.links_truncated;
             preview_source = Some(document.preview_source());
             preview = Some(first_bytes(document.preview(), PREVIEW_BYTES));
             title = document.title;
@@ -169,7 +171,12 @@ fn describe_page(
             source
         };
         let alias = format!("{}.txt", response.alias.trim_end_matches(".body"));
-        let (_, path) = area.file(&alias, true)?;
+        // Only committed crawl pages should match the advertised *.txt glob.
+        let (_, path) = if extraction == Extraction::Crawl {
+            area.file(&format!("{alias}.pending"), true)?
+        } else {
+            area.file(&alias, true)?
+        };
         fs::write(&path, text.as_bytes())
             .map_err(|error| format!("Could not save page text: {error}"))?;
         let shown = preview.get_or_insert_with(|| first_bytes(&text, PREVIEW_BYTES));
@@ -205,12 +212,18 @@ fn describe_page(
             "links_path",
             links_alias.map_or(Value::Null, |alias| Value::string(format!("tmp:{alias}"))),
         ),
-        ("extraction_truncated", Value::Bool(extraction_truncated)),
+        (
+            "extraction_truncated",
+            Value::Bool(extraction_truncated || links_truncated),
+        ),
     ]);
     if let Some(preview) = preview
         && let Value::Object(map) = &mut fields
     {
         map.insert("preview".into(), Value::string(preview));
+        if links_truncated {
+            map.insert("links_truncated".into(), Value::Bool(true));
+        }
         if let Some(source) = preview_source {
             map.insert("preview_source".into(), Value::string(source));
         }

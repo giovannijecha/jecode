@@ -26,8 +26,14 @@ fn short_selection_reports_omissions_and_preserves_saved_files_and_crawl_links()
         alias: alias.into(),
         path,
     };
-    let description =
-        describe_page(&area, &url, &response, true, &Cancellation::default()).unwrap();
+    let description = describe_page(
+        &area,
+        &url,
+        &response,
+        Extraction::Fetch,
+        &Cancellation::default(),
+    )
+    .unwrap();
     let result = description.value;
     assert_eq!(
         result.get("preview").and_then(Value::as_str),

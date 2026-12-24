@@ -456,7 +456,9 @@ See [live process alerts](../usage/TOOLS.md#live-process-alerts).
 - Redirects: POST becomes GET after 301, 302 or 303; 307 and 308 keep the method
   and body. Custom headers follow redirects only within the same origin.
 - `crawl` uses GET only. Defaults: `same_origin: true`, `max_depth: 1`,
-  `max_pages: 20` per call. Headers are sent only to the starting origins. The
+  `max_pages: 20` per call. By default, links and redirects must stay on the
+  starting origins. Even with `same_origin: false`, only those origins receive
+  the supplied headers. The
   crawl's headers, timeout, size limit and scope are reused on resume. Change
   `max_pages` per call; start a new crawl to change other options or seeds.
 - Optional `path_prefix` selects a case-sensitive path subtree, not a string
@@ -467,9 +469,14 @@ See [live process alerts](../usage/TOOLS.md#live-process-alerts).
   requesting the target. Encoded separators and escaped dot segments are
   excluded under a prefix. This is a path filter, not an origin restriction.
 - For HTML, `preview_source` indicates `main`, `article` or `full`. When a
-  main region is clear, its links come first, including during discovery.
-  The preview is at most 6,000 bytes. `preview_truncated` indicates omitted
-  content; `text_path` and `links_path` cover the whole extraction.
+  main region is clear, its content takes priority over nested navigation,
+  including during link discovery. `preview_truncated` indicates omissions
+  from the 6,000-byte preview. `text_path` and `links_path` cover the saved
+  extraction. To bound expansion from HTML base URLs, link resolution stops
+  at 16 MiB of expanded URLs per page before deduplication. If this happens,
+  `links_truncated` and `extraction_truncated` are true; the raw response and
+  text extraction are unaffected. Crawl summaries cap titles at 256 bytes
+  (`title_truncated: true`); the manifest keeps the extracted title.
 - Search the returned `pages_path` with `pattern: "*.txt"` for local matches
   across the crawl, including earlier calls. It is null before the first page.
   Use a match's `path` and `byte_offset` with `read`. Match its path to

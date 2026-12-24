@@ -239,3 +239,109 @@ fn replay_skips_queued_redirect_targets_between_checkpoints() {
     assert_eq!(replayed.get("complete"), Some(&Value::Bool(true)));
     assert_eq!(server.finish().len(), 4);
 }
+
+#[test]
+fn default_scope_blocks_a_cross_origin_redirect_even_inside_the_prefix() {
+    let foreign = site(|_| Reply::page("not expected"));
+    let target = format!("{}/docs/end", foreign.endpoint);
+    let seed = site(move |_| Reply::redirect(302, &target));
+    let (_home, _project, area) = area();
+    let result = run(
+        &area,
+        vec![
+            ("action", Value::string("crawl")),
+            (
+                "urls",
+                Value::Array(vec![Value::string(format!("{}/docs", seed.endpoint))]),
+            ),
+            ("path_prefix", Value::string("/docs")),
+        ],
+    );
+    assert_eq!(seed.finish().len(), 1);
+    assert!(foreign.finish().is_empty());
+    assert!(
+        result.get("pages").unwrap().as_array().unwrap()[0]
+            .get("error")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .contains("same_origin")
+    );
+}
+
+#[test]
+fn queued_excludes_redirect_targets_even_behind_unvisited_entries() {
+    let server = site(|req| match req.path.as_str() {
+        "/alias" => Reply::redirect(302, "/topic"),
+        _ => Reply::page("ok"),
+    });
+    let (_home, _project, area) = area();
+    let urls = ["alias", "other", "topic"]
+        .map(|path| Value::string(format!("{}/{path}", server.endpoint)));
+    let first = run(
+        &area,
+        vec![
+            ("action", Value::string("crawl")),
+            ("urls", Value::Array(urls.into())),
+            ("max_pages", Value::number(1)),
+        ],
+    );
+    assert_eq!(first.get("queued"), Some(&Value::number(1)));
+    let last = run(
+        &area,
+        vec![
+            ("action", Value::string("crawl")),
+            ("crawl_id", first.get("crawl_id").unwrap().clone()),
+        ],
+    );
+    assert_eq!(last.get("pages_in_call"), Some(&Value::number(1)));
+    assert_eq!(last.get("complete"), Some(&Value::Bool(true)));
+    assert_eq!(server.finish().len(), 3);
+}
+
+#[test]
+fn replay_publishes_staged_text_and_preserves_a_long_title_in_the_manifest() {
+    let title = "語".repeat(200);
+    let body = format!("<title>{title}</title><main>Guide</main>");
+    let server = site(move |_| Reply::page(&body));
+    let (_home, _project, area) = area();
+    let first = run(
+        &area,
+        vec![
+            ("action", Value::string("crawl")),
+            ("urls", Value::Array(vec![Value::string(&server.endpoint)])),
+        ],
+    );
+    assert_eq!(server.finish().len(), 1);
+    let id = first.get("crawl_id").unwrap().as_str().unwrap();
+    let page = &first.get("pages").unwrap().as_array().unwrap()[0];
+    assert_eq!(page.get("title_truncated"), Some(&Value::Bool(true)));
+    assert_eq!(page.get("title"), Some(&Value::string("語".repeat(85))));
+    let path = |value: &Value| {
+        area.file(value.as_str().unwrap().strip_prefix("tmp:").unwrap(), false)
+            .unwrap()
+            .1
+    };
+    let manifest = std::fs::read_to_string(path(first.get("manifest_path").unwrap())).unwrap();
+    assert!(manifest.contains(&title));
+    // Simulate process loss after append but before publishing and checkpointing.
+    let text = path(page.get("text_path").unwrap());
+    let staged = text.with_extension("txt.pending");
+    std::fs::rename(&text, &staged).unwrap();
+    std::fs::remove_file(
+        area.file(&format!("web/crawls/{id}/state-0.json"), false)
+            .unwrap()
+            .1,
+    )
+    .unwrap();
+    let replayed = run(
+        &area,
+        vec![
+            ("action", Value::string("crawl")),
+            ("crawl_id", Value::string(id)),
+        ],
+    );
+    assert_eq!(replayed.get("pages_in_call"), Some(&Value::number(0)));
+    assert_eq!(std::fs::read_to_string(text).unwrap(), "Guide");
+    assert!(!staged.exists());
+}

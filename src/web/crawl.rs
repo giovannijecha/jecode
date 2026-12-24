@@ -1,10 +1,10 @@
-use super::describe_page;
 use super::transport::{self, Options};
 use super::url::Url;
+use super::{Extraction, describe_page};
 use crate::cancel::Cancellation;
 use crate::json::Value;
 use crate::scratch::Area;
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::fs::OpenOptions;
 
 mod options;
@@ -126,6 +126,10 @@ pub(super) fn execute(
         .iter()
         .map(|seed| Url::parse(seed))
         .collect::<Result<Vec<_>, _>>()?;
+    let origins = transport::Origins {
+        seeds: &header_origins,
+        same_origin: state.same_origin,
+    };
     if state.sequence == 0 {
         save(area, &mut state)?;
     }
@@ -146,44 +150,34 @@ pub(super) fn execute(
             area,
             &url,
             &state.options,
-            &header_origins,
+            origins,
             &pages_dir,
             cancellation,
         )
         .map_err(|failure| failure.message)
-        .and_then(|response| describe_page(area, &url, &response, true, cancellation));
-        // A completed extraction already has a searchable text file. Commit
-        // that page to the manifest before honoring cancellation; only an
-        // interrupted request stays at the head of the queue for resume.
+        .and_then(|response| {
+            let description =
+                describe_page(area, &url, &response, Extraction::Crawl, cancellation)?;
+            known.insert(response.final_url.value);
+            Ok(description)
+        });
+        // Commit a completed extraction before honoring cancellation. Only
+        // an interrupted request stays at the head of the queue for resume.
         if result.is_err() && cancellation.requested() {
             cancelled = true;
             break;
         }
         let record = match result {
             Ok(description) => {
-                let final_url = description
-                    .value
-                    .get("final_url")
-                    .and_then(Value::as_str)
-                    .and_then(|url| Url::parse(url).ok());
-                let in_scope = |url: &Url| {
-                    (!state.same_origin || header_origins.iter().any(|seed| seed.same_origin(url)))
-                        && state
-                            .options
-                            .path_prefix
-                            .as_ref()
-                            .is_none_or(|prefix| prefix.allows(url))
-                };
-                if let Some(final_url) = &final_url {
-                    known.insert(final_url.value.clone());
-                }
                 let mut discovered = Vec::new();
-                if pending.depth < state.max_depth && final_url.as_ref().is_some_and(in_scope) {
+                if pending.depth < state.max_depth {
                     for link in description.links {
                         let Ok(link) = Url::parse(&link) else {
                             continue;
                         };
-                        if in_scope(&link) && known.insert(link.value.clone()) {
+                        if origins.check(&link, &state.options).is_ok()
+                            && known.insert(link.value.clone())
+                        {
                             discovered.push(Pending {
                                 url: link.value,
                                 depth: pending.depth + 1,
@@ -207,7 +201,7 @@ pub(super) fn execute(
             },
         };
         append(area, &state.id, &record)?;
-        apply(&mut state, &record)?;
+        apply(area, &mut state, &record)?;
         pages_in_call += 1;
         if fresh.len() < RESULT_PAGES {
             fresh.push(summary(&record.page));
@@ -238,7 +232,8 @@ pub(super) fn execute(
         ("pages_in_call", Value::number(pages_in_call)),
         ("pages_truncated", Value::Bool(pages_in_call > fresh.len())),
         ("manifest_repaired", Value::Bool(manifest_repaired)),
-        ("queued", Value::number(state.queue.len())),
+        // Redirect targets may still be behind pending entries in the deque.
+        ("queued", Value::number(known.len() - state.visited.len())),
         ("pages", Value::Array(fresh)),
     ]))
 }
@@ -254,18 +249,30 @@ fn summary(page: &Value) -> Value {
         "path",
         "text_path",
         "links_count",
+        "links_truncated",
         "depth",
         "error",
     ];
-    Value::Object(
-        fields
-            .into_iter()
-            .filter_map(|key| page.get(key).map(|value| (key.into(), value.clone())))
-            .collect::<BTreeMap<_, _>>(),
-    )
+    let mut summary = std::collections::BTreeMap::new();
+    for key in fields {
+        let Some(value) = page.get(key) else { continue };
+        if key == "title"
+            && let Some(title) = value.as_str()
+            && title.len() > 256
+        {
+            summary.insert(
+                "title".into(),
+                Value::string(super::first_bytes(title, 256)),
+            );
+            summary.insert("title_truncated".into(), Value::Bool(true));
+        } else {
+            summary.insert(key.into(), value.clone());
+        }
+    }
+    Value::Object(summary)
 }
 
-fn apply(state: &mut State, record: &Record) -> Result<(), String> {
+fn apply(area: &Area, state: &mut State, record: &Record) -> Result<(), String> {
     let requested = record
         .page
         .get("requested_url")
@@ -274,6 +281,7 @@ fn apply(state: &mut State, record: &Record) -> Result<(), String> {
     if state.queue.front().is_none_or(|item| item.url != requested) {
         return Err("Crawl manifest does not match queued URL".into());
     }
+    state::publish_text(area, &state.id, &record.page)?;
     state.queue.pop_front();
     state.visited.insert(requested.to_string());
     if let Some(final_url) = record.page.get("final_url").and_then(Value::as_str) {

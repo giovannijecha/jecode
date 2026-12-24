@@ -251,9 +251,15 @@ fn extraction_and_inline_links_are_bounded_while_raw_bytes_remain_complete() {
         alias: alias.into(),
         path: path.clone(),
     };
-    let result = describe_page(&area, &url, &response, true, &Cancellation::default())
-        .unwrap()
-        .value;
+    let result = describe_page(
+        &area,
+        &url,
+        &response,
+        Extraction::Fetch,
+        &Cancellation::default(),
+    )
+    .unwrap()
+    .value;
     assert_eq!(result.get("extraction_truncated"), Some(&Value::Bool(true)));
     assert_eq!(
         result.get("links_count").and_then(Value::as_usize),
@@ -283,9 +289,15 @@ fn extraction_and_inline_links_are_bounded_while_raw_bytes_remain_complete() {
         150
     );
     assert_eq!(fs::metadata(path).unwrap().len(), html.len() as u64);
-    let download = describe_page(&area, &url, &response, false, &Cancellation::default())
-        .unwrap()
-        .value;
+    let download = describe_page(
+        &area,
+        &url,
+        &response,
+        Extraction::None,
+        &Cancellation::default(),
+    )
+    .unwrap()
+    .value;
     assert_eq!(download.get("text_path"), Some(&Value::Null));
     assert!(download.get("preview").is_none());
 }

@@ -3,17 +3,19 @@ use std::ops::Range;
 
 pub(super) struct Selection {
     pub source: &'static str,
-    pub text: Range<usize>,
+    pub text: String,
+    start: usize,
     pub links: Range<usize>,
 }
 
-// Keep offsets into the full extraction. Never discard other text or links,
-// even when a later landmark makes an earlier one ambiguous.
+// Copy only the preview spans, leaving the full extraction in source order.
+// A later landmark may still make an earlier one ambiguous.
 #[derive(Default)]
 pub(super) struct Outline<'a> {
     stack: Vec<&'a str>,
     invalid: bool,
     excluded_depth: Option<usize>,
+    anchor_depth: Option<usize>,
     mains: usize,
     articles: usize,
     selection: Option<Selection>,
@@ -23,8 +25,12 @@ pub(super) struct Outline<'a> {
 }
 
 impl<'a> Outline<'a> {
+    pub fn included(&self) -> bool {
+        self.excluded_depth.is_none()
+    }
+
     pub fn content(&mut self, text: &str) {
-        if self.excluded_depth.is_none() {
+        if self.included() && self.anchor_depth.is_none() {
             let count = text.chars().filter(|ch| ch.is_alphanumeric()).count();
             if self.open_depth.is_some() {
                 self.inside += count;
@@ -64,24 +70,36 @@ impl<'a> Outline<'a> {
         self.stack.push(name);
         let role = attribute(attrs, "role").unwrap_or("").trim();
         if self.excluded_depth.is_none()
-            && (matches!(lower, "aside" | "nav" | "footer" | "template")
-                || (lower == "a" && self.mains == 0 && self.open_depth.is_some())
+            && (matches!(lower, "aside" | "nav" | "footer")
                 || role.eq_ignore_ascii_case("navigation")
                 || attribute(attrs, "hidden").is_some()
                 || attribute(attrs, "aria-hidden").is_some_and(|s| s.eq_ignore_ascii_case("true")))
         {
             self.excluded_depth = Some(self.stack.len());
+            if self.open_depth.is_some()
+                && let Some(s) = &mut self.selection
+            {
+                line_break(text);
+                s.text.push_str(&text[s.start..]);
+            }
+        }
+        // Article link labels belong in the preview, but are not prose.
+        if lower == "a" && self.mains == 0 && self.open_depth.is_some() {
+            self.anchor_depth = Some(self.stack.len());
+        }
+        if !self.included() {
+            return;
         }
         let source = if lower == "main" || role.eq_ignore_ascii_case("main") {
             self.mains += 1;
             "main"
-        } else if lower == "article" && self.mains == 0 && self.excluded_depth.is_none() {
+        } else if lower == "article" && self.mains == 0 {
             self.articles += 1;
             "article"
         } else {
             return;
         };
-        if self.excluded_depth.is_some() || self.open_depth.is_some() {
+        if self.open_depth.is_some() {
             self.invalid = true;
             return;
         }
@@ -91,7 +109,8 @@ impl<'a> Outline<'a> {
         self.inside = 0;
         self.selection = Some(Selection {
             source,
-            text: text.len()..text.len(),
+            text: String::new(),
+            start: text.len(),
             links: links..links,
         });
     }
@@ -101,6 +120,15 @@ impl<'a> Outline<'a> {
             let depth = self.stack.len() + 1;
             if self.excluded_depth == Some(depth) {
                 self.excluded_depth = None;
+                if self.open_depth.is_some()
+                    && let Some(s) = &mut self.selection
+                {
+                    line_break(text);
+                    s.start = text.len();
+                }
+            }
+            if self.anchor_depth == Some(depth) {
+                self.anchor_depth = None;
             }
             let matched = open.eq_ignore_ascii_case(name);
             if self.open_depth == Some(depth) {
@@ -108,8 +136,8 @@ impl<'a> Outline<'a> {
                 self.open_depth = None;
                 line_break(text);
                 if let Some(selection) = &mut self.selection {
-                    selection.text.end =
-                        selection.text.start + text[selection.text.start..].trim_end().len();
+                    selection.text.push_str(&text[selection.start..]);
+                    selection.text.truncate(selection.text.trim_end().len());
                     selection.links.end = links;
                 }
             }

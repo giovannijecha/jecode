@@ -12,15 +12,14 @@ pub(super) struct Document {
     pub title: Option<String>,
     pub text: String,
     pub links: Vec<String>,
+    pub links_truncated: bool,
     selection: Option<Selection>,
 }
 
 impl Document {
     // The full priority region, before the fetch response's byte limit.
     pub fn preview(&self) -> &str {
-        self.selection
-            .as_ref()
-            .map_or(&self.text, |s| &self.text[s.text.clone()])
+        self.selection.as_ref().map_or(&self.text, |s| &s.text)
     }
 
     pub fn preview_source(&self) -> &'static str {
@@ -28,19 +27,15 @@ impl Document {
     }
 }
 
-pub(super) fn extract(source: &str, base: &Url) -> Document {
-    extract_html(source, base, true)
-}
+// A page-supplied base can expand many tiny relative links. Bound the total
+// resolution work, including duplicates, separately from the input limit.
+const LINK_BYTES: usize = 4 * super::EXTRACT_BYTES;
 
-pub(super) fn extract_prefix(source: &str, base: &Url) -> Document {
-    // Even a closed landmark may have a sibling beyond the extraction cap.
-    extract_html(source, base, false)
-}
-
-fn extract_html(source: &str, base: &Url, complete: bool) -> Document {
+pub(super) fn extract(source: &str, base: &Url, complete: bool, xhtml: bool) -> Document {
     let mut text = String::new();
     let mut title = String::new();
     let mut svg_depth = 0usize;
+    let mut template_depth = 0usize;
     let mut code = false;
     let mut hrefs = Vec::new();
     let mut page_base = None;
@@ -49,7 +44,7 @@ fn extract_html(source: &str, base: &Url, complete: bool) -> Document {
     while let Some(token) = scanner.next() {
         let (tag, attrs, closing) = match token {
             Token::Text(fragment) => {
-                if svg_depth == 0 {
+                if svg_depth == 0 && template_depth == 0 {
                     let decoded = decode(fragment);
                     outline.content(&decoded);
                     append_text(&decoded, &mut text, code);
@@ -63,6 +58,15 @@ fn extract_html(source: &str, base: &Url, complete: bool) -> Document {
             } => (name, attrs, closing),
         };
         let name = tag.to_ascii_lowercase();
+        let empty = xhtml && !closing && attrs.trim_end().ends_with('/');
+        if empty
+            && matches!(
+                name.as_str(),
+                "script" | "style" | "title" | "textarea" | "template"
+            )
+        {
+            continue;
+        }
         if name == "svg" {
             if closing {
                 svg_depth = svg_depth.saturating_sub(1);
@@ -83,12 +87,28 @@ fn extract_html(source: &str, base: &Url, complete: bool) -> Document {
         // In HTML these elements contain text, never live tags such as base or a.
         if !closing && matches!(name.as_str(), "title" | "textarea") {
             let decoded = decode(scanner.raw_text(tag));
+            if template_depth != 0 {
+                continue;
+            }
             if name == "title" {
                 title.push_str(&decoded);
             } else {
                 outline.content(&decoded);
                 append_text(&decoded, &mut text, code);
             }
+            continue;
+        }
+        // Template contents are inert. Still consume raw text above, so a
+        // literal closing template tag inside a script cannot escape it.
+        if name == "template" {
+            if closing {
+                template_depth = template_depth.saturating_sub(1);
+            } else {
+                template_depth += 1;
+            }
+            continue;
+        }
+        if template_depth != 0 {
             continue;
         }
         if closing {
@@ -115,7 +135,9 @@ fn extract_html(source: &str, base: &Url, complete: bool) -> Document {
             outline.close(tag, &mut text, hrefs.len());
             continue;
         }
-        outline.open(tag, &name, attrs, &mut text, hrefs.len());
+        if !empty {
+            outline.open(tag, &name, attrs, &mut text, hrefs.len());
+        }
         if let Some(level) = name
             .strip_prefix('h')
             .and_then(|value| value.parse::<usize>().ok())
@@ -125,7 +147,7 @@ fn extract_html(source: &str, base: &Url, complete: bool) -> Document {
                 text.push_str(&"#".repeat(level));
                 text.push(' ');
             }
-        } else if name == "pre" {
+        } else if name == "pre" && !empty {
             line_break(&mut text);
             text.push_str("```\n");
             code = true;
@@ -143,15 +165,21 @@ fn extract_html(source: &str, base: &Url, complete: bool) -> Document {
         if name == "a"
             && let Some(href) = attribute(attrs, "href")
         {
-            hrefs.push(href);
+            hrefs.push((href, outline.included()));
         } else if name == "base"
             && page_base.is_none()
             && let Some(href) = attribute(attrs, "href")
         {
-            page_base = base.resolve(&decode(href));
+            let href = decode(href);
+            page_base = if href.trim().is_empty() || href.trim().starts_with('#') {
+                Some(base.clone())
+            } else {
+                base.resolve(&href)
+            };
         }
     }
-    let selection = if complete && scanner.complete && svg_depth == 0 {
+    // Even a closed landmark may have a sibling beyond the extraction cap.
+    let selection = if complete && scanner.complete && svg_depth == 0 && template_depth == 0 {
         outline.finish()
     } else {
         None
@@ -162,14 +190,30 @@ fn extract_html(source: &str, base: &Url, complete: bool) -> Document {
     let priority = selection.as_ref().map_or(0..0, |s| s.links.clone());
     let mut links = Vec::new();
     let mut seen = HashSet::new();
-    for href in hrefs[priority.clone()]
-        .iter()
-        .chain(&hrefs[..priority.start])
-        .chain(&hrefs[priority.end..])
-    {
-        if let Some(url) = base.resolve(&decode(href))
-            && seen.insert(url.value.clone())
-        {
+    let mut remaining = LINK_BYTES;
+    let mut links_truncated = false;
+    let ordered = [true, false].into_iter().flat_map(|first| {
+        let priority = &priority;
+        hrefs
+            .iter()
+            .enumerate()
+            .filter_map(move |(i, &(href, included))| {
+                ((included && priority.contains(&i)) == first).then_some(href)
+            })
+    });
+    for href in ordered {
+        let Some(absolute) = base.absolute(&decode(href)) else {
+            continue;
+        };
+        if absolute.len() > remaining {
+            links_truncated = true;
+            break;
+        }
+        remaining -= absolute.len();
+        let Ok(url) = Url::parse(&absolute) else {
+            continue;
+        };
+        if seen.insert(url.value.clone()) {
             links.push(url.value);
         }
     }
@@ -178,6 +222,7 @@ fn extract_html(source: &str, base: &Url, complete: bool) -> Document {
         title: (!title.trim().is_empty()).then(|| title.trim().to_string()),
         text,
         links,
+        links_truncated,
         selection,
     }
 }
