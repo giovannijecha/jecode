@@ -1,4 +1,5 @@
 //! Only own temporary directories are walkable. File references retain read access.
+mod paging;
 mod pinned;
 use super::tests::{paths, put};
 use crate::{
@@ -111,15 +112,15 @@ fn fetch_text_path_round_trips_in_inspect() {
 
     let result = fixture.search(reference, "needle");
     let matches = result
-        .get("matches")
+        .get("blocks")
         .and_then(Value::as_array)
         .unwrap_or_else(|| panic!("{result:?}"));
     assert_eq!(matches.len(), 1, "{result:?}");
     assert_eq!(result.get("complete"), Some(&Value::Bool(true)));
     assert_eq!(result.get("files_searched"), Some(&Value::number(1)));
     assert_eq!(result.get("path").and_then(Value::as_str), Some(reference));
-    let hit = &matches[0];
-    let path = hit.get("path").unwrap();
+    let hit = crate::test_support::search_hits(&result)[0];
+    let path = matches[0].get("path").unwrap();
     let offset = hit.get("byte_offset").unwrap();
     assert_eq!(path.as_str(), Some(reference));
     assert_eq!(hit.get("line"), Some(&Value::number(2)));
@@ -150,16 +151,16 @@ fn absolute_path_in_the_current_area_keeps_its_read_access() {
     let absolute = absolute.to_str().unwrap();
     let result = fixture.search(absolute, "needle");
     let hits = result
-        .get("matches")
+        .get("blocks")
         .and_then(Value::as_array)
         .unwrap_or_else(|| panic!("{result:?}"));
     assert_eq!(hits.len(), 1, "{result:?}");
-    let hit = &hits[0];
-    assert_eq!(hit.get("path").and_then(Value::as_str), Some(absolute));
+    let hit = crate::test_support::search_hits(&result)[0];
+    assert_eq!(hits[0].get("path").and_then(Value::as_str), Some(absolute));
     let read = fixture.call(
         "read",
         Value::object([
-            ("path", hit.get("path").unwrap().clone()),
+            ("path", hits[0].get("path").unwrap().clone()),
             ("byte_offset", hit.get("byte_offset").unwrap().clone()),
         ]),
     );
@@ -204,7 +205,7 @@ fn directory_aliases_and_absolute_paths_return_reusable_tmp_paths_in_inspect() {
         assert_eq!(list.get("path"), Some(&Value::string("tmp:")));
         assert_eq!(paths(&list, "entries"), ["tmp:nested", "tmp:other.txt"]);
         assert_eq!(
-            paths(&fixture.search(path, "a.b"), "matches"),
+            paths(&fixture.search(path, "a.b"), "blocks"),
             ["tmp:nested/probe.txt"]
         );
     }
@@ -214,8 +215,8 @@ fn directory_aliases_and_absolute_paths_return_reusable_tmp_paths_in_inspect() {
         assert_eq!(list.get("path"), Some(&Value::string("tmp:nested")));
         let files = paths(&list, "entries");
         assert_eq!(files, ["tmp:nested/probe.txt"]);
-        assert_eq!(paths(&fixture.search(path, "a.b"), "matches"), files);
-        assert_eq!(paths(&fixture.search(files[0], "a.b"), "matches"), files);
+        assert_eq!(paths(&fixture.search(path, "a.b"), "blocks"), files);
+        assert_eq!(paths(&fixture.search(files[0], "a.b"), "blocks"), files);
         let read = fixture.call(
             "read",
             Value::object([
@@ -243,7 +244,7 @@ fn area_relative_globs_page_without_project_or_nested_gitignore_rules() {
     ] {
         put(&root, path, "needle");
     }
-    for (name, key) in [("list", "entries"), ("search", "matches")] {
+    for (name, key) in [("list", "entries"), ("search", "blocks")] {
         let page = |pattern: &str, offset| {
             let option = if name == "list" {
                 ("recursive", Value::Bool(true))
@@ -325,7 +326,7 @@ fn reserved_metadata_is_not_content_even_with_hidden_and_ignored_entries_enabled
                 ["tmp:.jecode-tmp.json-copy", "tmp:nested"]
             );
         } else {
-            assert!(paths(&result, "matches").is_empty());
+            assert!(paths(&result, "blocks").is_empty());
             assert_eq!(result.get("files_searched"), Some(&Value::number(1)));
         }
     }
@@ -355,7 +356,7 @@ fn inherited_files_are_searchable_but_inherited_directories_are_never_walked() {
     let mut child = Fixture::new();
     child.tools.inherit_references(&parent.tools);
     put(&parent.root(), "shared/report.txt", "needle");
-    assert!(paths(&child.search("tmp:", "needle"), "matches").is_empty());
+    assert!(paths(&child.search("tmp:", "needle"), "blocks").is_empty());
     for path in ["tmp:shared", "tmp:shared/"] {
         assert!(child.list(path).get("error").is_some());
         let result = child.search(path, "needle");
@@ -363,7 +364,7 @@ fn inherited_files_are_searchable_but_inherited_directories_are_never_walked() {
         assert_eq!(paths(&result, "errors"), [path]);
     }
     let file = "tmp:shared/report.txt";
-    assert_eq!(paths(&child.search(file, "needle"), "matches"), [file]);
+    assert_eq!(paths(&child.search(file, "needle"), "blocks"), [file]);
 }
 
 #[test]

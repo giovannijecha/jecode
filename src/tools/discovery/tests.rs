@@ -160,7 +160,7 @@ fn discovery_filters_hidden_ignored_files_and_directory_rules_independently() {
             ("query", Value::string("needle")),
         ],
     );
-    assert_eq!(paths(&explicit, "matches"), ["private.txt"]);
+    assert_eq!(paths(&explicit, "blocks"), ["private.txt"]);
     let hidden_dir = run(&root, "list", [("path", Value::string(".git"))]);
     assert_eq!(paths(&hidden_dir, "entries"), [".git/info"]);
 }
@@ -189,7 +189,7 @@ fn explicit_globs_are_workspace_relative_and_do_not_prune_unmatched_directories(
             ("query", Value::string("needle")),
         ],
     );
-    assert_eq!(paths(&scoped, "matches"), ["src/nested/main.rs"]);
+    assert_eq!(paths(&scoped, "blocks"), ["src/nested/main.rs"]);
     let empty = run(&root, "list", [("pattern", Value::string("*.none"))]);
     assert!(paths(&empty, "entries").is_empty());
     assert_eq!(empty.get("complete"), Some(&Value::Bool(true)));
@@ -212,19 +212,19 @@ fn search_returns_line_context_exact_match_bytes_and_live_pagination() {
             ("limit", Value::number(1)),
         ],
     );
-    let matched = &first.get("matches").unwrap().as_array().unwrap()[0];
+    let lines = first.get("blocks").unwrap().as_array().unwrap()[0]
+        .get("lines")
+        .unwrap()
+        .as_array()
+        .unwrap();
+    assert_eq!(lines.len(), 3);
+    let matched = &lines[1];
     assert_eq!(matched.get("line"), Some(&Value::number(2)));
     assert_eq!(matched.get("byte_offset"), Some(&Value::number(8)));
     assert_eq!(matched.get("text"), Some(&Value::string("needle one")));
-    assert_eq!(matched.get("text_truncated"), Some(&Value::Bool(false)));
-    assert_eq!(
-        matched.get("before").unwrap().as_array().unwrap()[0].get("text"),
-        Some(&Value::string("before"))
-    );
-    assert_eq!(
-        matched.get("after").unwrap().as_array().unwrap()[0].get("line"),
-        Some(&Value::number(3))
-    );
+    assert!(matched.get("text_truncated").is_none());
+    assert_eq!(lines[0].get("text"), Some(&Value::string("before")));
+    assert_eq!(lines[2].get("line"), Some(&Value::number(3)));
     assert_eq!(first.get("next_offset"), Some(&Value::number(2)));
     let second = run(
         &root,
@@ -237,7 +237,7 @@ fn search_returns_line_context_exact_match_bytes_and_live_pagination() {
     );
     assert_eq!(second.get("matches_returned"), Some(&Value::number(1)));
     assert_eq!(
-        second.get("matches").unwrap().as_array().unwrap()[0].get("line"),
+        crate::test_support::search_hits(&second)[0].get("line"),
         Some(&Value::number(4))
     );
     assert_eq!(second.get("complete"), Some(&Value::Bool(true)));
@@ -285,7 +285,7 @@ fn long_line_search_streams_across_utf8_and_chunk_boundaries_and_can_be_read_aga
     put(&root, "long.txt", &source);
     let result = run(&root, "search", [("query", Value::string("🙂needle"))]);
     assert!(result.encode().len() <= crate::tools::OUTPUT_LIMIT);
-    let matched = &result.get("matches").unwrap().as_array().unwrap()[0];
+    let matched = crate::test_support::search_hits(&result)[0];
     assert_eq!(
         matched.get("byte_offset"),
         Some(&Value::number(16 * 1024 - 1))
@@ -423,7 +423,7 @@ fn recursive_discovery_lists_but_does_not_follow_symlinks_or_special_files() {
     let list = run(&root, "list", [("recursive", Value::Bool(true))]);
     assert_eq!(paths(&list, "entries"), ["cycle", "inside.txt", "linked"]);
     let search = run(&root, "search", [("query", Value::string("needle"))]);
-    assert_eq!(paths(&search, "matches"), ["inside.txt"]);
+    assert_eq!(paths(&search, "blocks"), ["inside.txt"]);
     assert_eq!(
         search.get("skipped").unwrap().get("links"),
         Some(&Value::number(2))
@@ -449,7 +449,7 @@ fn recursive_discovery_lists_but_does_not_follow_junctions() {
     let list = run(&root, "list", [("recursive", Value::Bool(true))]);
     assert_eq!(paths(&list, "entries"), ["cycle", "inside.txt", "linked"]);
     let search = run(&root, "search", [("query", Value::string("needle"))]);
-    assert_eq!(paths(&search, "matches"), ["inside.txt"]);
+    assert_eq!(paths(&search, "blocks"), ["inside.txt"]);
     assert_eq!(
         search.get("skipped").unwrap().get("links"),
         Some(&Value::number(2))

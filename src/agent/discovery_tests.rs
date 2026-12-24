@@ -101,17 +101,15 @@ fn openrouter_discovery_results_reach_the_next_request_and_survive_resume() {
         Some(&Value::number(entries.len()))
     );
     let searched = receipt(next, "search-source");
-    let matches = searched.get("matches").unwrap().as_array().unwrap();
+    let matches = searched.get("blocks").unwrap().as_array().unwrap();
     assert_eq!(matches.len(), 1);
     assert_eq!(
         matches[0].get("path").and_then(Value::as_str),
         Some("src/alpha.rs")
     );
-    assert_eq!(matches[0].get("line"), Some(&Value::number(2)));
-    assert_eq!(
-        matches[0].get("text").and_then(Value::as_str),
-        Some("needle here")
-    );
+    let hit = crate::test_support::search_hits(&searched)[0];
+    assert_eq!(hit.get("line"), Some(&Value::number(2)));
+    assert_eq!(hit.get("text").and_then(Value::as_str), Some("needle here"));
     let original = agent.messages.lock().unwrap().clone();
     assert_eq!(receipt(&original, "search-source"), searched);
     drop(agent);
@@ -224,7 +222,7 @@ fn openai_namespace_carries_empty_search_receipt_to_the_followup() {
         })
         .unwrap();
     let result = json::parse(output.get("output").and_then(Value::as_str).unwrap()).unwrap();
-    assert_eq!(result.get("matches"), Some(&Value::Array(vec![])));
+    assert_eq!(result.get("blocks"), Some(&Value::Array(vec![])));
     assert_eq!(result.get("matches_returned"), Some(&Value::number(0)));
     assert_eq!(result.get("complete"), Some(&Value::Bool(true)));
     assert_eq!(

@@ -82,8 +82,9 @@ and anything ignored by the project's `.gitignore` files or the repository's
 include hidden or ignored entries. `search` matches literal text; for regular
 expressions in Full the model can run a program through `bash` or `exec`.
 Both tools also work on directories in the agent's own `tmp:` area. `search`
-can also search a single temporary file or saved `output:` stream. The match's
-`path` and `byte_offset` work with `read`.
+can also search a single temporary file or saved `output:` stream. Nearby hits
+share a block of lines. To read from a match, pass the block's `path` and
+the matching line's `byte_offset` to `read`.
 
 Recursive `list` returns shallower entries first. Its `exclude` argument accepts
 path globs such as `["node_modules", "dist/"]` and skips matching entries before

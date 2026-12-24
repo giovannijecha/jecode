@@ -355,23 +355,36 @@ fn discovery_console(terminal: &Terminal) {
                     ("description", Value::string("Find callers")),
                 ]),
                 Value::object([
-                    ("matches_returned", Value::number(1)),
+                    ("matches_returned", Value::number(2)),
                     ("files_searched", Value::number(3)),
                     ("complete", Value::Bool(false)),
                     ("errors_count", Value::number(1)),
                     (
-                        "matches",
+                        "blocks",
                         Value::Array(vec![Value::object([
                             ("path", Value::string("src/agent.rs")),
-                            ("line", Value::number(27)),
-                            ("text", Value::string("let needle = find();")),
-                            ("text_truncated", Value::Bool(false)),
                             (
-                                "before",
-                                Value::Array(vec![Value::object([
-                                    ("line", Value::number(26)),
-                                    ("text", Value::string("// search")),
-                                ])]),
+                                "lines",
+                                Value::Array(vec![
+                                    Value::object([
+                                        ("line", Value::number(26)),
+                                        ("text", Value::string("// search")),
+                                    ]),
+                                    Value::object([
+                                        ("line", Value::number(27)),
+                                        ("text", Value::string("let needle = find();")),
+                                        ("byte_offset", Value::number(126)),
+                                    ]),
+                                    Value::object([
+                                        ("line", Value::number(28)),
+                                        ("text", Value::string("// shared")),
+                                    ]),
+                                    Value::object([
+                                        ("line", Value::number(29)),
+                                        ("text", Value::string("use_it(needle);")),
+                                        ("byte_offset", Value::number(164)),
+                                    ]),
+                                ]),
                             ),
                         ])]),
                     ),
@@ -414,6 +427,16 @@ fn discovery_console(terminal: &Terminal) {
                     _ => "src/agent.rs:27",
                 };
                 assert_eq!(plain.iter().any(|row| row.contains(detail)), expanded);
+                if name == "search" {
+                    assert_eq!(
+                        plain.iter().filter(|row| row.contains("// shared")).count(),
+                        usize::from(expanded)
+                    );
+                    assert_eq!(
+                        plain.iter().any(|row| row.contains("src/agent.rs:29")),
+                        expanded
+                    );
+                }
                 assert!(
                     plain
                         .iter()

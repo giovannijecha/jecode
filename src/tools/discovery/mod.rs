@@ -2,7 +2,7 @@
 use crate::{cancel::Cancellation, json::Value};
 use std::path::{Path, PathBuf};
 
-pub(crate) mod page;
+mod page;
 mod pinned;
 mod schema;
 mod search;
@@ -83,7 +83,7 @@ fn discover<'a>(
     let mut walk = walk(recursive)?
         .with_exclusions(arguments)?
         .shallower_first();
-    let mut page = Page::new(arguments, 200, 2000)?;
+    let mut page = Page::new(arguments, 200, 2000, &walk)?;
     while let Some(entry) = walk.next()? {
         if !walk.selected(&entry)? {
             continue;
@@ -101,11 +101,11 @@ fn discover<'a>(
                 },
             ),
         ]);
-        if !page.offer(value)? {
+        if !page.offer(value) {
             break;
         }
     }
-    page.finish("entries", &walk, [])
+    page.finish(walk, None)
 }
 
 fn boolean(arguments: &Value, name: &str, default: bool) -> Result<bool, String> {
@@ -124,6 +124,8 @@ fn string<'a>(arguments: &'a Value, name: &str, default: &'a str) -> Result<&'a 
     }
 }
 
+#[cfg(test)]
+mod block_tests;
 #[cfg(test)]
 mod output_tests;
 #[cfg(test)]

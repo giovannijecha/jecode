@@ -1,194 +1,236 @@
-use super::walk::Walk;
-use crate::{json::Value, tools::optional_number};
+use super::{
+    text::Line,
+    walk::{ERROR_BYTES, Walk},
+};
+use crate::{
+    json::Value,
+    tools::{OUTPUT_LIMIT, optional_number},
+};
 
 const RESULT_BYTES: usize = 48 * 1024;
+// Fixed keys, counters, pagination metadata and separators between diagnostics.
+const METADATA_BYTES: usize = 1024;
 
-pub(crate) struct Page {
+pub(super) struct Page {
     rows: Vec<Value>,
     offset: usize,
     limit: usize,
     seen: usize,
-    bytes: usize,
+    returned: usize,
+    remaining: usize,
     more: bool,
 }
 
 impl Page {
-    pub fn new(arguments: &Value, default: usize, maximum: usize) -> Result<Self, String> {
+    pub fn new(
+        arguments: &Value,
+        default: usize,
+        maximum: usize,
+        walk: &Walk<'_>,
+    ) -> Result<Self, String> {
+        // Reserve the scope before grouping hits. Refitting a whole block at
+        // the end could shorten every hit instead of paging the last ones.
+        let scope = Value::string(&walk.scope).encode().len();
+        // A named stream's sole diagnostic repeats its reference. If that
+        // alone exceeds the error budget, only the error count is returned.
+        let errors = if walk.named_file() && scope > ERROR_BYTES {
+            0
+        } else {
+            ERROR_BYTES
+        };
+        let remaining = OUTPUT_LIMIT.saturating_sub(scope + errors + METADATA_BYTES);
         Ok(Self {
             rows: Vec::new(),
             offset: optional_number(arguments, "offset", 1, 1, usize::MAX)?,
             limit: crate::tools::page_limit(arguments, "limit", default, maximum)?,
             seen: 0,
-            bytes: 0,
+            returned: 0,
+            remaining: remaining.min(RESULT_BYTES),
             more: false,
         })
     }
 
-    /// False means this row belongs to the next live page, not that it was lost.
-    pub fn offer(&mut self, row: Value) -> Result<bool, String> {
-        self.offer_with(|| Ok(row))
+    // Offsets and limits count hits, not context lines or blocks.
+    fn requested(&mut self) -> bool {
+        self.seen = self.seen.saturating_add(1);
+        if self.returned == self.limit {
+            self.more = true;
+        }
+        self.seen >= self.offset && !self.more
     }
 
-    /// Inspect expensive row contents only when they reach the requested page.
-    pub fn offer_with(
-        &mut self,
-        row: impl FnOnce() -> Result<Value, String>,
-    ) -> Result<bool, String> {
-        self.seen = self.seen.saturating_add(1);
-        if self.seen < self.offset {
-            return Ok(true);
+    pub fn offer(&mut self, row: Value) -> bool {
+        if !self.requested() {
+            return !self.more;
         }
-        if self.rows.len() >= self.limit {
-            self.more = true;
-            return Ok(false);
-        }
-        let mut row = row()?;
-        let mut size = row.encode().len();
-        if self.bytes.saturating_add(size) > RESULT_BYTES {
+        self.push_row(row)
+    }
+
+    fn push_row(&mut self, mut row: Value) -> bool {
+        let mut size = row.encode().len() + usize::from(!self.rows.is_empty());
+        if size > self.remaining {
             if !self.rows.is_empty() {
                 self.more = true;
-                return Ok(false);
+                return false;
             }
-            // A page always holds its first row, shortened if it must be.
-            row = fit(row, RESULT_BYTES);
-            size = row.encode().len();
+            // Make progress even if the first window needs shorter previews.
+            size = fit(&mut row, size, self.remaining);
         }
-        self.bytes += size;
+        self.remaining = self.remaining.saturating_sub(size);
         self.rows.push(row);
-        Ok(true)
+        self.returned += 1;
+        true
     }
 
-    pub fn finish<const N: usize>(
-        self,
-        key: &str,
-        walk: &Walk<'_>,
-        extra: [(&str, Value); N],
-    ) -> Result<Value, String> {
+    pub(super) fn offer_match(&mut self, path: &str, window: &[Line], hit: usize) -> bool {
+        if !self.requested() {
+            return !self.more;
+        }
+        if let Some(Value::Object(block)) = self.rows.last_mut()
+            && block.get("path").and_then(Value::as_str) == Some(path)
+            && let Some(Value::Array(lines)) = block.get_mut("lines")
+            && let Some(end) = lines
+                .last()
+                .and_then(|line| line.get("line"))
+                .and_then(Value::as_usize)
+            && window[0].number <= end + 1
+        {
+            let overlap = end + 1 - window[0].number;
+            if !extend_block(lines, window, hit, overlap, &mut self.remaining) {
+                self.more = true;
+                return false;
+            }
+            self.returned += 1;
+            return true;
+        }
+        let lines = window
+            .iter()
+            .enumerate()
+            .map(|(i, line)| line.value(i == hit))
+            .collect();
+        self.push_row(Value::object([
+            ("path", Value::string(path)),
+            ("lines", Value::Array(lines)),
+        ]))
+    }
+
+    pub fn finish(self, walk: Walk<'_>, files_searched: Option<usize>) -> Result<Value, String> {
+        let (key, count_key) = if files_searched.is_some() {
+            ("blocks", "matches_returned")
+        } else {
+            ("entries", "entries_returned")
+        };
+        let errors_truncated = walk.errors_count > walk.errors.len();
         let mut fields = std::collections::BTreeMap::from([
-            ("path".into(), Value::string(&walk.scope)),
-            ("complete".into(), Value::Bool(walk.errors_count == 0)),
-            ("skipped".into(), walk.skipped.value()),
-            ("errors".into(), Value::Array(walk.errors.clone())),
-            ("errors_count".into(), Value::number(walk.errors_count)),
+            ("path".into(), Value::string(walk.scope)),
             (
-                "errors_truncated".into(),
-                Value::Bool(walk.errors_count > walk.errors.len()),
+                "complete".into(),
+                Value::Bool(!self.more && walk.errors_count == 0),
             ),
-        ]);
-        fields.extend(extra.into_iter().map(|(key, value)| (key.into(), value)));
-        self.finish_with(key, fields)
-    }
-
-    pub fn finish_with(
-        self,
-        key: &str,
-        mut fields: std::collections::BTreeMap<String, Value>,
-    ) -> Result<Value, String> {
-        let count = self.rows.len();
-        let incomplete = fields.get("complete") == Some(&Value::Bool(false));
-        let truncated = fields.get("truncated") == Some(&Value::Bool(true));
-        fields.extend([
+            ("skipped".into(), walk.skipped.value()),
+            ("errors".into(), Value::Array(walk.errors)),
+            ("errors_count".into(), Value::number(walk.errors_count)),
+            ("errors_truncated".into(), Value::Bool(errors_truncated)),
             (key.into(), Value::Array(self.rows)),
-            (format!("{key}_returned"), Value::number(count)),
+            (count_key.into(), Value::number(self.returned)),
             ("offset".into(), Value::number(self.offset)),
             (
                 "next_offset".into(),
                 if self.more {
-                    Value::number(self.offset.saturating_add(count))
+                    Value::number(self.offset.saturating_add(self.returned))
                 } else {
                     Value::Null
                 },
             ),
-            ("truncated".into(), Value::Bool(self.more || truncated)),
-            ("complete".into(), Value::Bool(!self.more && !incomplete)),
-            (
-                "output_limit_bytes".into(),
-                Value::number(super::super::OUTPUT_LIMIT),
-            ),
+            ("truncated".into(), Value::Bool(self.more)),
+            ("output_limit_bytes".into(), Value::number(OUTPUT_LIMIT)),
         ]);
-        let mut result = Value::Object(fields);
-        let mut refitted = false;
-        while result.encode().len() > super::super::OUTPUT_LIMIT {
-            let Value::Object(fields) = &mut result else {
-                unreachable!()
-            };
-            let Some(Value::Array(rows)) = fields.get_mut(key) else {
-                unreachable!()
-            };
-            if rows.len() <= 1 {
-                // A lone row shrinks rather than failing the call; anything
-                // still over is previewed in context with its history kept.
-                match rows.first_mut() {
-                    Some(row) if !refitted => {
-                        refitted = true;
-                        *row = fit(std::mem::replace(row, Value::Null), RESULT_BYTES / 4);
-                        continue;
-                    }
-                    _ => break,
-                }
-            }
-            rows.pop();
-            let count = rows.len();
-            fields.insert(format!("{key}_returned"), Value::number(count));
-            fields.insert(
-                "next_offset".into(),
-                Value::number(self.offset.saturating_add(count)),
-            );
-            fields.insert("truncated".into(), Value::Bool(true));
-            fields.insert("complete".into(), Value::Bool(false));
+        if let Some(count) = files_searched {
+            fields.insert("files_searched".into(), Value::number(count));
+        }
+        let result = Value::Object(fields);
+        if result.encode().len() > OUTPUT_LIMIT {
+            return Err("Discovery paths are too long for one page; use a shorter path".into());
         }
         Ok(result)
     }
 }
 
-/// A row over `budget` keeps its shape with its long strings shortened and
-/// `clipped: true`; its path and line still lead to the full text. Context and
-/// other fields give way before the row's own `text`, so a match stays visible
-/// whenever the rest can absorb the cut.
-fn fit(mut row: Value, budget: usize) -> Value {
-    let mut clipped = false;
-    for own_text in [false, true] {
-        let mut limit = 1024;
-        while row.encode().len() > budget && limit > 16 {
-            limit /= 2;
-            clipped = true;
-            match &mut row {
-                Value::Object(fields) if !own_text => fields
-                    .iter_mut()
-                    .filter(|(key, _)| !matches!(key.as_str(), "path" | "text"))
-                    .for_each(|(_, item)| shorten(item, limit)),
-                _ => shorten(&mut row, limit),
+/// Commit the promotion and trailing lines together. If they don't fit, the
+/// next page's hit must remain plain context here.
+fn extend_block(
+    lines: &mut Vec<Value>,
+    window: &[Line],
+    hit: usize,
+    overlap: usize,
+    remaining: &mut usize,
+) -> bool {
+    let mut available = *remaining;
+    let mut extra = Vec::with_capacity(window.len() - overlap);
+    for (i, line) in window.iter().enumerate().skip(overlap) {
+        let line = line.value(i == hit);
+        let size = line.encode().len() + 1;
+        if size > available {
+            return false;
+        }
+        available -= size;
+        extra.push(line);
+    }
+    if hit < overlap {
+        let index = lines.len() - overlap + hit;
+        let context = &mut lines[index];
+        if context.get("text_truncated").is_some() {
+            // Clipping may have hidden the match. Restore the original preview.
+            let restored = window[hit].value(true);
+            let size = restored.encode().len();
+            available += context.encode().len();
+            if size > available {
+                return false;
             }
+            available -= size;
+            *context = restored;
+        } else if let Value::Object(fields) = context {
+            // Only the offset changes. Don't copy and encode the text twice.
+            let offset = window[hit].match_byte.unwrap().to_string();
+            let size = r#","byte_offset":"#.len() + offset.len();
+            if size > available {
+                return false;
+            }
+            available -= size;
+            fields.insert("byte_offset".into(), Value::Number(offset));
         }
     }
-    if clipped && let Value::Object(fields) = &mut row {
-        fields.insert("clipped".into(), Value::Bool(true));
-    }
-    row
+    lines.extend(extra);
+    *remaining = available;
+    true
 }
 
-fn shorten(value: &mut Value, limit: usize) {
-    match value {
-        Value::String(text) if text.len() > limit => {
-            text.truncate(text.floor_char_boundary(limit));
-            text.push('…');
-        }
-        Value::Array(items) => items.iter_mut().for_each(|item| shorten(item, limit)),
-        Value::Object(fields) => {
-            let mut text_shortened = false;
-            for (key, item) in fields.iter_mut() {
-                if key == "path" {
-                    continue;
-                }
-                if key == "text" && matches!(item, Value::String(text) if text.len() > limit) {
-                    text_shortened = true;
-                }
-                shorten(item, limit);
-            }
-            if text_shortened {
+/// Only shorten context. Never drop paths, offsets or the matching preview.
+fn fit(row: &mut Value, mut size: usize, budget: usize) -> usize {
+    for limit in [512, 256, 128, 64, 32, 16] {
+        let Value::Object(block) = row else { break };
+        let Some(Value::Array(lines)) = block.get_mut("lines") else {
+            break;
+        };
+        let mut shortened = false;
+        for line in lines {
+            if let Value::Object(fields) = line
+                && !fields.contains_key("byte_offset")
+                && let Some(Value::String(text)) = fields.get_mut("text")
+                && text.len() > limit
+            {
+                shortened = true;
+                text.truncate(text.floor_char_boundary(limit));
                 fields.insert("text_truncated".into(), Value::Bool(true));
             }
         }
-        _ => {}
+        if shortened {
+            block.insert("clipped".into(), Value::Bool(true));
+            size = row.encode().len();
+            if size <= budget {
+                break;
+            }
+        }
     }
+    size
 }

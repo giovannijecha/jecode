@@ -79,13 +79,15 @@ fn main_agent_reads_a_file_one_collaborator_wrote_and_writes_its_own() {
     for path in ["tmp:findings.md", "tmp:a1:findings.md"] {
         let result = call(&parent, "search", &[("path", path), ("query", "findings")]);
         let hits = result
-            .get("matches")
+            .get("blocks")
             .and_then(Value::as_array)
             .unwrap_or_else(|| panic!("{result:?}"));
         assert_eq!(hits.len(), 1, "{result:?}");
         assert_eq!(hits[0].get("path").and_then(Value::as_str), Some(path));
         assert_eq!(
-            hits[0].get("text").and_then(Value::as_str),
+            crate::test_support::search_hits(&result)[0]
+                .get("text")
+                .and_then(Value::as_str),
             Some("child findings")
         );
     }

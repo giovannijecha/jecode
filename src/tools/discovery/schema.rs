@@ -38,7 +38,7 @@ pub(crate) fn definitions() -> Vec<Value> {
             "search",
             concat!(
                 "Find literal single-line query in UTF-8 (no regex). Recurse from path (default '.', or own tmp: directory) or name a file. case_sensitive defaults true; false folds ASCII. context defaults 2 (0-10). ",
-                "One hit per line: path, 1-based line, text, context and byte_offset of first match. text_truncated flags shortened lines; clipped flags oversized hits. Recover with read(path,byte_offset) or read(path,offset) for context. ",
+                "blocks contain path and contiguous lines (1-based line, text). Only this page's hits carry byte_offset of the first match. Paging counts hits, not blocks. text_truncated:true flags shortened text; clipped:true flags oversized blocks. Recover with read(path,byte_offset) or read(path,offset) for context. ",
                 "Use list path, glob, filter and paging rules; offset 1, limit 100 (max 1000). Check errors, skipped and next_offset before concluding absence. Skip implicit links and non-text. Read failures or invalid tails report errors without losing prior hits. ",
                 "Single tmp: files, absolute session temporary files and output: streams use read access and keep the given path; no pattern, hidden/ignore flags have no effect.",
             ),

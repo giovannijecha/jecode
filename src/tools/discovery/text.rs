@@ -61,7 +61,6 @@ impl Needle {
     }
 }
 
-#[derive(Clone)]
 pub(super) struct Line {
     pub number: usize,
     pub text: String,
@@ -70,12 +69,21 @@ pub(super) struct Line {
 }
 
 impl Line {
-    pub fn value(&self) -> Value {
-        Value::object([
-            ("line", Value::number(self.number)),
-            ("text", Value::string(&self.text)),
-            ("text_truncated", Value::Bool(self.truncated)),
-        ])
+    pub fn value(&self, hit: bool) -> Value {
+        let mut fields = std::collections::BTreeMap::from([
+            ("line".into(), Value::number(self.number)),
+            ("text".into(), Value::string(&self.text)),
+        ]);
+        if hit {
+            fields.insert(
+                "byte_offset".into(),
+                Value::number(self.match_byte.unwrap()),
+            );
+        }
+        if self.truncated {
+            fields.insert("text_truncated".into(), Value::Bool(true));
+        }
+        Value::Object(fields)
     }
 }
 

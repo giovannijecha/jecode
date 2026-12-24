@@ -73,8 +73,8 @@ fn outside_discovery_returns_paths_that_read_the_same_file_in_full() {
     let agent = fixture(&project);
     for (name, rows, path) in [
         ("list", "entries", other.path().to_path_buf()),
-        ("search", "matches", other.path().to_path_buf()),
-        ("search", "matches", other.path().join("notes")),
+        ("search", "blocks", other.path().to_path_buf()),
+        ("search", "blocks", other.path().join("notes")),
     ] {
         let mut args = Value::object([("path", Value::string(path.to_string_lossy()))]);
         if name == "search"

@@ -67,12 +67,7 @@ fn search_with(
     tools.execute_with_cancel("search", &arguments.encode(), cancellation)
 }
 
-fn matches(result: &Value) -> &[Value] {
-    result
-        .get("matches")
-        .and_then(Value::as_array)
-        .unwrap_or_else(|| panic!("no matches in {result:?}"))
-}
+use crate::test_support::search_hits as matches;
 
 fn error(result: &Value) -> &str {
     result
@@ -102,14 +97,19 @@ fn both_streams_are_searched_by_reference_with_context_and_usable_offsets() {
     let result = search(tools, &stdout, "error", &[("context", Value::number(1))]);
     let found = matches(&result);
     assert_eq!(found.len(), 1, "{result:?}");
-    let hit = &found[0];
+    let hit = found[0];
     assert_eq!(
-        hit.get("path").and_then(Value::as_str),
+        result.get("blocks").unwrap().as_array().unwrap()[0]
+            .get("path")
+            .and_then(Value::as_str),
         Some(stdout.as_str())
     );
     assert_eq!(hit.get("line"), Some(&Value::number(3)));
-    assert_eq!(texts(hit.get("before").unwrap()), ["compiling b"]);
-    assert_eq!(texts(hit.get("after").unwrap()), ["note: see b"]);
+    let block = &result.get("blocks").unwrap().as_array().unwrap()[0];
+    assert_eq!(
+        texts(block.get("lines").unwrap()),
+        ["compiling b", "error: broken b", "note: see b"]
+    );
     assert_eq!(
         result.get("path").and_then(Value::as_str),
         Some(stdout.as_str())
@@ -135,13 +135,19 @@ fn both_streams_are_searched_by_reference_with_context_and_usable_offsets() {
         "error[E0308]",
         &[("context", Value::number(0))],
     );
-    let hit = &matches(&result)[0];
+    let hit = matches(&result)[0];
     assert_eq!(
-        hit.get("path").and_then(Value::as_str),
+        result.get("blocks").unwrap().as_array().unwrap()[0]
+            .get("path")
+            .and_then(Value::as_str),
         Some(stderr.as_str())
     );
     assert_eq!(hit.get("line"), Some(&Value::number(2)));
-    assert_eq!(hit.get("before"), Some(&Value::Array(Vec::new())));
+    let block = &result.get("blocks").unwrap().as_array().unwrap()[0];
+    assert_eq!(
+        texts(block.get("lines").unwrap()),
+        ["error[E0308]: mismatched"]
+    );
     // Results name logical references, never the private storage path.
     assert!(!result.encode().contains(OUTPUT_STORAGE), "{result:?}");
 }
@@ -262,7 +268,7 @@ fn an_oversized_match_stays_within_the_output_limit() {
     let (stdout, _) = saved(tools, long.as_bytes(), b"");
     let result = search(tools, &stdout, "needle", &[]);
     assert!(result.encode().len() <= crate::tools::OUTPUT_LIMIT);
-    let hit = &matches(&result)[0];
+    let hit = matches(&result)[0];
     assert_eq!(hit.get("text_truncated"), Some(&Value::Bool(true)));
     assert_eq!(hit.get("byte_offset"), Some(&Value::number(200_000)));
     assert!(

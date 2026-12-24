@@ -70,5 +70,5 @@ fn named_search_needs_traversal_not_directory_read_permission() {
     fs::set_permissions(&private, fs::Permissions::from_mode(0o111)).unwrap();
     let result = fixture.search("tmp:private/probe.txt", "needle");
     fs::set_permissions(private, previous).unwrap();
-    assert_eq!(super::paths(&result, "matches"), ["tmp:private/probe.txt"]);
+    assert_eq!(super::paths(&result, "blocks"), ["tmp:private/probe.txt"]);
 }

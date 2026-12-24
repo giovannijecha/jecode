@@ -231,13 +231,20 @@ Absolute paths inside the project are accepted. In Inspect, the launch directory
   status; its contents are still filtered.
 - Results are capped at 64 KiB per page. Continue with `next_offset` and the
   same arguments until it is `null`; restart after the workspace changes. A
-  `limit` above the page maximum returns a full page. A single result too large
-  for a page comes back with long text shortened and `clipped: true`. Shortened
-  match and context lines set `text_truncated: true`; use `read` with its path
-  and `byte_offset` for the full match, or its path and line for context.
-- Each match has `line`, `text`, `byte_offset` and `before`/`after` context. Long
-  lines are searched in chunks and previewed around the match, with
-  `text_truncated`; use `read` with the `byte_offset` to see the full text.
+  `limit` above the page maximum returns a full page.
+- Search returns `blocks`. Each block contains a `path` and contiguous `lines` in
+  source order. Overlapping windows share their lines. Every line has a 1-based
+  `line` and `text`. Only a hit on this page carries `byte_offset`, the zero-based
+  byte position of its first match. Zero is a valid offset.
+- `offset`, `limit`, `matches_returned` and `next_offset` count matching lines,
+  not blocks. Context may cross a page boundary. A line included only as context
+  on one page can be a hit on another. `context: 0` returns just the hits.
+- Long lines are searched in chunks. Shortened previews set `text_truncated: true`;
+  otherwise the flag is absent. If one window exceeds the page budget its block
+  sets `clipped: true` and shortens context to preserve the matching preview.
+  Pass the block's `path` and the hit's `byte_offset` to `read` to resume at the
+  match, or use `offset: line` to read a line from the start. If the path itself
+  makes a page too large, retry with a shorter path.
 - Binary and non-UTF-8 files are counted in `skipped`. Unreadable paths appear in
   `errors`. `complete` is `false` when more results exist or errors prevented a
   full search, so an empty result proves absence only within the readable scope.
@@ -246,7 +253,7 @@ Absolute paths inside the project are accepted. In Inspect, the launch directory
 stream as its `path`. It resolves the reference exactly as `read` does, with the
 same conversation ownership and link checks in both modes,
 and searches the complete saved stream with the same streaming, context, case,
-paging and size rules. Matches, errors and the result `path` name the logical
+paging and size rules. Blocks, errors and the result `path` name the logical
 reference, never the storage location, and `byte_offset` can be passed to `read`
 on that reference. A stream that is binary or not UTF-8 text is reported in
 `errors`, so `complete` is `false` rather than an empty result proving absence.
@@ -258,7 +265,7 @@ and `write` and `edit` still refuse saved output.
 Use `tmp:` or `tmp:subdir/` to list or search the agent's own temporary area
 in either mode. The same glob, recursion and paging rules apply. Globs with
 slashes are relative to the temporary root. Project ignore rules do not apply.
-Matches have reusable `tmp:` paths. A single file such as a `text_path` from
+Blocks have reusable `tmp:` paths. A single file such as a `text_path` from
 `web` can still be searched directly with the same access checks as `read`,
 including collaborator references and absolute paths recognized in this area.
 Directory walks never extend to a collaborator's area or follow links.
@@ -484,7 +491,7 @@ See [live process alerts](../usage/TOOLS.md#live-process-alerts).
   If the text is partial, check the raw `path` before ruling out a match.
 - Search the returned `pages_path` with `pattern: "*.txt"` for local matches
   across the crawl, including earlier calls. It is null before the first page.
-  Use a match's `path` and `byte_offset` with `read`. Match its path to
+  Use the block's `path` and the hit's `byte_offset` with `read`. Match that path to
   `text_path` in the page summaries or search `manifest_path` for the source URL.
 
 ## browser

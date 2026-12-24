@@ -176,6 +176,24 @@ pub fn reject_unexpected_retry(event: crate::events::Event) -> Result<(), String
     Ok(())
 }
 
+/// Matching lines in page order, excluding surrounding context.
+pub fn search_hits(result: &Value) -> Vec<&Value> {
+    let blocks = result
+        .get("blocks")
+        .and_then(Value::as_array)
+        .unwrap_or_else(|| panic!("no blocks in {result:?}"));
+    let hits: Vec<_> = blocks
+        .iter()
+        .flat_map(|block| block.get("lines").unwrap().as_array().unwrap())
+        .filter(|line| line.get("byte_offset").is_some())
+        .collect();
+    assert_eq!(
+        result.get("matches_returned").and_then(Value::as_usize),
+        Some(hits.len())
+    );
+    hits
+}
+
 pub struct Request {
     pub headers: Vec<String>,
     pub body: Value,

@@ -160,9 +160,9 @@ fn complete_preview_at_the_boundary_excludes_line_breaks_from_truncation() {
             &Cancellation::default(),
         )
         .unwrap();
-        let row = &result.get("matches").unwrap().as_array().unwrap()[0];
+        let row = crate::test_support::search_hits(&result)[0];
         assert_eq!(row.get("text").and_then(Value::as_str).unwrap().len(), 1024);
-        assert_eq!(row.get("text_truncated"), Some(&Value::Bool(false)));
+        assert!(row.get("text_truncated").is_none());
     }
 }
 
@@ -195,20 +195,21 @@ fn a_match_too_large_for_one_page_is_returned_clipped_not_refused() {
         &Cancellation::default(),
     )
     .unwrap();
-    let matches = result.get("matches").and_then(Value::as_array).unwrap();
-    assert_eq!(matches.len(), 1, "{}", result.encode().len());
-    let found = &matches[0];
-    assert_eq!(found.get("path"), Some(&Value::string("minified.txt")));
+    let blocks = result.get("blocks").and_then(Value::as_array).unwrap();
+    assert_eq!(blocks.len(), 1, "{}", result.encode().len());
+    assert_eq!(blocks[0].get("path"), Some(&Value::string("minified.txt")));
+    let lines = blocks[0].get("lines").unwrap().as_array().unwrap();
+    assert_eq!(lines.len(), 21);
+    let found = crate::test_support::search_hits(&result)[0];
     assert_eq!(found.get("line"), Some(&Value::number(11)));
-    assert_eq!(found.get("clipped"), Some(&Value::Bool(true)));
+    assert_eq!(blocks[0].get("clipped"), Some(&Value::Bool(true)));
     assert_eq!(found.get("text_truncated"), Some(&Value::Bool(true)));
     // Context gives way first, so the clipped row still shows the match.
     let shown = found.get("text").and_then(Value::as_str).unwrap();
     assert!(shown.contains("needle"), "{shown:?}");
-    let before = found.get("before").and_then(Value::as_array).unwrap();
-    assert_eq!(before[0].get("text_truncated"), Some(&Value::Bool(true)));
-    let after = found.get("after").and_then(Value::as_array).unwrap();
-    assert_eq!(after[0].get("text_truncated"), Some(&Value::Bool(true)));
+    for line in lines {
+        assert_eq!(line.get("text_truncated"), Some(&Value::Bool(true)));
+    }
     let read = crate::tools::files::read_page(
         &root.join("minified.txt"),
         &Value::object([("byte_offset", found.get("byte_offset").unwrap().clone())]),
