@@ -1,4 +1,5 @@
 //! Only own temporary directories are walkable. File references retain read access.
+mod pinned;
 use super::tests::{paths, put};
 use crate::{
     cancel::Cancellation,
@@ -314,6 +315,10 @@ fn reserved_metadata_is_not_content_even_with_hidden_and_ignored_entries_enabled
             Some(&Value::Bool(true)),
             "{result:?}"
         );
+        assert_eq!(
+            result.get("skipped").unwrap().get("other"),
+            Some(&Value::number(0))
+        );
         if name == "list" {
             assert_eq!(
                 paths(&result, "entries"),
@@ -423,7 +428,7 @@ fn special_files_and_names_that_cannot_round_trip_are_not_searched() {
     assert_eq!(result.get("complete"), Some(&Value::Bool(true)));
     assert_eq!(
         result.get("skipped").unwrap().get("other"),
-        Some(&Value::number(usize::from(socket.is_some())))
+        Some(&Value::number(2 + usize::from(socket.is_some())))
     );
     assert_eq!(
         result.get("skipped").unwrap().get("links"),
@@ -433,7 +438,12 @@ fn special_files_and_names_that_cannot_round_trip_are_not_searched() {
     if socket.is_some() {
         expected.push("tmp:socket");
     }
-    assert_eq!(paths(&fixture.list("tmp:"), "entries"), expected);
+    let listed = fixture.list("tmp:");
+    assert_eq!(paths(&listed, "entries"), expected);
+    assert_eq!(
+        listed.get("skipped").unwrap().get("other"),
+        Some(&Value::number(2))
+    );
 }
 
 #[test]
@@ -513,5 +523,10 @@ fn a_parent_swapped_after_discovery_cannot_redirect_a_search() {
     fs::rename(root.join("child"), root.join("moved")).unwrap();
     link_directory(outside.path(), &root.join("child"));
     assert!(walk.open_file(&file.absolute).is_err());
-    assert!(super::pinned::read_dir(&root, &root.join("child")).is_err());
+    assert!(
+        super::pinned::Root::new(&root)
+            .unwrap()
+            .read_dir(&root.join("child"))
+            .is_err()
+    );
 }

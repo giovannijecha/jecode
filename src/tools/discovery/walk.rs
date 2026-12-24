@@ -1,4 +1,4 @@
-use super::{boolean, string};
+use super::{boolean, pinned, string};
 use crate::{
     cancel::Cancellation,
     json::Value,
@@ -73,6 +73,7 @@ impl Source<'_> {
 
 pub(crate) struct Walk<'a> {
     root: &'a Path,
+    pinned: Option<pinned::Root<'a>>,
     cancellation: &'a Cancellation,
     pending: Vec<Pending>,
     listed_directories: Option<VecDeque<ListedDirectory>>,
@@ -151,6 +152,10 @@ impl<'a> Walk<'a> {
             .transpose()?;
         let mut walk = Self {
             root,
+            pinned: matches!(source, Source::Temporary | Source::TemporaryFile(_))
+                .then(|| pinned::Root::new(root))
+                .transpose()
+                .map_err(|error| error.to_string())?,
             cancellation,
             pending: vec![Pending {
                 absolute,
@@ -231,19 +236,19 @@ impl<'a> Walk<'a> {
     }
 
     pub(super) fn open_file(&self, path: &Path) -> std::io::Result<fs::File> {
-        if matches!(self.source, Source::Temporary | Source::TemporaryFile(_)) {
-            super::pinned::read_file(self.root, path)
+        if let Some(root) = &self.pinned {
+            root.read_file(path)
         } else {
             fs::File::open(path)
         }
     }
 
     fn metadata(&self, path: &Path) -> Result<fs::Metadata, String> {
-        if matches!(self.source, Source::Temporary | Source::TemporaryFile(_)) {
-            crate::scratch::entry_metadata(self.root, path)
-        } else {
-            fs::symlink_metadata(path).map_err(|error| error.to_string())
+        match &self.pinned {
+            Some(root) => root.metadata(path),
+            None => fs::symlink_metadata(path),
         }
+        .map_err(|error| error.to_string())
     }
 
     pub fn selected(&self, entry: &Entry) -> Result<bool, String> {
@@ -302,6 +307,9 @@ impl<'a> Walk<'a> {
                 && matches!(self.source, Source::Temporary)
                 && !crate::scratch::alias_name(name)
             {
+                if !crate::scratch::reserved_name(name) {
+                    self.skipped.other += 1;
+                }
                 continue;
             }
             if !pending.explicit && self.excluded(&path, false)? {
@@ -421,8 +429,8 @@ impl<'a> Walk<'a> {
     }
 
     fn descend(&mut self, absolute: &Path, relative: &str, depth: usize) {
-        let opened = if matches!(self.source, Source::Temporary) {
-            super::pinned::read_dir(self.root, absolute)
+        let opened = if let Some(root) = &self.pinned {
+            root.read_dir(absolute)
         } else {
             fs::read_dir(absolute)
         };

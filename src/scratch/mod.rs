@@ -313,30 +313,11 @@ fn relative(alias: &str) -> Result<PathBuf, String> {
 
 /// Names returned by discovery must round-trip through the same alias grammar.
 pub(crate) fn alias_name(name: &str) -> bool {
-    !name.contains([':', '\\']) && !name.eq_ignore_ascii_case(MARKER)
+    !name.contains([':', '\\']) && !reserved_name(name)
 }
 
-/// Recheck the parents of a pending entry: while walking, an earlier directory
-/// could have been replaced by a link, junction or other reparse point.
-pub(crate) fn entry_metadata(root: &Path, path: &Path) -> Result<Metadata, String> {
-    let below = path
-        .strip_prefix(root)
-        .map_err(|_| "Path outside temporary area")?;
-    if below.as_os_str().is_empty() {
-        return inspect(root);
-    }
-    let mut parent = root.to_path_buf();
-    for component in below.components() {
-        // Validate resolved names too (e.g. an expanded Windows short name).
-        if !matches!(component, Component::Normal(name) if alias_name(&name.to_string_lossy())) {
-            return Err("Invalid or reserved temporary path".into());
-        }
-        if !inspect(&parent)?.is_dir() {
-            return Err("Temporary file parent must be a directory".into());
-        }
-        parent.push(component);
-    }
-    fs::symlink_metadata(path).map_err(|error| error.to_string())
+pub(crate) fn reserved_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case(MARKER)
 }
 
 fn inspect(path: &Path) -> Result<Metadata, String> {
