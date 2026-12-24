@@ -145,7 +145,7 @@ fn search_no_matches_and_partial_errors_remain_legible() {
     let no_matches = text(&card(tool("search", &args, &empty, &expanded), 40, false));
     assert!(no_matches.contains("No matches"), "{no_matches}");
     let partial = Value::object([
-        ("matches_returned", Value::number(1)),
+        ("matches_returned", Value::number(2)),
         ("files_searched", Value::number(2)),
         ("complete", Value::Bool(false)),
         ("errors_count", Value::number(4)),
@@ -158,18 +158,36 @@ fn search_no_matches_and_partial_errors_remain_legible() {
             ])]),
         ),
         (
-            "matches",
+            "blocks",
             Value::Array(vec![Value::object([
                 ("path", Value::string("src/agent.rs")),
-                ("line", Value::number(27)),
-                ("text", Value::string("let needle = lookup();")),
-                ("text_truncated", Value::Bool(false)),
                 (
-                    "before",
-                    Value::Array(vec![Value::object([
-                        ("line", Value::number(26)),
-                        ("text", Value::string("// caller")),
-                    ])]),
+                    "lines",
+                    Value::Array(vec![
+                        Value::object([
+                            ("line", Value::number(26)),
+                            ("text", Value::string("// caller")),
+                        ]),
+                        Value::object([
+                            ("line", Value::number(27)),
+                            ("text", Value::string("let needle = lookup();")),
+                            ("byte_offset", Value::number(0)),
+                        ]),
+                        Value::object([
+                            ("line", Value::number(28)),
+                            ("text", Value::string("// shared")),
+                        ]),
+                        Value::object([
+                            ("line", Value::number(29)),
+                            ("text", Value::string("use_it(needle);")),
+                            ("byte_offset", Value::number(104)),
+                        ]),
+                        Value::object([
+                            ("line", Value::number(30)),
+                            ("text", Value::string("// tail")),
+                            ("text_truncated", Value::Bool(true)),
+                        ]),
+                    ]),
                 ),
             ])]),
         ),
@@ -180,12 +198,17 @@ fn search_no_matches_and_partial_errors_remain_legible() {
             columns,
             false,
         ));
-        assert!(compact.contains("1 match"), "{compact}");
+        assert!(compact.contains("2 matches"), "{compact}");
+        assert!(!compact.contains("// shared"));
         assert!(compact.contains("4 errors"), "{compact}");
         let card = card(tool("search", &args, &partial, &expanded), columns, false);
         let full = text(&card);
         assert!(full.contains("src/agent.rs:27"), "{full}");
         assert!(full.contains("<26: // caller"), "{full}");
+        assert!(full.contains("src/agent.rs:29"), "{full}");
+        assert_eq!(full.matches("·28: // shared").count(), 1, "{full}");
+        assert!(full.contains(">30: // tail …"), "{full}");
+        assert!(!full.contains("byte_offset") && !full.contains("blocks"));
         assert!(full.contains("Skipped: binary 1"), "{full}");
         assert!(full.contains("Error src/private.rs: Permission"), "{full}");
         assert!(full.contains("denied"), "{full}");
@@ -200,7 +223,7 @@ fn search_no_matches_and_partial_errors_remain_legible() {
 }
 
 #[test]
-fn expanded_discovery_keeps_long_multiline_fields_and_errors() {
+fn expanded_recorded_per_hit_receipts_keep_long_multiline_fields_and_errors() {
     let args = Value::object([("query", Value::string("needle"))]);
     let tail = "distinctive_tail_after_the_old_limit";
     let long = format!("{}\n{tail}", "x".repeat(430));

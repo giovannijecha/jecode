@@ -176,10 +176,10 @@ fn inspect_searches_the_whole_crawl_offline_without_inline_snippets() {
         Some(&Value::number(20)),
         "{found:?}"
     );
-    let hits = found.get("matches").unwrap().as_array().unwrap();
+    let hits = found.get("blocks").unwrap().as_array().unwrap();
     assert_eq!(hits.len(), 1);
-    let hit = &hits[0];
-    let path = hit.get("path").unwrap();
+    let hit = crate::test_support::search_hits(&found)[0];
+    let path = hits[0].get("path").unwrap();
     assert_eq!(
         Some(path),
         result.get("pages").unwrap().as_array().unwrap()[19].get("text_path")

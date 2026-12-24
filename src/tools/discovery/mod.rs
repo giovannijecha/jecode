@@ -101,7 +101,7 @@ fn discover<'a>(
                 },
             ),
         ]);
-        if !page.offer(value)? {
+        if !page.offer(value) {
             break;
         }
     }
@@ -124,6 +124,8 @@ fn string<'a>(arguments: &'a Value, name: &str, default: &'a str) -> Result<&'a 
     }
 }
 
+#[cfg(test)]
+mod block_tests;
 #[cfg(test)]
 mod output_tests;
 #[cfg(test)]

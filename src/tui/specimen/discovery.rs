@@ -61,42 +61,51 @@ fn search() -> (Value, Value) {
         Value::object([
             ("path", Value::string("src")),
             ("query", Value::string("tool_summary")),
-            ("matches_returned", Value::number(1)),
+            ("matches_returned", Value::number(2)),
             ("files_searched", Value::number(12)),
             ("complete", Value::Bool(false)),
             ("errors_count", Value::number(2)),
             ("errors_truncated", Value::Bool(true)),
             (
-                "matches",
+                "blocks",
                 Value::Array(vec![Value::object([
                     ("path", Value::string("src/events.rs")),
-                    ("line", Value::number(80)),
                     (
-                        "text",
-                        Value::string(
-                            "pub fn tool_summary(name: &str, result: &Value) -> String {",
-                        ),
-                    ),
-                    ("byte_offset", Value::number(2013)),
-                    ("text_truncated", Value::Bool(false)),
-                    (
-                        "before",
-                        Value::Array(vec![Value::object([
-                            ("line", Value::number(79)),
-                            ("text", Value::string("/// Summarize a tool result.")),
-                            ("text_truncated", Value::Bool(false)),
-                        ])]),
-                    ),
-                    (
-                        "after",
-                        Value::Array(vec![Value::object([
-                            ("line", Value::number(81)),
-                            (
-                                "text",
-                                Value::string("    let summary = outcome_summary(name, result);"),
-                            ),
-                            ("text_truncated", Value::Bool(false)),
-                        ])]),
+                        "lines",
+                        Value::Array(vec![
+                            Value::object([
+                                ("line", Value::number(79)),
+                                ("text", Value::string("/// Summarize a tool result.")),
+                            ]),
+                            Value::object([
+                                ("line", Value::number(80)),
+                                (
+                                    "text",
+                                    Value::string(
+                                        "pub fn tool_summary(name: &str, result: &Value) -> String {",
+                                    ),
+                                ),
+                                ("byte_offset", Value::number(2013)),
+                            ]),
+                            Value::object([
+                                ("line", Value::number(81)),
+                                (
+                                    "text",
+                                    Value::string(
+                                        "    let summary = outcome_summary(name, result);",
+                                    ),
+                                ),
+                            ]),
+                            Value::object([
+                                ("line", Value::number(82)),
+                                ("text", Value::string("    log_tool_summary(&summary);")),
+                                ("byte_offset", Value::number(2126)),
+                            ]),
+                            Value::object([
+                                ("line", Value::number(83)),
+                                ("text", Value::string("    summary")),
+                            ]),
+                        ]),
                     ),
                 ])]),
             ),

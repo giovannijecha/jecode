@@ -32,7 +32,7 @@ explanation in the body and the short outcome in the closing row.
 | Read | Lines shown and where, such as `9 lines · from line 33 of 212`. A skill read shows `Loaded skill`. |
 | Read (several paths) | `3 files · 120 lines`, adding `N not read` when a path failed and `N saved` when results went to a result file, counted within the batch total, then each file under its path and a last row naming the result file. A storage failure keeps those counts and retained content; its diagnostic follows the content, with a final failure marker when expanded. |
 | Read (image or PDF) | `Opened image · 800×600 · 12 KiB`, or `Opened PDF · 4 pages · 1.2 MiB`. |
-| List, Search | Entry or match counts, files searched, errors, and `more from N` when there is another page. |
+| List, Search | Entry or match counts, files searched, errors, and `more from N` when there is another page. Expanded Search shows each line once per block: `path:line` for hits, `<` before, `·` between and `>` after hits. |
 | Update | `+N −M lines`, followed by the diff. Used for `edit` and for a `write` that replaced an existing file. |
 | Update (several files) | One card naming every path, with `3 files · +9 −1 lines` and `N failed` in red. The first three diffs stay open; later files keep their heading. |
 | Save (new file) | `New file · N lines` and the first six lines. |

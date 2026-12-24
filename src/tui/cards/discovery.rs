@@ -36,24 +36,40 @@ pub(super) fn render(name: &str, result: &Value, columns: usize, expanded: bool)
             let line = format!("{}{}  {path}{size}", "  ".repeat(depth), kind);
             push(&mut rows, &line, columns, DIM);
         }
+    } else if let Some(blocks) = result.get("blocks").and_then(Value::as_array) {
+        for block in blocks {
+            let path = text::clean(field(block, "path"));
+            let lines = array(block, "lines");
+            let last_hit = lines
+                .iter()
+                .rposition(|line| line.get("byte_offset").is_some());
+            let mut seen_hit = false;
+            for (index, line) in lines.iter().enumerate() {
+                let prefix = if line.get("byte_offset").is_some() {
+                    seen_hit = true;
+                    format!("{path}:")
+                } else if !seen_hit {
+                    "  <".into()
+                } else if last_hit.is_some_and(|last| index < last) {
+                    "  ·".into()
+                } else {
+                    "  >".into()
+                };
+                search_line(&mut rows, line, &prefix, columns);
+            }
+        }
     } else {
-        for matched in array(result, "matches") {
-            let path = text::clean(field(matched, "path"));
-            let line = number(matched, "line");
-            let source = text::clean(field(matched, "text"));
-            context(&mut rows, matched, "before", "  <", columns);
-            let clipped = if matched.get("text_truncated") == Some(&Value::Bool(true)) {
-                " …"
-            } else {
-                ""
-            };
-            push(
-                &mut rows,
-                &format!("{path}:{line}: {source}{clipped}"),
-                columns,
-                DIM,
-            );
-            context(&mut rows, matched, "after", "  >", columns);
+        // Saved conversations can contain per-hit receipts. Render the
+        // recorded evidence in place, without rewriting the transcript.
+        for hit in array(result, "matches") {
+            for line in array(hit, "before") {
+                search_line(&mut rows, line, "  <", columns);
+            }
+            let path = text::clean(field(hit, "path"));
+            search_line(&mut rows, hit, &format!("{path}:"), columns);
+            for line in array(hit, "after") {
+                search_line(&mut rows, line, "  >", columns);
+            }
         }
     }
     if rows.is_empty() {
@@ -117,22 +133,20 @@ pub(super) fn render(name: &str, result: &Value, columns: usize, expanded: bool)
     Body::new(rows)
 }
 
-fn context(rows: &mut Vec<Line>, matched: &Value, key: &str, prefix: &str, columns: usize) {
-    for entry in array(matched, key) {
-        let line = number(entry, "line");
-        let source = text::clean(field(entry, "text"));
-        let clipped = if entry.get("text_truncated") == Some(&Value::Bool(true)) {
-            " …"
-        } else {
-            ""
-        };
-        push(
-            rows,
-            &format!("{prefix}{line}: {source}{clipped}"),
-            columns,
-            DIM,
-        );
-    }
+fn search_line(rows: &mut Vec<Line>, entry: &Value, prefix: &str, columns: usize) {
+    let line = number(entry, "line");
+    let source = text::clean(field(entry, "text"));
+    let clipped = if entry.get("text_truncated") == Some(&Value::Bool(true)) {
+        " …"
+    } else {
+        ""
+    };
+    push(
+        rows,
+        &format!("{prefix}{line}: {source}{clipped}"),
+        columns,
+        DIM,
+    );
 }
 
 fn push(rows: &mut Vec<Line>, value: &str, columns: usize, style: crate::tui::theme::Style) {

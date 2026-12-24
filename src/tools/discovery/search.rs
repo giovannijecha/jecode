@@ -7,27 +7,6 @@ use super::{
 use crate::{cancel::Cancellation, json::Value, tools::optional_number};
 use std::{collections::VecDeque, io::BufReader};
 
-struct Match {
-    path: String,
-    line: Line,
-    before: Vec<Value>,
-    after: Vec<Value>,
-}
-
-impl Match {
-    fn value(self) -> Value {
-        Value::object([
-            ("path", Value::string(self.path)),
-            ("line", Value::number(self.line.number)),
-            ("text", Value::string(self.line.text)),
-            ("byte_offset", Value::number(self.line.match_byte.unwrap())),
-            ("text_truncated", Value::Bool(self.line.truncated)),
-            ("before", Value::Array(self.before)),
-            ("after", Value::Array(self.after)),
-        ])
-    }
-}
-
 pub(super) fn run<'a>(
     arguments: &Value,
     cancellation: &Cancellation,
@@ -68,8 +47,10 @@ pub(super) fn run<'a>(
         };
         searched += 1;
         let mut lines = Lines::new(BufReader::new(file));
-        let mut before: VecDeque<Value> = VecDeque::new();
-        let mut pending: VecDeque<Match> = VecDeque::new();
+        // One sliding window per file. Delay a candidate until all of its
+        // trailing context is available, or until the file ends.
+        let path = walk.result_path(&entry.relative);
+        let mut window: VecDeque<Line> = VecDeque::with_capacity(context * 2 + 1);
         let mut valid_lines = 0;
         loop {
             let line = match lines.next(&needle, cancellation) {
@@ -100,48 +81,33 @@ pub(super) fn run<'a>(
                 }
             };
             valid_lines += 1;
-            let value = line.value();
-            for matched in &mut pending {
-                matched.after.push(value.clone());
+            if window.len() == context * 2 + 1 {
+                window.pop_front();
             }
-            while pending
-                .front()
-                .is_some_and(|matched| matched.after.len() >= context)
-            {
-                if !page.offer(pending.pop_front().unwrap().value())? {
+            window.push_back(line);
+            if window.len() > context {
+                let hit = window.len() - context - 1;
+                if window[hit].match_byte.is_some()
+                    && !page.offer_match(&path, window.make_contiguous(), hit)
+                {
                     break 'files;
                 }
             }
-            if line.match_byte.is_some() {
-                let matched = Match {
-                    path: walk.result_path(&entry.relative),
-                    line,
-                    before: before.iter().cloned().collect(),
-                    after: Vec::new(),
-                };
-                if context == 0 {
-                    if !page.offer(matched.value())? {
-                        break 'files;
-                    }
-                } else {
-                    pending.push_back(matched);
-                }
-            }
-            if context > 0 {
-                before.push_back(value);
-                if before.len() > context {
-                    before.pop_front();
-                }
-            }
         }
-        for matched in pending {
-            if !page.offer(matched.value())? {
+        // Flush the final candidates, including the valid prefix of a file
+        // with a binary or malformed tail. Never borrow context from another file.
+        let tail = window.make_contiguous();
+        for hit in tail.len().saturating_sub(context)..tail.len() {
+            let start = hit.saturating_sub(context);
+            if tail[hit].match_byte.is_some()
+                && !page.offer_match(&path, &tail[start..], hit - start)
+            {
                 break 'files;
             }
         }
     }
     page.finish(
-        "matches",
+        "blocks",
         &walk,
         [("files_searched", Value::number(searched))],
     )
