@@ -226,6 +226,25 @@ fn search_no_matches_and_partial_errors_remain_legible() {
 }
 
 #[test]
+fn expanded_discovery_counts_an_error_even_when_no_diagnostic_fits() {
+    let result = Value::object([
+        ("entries", Value::Array(vec![])),
+        ("complete", Value::Bool(false)),
+        ("errors_count", Value::number(1)),
+        ("errors", Value::Array(vec![])),
+        ("errors_truncated", Value::Bool(true)),
+    ]);
+    let expanded = Presentation {
+        expanded: true,
+        ..Presentation::default()
+    };
+    let list = tool("list", &Value::Null, &result, &expanded);
+    let full = text(&card(list, 40, false));
+    assert!(full.contains("1 error not shown"), "{full}");
+    assert!(full.contains("Partial result"), "{full}");
+}
+
+#[test]
 fn expanded_recorded_per_hit_receipts_keep_long_multiline_fields_and_errors() {
     let args = Value::object([("query", Value::string("needle"))]);
     let tail = "distinctive_tail_after_the_old_limit";
