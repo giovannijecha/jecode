@@ -89,6 +89,7 @@ impl Tools {
         &self.root
     }
 
+    #[cfg(test)]
     pub(crate) fn outputs(&self) -> &crate::output::Store {
         &self.outputs
     }
@@ -141,7 +142,7 @@ impl Tools {
                 if !matches!(arguments, Value::Object(_)) {
                     return Err("Tool arguments must be a JSON object".into());
                 }
-                parallel(&arguments)?;
+                validate_options(name, &arguments)?;
                 if !mode.allows(name, &arguments) {
                     return Ok((Mode::unavailable(name), None));
                 }
@@ -273,6 +274,14 @@ impl Tools {
             result.unwrap_or_else(|error| (Value::object([("error", Value::string(error))]), None));
         Execution { result, change }
     }
+}
+
+pub(crate) fn validate_options(name: &str, arguments: &Value) -> Result<(), String> {
+    parallel(arguments)?;
+    if name == "read" && arguments.get("paths").is_some() {
+        return Err("Use one read per path. Send independent reads in the same response.".into());
+    }
+    Ok(())
 }
 
 pub(crate) fn parallel(arguments: &Value) -> Result<Option<bool>, String> {

@@ -21,6 +21,34 @@ fn local(after: usize, text: &str) -> Value {
 }
 
 #[test]
+fn recorded_read_steps_keep_paths_encoded_as_json_text() {
+    let args = json::parse(r#"{"steps":[{"tool":"read","arguments":{"paths":"[\"a\",\"b\"]"}}]}"#)
+        .unwrap();
+    let result = json::parse(
+        r#"{"steps":[{"tool":"read","result":{
+        "files":[{"path":"a"}],"result_file":"output:s:id:stdout","saved_files":1
+    }}]}"#,
+    )
+    .unwrap();
+    let mut records = Vec::new();
+    step_records(&mut records, "chain", &args, &result, &HashMap::new());
+    let Record::Tool {
+        arguments, result, ..
+    } = &records[0]
+    else {
+        panic!("expected a read card")
+    };
+    assert_eq!(
+        result.get("result_file").and_then(Value::as_str),
+        Some("output:s:id:stdout")
+    );
+    assert_eq!(
+        arguments.get("paths"),
+        Some(&Value::Array(vec![Value::string("a"), Value::string("b")]))
+    );
+}
+
+#[test]
 fn returned_turn_hides_reverted_compaction_but_keeps_unrelated_local_commands() {
     let directory = Directory::new();
     let mut doc = Document::new(

@@ -55,6 +55,6 @@ pub(super) fn limit(tools: &mut Vec<Value>) {
 
 pub(super) fn describe_steps(steps: &mut Value) {
     *field(steps, "description") = Value::string(
-        "Run prepared calls in order under the current mode. Failure or moving a wait to the background leaves later steps not_run; per-file read errors do not. No nesting. Read media separately.",
+        "Run prepared calls in order under the current mode. Failure (including a read error) or moving a wait to the background leaves later steps not_run. No nesting. Read media outside steps.",
     );
 }

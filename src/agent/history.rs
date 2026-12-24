@@ -17,79 +17,37 @@ impl Agent {
         call: &ToolCall,
         mode: crate::mode::Mode,
     ) -> crate::tools::Execution {
-        if let Ok(arguments) = json::parse(&call.arguments)
-            && let Err(error) = crate::tools::parallel(&arguments)
-        {
-            return crate::tools::Execution {
-                result: Value::object([("error", Value::string(error))]),
-                change: None,
-            };
+        let direct = || {
+            self.tools
+                .execute_in(mode, &call.name, &call.arguments, &self.cancellation)
+        };
+        let name = call.name.as_str();
+        if !matches!(name, "agent" | "todo_list" | "read") {
+            return direct();
         }
-        if call.name == "agent" {
-            let result = json::parse(&call.arguments)
-                .and_then(|arguments| self.agent_tool(&arguments))
-                .unwrap_or_else(|error| Value::object([("error", Value::string(error))]));
-            return crate::tools::Execution {
-                result,
-                change: None,
-            };
+        let arguments = json::parse(&call.arguments).and_then(|arguments| {
+            crate::tools::validate_options(name, &arguments)?;
+            Ok(arguments)
+        });
+        let result = match arguments {
+            Err(error) => Err(error),
+            Ok(args) if name == "agent" => self.agent_tool(&args),
+            Ok(args) if name == "todo_list" => self.todo_tool(&args),
+            Ok(args) => match args.get("path").and_then(Value::as_str) {
+                Some(path) if path.starts_with("history:") => self.read_history(path, &args),
+                Some(path) if path.starts_with("skill:") => {
+                    self.skills.read(path, &args, &self.cancellation)
+                }
+                _ => return direct(),
+            },
+        };
+        crate::tools::Execution {
+            result: result.unwrap_or_else(|error| Value::object([("error", Value::string(error))])),
+            change: None,
         }
-        if call.name == "todo_list" {
-            let result = json::parse(&call.arguments)
-                .and_then(|arguments| self.todo_tool(&arguments))
-                .unwrap_or_else(|error| Value::object([("error", Value::string(error))]));
-            return crate::tools::Execution {
-                result,
-                change: None,
-            };
-        }
-        if call.name == "read"
-            && let Ok(arguments) = json::parse(&call.arguments)
-            && arguments.get("paths").is_some()
-        {
-            return crate::tools::Execution {
-                result: self.read_paths(call, &arguments, mode),
-                change: None,
-            };
-        }
-        if call.name == "read"
-            && let Ok(arguments) = json::parse(&call.arguments)
-            && arguments
-                .get("path")
-                .and_then(Value::as_str)
-                .is_some_and(|path| path.starts_with("history:"))
-        {
-            let result = self
-                .read_history(&arguments)
-                .unwrap_or_else(|error| Value::object([("error", Value::string(error))]));
-            return crate::tools::Execution {
-                result,
-                change: None,
-            };
-        }
-        if call.name == "read"
-            && let Ok(arguments) = json::parse(&call.arguments)
-            && let Some(path) = arguments.get("path").and_then(Value::as_str)
-            && path.starts_with("skill:")
-        {
-            let result = self
-                .skills
-                .read(path, &arguments, &self.cancellation)
-                .unwrap_or_else(|error| Value::object([("error", Value::string(error))]));
-            return crate::tools::Execution {
-                result,
-                change: None,
-            };
-        }
-        self.tools
-            .execute_in(mode, &call.name, &call.arguments, &self.cancellation)
     }
 
-    fn read_history(&self, arguments: &Value) -> Result<Value, String> {
-        let path = arguments
-            .get("path")
-            .and_then(Value::as_str)
-            .ok_or("path must be a string")?;
+    fn read_history(&self, path: &str, arguments: &Value) -> Result<Value, String> {
         let messages = self.messages.lock().unwrap();
         let mut source = None;
         let text = if path == "history:memory" {

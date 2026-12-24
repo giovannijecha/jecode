@@ -120,6 +120,25 @@ fn a_read_skill_receipt_remains_reloadable_after_compaction_and_resume() {
 }
 
 #[test]
+fn rebuilding_from_a_recorded_read_keeps_inline_and_saved_skills() {
+    let (_home, _project, mut agent) = fixture();
+    for receipt in [
+        r#"{"files":[{"skill_reference":"skill:audit"}]}"#,
+        r#"{"files":[],"result_file":"output:session:batch:stdout","skill_references":["skill:review/guide.md"]}"#,
+    ] {
+        agent.messages.lock().unwrap().push(Value::object([
+            ("role", Value::string("tool")),
+            ("content", Value::string(receipt)),
+        ]));
+    }
+    agent.rebuild_used_skills();
+    assert_eq!(
+        agent.used_skills,
+        ["audit".to_owned(), "review".to_owned()].into()
+    );
+}
+
+#[test]
 fn skill_references_cannot_be_written_through_file_tools() {
     let (_home, _project, agent) = fixture();
     let result = agent.execute_tool(&ToolCall {

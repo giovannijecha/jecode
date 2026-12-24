@@ -81,7 +81,7 @@ impl Agent {
         }
         let running = self.collaboration.call();
         let executing = Instant::now();
-        let outcome = if call.name == "ask_user" {
+        let mut outcome = if call.name == "ask_user" {
             Execution {
                 result: self.ask_tool(call, events),
                 change: None,
@@ -95,6 +95,10 @@ impl Agent {
             return Err("Question saved for resume".into());
         }
         let timing = clock.finish(executing);
+        // The live event, stop decision and saved step must agree on media results.
+        if self.chain.is_some() {
+            outcome.result = super::steps::step_result(&call.name, outcome.result);
+        }
         let result = &outcome.result;
         drop(running);
         self.tool_result(call, result);

@@ -46,10 +46,14 @@ pub(super) fn text(text: &str) -> Value {
 }
 
 pub(super) fn read(id: &str, input: &str) -> Value {
+    tool(id, "read", input)
+}
+
+fn tool(id: &str, name: &str, input: &str) -> Value {
     Value::object([
         ("type", Value::string("tool_use")),
         ("id", Value::string(id)),
-        ("name", Value::string("read")),
+        ("name", Value::string(name)),
         ("input", crate::json::parse(input).unwrap()),
     ])
 }
@@ -254,14 +258,14 @@ fn screenshots_and_native_blocks_stay_in_the_signed_prefix_across_turns_and_resu
     let first = [
         signed("Inspect the first screenshot", "sig-1"),
         redacted("redacted-1"),
-        text("Reading the first screenshot and notes."),
+        text("Reading the first screenshot and listing notes."),
         read("toolu_a", r#"{"path":"a.png"}"#),
-        read("toolu_notes", r#"{"paths":"[\"notes.txt\"]"}"#),
+        tool("toolu_notes", "list", r#"{"exclude":"[\"*.png\"]"}"#),
     ];
     let second = [
         signed("Compare with the second screenshot", "sig-2"),
         read("toolu_b", r#"{"path":"b.png"}"#),
-        read("toolu_again", r#"{"paths":"[\"notes.txt\"]"}"#),
+        tool("toolu_again", "list", r#"{"exclude":"[\"*.png\"]"}"#),
     ];
     let third = [signed("", "sig-3"), read("toolu_c", r#"{"path":"c.png"}"#)];
     let fourth = [signed("", "sig-4"), text("All three screenshots match.")];
@@ -326,13 +330,16 @@ fn screenshots_and_native_blocks_stay_in_the_signed_prefix_across_turns_and_resu
         reasoning(&requests[3]),
         ["sig-1", "sig-2", "sig-3", "redacted-1"]
     );
-    // The decoded copy executed: the batched read returned the notes.
+    // The decoded array excluded screenshots without changing the signed input.
     let notes = stored
         .iter()
         .find(|message| message.get("tool_call_id").and_then(Value::as_str) == Some("toolu_notes"))
         .and_then(|message| message.get("content").and_then(Value::as_str))
         .unwrap();
-    assert!(notes.contains("fixture notes"), "{notes}");
+    assert!(
+        notes.contains("notes.txt") && !notes.contains("a.png"),
+        "{notes}"
+    );
 
     // Save and resume: the same content, attachment bytes and order.
     let resumed_fixture = HttpFixture::streaming(vec![
