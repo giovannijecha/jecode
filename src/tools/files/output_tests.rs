@@ -103,6 +103,33 @@ fn windows_output_pages_use_saved_stream_coordinates() {
 }
 
 #[test]
+fn byte_pages_ignore_even_the_largest_valid_line_offset() {
+    let root = Directory::new();
+    let (tools, path, _) = fixture(&root, b"a\nb\n", &[]);
+    let page = read(
+        &tools,
+        &path,
+        "utf-8",
+        &format!(r#", "byte_offset":0, "offset":{}, "limit":1"#, usize::MAX),
+    );
+    assert_eq!(page.get("content"), Some(&Value::string("a\n")));
+    assert_eq!(page.get("offset"), Some(&Value::Null));
+    assert_eq!(page.get("next_byte_offset"), Some(&Value::number(2)));
+    assert!(page.get("next_offset").is_none());
+}
+
+#[test]
+fn utf16_bom_alone_counts_as_bytes_but_not_a_line() {
+    let root = Directory::new();
+    let (tools, path, _) = fixture(&root, &utf16("\u{feff}"), &[]);
+    let page = read(&tools, &path, "utf-16le", "");
+    assert_eq!(page.get("bytes_returned"), Some(&Value::number(2)));
+    assert_eq!(page.get("total_lines"), Some(&Value::number(0)));
+    let past = read(&tools, &path, "utf-16le", r#", "offset":2"#);
+    assert!(past.get("error").is_some(), "{past:?}");
+}
+
+#[test]
 fn utf16_line_seeks_ignore_unaligned_line_feeds_and_count_the_bom() {
     let root = Directory::new();
     let (tools, path, _) = fixture(&root, &utf16("\u{feff}Ċ\u{0a20}🙂\nè"), &[]);

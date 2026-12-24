@@ -77,8 +77,9 @@ fn read_source(
 ) -> Result<Value, String> {
     let offset = optional_number(arguments, "offset", 1, 1, usize::MAX)?;
     let limit = crate::tools::page_limit(arguments, "limit", 200, 2000)?;
-    let byte_mode = arguments.get("byte_offset").is_some();
-    if let Some(byte_offset) = arguments.get("byte_offset") {
+    let byte_offset = arguments.get("byte_offset");
+    let byte_mode = byte_offset.is_some();
+    if let Some(byte_offset) = byte_offset {
         let byte_offset = byte_offset
             .as_usize()
             .ok_or("byte_offset must be a nonnegative integer")? as u64;
@@ -92,6 +93,17 @@ fn read_source(
             .seek(SeekFrom::Start(byte_offset))
             .map_err(|error| error.to_string())?;
     } else {
+        // Line seeks must skip the same leading BOM that rendering hides.
+        // Otherwise a BOM-only stream appears to have one line instead of zero.
+        if offset > 1
+            && encoding == Encoding::Utf16Le
+            && reader
+                .fill_buf()
+                .map_err(|error| error.to_string())?
+                .starts_with(b"\xff\xfe")
+        {
+            reader.consume(2);
+        }
         for _ in 1..offset {
             if cancellation.requested() {
                 return Err("Operation cancelled".into());
@@ -148,7 +160,7 @@ fn read_source(
         output.push_str(&line[..keep]);
         consumed += keep;
         shown += 1;
-        if line[..keep].ends_with('\n') {
+        if !byte_mode && line[..keep].ends_with('\n') {
             next_line += 1;
         }
         if keep < line.len() {
@@ -159,7 +171,6 @@ fn read_source(
     let saved = bom + encoding.saved_len(displayed);
     let next_byte = start + saved as u64;
     let more = next_byte < length;
-    let partial_line = more && !displayed.is_empty() && !displayed.ends_with('\n');
     // A null offset distinguishes unnumbered byte reads even in saved receipts.
     let mut fields = std::collections::BTreeMap::from([
         ("content".into(), Value::string(output)),
@@ -181,7 +192,7 @@ fn read_source(
         if !byte_mode {
             fields.insert("next_offset".into(), Value::number(next_line));
         }
-        if partial_line {
+        if !displayed.is_empty() && !displayed.ends_with('\n') {
             fields.insert("partial_line".into(), Value::Bool(true));
         }
     } else if !byte_mode {
