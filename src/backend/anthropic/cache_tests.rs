@@ -253,7 +253,8 @@ fn adjacent_snapshot_and_state_share_one_mid_system_message() {
                 ("role", Value::string("user")),
                 ("content", Value::string("Prompt")),
             ]),
-            state("Instruction snapshot"),
+            state("Project instructions"),
+            state("Skill catalog"),
             state("Runtime state"),
         ],
         None,
@@ -270,7 +271,7 @@ fn adjacent_snapshot_and_state_share_one_mid_system_message() {
     );
     assert_eq!(
         messages[1].get("content").and_then(Value::as_str),
-        Some("Instruction snapshot\n\nRuntime state")
+        Some("Project instructions\n\nSkill catalog\n\nRuntime state")
     );
     // The explicit breakpoint stays on the prompt; the request end is automatic.
     assert!(messages[0].encode().contains("cache_control"));

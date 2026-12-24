@@ -138,10 +138,9 @@ fn build_request(
                 );
                 let system =
                     request_state && after_user && subscription && supports_mid_system(model);
-                // An instruction snapshot and the runtime state that follows it
-                // share one message: a system message is followed by an
-                // assistant turn or ends the request. Their adjacency is saved
-                // history, so the joined bytes stay stable.
+                // Adjacent snapshots and runtime state share one message:
+                // a system message must precede an assistant turn or end the
+                // request. Saved adjacency keeps the joined bytes stable.
                 if system
                     && states.last().is_some_and(|last| last + 1 == wire.len())
                     && let Some(Value::String(text)) = mapped.get("content")

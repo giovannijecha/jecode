@@ -41,7 +41,7 @@ pub(super) fn in_state(context: &Context, preview: &str) -> bool {
     let entry = format!("\n{preview}");
     context
         .visible_states()
-        .filter(|state| !state.is_snapshot())
+        .filter(|state| state.kind() == crate::context::StateKind::Session)
         .any(|state| {
             let Some(start) = super::section_start(&state.text, &[super::REPORTS]) else {
                 return false;

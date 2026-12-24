@@ -2,7 +2,10 @@
 //! current instructions and the request-only environment, and its size.
 
 use super::{Agent, environment};
-use crate::{context::state_message, json::Value};
+use crate::{
+    context::{StateKind, state_message},
+    json::Value,
+};
 
 mod reports;
 
@@ -62,8 +65,8 @@ impl Agent {
         let environment = self.environment();
         let original = self.messages.lock().unwrap();
         let mut messages = self.projected_context(&self.context, &original, environment.mode);
-        let overhead = self.request_overhead(&self.context, &messages[0], &original, &environment);
         let states = self.pending_states(&self.context, &environment, &original);
+        let overhead = self.request_overhead(&self.context, &messages[0], &states);
         append_states(&mut messages, &states);
         let measurement = self.context.request_measurement(
             &original,
@@ -89,10 +92,8 @@ impl Agent {
         &self,
         context: &crate::context::Context,
         system: &Value,
-        messages: &[Value],
-        environment: &environment::Environment,
+        pending: &[String],
     ) -> usize {
-        let pending = self.pending_states(context, environment, messages);
         let states = context
             .visible_states()
             .map(|state| state.text.as_str())
@@ -115,8 +116,7 @@ impl Agent {
         messages: &[Value],
     ) -> Vec<String> {
         let mut states: Vec<_> = self
-            .pending_snapshot(context)
-            .into_iter()
+            .pending_snapshots(context)
             .chain(self.pending_state(context, environment, messages))
             .collect();
         if states.is_empty() {
@@ -140,22 +140,6 @@ impl Agent {
             }
         }
         states
-    }
-
-    /// Current instructions when they differ from the latest snapshot in the
-    /// window. Without one, they are sent when any apply, or when compaction
-    /// summarized an earlier snapshot, so a summary cannot carry stale rules.
-    fn pending_snapshot(&self, context: &crate::context::Context) -> Option<String> {
-        let current = self.instruction_snapshot();
-        match context.latest_state(true) {
-            Some(latest) => (latest.text != current).then_some(current),
-            None => (self.has_instructions()
-                || context
-                    .states
-                    .iter()
-                    .any(crate::context::RequestState::is_snapshot))
-            .then_some(current),
-        }
     }
 
     pub(super) fn compact_review_receipt(&self, receipt: &mut Value) {
@@ -185,7 +169,7 @@ impl Agent {
             reports.retain(|entry| !delivered.contains(*entry));
         }
         let latest = context
-            .latest_state(false)
+            .latest_state(StateKind::Session)
             .map(|state| lasting_state(&state.text));
         let completions = &environment.completions;
         let root_notices = &environment.roots;
@@ -257,7 +241,11 @@ impl Agent {
                     context.adjust_system(
                         estimate,
                         before,
-                        self.request_overhead(context, &system, messages, environment),
+                        self.request_overhead(
+                            context,
+                            &system,
+                            &self.pending_states(context, environment, messages),
+                        ),
                     )
                 })
             }
@@ -269,7 +257,7 @@ impl Agent {
     }
 
     /// The request projection used by compaction's before/after size check.
-    /// Count both pending state kinds and any continuation note on each side.
+    /// Count all pending updates and any continuation note on each side.
     pub(super) fn instructed_context(
         &self,
         context: &crate::context::Context,

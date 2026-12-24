@@ -1,6 +1,6 @@
 use super::Agent;
 use crate::backend::{CacheRetention, retention};
-use crate::context::SNAPSHOT_HEADER;
+use crate::context::{Context, PROJECT_HEADER, SKILLS_HEADER, StateKind};
 use crate::json::Value;
 use crate::mode::Mode;
 use std::sync::Arc;
@@ -132,29 +132,27 @@ impl Agent {
         self.current_system_message_for(&self.messages.lock().unwrap(), self.modes.current())
     }
 
-    /// The complete current instructions. An empty section says so explicitly,
-    /// so a snapshot withdraws earlier rules rather than omitting them.
-    pub(super) fn instruction_snapshot(&self) -> String {
-        let instructions = if self.project_instructions.is_empty() {
-            NO_INSTRUCTIONS.to_owned()
-        } else {
-            format!(
-                "Project instructions from AGENTS.md:\n\n{}",
-                self.redact(&self.project_instructions)
-            )
-        };
-        let skills = self.skill_instructions();
-        let skills = if skills.is_empty() {
-            NO_SKILLS.to_owned()
-        } else {
-            self.redact(&skills)
-        };
-        format!("{SNAPSHOT_HEADER}\n\n{instructions}\n\n{skills}")
-    }
-
-    /// Whether any project instructions or catalog entries currently apply.
-    pub(super) fn has_instructions(&self) -> bool {
-        !self.project_instructions.is_empty() || !self.skill_instructions().is_empty()
+    /// Keep a deterministic order when both sources change in one request.
+    pub(super) fn pending_snapshots(&self, context: &Context) -> impl Iterator<Item = String> {
+        let rules = &self.project_instructions;
+        let project = context.pending_snapshot(StateKind::Project, !rules.is_empty(), || {
+            let body = if rules.is_empty() {
+                NO_INSTRUCTIONS.to_owned()
+            } else {
+                format!("Project instructions from AGENTS.md:\n\n{}", self.redact(rules))
+            };
+            format!("{PROJECT_HEADER} Replaces earlier project instructions only. Explicit user requests take precedence.\n\n{body}")
+        });
+        let catalog = self.skill_instructions();
+        let skills = context.pending_snapshot(StateKind::Skills, !catalog.is_empty(), || {
+            let body = if catalog.is_empty() {
+                NO_SKILLS.to_owned()
+            } else {
+                self.redact(&catalog)
+            };
+            format!("{SKILLS_HEADER} Replaces earlier skill listings only.\n\n{body}")
+        });
+        project.into_iter().chain(skills)
     }
 
     /// A user preference read at every request, like auto-compact.

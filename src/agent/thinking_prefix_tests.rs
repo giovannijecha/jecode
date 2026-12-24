@@ -384,7 +384,11 @@ fn continuation_and_followup_tool_results_preserve_the_signed_prefix() {
         2
     );
     assert_ne!(
-        agent.context.latest_state(false).unwrap().text,
+        agent
+            .context
+            .latest_state(crate::context::StateKind::Session)
+            .unwrap()
+            .text,
         crate::context::CONTINUATION
     );
     let id = agent.sessions().unwrap().id();

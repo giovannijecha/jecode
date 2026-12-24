@@ -1,9 +1,8 @@
 //! Runtime state at fixed positions. Each update stays where it was first
 //! sent, so a later one replaces it in meaning while every earlier request
 //! remains an identical, reusable prefix for provider prompt caches.
-//! Instruction snapshots and ordinary session state are two independent
-//! kinds: each update replaces only the latest one of its own kind.
-//! Continuations are anchored separately and do not replace either kind.
+//! Project rules, personal skills and session state advance independently.
+//! Continuations mark a position without superseding any of them.
 
 use super::{Context, Value};
 
@@ -12,9 +11,37 @@ const STATE_PREFIX: &str = "Jecode session state, current until a later session 
 pub(crate) const CONTINUATION: &str =
     "No new user message. Continue from the current session state.";
 
-/// Opens every instruction snapshot, the complete project instructions and
-/// skill catalog. Saved states keep their text, so the header is their kind.
-pub const SNAPSHOT_HEADER: &str = "Jecode instruction snapshot. It replaces every earlier instruction snapshot and stays current until a later one; session state updates do not change it. Each project instruction source applies only to its stated directory scope, and more specific directory instructions take precedence on conflicts. Explicit user requests take precedence over project instructions and skills; Jecode's tool contracts still apply.";
+// Saved states keep their original text. Only the opening label identifies
+// the source: file contents and descriptions can quote any other label.
+pub(crate) const PROJECT_HEADER: &str = "Jecode project instructions snapshot.";
+pub(crate) const SKILLS_HEADER: &str = "Jecode skill catalog snapshot.";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StateKind {
+    Project,
+    Skills,
+    Session,
+    Continuation,
+    Combined,
+}
+
+impl StateKind {
+    fn of(text: &str) -> Self {
+        if text.starts_with(PROJECT_HEADER) {
+            Self::Project
+        } else if text.starts_with(SKILLS_HEADER) {
+            Self::Skills
+        } else if text.starts_with("Jecode instruction snapshot.") {
+            // An already anchored joint snapshot speaks for both sources.
+            // Replay it verbatim; do not try to split user-provided text.
+            Self::Combined
+        } else if text == CONTINUATION {
+            Self::Continuation
+        } else {
+            Self::Session
+        }
+    }
+}
 
 /// Runtime state the model saw at a fixed point: before source message `before`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,19 +51,25 @@ pub struct RequestState {
 }
 
 impl RequestState {
-    /// Whether this carries instructions rather than ordinary session state.
-    pub fn is_snapshot(&self) -> bool {
-        self.text.starts_with(SNAPSHOT_HEADER)
+    pub(crate) fn kind(&self) -> StateKind {
+        StateKind::of(&self.text)
+    }
+
+    fn covers(&self, kind: StateKind) -> bool {
+        let saved = self.kind();
+        saved == kind
+            || (saved == StateKind::Combined
+                && matches!(kind, StateKind::Project | StateKind::Skills))
     }
 }
 
 /// The anchored message that carries runtime state. Instruction snapshots
 /// and continuations already have their own wording.
 pub fn state_message(text: &str) -> Value {
-    let content = if text.starts_with(SNAPSHOT_HEADER) || text == CONTINUATION {
-        text.to_owned()
-    } else {
+    let content = if StateKind::of(text) == StateKind::Session {
         format!("{STATE_PREFIX}\n\n{text}")
+    } else {
+        text.to_owned()
     };
     Value::object([
         ("role", Value::string("user")),
@@ -83,26 +116,56 @@ impl Context {
             .filter(move |state| state.before >= self.from)
     }
 
-    /// The latest visible instruction snapshot or ordinary session state;
-    /// continuations do not replace either.
-    pub fn latest_state(&self, snapshot: bool) -> Option<&RequestState> {
-        self.visible_states()
-            .filter(|state| state.is_snapshot() == snapshot && state.text != CONTINUATION)
-            .last()
+    pub(crate) fn latest_state(&self, kind: StateKind) -> Option<&RequestState> {
+        self.states
+            .iter()
+            .rev()
+            .take_while(|state| state.before >= self.from)
+            .find(|state| state.covers(kind))
+    }
+
+    /// A source hidden by compaction must be restated, even if it is now
+    /// empty. Otherwise a summary could silently reinstate withdrawn rules.
+    pub(crate) fn pending_snapshot(
+        &self,
+        kind: StateKind,
+        active: bool,
+        render: impl FnOnce() -> String,
+    ) -> Option<String> {
+        let previous = self.states.iter().rfind(|state| state.covers(kind));
+        if !active && previous.is_none() {
+            return None;
+        }
+        let text = render();
+        let visible = previous.filter(|state| state.before >= self.from);
+        (visible.is_none_or(|state| state.text != text)).then_some(text)
+    }
+
+    /// Keep a record outside the window only for sources no longer visible.
+    /// Retaining by index preserves order, even for states at the same position.
+    pub(crate) fn compact_states(&mut self) {
+        let last = [StateKind::Project, StateKind::Skills]
+            .map(|kind| self.states.iter().rposition(|state| state.covers(kind)));
+        self.states = std::mem::take(&mut self.states)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, state)| {
+                (state.before >= self.from || last.contains(&Some(i))).then_some(state)
+            })
+            .collect();
     }
 
     /// Records state first sent before source message `before`. Unchanged
     /// state of the same kind is already visible, so it is not repeated.
     pub fn anchor_state(&mut self, before: usize, text: String) {
-        let snapshot = text.starts_with(SNAPSHOT_HEADER);
-        // Each continuation has its own position, even when its text repeats.
-        // It does not replace the latest runtime state or instruction snapshot.
-        let unchanged = if text == CONTINUATION {
+        let kind = StateKind::of(&text);
+        let unchanged = if kind == StateKind::Continuation {
             self.states
                 .iter()
                 .any(|state| state.before == before && state.text == text)
         } else {
-            self.latest_state(snapshot).map(|state| state.text.as_str()) == Some(text.as_str())
+            self.latest_state(kind)
+                .is_some_and(|state| state.text == text)
         };
         if !unchanged {
             self.states.retain(|state| state.before <= before);

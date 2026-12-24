@@ -51,10 +51,11 @@ tools.
 
 ## How the model uses skills
 
-The model sees your skills' names and descriptions in the instruction snapshot
-shared with [project instructions](PROJECT_INSTRUCTIONS.md#when-changes-take-effect);
-a changed list is sent once, when it changes. When one fits, the model
-reads it, and any supporting files it needs, with references such as
+The model receives a catalog of skill names and descriptions separately from
+[project instructions](PROJECT_INSTRUCTIONS.md#when-changes-take-effect).
+A catalog update replaces the previous list without repeating the project
+rules. Removing the last skill explicitly withdraws the list. When a skill
+fits, the model reads it and any supporting files using references such as
 `skill:debugging` or `skill:debugging/references/DETAILS.md`. Skill bodies are
 never sent on every request. There is no per-skill slash command.
 

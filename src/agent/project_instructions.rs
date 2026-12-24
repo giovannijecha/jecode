@@ -210,6 +210,9 @@ mod dependency_tests;
 mod snapshot_tests;
 
 #[cfg(test)]
+mod independent_tests;
+
+#[cfg(test)]
 mod provider_tests;
 
 /// The instructions a fresh conversation in `root` loads after naming the
