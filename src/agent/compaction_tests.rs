@@ -136,58 +136,37 @@ fn a_rejected_calibrated_growth_request_recovers_with_native_compaction() {
     );
 }
 
-#[test]
-fn a_provider_context_rejection_compacts_and_retries_without_losing_the_prompt() {
-    let directory = Directory::new();
-    // Leave summary room after a rejection of the native prompt and tool contract.
-    let prompt = "original objective ".repeat(1500);
-    let fixture = HttpFixture::new(vec![
-        (
-            400,
-            Value::object([(
-                "error",
-                Value::object([
-                    ("code", Value::string("context_length_exceeded")),
-                    ("message", Value::string("Maximum context length exceeded")),
-                ]),
-            )]),
+/// One rejected request, four summary portions and a successful retry.
+/// Keep the original objective within one portion even without a browser.
+pub(super) fn rejected_turn(directory: &Directory) -> (Agent, HttpFixture, String) {
+    let prompt = "original objective ".repeat(900);
+    let mut responses = vec![(
+        400,
+        Value::object([(
+            "error",
+            Value::object([
+                ("code", Value::string("context_length_exceeded")),
+                ("message", Value::string("Maximum context length exceeded")),
+            ]),
+        )]),
+    )];
+    responses.extend((0..3).map(|_| (200, completion("Original objective retained.", vec![]))));
+    responses.push((
+        200,
+        completion(
+            "Original objective retained, including the last portion.",
+            vec![],
         ),
-        (
-            200,
-            completion(
-                &String::from("Original objective retained, including the last portion."),
-                vec![],
-            ),
-        ),
-        (
-            200,
-            completion(
-                "Original objective retained, including the last portion.",
-                vec![],
-            ),
-        ),
-        (
-            200,
-            completion(
-                "Original objective retained, including the last portion.",
-                vec![],
-            ),
-        ),
-        (
-            200,
-            completion(
-                "Original objective retained, including the last portion.",
-                vec![],
-            ),
-        ),
-        (200, completion("Finished.", vec![])),
-    ]);
-    let mut agent = Agent::new(
+    ));
+    responses.push((200, completion("Finished.", vec![])));
+    let fixture = HttpFixture::new(responses);
+    let agent = Agent::new(
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(directory.path()).unwrap(),
     );
-    let fixed = agent.current_system_message().encode().len()
-        + crate::tools::encoded_size()
+    let system = agent.current_system_message();
+    let fixed = system.encode().len()
+        + crate::tools::encoded_size_for(true, Some(&system))
         + agent.request_environment().len()
         + prompt.len();
     agent
@@ -198,13 +177,15 @@ fn a_provider_context_rejection_compacts_and_retries_without_losing_the_prompt()
             fixed.saturating_mul(3),
         ));
     agent.set_auto_compact(90);
+    (agent, fixture, prompt)
+}
+
+#[test]
+fn a_provider_context_rejection_compacts_and_retries_without_losing_the_prompt() {
+    let directory = Directory::new();
+    let (mut agent, fixture, prompt) = rejected_turn(&directory);
     agent
-        .run_turn(&prompt, &mut |event| {
-            if matches!(event, Event::Recovering { .. }) {
-                return Err("Unexpected fixture request".into());
-            }
-            Ok(())
-        })
+        .run_turn(&prompt, &mut crate::test_support::reject_unexpected_retry)
         .unwrap();
     assert!(agent.context.ceiling.is_some());
     assert!(agent.messages.lock().unwrap().iter().any(|message| {
@@ -349,11 +330,15 @@ fn carried_memory_can_exceed_eight_kib_while_fitting_the_active_context() {
         ]),
         Value::object([
             ("role", Value::string("assistant")),
-            ("content", Value::string("b".repeat(14000))),
+            // Keep this tail verbatim even with the smaller browserless catalog.
+            ("content", Value::string("b".repeat(8_000))),
         ]),
     ]);
     agent
-        .run_turn("Continue with the pending check.", &mut |_| Ok(()))
+        .run_turn(
+            "Continue with the pending check.",
+            &mut crate::test_support::reject_unexpected_retry,
+        )
         .unwrap();
     let saved = crate::json::parse(&agent.context.summary).unwrap();
     assert_eq!(
@@ -361,6 +346,7 @@ fn carried_memory_can_exceed_eight_kib_while_fitting_the_active_context() {
         &[Value::string(constraint)]
     );
     assert!(agent.context.summary.len() > 8192);
+    assert!(agent.context.from > 1);
     assert!(agent.locked_estimate() < capacity);
     assert_eq!(agent.messages.lock().unwrap().len(), 6);
     assert_eq!(

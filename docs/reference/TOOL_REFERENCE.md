@@ -1,9 +1,9 @@
 # Tool reference
 
 Exact arguments, defaults and limits of the tools Jecode gives the model. For an
-overview, read [Tools](../usage/TOOLS.md) first. The model receives these contracts as
-tool schemas; this page is for understanding results, diagnosing behavior and
-writing [skills](../usage/SKILLS.md).
+overview, read [Tools](../usage/TOOLS.md) first. The model receives these
+contracts in the prompt and tool schemas. Use this page to interpret results,
+diagnose behavior and write [skills](../usage/SKILLS.md).
 
 This reference covers the full catalog. [Inspect](../usage/MODES.md#inspect)
 limits tools and actions, including inside `steps`. Collaborators use the same
@@ -20,14 +20,14 @@ Neither changes what the call does.
 
 | Tool | Required | Optional |
 | --- | --- | --- |
-| `read` | `path` or `paths` | `offset`, `limit`, `byte_offset` (with `path` only) |
+| `read` | `path` or `paths` | `offset`, `limit`, `byte_offset` (with `path` only), `encoding` (single `output:` path only) |
 | `write` | `path`, `content` | — |
 | `edit` | `path` and `edits`, or `files` | — |
 | `list` | — | `path`, `recursive`, `pattern`, `exclude`, `include_hidden`, `include_ignored`, `offset`, `limit` |
 | `search` | `query` | `path`, `pattern`, `case_sensitive`, `context`, `include_hidden`, `include_ignored`, `offset`, `limit` |
-| `bash` | `command` | `timeout_seconds`, `wait_ms`, `output_limit_bytes` |
-| `exec` | `executable` | `args`, `cwd`, `env`, `stdin`, `tty`, `cols`, `rows`, `wait_ms`, `timeout_seconds`, `output_limit_bytes` |
-| `process` | `action` | `process_id`, `text`, `key`, `cols`, `rows`, `wait_ms`, `output_limit_bytes`, `output_mode` |
+| `bash` | `command` | `timeout_seconds`, `wait_ms`, `output_limit_bytes`, `notify` |
+| `exec` | `executable` | `args`, `cwd`, `env`, `stdin`, `tty`, `cols`, `rows`, `wait_ms`, `timeout_seconds`, `output_limit_bytes`, `notify` (non-TTY) |
+| `process` | `action` | `process_id`, `text`, `key`, `cols`, `rows`, `wait_ms`, `output_limit_bytes`, `output_mode`, `notify` (`watch`) |
 | `web` | `action`; `url` for `fetch` and `download`; `urls` or `crawl_id` for `crawl` | `method`, `headers`, `body`, `timeout_seconds`, `max_bytes`, `max_pages`, `max_depth`, `same_origin`, `path_prefix` |
 | `browser` | `action`; `url` for `navigate`; `key` for `press`; `text` for `fill`/`type`; `expression` for `evaluate`; `method` for `cdp` | `url`, `visible`, `profile`, `browser_id`, `tab_id`, `selector`, `text`, `key`, `modifiers`, `params`, `timeout_ms`, `x`, `y`, `delta_y`, `width`, `height`, `filter`, `limit`, `cursor` |
 | `agent` | `action` | See [Collaborating agents](../usage/COLLABORATION.md#agent-actions). |
@@ -37,8 +37,10 @@ Neither changes what the call does.
 
 ## Steps
 
-`steps` runs prepared tools in order with one call, so the model does not pay a
-request between calls that do not need each other's results. Each entry has
+Use `steps` to run prepared calls in order when later arguments are known.
+Independent calls in the same model response also avoid intermediate requests
+and can run [in parallel](#scheduling). When a result determines the next
+arguments, wait for that result before issuing the next call. Each step has
 `tool` and `arguments`, the same arguments as that tool alone, and keeps its own
 mode check and card. There is no fixed entry-count limit.
 The schema lists the tools available as steps. `ask_user` needs its own call;

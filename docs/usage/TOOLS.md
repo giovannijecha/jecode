@@ -17,9 +17,9 @@ and limits.
   to run them in parallel, at most four at once. Results always enter the
   conversation in the original call order.
 - The model can send several tools as one [`steps`](../reference/TOOL_REFERENCE.md#steps)
-  call when later ones do not need earlier results, such as an edit followed by
-  the tests in Full. Each step has its own mode check and card. The batch
-  saves the request that would otherwise resend the conversation between them.
+  call when it knows the arguments in advance, such as an edit followed by
+  tests in Full. Each step has its own mode check and card. Independent calls
+  can also share one model response without using `steps`.
 - Jecode sets no limit on turn length, model requests or tool calls. A turn ends
   when the model answers without calling a tool, when you stop it, or on an
   error that needs you. See [Long-running work](LONG_WORK.md).

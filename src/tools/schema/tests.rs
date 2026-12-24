@@ -7,6 +7,34 @@ fn tool_catalog_and_encoded_size_are_reused() {
 }
 
 #[test]
+fn catalog_guidance_matches_the_available_tools() {
+    for mode in [Mode::Full, Mode::Inspect] {
+        for main in [true, false] {
+            for browser in [true, false] {
+                let (tools, size) = catalog(main, browser, mode);
+                assert_eq!(*size, tools.encode().len());
+                let tools = tools.as_array().unwrap();
+                let help = |name| {
+                    tools
+                        .iter()
+                        .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
+                        .and_then(|tool| tool.get("description"))
+                        .and_then(Value::as_str)
+                };
+                assert_eq!(help("ask_user").is_some(), main);
+                assert_eq!(help("agent").is_some(), main);
+                if !main {
+                    assert!(!help("steps").unwrap().contains("ask_user"), "{mode:?}");
+                }
+                let rendered = mode == Mode::Full && browser;
+                assert_eq!(help("browser").is_some(), rendered);
+                assert_eq!(help("web").unwrap().contains("Use browser"), rendered);
+            }
+        }
+    }
+}
+
+#[test]
 fn paging_inputs_have_no_schema_maximum() {
     for name in ["read", "list", "search", "browser"] {
         let tool = definitions()
@@ -47,12 +75,7 @@ fn every_tool_advertises_optional_parallel_boolean() {
             Some(&Value::string("boolean")),
             "{name}"
         );
-        assert!(
-            parallel
-                .get("description")
-                .and_then(Value::as_str)
-                .is_some()
-        );
+        assert!(parallel.get("description").is_none(), "{name}");
         assert!(
             !parameters
                 .get("required")
@@ -110,24 +133,18 @@ fn work_and_description_are_optional_only_for_routine_tools() {
         ) {
             let work = properties.get("work").unwrap();
             assert_eq!(work.get("type"), Some(&Value::string("string")), "{name}");
-            assert!(work.get("description").and_then(Value::as_str).is_some());
+            assert!(work.get("description").is_none(), "{name}");
             let description = properties.get("description").unwrap();
             assert_eq!(
                 description.get("type"),
                 Some(&Value::string("string")),
                 "{name}"
             );
-            assert!(
-                description
-                    .get("description")
-                    .and_then(Value::as_str)
-                    .is_some(),
-                "{name}"
-            );
+            assert!(description.get("description").is_none(), "{name}");
         } else if name == "agent" {
             // Agent events join Work chapters by label; their rows describe themselves.
             let work = properties.get("work").unwrap();
-            assert_eq!(work.get("type"), Some(&Value::string("string")));
+            assert_eq!(work, &string());
             assert!(properties.get("description").is_none());
         } else {
             assert!(properties.get("work").is_none(), "{name}");

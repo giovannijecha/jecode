@@ -38,7 +38,7 @@ pub(super) fn limit(tools: &mut Vec<Value>) {
                 for key in ["text", "key", "cols", "rows", "notify"] {
                     properties.remove(key);
                 }
-                "Observe existing processes. list returns IDs, status and output refs; poll reads unread output for process_id, optionally waiting up to wait_ms. Empty output does not prove readiness. Read saved refs for earlier bytes."
+                "Observe existing processes. list returns IDs, status and output refs; poll reads unread output for process_id, optionally waiting up to wait_ms. output_mode:tail skips to the newest unread bytes. Read saved refs for earlier bytes. Empty output does not prove readiness."
             }
             "web" => {
                 properties.remove("body");
@@ -55,6 +55,6 @@ pub(super) fn limit(tools: &mut Vec<Value>) {
 
 pub(super) fn describe_steps(steps: &mut Value) {
     *field(steps, "description") = Value::string(
-        "Run several tools in order, for example read then search. Each step uses the current mode. Failure stops later steps. Call ask_user and media reads separately. Do not nest steps.",
+        "Run prepared calls in order under the current mode. Failure or moving a wait to the background leaves later steps not_run; per-file read errors do not. No nesting. Read media separately.",
     );
 }

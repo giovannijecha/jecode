@@ -25,13 +25,23 @@ pub(crate) fn definitions() -> Vec<Value> {
     vec![
         routine(
             "list",
-            "List a project directory (default '.') or own session tmp: or tmp:subdir/. recursive defaults false (true: shallower first). Entries: workspace-relative path (absolute outside in Full) or tmp: path, type, depth (children start at 1), file size. Hidden and Git-ignored entries default off; include_hidden/include_ignored opt in separately. Explicit path bypasses its own exclusion; links are listed without traversal. pattern selects results by glob. exclude (globs) prunes entries before traversal, e.g. node_modules; a trailing / limits an exclusion to directories. Globs support *, ?, ** and [classes]; no slash matches a basename, otherwise relative to workspace or tmp: root. Matching folds ASCII case on Windows. Git metadata needs include_ignored. offset defaults 1; limit defaults 200 (at most 2000 returned per page). Output <=64 KiB; continue with next_offset and identical arguments. Pages use live files; restart after changes. complete:false means more results or errors. Skipped counts entries filtered automatically. Local .gitignore and info/exclude apply outside tmp:; no global excludes.",
+            concat!(
+                "List a directory (default '.') or own tmp: root/subdirectory. Set recursive:true for breadth-first traversal (default false). Returns workspace-relative, absolute outside (Full) or tmp: paths, type, depth from 1 and file size. ",
+                "Set include_hidden and include_ignored separately (both default false); Git metadata needs include_ignored. Outside tmp: use local .gitignore and info/exclude, not global excludes. Explicit paths bypass their own exclusions. List links without following. ",
+                "pattern selects entries; exclude prunes before traversal (/ suffix: directories). Globs: * ? ** [classes]; basename unless containing /, then relative to workspace or tmp: root. Windows folds ASCII case. ",
+                "offset 1, limit 200 (max 2000). For list/search: 64 KiB/page; follow next_offset with other arguments unchanged. Restart after changes. complete:false means more pages or errors; check skipped before inferring absence.",
+            ),
             Value::Object(list),
             &[],
         ),
         routine(
             "search",
-            "Search literal single-line query in UTF-8 files; no regex. Recurse from path (default '.', or own tmp: or tmp:subdir/) or select one file. Results: workspace-relative path (absolute outside in Full) or tmp: path, 1-based line, text, before/after context and byte_offset of the first match; one result per matching line. case_sensitive defaults true; false ignores ASCII case. context defaults 2 (0-10). Long lines stream; text_truncated marks previews centered on the first match. An oversized match has clipped:true and shortened text/context with text_truncated:true on shortened lines; recover the match with read(path,byte_offset), or context with read(path,offset). Hidden and Git-ignore filters follow list, and pattern selects paths by glob. Explicit path bypasses its own exclusion; implicit links are skipped. Non-text files are counted as skipped; invalid tails after valid lines and read failures yield errors, preserving earlier matches. Single tmp: files (e.g. web's text_path), absolute session temporary files and output: streams use read access and keep the supplied path; byte_offset works with read. These single references refuse pattern and ignore include_hidden/include_ignored. offset defaults 1; limit defaults 100 (at most 1000 returned per page); output <=64 KiB. Follow next_offset with identical arguments; restart after file changes. complete:false means pagination or errors; check skipped before concluding absence.",
+            concat!(
+                "Find literal single-line query in UTF-8 (no regex). Recurse from path (default '.', or own tmp: directory) or name a file. case_sensitive defaults true; false folds ASCII. context defaults 2 (0-10). ",
+                "One hit per line: path, 1-based line, text, context and byte_offset of first match. text_truncated flags shortened lines; clipped flags oversized hits. Recover with read(path,byte_offset) or read(path,offset) for context. ",
+                "Use list path, glob, filter and paging rules; offset 1, limit 100 (max 1000). Check errors, skipped and next_offset before concluding absence. Skip implicit links and non-text. Read failures or invalid tails report errors without losing prior hits. ",
+                "Single tmp: files, absolute session temporary files and output: streams use read access and keep the given path; no pattern, hidden/ignore flags have no effect.",
+            ),
             Value::Object(search),
             &["query"],
         ),

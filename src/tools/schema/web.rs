@@ -4,7 +4,12 @@ use super::{boolean, integer, routine, string, strings};
 use crate::json::Value;
 
 pub(super) fn web(browser: bool) -> Value {
-    let description = "Use native OS HTTP/TLS for HTTP(S) fetch, raw download or link crawl. fetch returns status, final_url, MIME, raw/text paths and preview. Text extraction reads up to 4 MiB. HTML shows up to 100 links; links_path lists extracted links. Check extraction_truncated (including links_truncated) before inferring absence. download saves raw bytes. fetch/download need url and accept method, headers, body; headers stay at the requested origin on redirects. crawl: GET only. Start with urls; optional path_prefix (/docs/) limits seeds, links and redirects. Defaults: same_origin true, max_depth 1, max_pages 20 per call. Resume via crawl_id with saved scope and request options. Search pages_path with pattern *.txt; manifest_path has full JSONL records. timeout_seconds is a total budget per request including redirects and body (default 30), not an idle timeout. max_bytes limits each response only when set.";
+    let description = concat!(
+        "Native HTTP(S). fetch/download take url, optional method, headers and body. Without method, default to GET or POST if body is set. Custom headers follow same-origin redirects only. Both return status, final_url, MIME and raw path. For text except HEAD, fetch adds preview and text_path. ",
+        "Extraction: 4 MiB. HTML: up to 100 inline links, links_path for extracted links. Check extraction_truncated (includes links_truncated) before inferring absence. ",
+        "crawl: GET only. Start with urls; path_prefix (/docs/) limits seeds, links and redirects. Defaults: same_origin true, max_depth 1, max_pages 20/call. Resume via crawl_id with saved options. Search pages_path (*.txt); manifest_path has JSONL records. ",
+        "Per request: timeout_seconds (30) includes redirects and body. max_bytes limits each response if set.",
+    );
     let rendered = if browser {
         " Use browser for rendered pages or search sites."
     } else {
@@ -50,7 +55,12 @@ pub(super) fn web(browser: bool) -> Value {
 pub(super) fn browser() -> Value {
     routine(
         "browser",
-        "Control installed Chromium locally via CDP. open defaults to isolated headless mode; visible:true opens a window, and profile names persistent profiles (default temporary). width+height set the page viewport on open (before url) or screenshot. Omitted browser_id selects newest; omitted tab_id selects an available tab, so specify it when needed. snapshot gives elements with refs such as @1, role, name and state; selector accepts refs or CSS. press sends a key or chord (Ctrl+z, Meta+z, Shift+Tab); modifiers is a CDP bitmask: Alt=1, Ctrl=2, Meta=4, Shift=8. type sends text as keyboard events, with newlines as Enter and tabs as Tab; optional selector focuses once, then input follows page focus. fill replaces an input value without per-character key events. Use type/press to test keyboard behavior. wait uses selector/text. screenshot saves to tmp:browser/ with a durable attachment reference. Standalone it shows the image next request; in steps, use read separately on the reference. logs pages events (default console and errors, at most 200 returned per page); pass next_cursor as cursor; missed counts evicted events. cdp sends a raw DevTools method. Use visible mode for login or two-factor prompts. Chromium must be installed; JECODE_BROWSER can name its executable.",
+        concat!(
+            "Control installed Chromium via CDP (JECODE_BROWSER overrides executable). open defaults to headless, temporary; visible:true for login or 2FA, profile for persistence. width+height set page viewport on open before url, or screenshot. ",
+            "Defaults to newest browser_id and an available tab_id. snapshot returns refs (@1), role, name and state. selector accepts refs or CSS; wait takes selector/text. ",
+            "press sends a key or chord; modifiers bitmask Alt=1 Ctrl=2 Meta=4 Shift=8. type sends key events (newline Enter, tab Tab); selector focuses once, then page focus applies. fill replaces a value without per-key events. ",
+            "screenshot saves to tmp:browser/ with an attachment ref. logs defaults to console/errors, max 200/page; pass next_cursor as cursor; missed counts evictions. cdp sends raw methods.",
+        ),
         Value::object([
             (
                 "action",

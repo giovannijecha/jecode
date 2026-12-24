@@ -33,7 +33,10 @@ pub(super) fn definition() -> Value {
     ]);
     super::tool(
         "agent",
-        "Coordinate collaborators with separate contexts in this same project. Delegate only when asked or for substantial independent work. Give each a distinct scope; edits take effect immediately. Prefer one wait over repeated inspect. Returns arrive asynchronously. reported_files are claims; diff covers recorded_edits only, not commands or later writes. Check current files and executed_checks. Only the main agent can delegate and review. For a returned or failed report use review with id, report_version and note; add close:true when finished or update for follow-up and close later. Calls serialize with other tools.",
+        concat!(
+            "Delegate only on request or for substantial independent work. Separate contexts, shared project: assign distinct scopes; changes apply immediately. Prefer wait to repeated inspect. Reports arrive asynchronously. ",
+            "Check current files and executed_checks: reported_files are claims, diff shows recorded edits only. Review each returned or failed report. Use close:true on review when finished, or update for follow-up and close later.",
+        ),
         Value::object([
             (
                 "action",
@@ -60,31 +63,25 @@ pub(super) fn definition() -> Value {
                     ("items", task),
                     (
                         "description",
-                        Value::string(
-                            "Assignments for create; supply focused context rather than duplicating the entire conversation.",
-                        ),
+                        Value::string("create: focused assignments, not the whole conversation."),
                     ),
                 ]),
             ),
             (
                 "id",
-                string(
-                    "Stable collaborator id from create/list. Required except for create/list and optional for wait.",
-                ),
+                string("Omit for create/list. Optional for wait; otherwise required."),
             ),
             (
                 "instructions",
                 string(
-                    "Revised assignment for update; omit to keep the latest assignment when only sending context. Supply instructions, context, or both. Updates a running agent or starts follow-up work in its existing conversation.",
+                    "update: revised assignment or follow-up. Supply instructions, context or both; omitted fields stay unchanged.",
                 ),
             ),
             (
                 "context",
-                string(
-                    "Relevant context for update; omit to keep the latest context. Can be sent without instructions.",
-                ),
+                string("update: relevant facts and source references."),
             ),
-            ("work", super::work()),
+            ("work", super::string()),
             (
                 "timeout_ms",
                 Value::object([
@@ -94,7 +91,7 @@ pub(super) fn definition() -> Value {
                     (
                         "description",
                         Value::string(
-                            "Maximum wait time; returns sooner when the selected collaborator (or all collaborators without id) finishes.",
+                            "Wait up to this many ms for one collaborator by id, or all if omitted.",
                         ),
                     ),
                 ]),
@@ -107,14 +104,14 @@ pub(super) fn definition() -> Value {
                     (
                         "description",
                         Value::string(
-                            "Exact report.version of the latest returned assignment checked by the main agent; required for review.",
+                            "review: required exact report.version of the latest checked report.",
                         ),
                     ),
                 ]),
             ),
             (
                 "note",
-                string("Main agent's assessment of the checked report, required for review."),
+                string("review: required assessment of the checked report."),
             ),
             (
                 "close",
@@ -122,17 +119,13 @@ pub(super) fn definition() -> Value {
                     ("type", Value::string("boolean")),
                     (
                         "description",
-                        Value::string(
-                            "For review only: release the collaborator after recording the assessment.",
-                        ),
+                        Value::string("review only: release after recording the assessment."),
                     ),
                 ]),
             ),
             (
                 "path",
-                string(
-                    "For diff: a path in its files list. Pages recorded edit history, not the current file.",
-                ),
+                string("diff: path from files. Recorded history, not current content."),
             ),
             (
                 "offset",
@@ -141,9 +134,7 @@ pub(super) fn definition() -> Value {
                     ("minimum", Value::number(0)),
                     (
                         "description",
-                        Value::string(
-                            "Byte offset for paged diff content; use the next offset returned by the tool.",
-                        ),
+                        Value::string("diff: resume at the returned byte offset."),
                     ),
                 ]),
             ),
@@ -155,7 +146,7 @@ pub(super) fn definition() -> Value {
                     ("maximum", Value::number(65536)),
                     (
                         "description",
-                        Value::string("Maximum bytes of paged diff content; default 16384."),
+                        Value::string("diff: byte limit, default 16384."),
                     ),
                 ]),
             ),

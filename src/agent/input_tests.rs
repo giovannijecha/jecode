@@ -304,30 +304,7 @@ fn a_retry_is_rebuilt_with_messages_sent_while_it_waited() {
 #[test]
 fn messages_sent_during_compaction_join_the_request_after_it() {
     let directory = Directory::new();
-    let prompt = "original objective ".repeat(1500);
-    let mut responses = vec![(
-        400,
-        Value::object([(
-            "error",
-            Value::object([
-                ("code", Value::string("context_length_exceeded")),
-                ("message", Value::string("Maximum context length exceeded")),
-            ]),
-        )]),
-    )];
-    responses.extend((0..5).map(|_| (200, completion("Original objective retained.", vec![]))));
-    let fixture = HttpFixture::new(responses);
-    let mut agent = agent(&directory, &fixture);
-    let fixed = agent.current_system_message().encode().len()
-        + crate::tools::encoded_size()
-        + agent.request_environment().len()
-        + prompt.len();
-    agent
-        .messages
-        .lock()
-        .unwrap()
-        .extend(crate::test_support::prior_compactable_exchange(fixed));
-    agent.set_auto_compact(90);
+    let (mut agent, fixture, prompt) = compaction_tests::rejected_turn(&directory);
     let inbox = agent.inbox();
     let mut sent = false;
     agent

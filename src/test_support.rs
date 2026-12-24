@@ -165,6 +165,14 @@ pub fn prior_compactable_exchange(bytes: usize) -> [Value; 2] {
     ]
 }
 
+/// A fixed loopback script cannot recover by retrying an extra request.
+pub fn reject_unexpected_retry(event: crate::events::Event) -> Result<(), String> {
+    if let crate::events::Event::Recovering { error, .. } = event {
+        return Err(format!("Unexpected fixture retry: {error}"));
+    }
+    Ok(())
+}
+
 pub struct Request {
     pub headers: Vec<String>,
     pub body: Value,
