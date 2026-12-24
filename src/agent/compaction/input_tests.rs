@@ -30,7 +30,7 @@ fn input_during_a_summary_is_compacted_again_before_generation_when_needed() {
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(&workspace).unwrap(),
     );
-    let update = "updated requirement ".repeat(900);
+    let update = "updated requirement ".repeat(600);
     // The arriving request must fit after its second summary, while a recent
     // assistant tail still makes that second reduction necessary.
     // Each reduction must fit in one portion, including without a browser.
@@ -43,7 +43,7 @@ fn input_during_a_summary_is_compacted_again_before_generation_when_needed() {
         ("role", Value::string("assistant")),
         (
             "content",
-            Value::string("Recorded inspection result ".repeat(800)),
+            Value::string("Recorded inspection result ".repeat(600)),
         ),
     ]));
     agent.messages.lock().unwrap().push(Value::object([

@@ -447,6 +447,7 @@ mod persistence;
 mod processes;
 mod project_instructions;
 mod projection;
+mod prompts;
 pub(crate) mod read_paths;
 mod recovery;
 mod retraction;

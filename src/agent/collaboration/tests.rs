@@ -328,6 +328,14 @@ fn child_cannot_execute_agent_tool_even_if_backend_returns_one() {
     observer.stop_all();
     let requests = fixture.finish();
     assert_eq!(requests.len(), 2);
+    for request in &requests {
+        let messages = request.body.get("messages").unwrap().as_array().unwrap();
+        let system = messages[0].get("content").unwrap().as_str().unwrap();
+        assert!(system.contains("Reported files:"));
+        assert!(!system.contains("A thoughtful collaborator"));
+        assert!(messages[1].encode().contains("Assignment v1:"));
+        assert!(!messages[1].encode().contains("Reported files:"));
+    }
     let second = requests[1].body.encode();
     assert!(second.contains("Collaborators cannot delegate"));
     assert!(second.contains("owned source"));

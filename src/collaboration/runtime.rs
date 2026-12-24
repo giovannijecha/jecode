@@ -160,7 +160,7 @@ impl Observer {
             return;
         }
         let prompt = format!(
-            "Assignment v{}: {}\n\nRelevant context:\n{}\n\nWork in the same project as the main agent. Stay within your assignment and preserve concurrent changes. Report changes, checks and unresolved issues. If you changed files, end with one line listing their paths as JSON, e.g. Reported files: [\"src/main.rs\"]",
+            "Assignment v{}: {}\n\nRelevant context:\n{}",
             assignment.version, assignment.instructions, assignment.context
         );
         let mut report = String::new();

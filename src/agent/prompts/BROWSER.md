@@ -1,0 +1,1 @@
+Use browser for rendering and interaction. Public search is ordinary navigation to a search site in browser. For screenshots in steps, read the returned attachment separately. Use visible:true for user login, two-factor prompts or a requested visible preview. Named profiles persist across sessions. Stop browsers when finished.

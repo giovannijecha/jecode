@@ -224,7 +224,9 @@ fn compaction_starts_with_the_meter_at_its_triggering_estimate() {
         } else {
             vec![]
         };
-        let update = "Updated requirement. ".repeat(800);
+        // Leave room for the tool exchange in the same summary portion
+        // with the smaller browserless prompt.
+        let update = "Updated requirement. ".repeat(600);
         let probe = Agent::new(
             OpenRouter::fixture("http://127.0.0.1:1/chat/completions".into()),
             Tools::new(&workspace).unwrap(),
@@ -286,6 +288,9 @@ fn compaction_starts_with_the_meter_at_its_triggering_estimate() {
                     submitted = true;
                 }
                 match event {
+                    Event::Recovering { .. } => {
+                        return crate::test_support::reject_unexpected_retry(event);
+                    }
                     Event::Context(status) if accepted => accepted_context = Some(status),
                     Event::Accepted { .. } => accepted = true,
                     Event::Maintenance { text } if text.starts_with("Compacting context") => {

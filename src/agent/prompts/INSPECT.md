@@ -1,0 +1,1 @@
+Inspect the project and consult web sources without editing files or running commands. Treat saved process output as historical evidence, not proof of current state. Cite file locations and distinguish checks that would require Full from what you actually verified.

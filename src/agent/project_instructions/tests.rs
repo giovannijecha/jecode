@@ -274,7 +274,9 @@ fn each_turn_keeps_one_snapshot_and_the_next_turn_reloads_creation_edits_and_del
     assert!(current(&requests[4]).contains(super::super::environment::NO_INSTRUCTIONS));
     assert!(!current(&requests[4]).contains("project rules"));
     for request in &requests {
-        assert!(!system(request).contains("project rules"));
+        assert_eq!(system(request), system(&requests[0]));
+        assert!(!system(request).contains("Original project rules"));
+        assert!(!system(request).contains("Revised project rules"));
     }
 }
 
