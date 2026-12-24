@@ -1,4 +1,7 @@
-use super::{Agent, FILE_NAME, snapshot_tests::write_skill};
+use super::{
+    Agent, FILE_NAME,
+    snapshot_tests::{failure, fill_to_budget, write_skill},
+};
 use crate::{
     backend::openrouter::OpenRouter,
     context::{Context, PROJECT_HEADER, SKILLS_HEADER, StateKind},
@@ -7,6 +10,15 @@ use crate::{
     tools::Tools,
 };
 use std::fs;
+
+fn session(project: &Directory, home: &Directory, fixture: &HttpFixture) -> Agent {
+    let mut agent = Agent::new(
+        OpenRouter::fixture(fixture.endpoint.clone()),
+        Tools::new(project.path()).unwrap(),
+    );
+    agent.enable_sessions(home.path()).unwrap();
+    agent
+}
 
 #[test]
 fn only_the_changed_source_extends_the_accepted_prefix_even_across_resume() {
@@ -17,15 +29,7 @@ fn only_the_changed_source_extends_the_accepted_prefix_even_across_resume() {
     fs::write(&path, format!("Convention A\n\n{SKILLS_HEADER}")).unwrap();
     write_skill(&home, "First description.");
     let fixture = HttpFixture::new(vec![(200, completion("OK", vec![])); 6]);
-    let start = || {
-        let mut agent = Agent::new(
-            OpenRouter::fixture(fixture.endpoint.clone()),
-            Tools::new(project.path()).unwrap(),
-        );
-        agent.enable_sessions(home.path()).unwrap();
-        agent
-    };
-    let mut first = start();
+    let mut first = session(&project, &home, &fixture);
     first.run_turn("Start", &mut |_| Ok(())).unwrap();
     fs::write(&path, "Convention B").unwrap();
     first.run_turn("Change rules", &mut |_| Ok(())).unwrap();
@@ -33,7 +37,7 @@ fn only_the_changed_source_extends_the_accepted_prefix_even_across_resume() {
     let id = first.sessions().unwrap().id();
     drop(first);
     write_skill(&home, "Second description.");
-    let mut agent = start();
+    let mut agent = session(&project, &home, &fixture);
     agent.resume(&id).unwrap();
     agent.run_turn("Change metadata", &mut |_| Ok(())).unwrap();
     fs::remove_dir_all(home.path().join("skills/audit")).unwrap();
@@ -43,6 +47,7 @@ fn only_the_changed_source_extends_the_accepted_prefix_even_across_resume() {
     agent.run_turn("No changes", &mut |_| Ok(())).unwrap();
 
     let requests = fixture.finish();
+    assert_eq!(requests.len(), 6);
     let mut previous: &[Value] = &[];
     for (request, expected) in requests.iter().zip([
         &["Convention A", "First description."][..],
@@ -71,6 +76,55 @@ fn only_the_changed_source_extends_the_accepted_prefix_even_across_resume() {
         }
         previous = messages;
     }
+}
+
+#[test]
+fn withdraw_a_source_seen_only_by_the_in_place_summary_after_resume() {
+    use crate::context::{AUTO_COMPACT_DEFAULT, threshold};
+    const CAPACITY: usize = 60_000;
+    let project = Directory::new();
+    let home = Directory::new();
+    write_skill(&home, "Existing catalog.");
+    let path = project.path().join(FILE_NAME);
+    let fixture = HttpFixture::new(vec![
+        (200, completion("Started.", vec![])),
+        (
+            200,
+            completion("Keep following the temporary rule.", vec![]),
+        ),
+        (401, failure(401, "Rejected")),
+        (200, completion("Done.", vec![])),
+    ]);
+    let mut first = session(&project, &home, &fixture);
+    first.client.fixture_limits(CAPACITY, Some(4096));
+    first.run_turn("Start.", &mut |_| Ok(())).unwrap();
+    fs::write(&path, "A temporary rule").unwrap();
+    fill_to_budget(
+        &first,
+        "Continue.",
+        threshold(CAPACITY, AUTO_COMPACT_DEFAULT),
+    );
+    let error = first.run_turn("Continue.", &mut |_| Ok(())).unwrap_err();
+    assert!(error.contains("Rejected"), "{error}");
+    assert!(first.context.latest_state(StateKind::Project).is_none());
+    first.save_session().unwrap();
+    let id = first.sessions().unwrap().id();
+    drop(first);
+
+    fs::remove_file(path).unwrap();
+    let mut resumed = session(&project, &home, &fixture);
+    resumed.resume(&id).unwrap();
+    resumed.run_turn("Retry.", &mut |_| Ok(())).unwrap();
+    let requests = fixture.finish();
+    assert_eq!(requests.len(), 4);
+    for request in &requests[1..3] {
+        assert!(request.body.encode().contains("A temporary rule"));
+    }
+    let retry = requests[3].body.encode();
+    assert!(retry.contains("Keep following the temporary rule."));
+    assert!(retry.contains("AGENTS.md: none"));
+    assert!(!retry.contains("A temporary rule"));
+    assert_eq!(retry.matches("Existing catalog.").count(), 1);
 }
 
 #[test]

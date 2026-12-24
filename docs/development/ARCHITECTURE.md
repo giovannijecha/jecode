@@ -189,8 +189,10 @@ Saved entries retain their original position and text. A joint instruction
 snapshot already in history covers both sources; it is replayed verbatim,
 not split on user content. The next request establishes separate snapshots.
 Compaction keeps a record outside the window for each source no longer
-visible, so even a withdrawal can override stale summary text. Snapshots
-still visible keep their positions and are not appended again.
+visible, so even a withdrawal can override stale summary text. This includes
+sources first seen by an accepted in-place summary: they still need a snapshot
+on the next conversation request. Snapshots still visible keep their positions
+and are not appended again.
 
 Each request attempt records its operation, resolved effort, timing and the
 usage counters the provider reported, including separate five-minute and one-hour

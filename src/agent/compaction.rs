@@ -118,8 +118,8 @@ impl Agent {
                 Ok(Some(completion)) => {
                     self.context
                         .record_request(completion.usage.as_ref(), request.measurement);
-                    for (before, state) in request.states {
-                        self.context.anchor_state(before, state);
+                    for state in request.states {
+                        self.context.anchor_state(state.before, state.text);
                     }
                     self.deliver_process_notices(
                         request.completions,
@@ -276,7 +276,11 @@ impl Agent {
             None
         } else {
             let request = self.transport_request();
-            self.summarize_in_place(&request, end, limits, limit, events)?
+            let summary = self.summarize_in_place(&request, end, limits, limit, events)?;
+            if summary.is_some() {
+                next.remember_summary_sources(self.context.from, request.states);
+            }
+            summary
         };
         let (summary, output_floor) = match in_place {
             Some(summary) => summary,

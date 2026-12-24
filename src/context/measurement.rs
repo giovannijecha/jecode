@@ -167,12 +167,25 @@ impl Context {
         usize::try_from(scaled).unwrap_or(usize::MAX)
     }
 
-    pub(crate) fn adjust_system(&self, tokens: usize, before: usize, after: usize) -> usize {
-        if after >= before {
+    /// Use the measured prefix when available. Only render the request overhead
+    /// if the previous measurement includes a comparable baseline.
+    pub(crate) fn estimate_from_measurement(
+        &self,
+        messages: &[Value],
+        inputs: Inputs,
+        overhead: impl FnOnce() -> usize,
+    ) -> Option<usize> {
+        let input = self.measured_input(messages, inputs)?;
+        let tokens = self.estimate_growth(messages, input, inputs);
+        let Some(before) = self.measured_overhead_bytes else {
+            return Some(tokens);
+        };
+        let after = overhead();
+        Some(if after >= before {
             tokens.saturating_add(self.estimate_bytes(after - before))
         } else {
             tokens.saturating_sub(self.estimate_bytes(before - after))
-        }
+        })
     }
 
     pub(crate) fn estimate_projected_for(

@@ -116,12 +116,13 @@ impl Context {
             .filter(move |state| state.before >= self.from)
     }
 
+    fn last_record(&self, kind: StateKind) -> Option<&RequestState> {
+        self.states.iter().rfind(|state| state.covers(kind))
+    }
+
     pub(crate) fn latest_state(&self, kind: StateKind) -> Option<&RequestState> {
-        self.states
-            .iter()
-            .rev()
-            .take_while(|state| state.before >= self.from)
-            .find(|state| state.covers(kind))
+        self.last_record(kind)
+            .filter(|state| state.before >= self.from)
     }
 
     /// A source hidden by compaction must be restated, even if it is now
@@ -132,7 +133,7 @@ impl Context {
         active: bool,
         render: impl FnOnce() -> String,
     ) -> Option<String> {
-        let previous = self.states.iter().rfind(|state| state.covers(kind));
+        let previous = self.last_record(kind);
         if !active && previous.is_none() {
             return None;
         }
@@ -153,6 +154,23 @@ impl Context {
                 (state.before >= self.from || last.contains(&Some(i))).then_some(state)
             })
             .collect();
+    }
+
+    /// A source may first appear on the accepted in-place summary request.
+    /// Keep that evidence with the summarized range, never in the visible
+    /// conversation: the next normal request still needs its own snapshot.
+    pub(crate) fn remember_summary_sources(&mut self, start: usize, updates: Vec<RequestState>) {
+        debug_assert!(start < self.from);
+        for mut update in updates {
+            let kind = update.kind();
+            if matches!(kind, StateKind::Project | StateKind::Skills)
+                && self.last_record(kind).is_none()
+            {
+                update.before = start;
+                let at = self.states.partition_point(|state| state.before <= start);
+                self.states.insert(at, update);
+            }
+        }
     }
 
     /// Records state first sent before source message `before`. Unchanged

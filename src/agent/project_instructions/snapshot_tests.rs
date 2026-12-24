@@ -197,7 +197,7 @@ fn catalog_changes_are_snapshots_that_ordinary_state_neither_repeats_nor_withdra
     assert_eq!(snapshot_count(&requests[5].body), 3);
 }
 
-fn failure(code: usize, message: &str) -> Value {
+pub(super) fn failure(code: usize, message: &str) -> Value {
     Value::object([(
         "error",
         Value::object([
@@ -268,15 +268,32 @@ fn pending_and_retained_snapshots_count_toward_the_context_estimate() {
     let mut plain = agent(&plain_directory, &fixture);
     plain.prepare_turn("Inspect").unwrap();
     let mut agent = agent(&directory, &fixture);
+    let home = Directory::new();
+    let description = "Review the changes.".repeat(10);
+    write_skill(&home, &description);
+    agent.skills.configure(home.path());
     agent.prepare_turn("Inspect").unwrap();
-    let floor = plain.locked_estimate() + agent.context.estimate_bytes(rules.len());
+    let floor = plain.locked_estimate()
+        + agent
+            .context
+            .estimate_bytes(rules.len() + description.len());
     // Pending: the snapshot is not anchored yet.
     assert!(agent.context.latest_state(StateKind::Project).is_none());
+    assert!(agent.context.latest_state(StateKind::Skills).is_none());
     assert!(agent.locked_estimate() >= floor);
+    assert_eq!(
+        agent.transport_request().estimated_tokens,
+        agent.locked_estimate()
+    );
     agent.run_turn("Inspect", &mut |_| Ok(())).unwrap();
     // Retained: anchored in the window and no longer pending.
     assert!(agent.context.latest_state(StateKind::Project).is_some());
+    assert!(agent.context.latest_state(StateKind::Skills).is_some());
     assert!(agent.locked_estimate() >= floor);
+    assert_eq!(
+        agent.transport_request().estimated_tokens,
+        agent.locked_estimate()
+    );
     assert_eq!(fixture.finish().len(), 1);
 }
 
@@ -427,6 +444,11 @@ fn withdrawn_instructions_and_catalog_survive_resume_and_repeated_compaction() {
 }
 
 fn run_compacting_turn(agent: &mut Agent, prompt: &str, budget: usize) {
+    fill_to_budget(agent, prompt, budget);
+    agent.run_turn(prompt, &mut |_| Ok(())).unwrap();
+}
+
+pub(super) fn fill_to_budget(agent: &Agent, prompt: &str, budget: usize) {
     // Measure with the next user message. An assistant tail can add a longer
     // continuation note that disappears when the real prompt arrives.
     let environment = agent.environment();
@@ -448,6 +470,4 @@ fn run_compacting_turn(agent: &mut Agent, prompt: &str, budget: usize) {
         index += 1;
     }
     messages.pop();
-    drop(messages);
-    agent.run_turn(prompt, &mut |_| Ok(())).unwrap();
 }

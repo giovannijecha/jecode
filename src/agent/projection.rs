@@ -3,7 +3,7 @@
 
 use super::{Agent, environment};
 use crate::{
-    context::{StateKind, state_message},
+    context::{RequestState, StateKind, state_message},
     json::Value,
 };
 
@@ -49,7 +49,7 @@ pub(super) struct Request {
     /// Instructions, runtime state and continuations sent at the end of this
     /// request, with their source position. Once the provider accepts them,
     /// they stay at that position.
-    pub states: Vec<(usize, String)>,
+    pub states: Vec<RequestState>,
     /// Finished processes that state carries; delivered once it is accepted.
     pub completions: Vec<crate::tools::processes::Completion>,
     pub root_notices: Vec<crate::tools::processes::RootNotice>,
@@ -68,20 +68,28 @@ impl Agent {
         let states = self.pending_states(&self.context, &environment, &original);
         let overhead = self.request_overhead(&self.context, &messages[0], &states);
         append_states(&mut messages, &states);
-        let measurement = self.context.request_measurement(
-            &original,
-            &messages,
-            self.client.inputs(),
-            !self.child,
-            overhead,
-        );
+        let inputs = self.client.inputs();
+        let measurement =
+            self.context
+                .request_measurement(&original, &messages, inputs, !self.child, overhead);
+        // Estimate the exact projection we are about to send, without rebuilding it.
+        let estimated_tokens = self
+            .context
+            .estimate_from_measurement(&original, inputs, || overhead)
+            .unwrap_or_else(|| {
+                self.context
+                    .estimate_projected_for(&messages, inputs, !self.child)
+            });
         Request {
             messages,
             measurement,
-            estimated_tokens: self.context_estimate(&environment, &original),
+            estimated_tokens,
             states: states
                 .into_iter()
-                .map(|text| (original.len(), text))
+                .map(|text| RequestState {
+                    before: original.len(),
+                    text,
+                })
                 .collect(),
             completions: environment.completions,
             root_notices: environment.roots,
@@ -233,27 +241,17 @@ impl Agent {
         environment: &environment::Environment,
         messages: &[Value],
     ) -> usize {
-        let system = self.current_system_message_for(messages, environment.mode);
-        match context.measured_input(messages, self.client.inputs()) {
-            Some(tokens) => {
-                let estimate = context.estimate_growth(messages, tokens, self.client.inputs());
-                context.measured_overhead_bytes.map_or(estimate, |before| {
-                    context.adjust_system(
-                        estimate,
-                        before,
-                        self.request_overhead(
-                            context,
-                            &system,
-                            &self.pending_states(context, environment, messages),
-                        ),
-                    )
-                })
-            }
-            None => {
+        let inputs = self.client.inputs();
+        context
+            .estimate_from_measurement(messages, inputs, || {
+                let system = self.current_system_message_for(messages, environment.mode);
+                let states = self.pending_states(context, environment, messages);
+                self.request_overhead(context, &system, &states)
+            })
+            .unwrap_or_else(|| {
                 let projected = self.instructed_context(context, environment, messages);
-                context.estimate_projected_for(&projected, self.client.inputs(), !self.child)
-            }
-        }
+                context.estimate_projected_for(&projected, inputs, !self.child)
+            })
     }
 
     /// The request projection used by compaction's before/after size check.
