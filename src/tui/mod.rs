@@ -61,7 +61,7 @@ use feedback::Feedback;
 use jobs::Job;
 use keys::{Decoded, Decoder};
 use state::{Kind, State};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 use std::time::Instant;
@@ -71,6 +71,15 @@ use worker::Worker;
 pub(crate) struct StartupNotice {
     pub text: String,
     pub action: (&'static str, &'static str),
+}
+
+/// The latest uncommitted revision of one consecutive run of local alerts.
+struct PendingAlert {
+    due: Instant,
+    retrying: bool,
+    at: usize,
+    event: crate::json::Value,
+    in_turn: bool,
 }
 
 struct App {
@@ -115,6 +124,8 @@ struct App {
     /// The completions this interface has shown.
     process_cursor: usize,
     process_update_due: Option<Instant>,
+    // Normally only the open group. A failed write keeps earlier groups in order.
+    pending_alerts: VecDeque<PendingAlert>,
     /// A process that ends by itself may continue the conversation. False
     /// after a stopped or failed turn, until the user sends something.
     process_auto_resume: bool,
@@ -168,6 +179,7 @@ impl App {
             process_observer: agent.processes(),
             process_cursor: 0,
             process_update_due: None,
+            pending_alerts: VecDeque::new(),
             process_auto_resume: true,
             collaboration_observer: agent.collaboration(),
             question_observer: agent.questions(),
@@ -425,6 +437,7 @@ impl Drop for App {
         self.reconcile_accepted();
         drop(self.job.take());
         let deletion_error = self.finish_delete(true).err();
+        let alert_error = self.flush_alerts().err();
         let checkpoint_error = self
             .agent
             .as_ref()
@@ -437,7 +450,7 @@ impl Drop for App {
         if fullscreen {
             self.print_exit();
         }
-        if let Some(error) = deletion_error {
+        if let Some(error) = deletion_error.or(alert_error) {
             eprintln!("{}", self.archive.redactor.text(&error));
         }
         if let Some(error) = checkpoint_error {

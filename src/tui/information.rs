@@ -66,6 +66,7 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
                 "b",
                 "/process: move a command a call is waiting for into the background",
             ),
+            ("m", "/process: mute or unmute alerts for a live monitor"),
             (
                 "Tab",
                 "/process output: switch Output and Errors · End follows",

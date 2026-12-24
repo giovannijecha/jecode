@@ -301,11 +301,20 @@ impl Registry {
         redactor: &crate::redact::Redactor,
     ) -> Result<Value, String> {
         let action = required_string(arguments, "action")?;
+        if action != "watch" && arguments.get("notify").is_some() {
+            return Err("Only process watch accepts notify".into());
+        }
         if action == "list" {
             return Ok(self.list(redactor));
         }
-        if !matches!(action, "poll" | "stop" | "write" | "resize" | "interrupt") {
-            return Err("action must be list, poll, stop, write, resize or interrupt".into());
+        if !matches!(
+            action,
+            "poll" | "stop" | "write" | "resize" | "interrupt" | "watch" | "unwatch"
+        ) {
+            return Err(
+                "action must be list, poll, stop, write, resize, interrupt, watch or unwatch"
+                    .into(),
+            );
         }
         let id = required_string(arguments, "process_id")?;
         let output_limit = output_limit(arguments)?;
@@ -329,6 +338,25 @@ impl Registry {
                     "No process {id} belongs to this conversation runtime. Processes end when Jecode exits or the conversation changes and are never restarted; their saved output references remain readable. Use action list for current processes."
                 )
             })?;
+        if matches!(action, "watch" | "unwatch") {
+            if cancellation.requested() {
+                return Err("Operation cancelled".into());
+            }
+            // Configuration is not a poll. Leave both cursors and undelivered
+            // lifecycle events untouched, even when output is already available.
+            let enabled = entry.change_alerts(|updates| {
+                if action == "watch" {
+                    updates.watch(arguments.get("notify").ok_or("watch requires notify")?)?;
+                } else {
+                    updates.unwatch();
+                }
+                Ok(updates.enabled())
+            })?;
+            return Ok(Value::object([
+                ("process_id", Value::string(id)),
+                ("alerts", enabled.map_or(Value::Null, Value::Bool)),
+            ]));
+        }
         if matches!(action, "write" | "resize" | "interrupt") {
             if entry.state.lock().unwrap().outcome.is_some() || entry.stop.requested() {
                 return Err("The process has ended or is stopping".into());

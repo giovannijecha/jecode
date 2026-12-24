@@ -35,7 +35,7 @@ pub(super) fn limit(tools: &mut Vec<Value>) {
         properties.insert("action".into(), choices(actions));
         let description = match name.as_str() {
             "process" => {
-                for key in ["text", "key", "cols", "rows"] {
+                for key in ["text", "key", "cols", "rows", "notify"] {
                     properties.remove(key);
                 }
                 "Observe existing processes. list returns IDs, status and output refs; poll reads unread output for process_id, optionally waiting up to wait_ms. Empty output does not prove readiness. Read saved refs for earlier bytes."

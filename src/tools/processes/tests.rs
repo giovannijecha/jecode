@@ -366,7 +366,10 @@ fn finished_and_unknown_references_behave_predictably() {
     let unknown = process(&tools, "poll", "process-1-2-3", None);
     assert!(text(&unknown, "error").contains("process-1-2-3"));
     let invalid = tools.execute("process", r#"{"action":"restart","process_id":"x"}"#);
-    assert!(text(&invalid, "error").contains("list, poll, stop, write, resize or interrupt"));
+    assert!(
+        text(&invalid, "error")
+            .contains("list, poll, stop, write, resize, interrupt, watch or unwatch")
+    );
     let negative = bash(&tools, "true", &[("wait_ms", Value::number(-1))]);
     assert!(text(&negative, "error").contains("wait_ms"));
 }

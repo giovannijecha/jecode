@@ -167,6 +167,9 @@ impl Entry {
         let mut fields = BTreeMap::new();
         fields.insert("process_id".into(), Value::string(&self.id));
         fields.insert("status".into(), Value::string(self.status_name(state)));
+        if let Some(enabled) = state.alerts() {
+            fields.insert("alerts".into(), Value::Bool(enabled));
+        }
         if let Some(terminal) = &self.terminal {
             let (cols, rows) = terminal.size();
             fields.insert("tty".into(), Value::Bool(true));
@@ -305,5 +308,34 @@ impl From<Result<crate::process::Output, RunError>> for Outcome {
             supervised,
             root: None,
         }
+    }
+}
+
+impl State {
+    pub(super) fn alerts(&self) -> Option<bool> {
+        if self.outcome.is_some() {
+            return None;
+        }
+        self.updates.as_ref()?.enabled()
+    }
+}
+
+impl Entry {
+    pub(super) fn change_alerts<T>(
+        &self,
+        change: impl FnOnce(&super::monitor::Updates) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let state = self.state.lock().unwrap();
+        if state.outcome.is_some() || self.stop.requested() {
+            return Err("The process has ended or is stopping".into());
+        }
+        let updates = state
+            .updates
+            .as_ref()
+            .ok_or("Alerts require a non-TTY process in the interactive Jecode terminal UI")?;
+        let result = change(updates)?;
+        drop(state);
+        self.notify();
+        Ok(result)
     }
 }

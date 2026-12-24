@@ -44,6 +44,7 @@ fn process(id: &str, command: &str, status: &'static str, exit_code: Option<i32>
         started: std::time::Instant::now(),
         finished: None,
         awaited: false,
+        alerts: None,
         root: None,
     }
 }
@@ -105,6 +106,7 @@ fn viewing(columns: usize, logs: Logs) -> State {
 
 fn root_viewing(columns: usize) -> State {
     let mut root = process("p5", "build.cmd", "running", None);
+    root.alerts = Some(false);
     root.root = Some(crate::process::RootExit {
         pid: 40,
         exit_code: Some(7),
@@ -171,6 +173,8 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
 
     let mut list = Panel::new(running());
     list.selected = 1;
+    list.processes[0].alerts = Some(true);
+    list.processes[1].alerts = Some(false);
     let mut recent = running();
     recent[0].awaited = true;
     recent.push(process("p4", "cargo build --locked", "exited", Some(0)));

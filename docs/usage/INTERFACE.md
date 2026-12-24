@@ -267,8 +267,13 @@ start and End follows new output. Ctrl+D asks to stop a running process; Enter
 confirms. When a call is waiting for the selected process, `b` moves it to the
 background: the call returns, and the command keeps running without restarting.
 For an interactive process, press `i` to type into it directly; Ctrl+] leaves
-direct input, and Ctrl+C there sends an interrupt. Nothing you do in `/process`
-enters the conversation or affects what the model sees.
+direct input, and Ctrl+C there sends an interrupt. Reading a log never advances
+the model's output cursors.
+
+For running commands with [live alerts](TOOLS.md#live-process-alerts), `m` in
+the list or log toggles between **alerts on** and **muted**. This changes
+neither the filter nor the process. It leaves the draft and scroll position
+alone. The model can see the mute state but cannot unmute the process.
 
 `/process ID` opens one process directly, including the saved output of one that
 has ended, and `/process stop ID` stops it. Esc during a turn stops the turn and any

@@ -145,6 +145,9 @@ impl Tools {
                 if !mode.allows(name, &arguments) {
                     return Ok((Mode::unavailable(name), None));
                 }
+                if matches!(name, "bash" | "exec" | "process") && arguments.get("notify_prefix").is_some() {
+                    return Err("notify_prefix was removed; use notify with prefix instead".into());
+                }
                 if matches!(name, "exec" | "bash") && arguments.get("persistent").is_some() {
                     return Err("The persistent option was removed; nothing was launched. Omit it to run in this conversation.".into());
                 }
@@ -248,7 +251,7 @@ impl Tools {
                             "process" => self.processes.execute(
                                 &arguments,
                                 cancellation,
-                                self.outputs.redactor(),
+                                &self.outputs.redactor(),
                             ),
                             _ => match arguments.get("tty") {
                                 None | Some(Value::Bool(false)) => {

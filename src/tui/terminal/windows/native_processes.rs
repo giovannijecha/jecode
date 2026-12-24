@@ -56,6 +56,10 @@ pub(super) fn console() {
             crate::tui::theme::set_light(light);
             paint(columns, sheet(columns, list()), "b background");
             paint(columns, sheet(columns, list()), "exited 1");
+            paint(columns, sheet(columns, list()), "alerts on");
+            paint(columns, sheet(columns, list()), "m mute");
+            paint(columns, sheet(columns, root_output()), "muted · following");
+            paint(columns, sheet(columns, root_output()), "m unmute");
             paint(columns, sheet(columns, output()), "following");
             paint(columns, sheet(columns, root_output()), "root exited 0");
             if columns >= 80 {
@@ -121,6 +125,7 @@ fn process(id: &str, command: &str, status: &'static str, code: Option<i32>) -> 
         started,
         finished: (status != "running").then_some(started + Duration::from_secs(9)),
         awaited: false,
+        alerts: None,
         root: None,
     }
 }
@@ -128,6 +133,7 @@ fn process(id: &str, command: &str, status: &'static str, code: Option<i32>) -> 
 fn list() -> Panel {
     let mut running = process("process-1", "cargo test --locked", "running", None);
     running.awaited = true;
+    running.alerts = Some(true);
     Panel::new(vec![
         running,
         process("process-2", "npm run dev", "running", None),
@@ -160,6 +166,7 @@ fn output() -> Panel {
 
 fn root_output() -> Panel {
     let mut process = process("process-5", "launcher.exe", "running", None);
+    process.alerts = Some(false);
     process.root = Some(RootExit {
         pid: 4123,
         exit_code: Some(0),

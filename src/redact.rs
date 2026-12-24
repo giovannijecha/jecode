@@ -70,14 +70,41 @@ impl Redactor {
     }
 
     pub fn byte_prefix(&self, bytes: &[u8], finish: bool) -> (usize, Vec<u8>) {
-        let patterns = self.patterns();
+        self.byte_patterns().prefix(bytes, finish, 0)
+    }
+
+    pub(crate) fn byte_patterns(&self) -> BytePatterns {
+        BytePatterns(self.patterns())
+    }
+}
+
+/// One snapshot for both boundary detection and masking, even during renewal.
+pub(crate) struct BytePatterns(Vec<Vec<u8>>);
+
+impl BytePatterns {
+    pub fn count(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn overlap(&self) -> usize {
+        self.0
+            .iter()
+            .map(Vec::len)
+            .max()
+            .unwrap_or(0)
+            .saturating_sub(1)
+    }
+
+    /// Bytes before `published` provide context only. Mask a match crossing
+    /// that boundary without repeating any previously published bytes.
+    pub fn prefix(&self, bytes: &[u8], finish: bool, published: usize) -> (usize, Vec<u8>) {
+        let patterns = &self.0;
         // Hold back only a trailing fragment that could still start a secret,
         // so live readers see every byte that can no longer be masked.
         let hold = if finish {
             0
         } else {
-            let longest = patterns.iter().map(|pattern| pattern.len()).max();
-            (1..=bytes.len().min(longest.unwrap_or(0).saturating_sub(1)))
+            (1..=bytes.len().min(self.overlap()))
                 .rev()
                 .find(|&length| {
                     let suffix = &bytes[bytes.len() - length..];
@@ -91,20 +118,23 @@ impl Redactor {
         let mut consumed = 0;
         let mut result = Vec::new();
         while consumed < safe {
-            if let Some(pattern) = patterns
-                .iter()
-                .find(|pattern| bytes[consumed..].starts_with(pattern))
-            {
-                result.extend_from_slice(b"[redacted]");
+            if let Some(pattern) = patterns.iter().find(|pattern| {
+                consumed + pattern.len() > published && bytes[consumed..].starts_with(pattern)
+            }) {
                 consumed += pattern.len();
+                result.extend_from_slice(b"[redacted]");
             } else {
-                result.push(bytes[consumed]);
+                if consumed >= published {
+                    result.push(bytes[consumed]);
+                }
                 consumed += 1;
             }
         }
         (consumed, result)
     }
+}
 
+impl Redactor {
     pub fn new(secret: String) -> Self {
         let redactor = Self::empty();
         redactor.add_secret(secret);

@@ -21,6 +21,10 @@ impl App {
             .as_ref()
             .ok_or("Session deletion requires a ready turn")?;
         let (backend, model, effort) = if agent.sessions().is_some_and(|handle| handle.id() == id) {
+            if let Err(error) = self.flush_alerts() {
+                self.warn(&error);
+                return Ok(());
+            }
             match self.new_conversation_selection() {
                 Ok(selection) => selection,
                 Err(notice) => {
@@ -90,6 +94,9 @@ impl App {
         match result {
             Ok((report, current)) => {
                 if current {
+                    // A final batch can arrive while deletion runs off-thread.
+                    // It belongs to the deleted journal, never to its replacement.
+                    self.pending_alerts.clear();
                     self.cancel_copy();
                     self.todo_message_len = usize::MAX;
                     self.state.todo_plan = None;

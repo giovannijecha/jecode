@@ -2,6 +2,92 @@ use super::*;
 use crate::tools::processes::Window;
 
 #[test]
+fn mute_in_the_list_and_unmute_in_a_paused_log_leave_the_draft_and_anchor_alone() {
+    let directory = Directory::new();
+    let command = "seq 1 200 >&2; until [ -e never ]; do sleep 0.02; done";
+    let monitor = tool_call(
+        "watch",
+        "bash",
+        Value::object([
+            ("command", Value::string(command)),
+            ("wait_ms", Value::number(0)),
+            (
+                "notify",
+                Value::object([("prefix", Value::string("WATCH"))]),
+            ),
+        ]),
+    );
+    let fixture = HttpFixture::new(vec![
+        (200, completion("", vec![monitor])),
+        (200, completion("Watching.", vec![])),
+    ]);
+    let mut app = app(&directory, &fixture);
+    submit(&mut app, "Watch.");
+    wait_until(&mut app, |app| app.worker.is_none());
+    let observer = app.process_observer.clone();
+    let id = observer.processes().unwrap()[0].id.clone();
+    wait_until(&mut app, |_| {
+        observer
+            .read(&id, 1, Window::Tail)
+            .is_ok_and(|page| page.text.ends_with("200\n"))
+    });
+    app.state.width = 44;
+    app.state.editor.insert("unsent draft");
+    let history = app.state.history.snapshot();
+    app.open_processes("");
+    assert!(frame(&app).join("\n").contains("m mute"));
+    app.input(Decoded::Paste("m".into())).unwrap();
+    assert_eq!(observer.processes().unwrap()[0].alerts, Some(true));
+    key(&mut app, 68, 4);
+    app.input(Decoded::Text("m".into())).unwrap();
+    assert_eq!(observer.processes().unwrap()[0].alerts, Some(true));
+    assert!(panel(&app).confirm_stop.is_some());
+    key(&mut app, ESC, 0);
+
+    let mut decoder = crate::tui::keys::Decoder::default();
+    for input in decoder.key(terminal::Key {
+        code: 77,
+        modifiers: 0,
+        character: b'm' as u16,
+    }) {
+        app.input(input).unwrap();
+    }
+    assert_eq!(observer.processes().unwrap()[0].alerts, Some(false));
+    assert!(frame(&app).join("\n").contains("m unmute"));
+    key(&mut app, 13, 0);
+    key(&mut app, 9, 0);
+    key(&mut app, 36, 0);
+    let page = view::process_log_rows(&app.state).1;
+    key(&mut app, 34, 0);
+    assert_eq!(stream(&app).offset, page);
+    let anchor = stream(&app).anchor;
+    assert!(anchor > 0);
+    for input in decoder.bytes(b"M") {
+        app.input(input).unwrap();
+    }
+    assert_eq!(observer.processes().unwrap()[0].alerts, Some(true));
+    assert_eq!(logs(&app).stream, 1);
+    assert!(!stream(&app).follow);
+    assert_eq!(stream(&app).anchor, anchor);
+    assert!(frame(&app).join("\n").contains("alerts on · paused"));
+    app.input(Decoded::Scroll(-1)).unwrap();
+    assert_eq!(stream(&app).offset, page - 1);
+    key(&mut app, ESC, 0);
+    assert_eq!(panel(&app).selected_monitor(), Some((id.as_str(), true)));
+    key(&mut app, 68, 4);
+    key(&mut app, 13, 0);
+    wait_until(&mut app, |app| {
+        app.refresh_processes(true);
+        !panel(app).selected_process().unwrap().active()
+    });
+    assert!(!frame(&app).join("\n").contains("m mute"));
+    key(&mut app, ESC, 0);
+    assert_eq!(app.state.editor.prompt().text, "unsent draft");
+    assert_eq!(app.state.history.snapshot(), history);
+    assert_eq!(fixture.finish().len(), 2);
+}
+
+#[test]
 fn the_list_keeps_recent_commands_and_an_open_final_log() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
@@ -159,6 +245,7 @@ fn a_legacy_confirmation_does_not_follow_a_missing_or_replaced_application() {
         error: None,
         finished: None,
         awaited: false,
+        alerts: None,
         root: None,
     };
     for id in ["persistent-4-5-6", "persistent-1-2-3"] {

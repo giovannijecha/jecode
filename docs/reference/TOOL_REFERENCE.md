@@ -275,6 +275,7 @@ not establish readiness.
 | `timeout_seconds` | Positive integer measured from launch. Without it there is no timeout. |
 | `wait_ms` | Wait this many milliseconds, then return a `process_id` and the next output window, leaving the command running. `0` returns at once. Defaults to `0` for `tty: true`. Otherwise, omitting it waits up to 10 seconds and returns the result below if the command ends in time. |
 | `output_limit_bytes` | Preview size per stream, default 16 KiB, at most 256 KiB. Larger values are clamped. |
+| `notify` | Optional [live alert filter](#live-alert-filters) for a non-TTY process in the interactive Jecode UI. |
 
 A non-TTY command that ends within the default wait returns `exit_code`, `cancelled`,
 `timed_out`, byte counts and a preview of each stream; truncated previews keep the
@@ -343,6 +344,8 @@ stop processes launched in Full or limit your own `/process` controls.
 | --- | --- |
 | `list` | IDs, commands up to 200 characters, statuses, elapsed seconds and output references for this conversation's running and recent processes. The oldest finished ones leave the list once the model has seen them; 32 are kept. |
 | `poll` | New output and status for `process_id`. Optional `wait_ms`, default 0. The wait also ends when the root process exits during it while descendants keep running. |
+| `watch` | Attach or replace a [filter](#live-alert-filters) on a running non-TTY `process_id` with `notify`. Only future lines qualify. |
+| `unwatch` | Remove the filter for `process_id` without stopping the command. |
 | `stop` | Stop the process and its descendants, waiting up to 10 seconds. If the status is `stopping`, poll again. |
 | `write` | Send `text`, or one `key`, to an interactive process. Keys: Enter, Tab, Escape, Backspace, Up, Down, Left, Right, Home, End, Delete, Ctrl+C, Ctrl+D, Ctrl+Z. Text of any length is delivered in order, 64 KiB at a time, each part confirmed before the next. If a part is not confirmed or Ctrl+C interrupts the write, the error says how many bytes were confirmed first; no later part is queued. |
 | `resize` | Resize an interactive process to `cols` by `rows` (1–1000). |
@@ -399,6 +402,34 @@ On Unix, `interrupt` follows the terminal's current `ISIG`,
 `VINTR` and `NOFLSH` settings; in raw mode the program receives byte `0x03`. On
 Windows it sends Ctrl+C through ConPTY. Interrupting a `poll` wait leaves the
 process running.
+
+### Live alert filters
+
+In Full mode in the interactive TUI, `bash` and non-TTY `exec` accept `notify` at
+launch. Use `process` with `action: "watch"` to configure one running command
+without relaunching it. For example:
+
+```json
+{"action":"watch","process_id":"process-123","notify":{"contains":["error","failed"],"stream":"stderr"}}
+```
+
+Supply exactly one filter:
+
+- `contains`: 1–8 nonblank literal strings, each at most 128 UTF-8 bytes,
+  without control characters. Any substring matches, ignoring ASCII letter
+  case. Defaults to both streams. No regular expressions or program parsers.
+- `prefix`: 1–64 ASCII letters, digits, underscores or hyphens. The line must
+  start with that exact token and a space; only its nonempty message is shown.
+  Defaults to stdout. Use `notify: {"prefix":"CHANGE"}` instead of the retired
+  `notify_prefix` argument.
+
+Optional `stream` selects `stdout`, `stderr` or `both`. Jecode matches complete,
+credential-masked UTF-8 lines of at most 4,096 bytes including the newline.
+Streams do not share fragments. Changing a filter or muting discards pending
+alerts and partial lines, not saved output. `watch` returns `alerts: true` or
+`false` (muted); `unwatch` returns `alerts: null`. A running process with a filter
+also reports its boolean `alerts` state in `list`. Only the user can unmute it.
+See [live process alerts](../usage/TOOLS.md#live-process-alerts).
 
 ## web
 

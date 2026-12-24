@@ -178,6 +178,7 @@ impl Application {
             root: None,
             started: self.started,
             finished: None,
+            alerts: None,
             awaited: false,
         }
     }

@@ -14,6 +14,7 @@ fn finished_terminal_keeps_clean_log_and_leaves_direct_input() {
         started: std::time::Instant::now(),
         finished: None,
         awaited: false,
+        alerts: None,
         root: None,
     };
     let raw = "\x1b]0;private title\x07hello\rDONE\x1b[31m\n";
@@ -61,6 +62,7 @@ fn selection_follows_process_identity_and_the_draft_survives() {
         started,
         finished: None,
         awaited: false,
+        alerts: None,
         root: None,
     };
     let mut list = Panel::new(vec![process("a", "running"), process("b", "running")]);
@@ -121,6 +123,7 @@ fn finished_error_and_narrow_states_render_within_the_panel() {
             started: std::time::Instant::now(),
             finished: None,
             awaited: false,
+            alerts: None,
             root: None,
         },
         Process {
@@ -132,6 +135,7 @@ fn finished_error_and_narrow_states_render_within_the_panel() {
             started: std::time::Instant::now(),
             finished: None,
             awaited: false,
+            alerts: None,
             root: None,
         },
         Process {
@@ -143,6 +147,7 @@ fn finished_error_and_narrow_states_render_within_the_panel() {
             started: std::time::Instant::now(),
             finished: None,
             awaited: false,
+            alerts: None,
             root: None,
         },
     ]));
@@ -168,6 +173,7 @@ fn finished_error_and_narrow_states_render_within_the_panel() {
             started: std::time::Instant::now(),
             finished: None,
             awaited: false,
+            alerts: None,
             root: None,
         }),
         stream: 0,

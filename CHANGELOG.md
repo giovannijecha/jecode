@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Live process alerts.** Ask for matches in new stdout or stderr lines at
+  launch or on an existing non-TTY process. Press `m` in `/process` to mute or
+  resume alerts without stopping the command. Consecutive alerts share a
+  receipt and never start a model turn. Replace the old `notify_prefix: "TAG"`
+  with `notify: {"prefix":"TAG"}`. See [process alerts](docs/usage/TOOLS.md#live-process-alerts).
+
 - **Breaking change: OpenRouter chooses the endpoint.** Remove `--routing` from
   scripts. The `/routing` menu, `routing` setting and `models endpoints` command
   are gone. Existing pins no longer restrict requests, including on resume.
