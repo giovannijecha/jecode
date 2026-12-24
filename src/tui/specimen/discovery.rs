@@ -16,6 +16,7 @@ fn listing() -> (Value, Value) {
         Value::object([
             ("path", Value::string("src")),
             ("description", Value::string("Inspect implementation files")),
+            ("recursive", Value::Bool(true)),
         ]),
         Value::object([
             ("path", Value::string("src")),
@@ -30,23 +31,21 @@ fn listing() -> (Value, Value) {
                     Value::object([
                         ("path", Value::string("src/agent.rs")),
                         ("type", Value::string("file")),
-                        ("depth", Value::number(0)),
                         ("size", Value::number(24576)),
                     ]),
                     Value::object([
                         ("path", Value::string("src/tui")),
                         ("type", Value::string("directory")),
-                        ("depth", Value::number(0)),
                     ]),
                     Value::object([
                         ("path", Value::string("src/tui/cards/discovery.rs")),
                         ("type", Value::string("file")),
-                        ("depth", Value::number(1)),
+                        ("depth", Value::number(3)),
                         ("size", Value::number(4096)),
                     ]),
                 ]),
             ),
-            ("errors", Value::Array(vec![])),
+            ("errors_count", Value::number(0)),
         ]),
     )
 }

@@ -318,7 +318,9 @@ fn invalid_text_is_rejected_and_large_files_are_paged_without_losing_long_lines(
     )
     .unwrap();
     assert_eq!(eof.get("bytes_returned"), Some(&Value::number(0)));
-    assert_eq!(eof.get("next_byte_offset"), Some(&Value::Null));
+    assert_eq!(eof.get("offset"), Some(&Value::Null));
+    assert_eq!(eof.get("truncated"), Some(&Value::Bool(false)));
+    assert!(eof.get("next_byte_offset").is_none());
     let editable = format!("{content}\nunique-tail");
     write(
         &root,
@@ -338,7 +340,10 @@ fn invalid_text_is_rejected_and_large_files_are_paged_without_losing_long_lines(
     fs::write(root.join("empty"), "").unwrap();
     let result = read(&root, &arguments(&[("path", "empty")])).unwrap();
     assert_eq!(result.get("content").unwrap().as_str(), Some(""));
-    assert_eq!(result.get("next_offset"), Some(&Value::Null));
+    assert_eq!(result.get("total_lines"), Some(&Value::number(0)));
+    assert_eq!(result.get("truncated"), Some(&Value::Bool(false)));
+    assert!(result.get("next_offset").is_none());
+    assert!(result.get("next_byte_offset").is_none());
     assert!(
         read(
             &root,
@@ -396,4 +401,37 @@ fn symbolic_links_cannot_escape_the_file_tool_root() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn split_numbered_lines_resume_by_byte_without_repeating_the_prefix() {
+    let source = format!("first\r\n{}\nend", "🦀".repeat(17_000));
+    let read = |args| read_text_page(&source, &args, &Cancellation::default()).unwrap();
+    let page = read(Value::object([("offset", Value::number(2))]));
+    assert_eq!(page.get("partial_line"), Some(&Value::Bool(true)));
+    assert_eq!(page.get("truncated"), Some(&Value::Bool(true)));
+    assert_eq!(page.get("next_offset"), Some(&Value::number(2)));
+    assert!(page.get("total_lines").is_none());
+    assert!(page.get("output_limit_bytes").is_none());
+    let preview = page
+        .get("content")
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .strip_prefix("2: ")
+        .unwrap();
+    let next = page.get("next_byte_offset").unwrap();
+    assert_eq!(next.as_usize(), Some("first\r\n".len() + preview.len()));
+    let rest = read(Value::object([("byte_offset", next.clone())]));
+    assert_eq!(rest.get("truncated"), Some(&Value::Bool(false)));
+    for key in [
+        "partial_line",
+        "next_offset",
+        "next_byte_offset",
+        "total_lines",
+    ] {
+        assert!(rest.get(key).is_none(), "unexpected {key}");
+    }
+    let tail = rest.get("content").unwrap().as_str().unwrap();
+    assert_eq!(format!("first\r\n{preview}{tail}"), source);
 }

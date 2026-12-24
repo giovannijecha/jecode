@@ -316,10 +316,7 @@ fn reserved_metadata_is_not_content_even_with_hidden_and_ignored_entries_enabled
             Some(&Value::Bool(true)),
             "{result:?}"
         );
-        assert_eq!(
-            result.get("skipped").unwrap().get("other"),
-            Some(&Value::number(0))
-        );
+        assert!(result.get("skipped").unwrap().get("other").is_none());
         if name == "list" {
             assert_eq!(
                 paths(&result, "entries"),

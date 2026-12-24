@@ -27,7 +27,11 @@ pub(super) fn render(name: &str, result: &Value, columns: usize, expanded: bool)
                 "file" => "file",
                 _ => "other",
             };
-            let depth = number(entry, "depth").min(6);
+            let depth = entry
+                .get("depth")
+                .and_then(Value::as_usize)
+                .unwrap_or(1)
+                .min(6);
             let path = text::clean(field(entry, "path"));
             let size = entry
                 .get("size")

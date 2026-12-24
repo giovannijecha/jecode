@@ -58,16 +58,15 @@ fn list_pages_shallower_entries_before_descendants() {
     assert_eq!(second.get("complete"), Some(&Value::Bool(true)));
     assert_eq!(second.get("next_offset"), Some(&Value::Null));
     let entries = second.get("entries").unwrap().as_array().unwrap();
-    assert_eq!(entries[0].get("depth"), Some(&Value::number(1)));
+    assert!(entries[0].get("depth").is_none());
     assert_eq!(entries[1].get("depth"), Some(&Value::number(2)));
     let shallow = run(&root, "list", []);
     assert_eq!(paths(&shallow, "entries"), ["a.txt", "src", "z.txt"]);
     let scoped = run(&root, "list", [("path", Value::string("src"))]);
     assert_eq!(paths(&scoped, "entries"), ["src/a.rs", "src/b.rs"]);
-    assert_eq!(
-        scoped.get("entries").unwrap().as_array().unwrap()[0].get("depth"),
-        Some(&Value::number(1))
-    );
+    let direct = &scoped.get("entries").unwrap().as_array().unwrap()[0];
+    assert!(direct.get("depth").is_none());
+    assert_eq!(direct.get("size"), Some(&Value::number(6)));
 }
 
 #[test]

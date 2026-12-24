@@ -160,45 +160,35 @@ fn read_source(
     let next_byte = start + saved as u64;
     let more = next_byte < length;
     let partial_line = more && !displayed.is_empty() && !displayed.ends_with('\n');
-    Ok(Value::object([
-        ("content", Value::string(output)),
+    // A null offset distinguishes unnumbered byte reads even in saved receipts.
+    let mut fields = std::collections::BTreeMap::from([
+        ("content".into(), Value::string(output)),
         (
-            "total_lines",
-            if more || byte_mode {
-                Value::Null
-            } else {
-                Value::number(offset.saturating_sub(1) + shown)
-            },
-        ),
-        (
-            "offset",
+            "offset".into(),
             if byte_mode {
                 Value::Null
             } else {
                 Value::number(offset)
             },
         ),
-        ("byte_offset", Value::number(start)),
-        ("bytes_returned", Value::number(saved)),
-        ("lines_returned", Value::number(shown)),
-        ("output_limit_bytes", Value::number(OUTPUT_LIMIT)),
-        (
-            "next_offset",
-            if more && !byte_mode {
-                Value::number(next_line)
-            } else {
-                Value::Null
-            },
-        ),
-        (
-            "next_byte_offset",
-            if more {
-                Value::number(next_byte)
-            } else {
-                Value::Null
-            },
-        ),
-        ("partial_line", Value::Bool(partial_line)),
-        ("truncated", Value::Bool(more)),
-    ]))
+        ("byte_offset".into(), Value::number(start)),
+        ("bytes_returned".into(), Value::number(saved)),
+        ("lines_returned".into(), Value::number(shown)),
+        ("truncated".into(), Value::Bool(more)),
+    ]);
+    if more {
+        fields.insert("next_byte_offset".into(), Value::number(next_byte));
+        if !byte_mode {
+            fields.insert("next_offset".into(), Value::number(next_line));
+        }
+        if partial_line {
+            fields.insert("partial_line".into(), Value::Bool(true));
+        }
+    } else if !byte_mode {
+        fields.insert(
+            "total_lines".into(),
+            Value::number(offset.saturating_sub(1) + shown),
+        );
+    }
+    Ok(Value::Object(fields))
 }

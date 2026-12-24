@@ -26,10 +26,10 @@ pub(crate) fn definitions() -> Vec<Value> {
         routine(
             "list",
             concat!(
-                "List a directory (default '.') or own tmp: root/subdirectory. Set recursive:true for breadth-first traversal (default false). Returns workspace-relative, absolute outside (Full) or tmp: paths, type, depth from 1 and file size. ",
+                "List a directory (default '.') or own tmp: directory. recursive:true walks breadth-first (default false). Returns workspace-relative, absolute outside (Full) or tmp: paths, type, depth (default 1) and file size. ",
                 "Set include_hidden and include_ignored separately (both default false); Git metadata needs include_ignored. Outside tmp: use local .gitignore and info/exclude, not global excludes. Explicit paths bypass their own exclusions. List links without following. ",
                 "pattern selects entries; exclude prunes before traversal (/ suffix: directories). Globs: * ? ** [classes]; basename unless containing /, then relative to workspace or tmp: root. Windows folds ASCII case. ",
-                "offset 1, limit 200 (max 2000). For list/search: 64 KiB/page; follow next_offset with other arguments unchanged. Restart after changes. complete:false means more pages or errors; check skipped before inferring absence.",
+                "offset 1, limit 200 (max 2000). List/search: 64 KiB/page; follow next_offset, keeping other args. Restart after changes. complete:false means more pages or errors. Check skipped (nonzero counts) before inferring absence.",
             ),
             Value::Object(list),
             &[],

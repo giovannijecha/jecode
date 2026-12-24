@@ -70,7 +70,8 @@ fn windows_output_pages_use_saved_stream_coordinates() {
         assert_eq!(page.get("bytes_returned"), Some(&Value::number(next)));
         assert_eq!(page.get("next_byte_offset"), Some(&Value::number(next)));
         assert_eq!(page.get("next_offset"), Some(&Value::number(2)));
-        assert_eq!(page.get("partial_line"), Some(&Value::Bool(false)));
+        assert!(page.get("partial_line").is_none());
+        assert!(page.get("total_lines").is_none());
         let line = read(&tools, path, encoding, r#", "offset":2"#);
         assert_eq!(
             line.get("content"),
@@ -85,7 +86,11 @@ fn windows_output_pages_use_saved_stream_coordinates() {
             &format!(r#", "byte_offset":{next}, "offset":9"#),
         );
         assert_eq!(bytes.get("content"), Some(&Value::string(second)));
-        assert_eq!(bytes.get("next_byte_offset"), Some(&Value::Null));
+        assert_eq!(bytes.get("offset"), Some(&Value::Null));
+        assert_eq!(bytes.get("truncated"), Some(&Value::Bool(false)));
+        assert!(bytes.get("next_byte_offset").is_none());
+        assert!(bytes.get("next_offset").is_none());
+        assert!(bytes.get("total_lines").is_none());
     }
     assert_eq!(
         fs::read(tools.outputs().resolve(&out).unwrap()).unwrap(),

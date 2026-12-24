@@ -128,9 +128,7 @@ impl Page {
                 Value::Bool(!self.more && walk.errors_count == 0),
             ),
             ("skipped".into(), walk.skipped.value()),
-            ("errors".into(), Value::Array(walk.errors)),
             ("errors_count".into(), Value::number(walk.errors_count)),
-            ("errors_truncated".into(), Value::Bool(errors_truncated)),
             (key.into(), Value::Array(self.rows)),
             (count_key.into(), Value::number(self.returned)),
             ("offset".into(), Value::number(self.offset)),
@@ -143,8 +141,13 @@ impl Page {
                 },
             ),
             ("truncated".into(), Value::Bool(self.more)),
-            ("output_limit_bytes".into(), Value::number(OUTPUT_LIMIT)),
         ]);
+        if walk.errors_count > 0 {
+            fields.insert("errors".into(), Value::Array(walk.errors));
+        }
+        if errors_truncated {
+            fields.insert("errors_truncated".into(), Value::Bool(true));
+        }
         if let Some(count) = files_searched {
             fields.insert("files_searched".into(), Value::number(count));
         }

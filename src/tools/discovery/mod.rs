@@ -88,20 +88,20 @@ fn discover<'a>(
         if !walk.selected(&entry)? {
             continue;
         }
-        let value = Value::object([
-            ("path", Value::string(walk.result_path(&entry.relative))),
-            ("type", Value::string(entry.kind)),
-            ("depth", Value::number(entry.depth)),
+        let mut fields = std::collections::BTreeMap::from([
             (
-                "size",
-                if entry.kind == "file" {
-                    Value::number(entry.size)
-                } else {
-                    Value::Null
-                },
+                "path".into(),
+                Value::string(walk.result_path(&entry.relative)),
             ),
+            ("type".into(), Value::string(entry.kind)),
         ]);
-        if !page.offer(value) {
+        if entry.depth != 1 {
+            fields.insert("depth".into(), Value::number(entry.depth));
+        }
+        if entry.kind == "file" {
+            fields.insert("size".into(), Value::number(entry.size));
+        }
+        if !page.offer(Value::Object(fields)) {
             break;
         }
     }

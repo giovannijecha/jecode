@@ -36,11 +36,14 @@ fn shallower_first_entries_are_drawn_under_their_directories() {
     let result = Value::object([(
         "entries",
         Value::Array(vec![
-            entry("a.txt", "file", 0),
-            entry("src", "directory", 0),
-            entry("z.txt", "file", 0),
-            entry("src/a.rs", "file", 1),
-            entry("src-old", "directory", 0),
+            entry("a.txt", "file", 1),
+            Value::object([
+                ("path", Value::string("src")),
+                ("type", Value::string("directory")),
+            ]),
+            entry("z.txt", "file", 1),
+            entry("src/a.rs", "file", 2),
+            entry("src-old", "directory", 1),
         ]),
     )]);
     let expanded = Presentation {
@@ -68,7 +71,7 @@ fn shallower_first_entries_are_drawn_under_their_directories() {
         ["a.txt", "src", "src/a.rs", "src-old", "z.txt"],
         "{plain:?}"
     );
-    assert!(entries[2].0 > entries[1].0, "{plain:?}");
+    assert_eq!(entries[2].0, entries[1].0 + 2, "{plain:?}");
     assert_eq!(entries[1].0, entries[3].0, "{plain:?}");
 }
 

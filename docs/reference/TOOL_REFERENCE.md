@@ -93,10 +93,15 @@ are marked `not executed`. Nothing is replayed.
 | `byte_offset` | — | Zero-based byte position; overrides `offset` and returns unnumbered text with a byte range. |
 | `encoding` | `utf-8` | Only for a single `output:` path. Also accepts `utf-16le` and `windows-1252`. |
 
-Each page is also capped at 64 KiB. Continue with `next_offset`; for a line
-split by the byte cap, pass `next_byte_offset` as `byte_offset`. `total_lines`
-appears at the end of the file. These are page limits, not a file-size limit,
-and paging does not apply to images or PDFs.
+Text pages hold up to 64 KiB of content. If `truncated` is true, continue
+with `next_offset` in line mode. If `partial_line: true` marks a split line,
+use `next_byte_offset` as `byte_offset` instead to avoid repeating the same
+line. Byte mode returns `offset: null` and uses only the byte cursor.
+
+At EOF, `truncated` is false, neither continuation field is present and
+line mode reports `total_lines`. The `partial_line` flag appears only for a
+split line. These limits apply per page, not per file. Images and PDFs are
+not paged.
 
 Instead of `path`, `paths` reads any number of files in one call (not both).
 Each file uses the default window and the results come back in order, each with
@@ -221,9 +226,11 @@ Absolute paths inside the project are accepted. In Inspect, the launch directory
   it matches the basename; with `/` it matches the workspace-relative path.
   Windows matching ignores ASCII case. Patterns filter results without pruning
   directories from a recursive walk.
-- A recursive `list` returns every entry at one depth before the next depth.
-  Its `exclude` globs use the same matching, omit entries before traversal and
-  so prune excluded directories. A trailing `/` matches only directories.
+- Each `list` entry has a `path` and `type`. Only files report `size` in bytes,
+  including zero. Direct children have implicit `depth` 1. Deeper entries report
+  their depth relative to the listed directory. Recursive listings show shallower
+  entries first. An `exclude` glob prunes matching entries before traversal;
+  a trailing `/` matches only directories.
 - `query` is literal, non-empty, single-line text. `case_sensitive: false`
   ignores ASCII case only.
 - Links and Windows junctions are listed but never followed.
@@ -245,9 +252,12 @@ Absolute paths inside the project are accepted. In Inspect, the launch directory
   Pass the block's `path` and the hit's `byte_offset` to `read` to resume at the
   match, or use `offset: line` to read a line from the start. If the path itself
   makes a page too large, retry with a shorter path.
-- Binary and non-UTF-8 files are counted in `skipped`. Unreadable paths appear in
-  `errors`. `complete` is `false` when more results exist or errors prevented a
-  full search, so an empty result proves absence only within the readable scope.
+- Both tools report only nonzero counts in `skipped`. An absent category
+  means its count is zero. Search counts binary and non-UTF-8 files here.
+- Check `errors_count` even on the last page. If nonzero, `errors` contains
+  the diagnostics that fit. Only omitted diagnostics set `errors_truncated: true`.
+  `complete` is false when more pages exist or errors prevented a full result.
+  An empty result proves absence only within the readable scope.
 
 `search` also accepts an `output:` reference to a saved `stdout` or `stderr`
 stream as its `path`. It resolves the reference exactly as `read` does, with the
