@@ -17,7 +17,10 @@ fn message_text(message: &Value) -> Option<&str> {
 }
 
 fn is_snapshot(message: &Value) -> bool {
-    message_text(message).is_some_and(|text| text.starts_with(crate::context::SNAPSHOT_HEADER))
+    message_text(message).is_some_and(|text| {
+        text.starts_with(crate::context::PROJECT_HEADER)
+            || text.starts_with(crate::context::SKILLS_HEADER)
+    })
 }
 
 /// Whether a request message carries runtime state or an instruction
@@ -35,7 +38,7 @@ fn request_items(body: &Value) -> &[Value] {
         .expect("Fixture request has messages")
 }
 
-/// The current instruction snapshot in a request, wherever it was first sent.
+/// The last snapshot of either source, for single-source fixtures.
 pub fn latest_snapshot(body: &Value) -> Option<String> {
     request_items(body)
         .iter()

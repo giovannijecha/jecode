@@ -177,17 +177,22 @@ length for the cache boundary, before the environment JSON. New conversations
 archive their initial role, mode and continuation policy. Changing mode or
 resuming in another frontend selects the current instructions without editing
 history.
-Mode, temporary paths, plans and collaboration state form request-only
-session-state messages (`context/state.rs`). Project instructions and the skill
-catalog form a separate kind, instruction snapshots, recognized by their fixed
-header; each kind is compared only with its own latest message, so a plan update
-never repeats or supersedes the snapshot. A state stays where it was first sent
-and is added again only when its text changes, so earlier requests remain an
-identical prefix for the provider's cache. A complete snapshot with explicit
-empty sections replaces the previous one. Compaction keeps the last summarized
-snapshot outside the window as a record, so the next request restates the
-current instructions after the summary. Neither projection rewrites the saved
-system message.
+
+Project instructions, the personal skill catalog and session state advance
+independently (`context/state.rs`). The agent appends only changed sources, in
+that order, and anchors them only after the provider accepts the request.
+Each snapshot replaces its own source in full. An empty source is silent until
+it needs to withdraw a previous one. Plans and process notices do not resend
+instructions. Continuations supersede none of these sources.
+
+Saved entries retain their original position and text. A joint instruction
+snapshot already in history covers both sources; it is replayed verbatim,
+not split on user content. The next request establishes separate snapshots.
+Compaction keeps a record outside the window for each source no longer
+visible, so even a withdrawal can override stale summary text. This includes
+sources first seen by an accepted in-place summary: they still need a snapshot
+on the next conversation request. Snapshots still visible keep their positions
+and are not appended again.
 
 Each request attempt records its operation, resolved effort, timing and the
 usage counters the provider reported, including separate five-minute and one-hour

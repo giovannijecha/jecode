@@ -2,7 +2,10 @@
 //! current instructions and the request-only environment, and its size.
 
 use super::{Agent, environment};
-use crate::{context::state_message, json::Value};
+use crate::{
+    context::{RequestState, StateKind, state_message},
+    json::Value,
+};
 
 mod reports;
 
@@ -46,7 +49,7 @@ pub(super) struct Request {
     /// Instructions, runtime state and continuations sent at the end of this
     /// request, with their source position. Once the provider accepts them,
     /// they stay at that position.
-    pub states: Vec<(usize, String)>,
+    pub states: Vec<RequestState>,
     /// Finished processes that state carries; delivered once it is accepted.
     pub completions: Vec<crate::tools::processes::Completion>,
     pub root_notices: Vec<crate::tools::processes::RootNotice>,
@@ -62,23 +65,31 @@ impl Agent {
         let environment = self.environment();
         let original = self.messages.lock().unwrap();
         let mut messages = self.projected_context(&self.context, &original, environment.mode);
-        let overhead = self.request_overhead(&self.context, &messages[0], &original, &environment);
         let states = self.pending_states(&self.context, &environment, &original);
+        let overhead = self.request_overhead(&self.context, &messages[0], &states);
         append_states(&mut messages, &states);
-        let measurement = self.context.request_measurement(
-            &original,
-            &messages,
-            self.client.inputs(),
-            !self.child,
-            overhead,
-        );
+        let inputs = self.client.inputs();
+        let measurement =
+            self.context
+                .request_measurement(&original, &messages, inputs, !self.child, overhead);
+        // Estimate the exact projection we are about to send, without rebuilding it.
+        let estimated_tokens = self
+            .context
+            .estimate_from_measurement(&original, inputs, || overhead)
+            .unwrap_or_else(|| {
+                self.context
+                    .estimate_projected_for(&messages, inputs, !self.child)
+            });
         Request {
             messages,
             measurement,
-            estimated_tokens: self.context_estimate(&environment, &original),
+            estimated_tokens,
             states: states
                 .into_iter()
-                .map(|text| (original.len(), text))
+                .map(|text| RequestState {
+                    before: original.len(),
+                    text,
+                })
                 .collect(),
             completions: environment.completions,
             root_notices: environment.roots,
@@ -89,10 +100,8 @@ impl Agent {
         &self,
         context: &crate::context::Context,
         system: &Value,
-        messages: &[Value],
-        environment: &environment::Environment,
+        pending: &[String],
     ) -> usize {
-        let pending = self.pending_states(context, environment, messages);
         let states = context
             .visible_states()
             .map(|state| state.text.as_str())
@@ -115,8 +124,7 @@ impl Agent {
         messages: &[Value],
     ) -> Vec<String> {
         let mut states: Vec<_> = self
-            .pending_snapshot(context)
-            .into_iter()
+            .pending_snapshots(context)
             .chain(self.pending_state(context, environment, messages))
             .collect();
         if states.is_empty() {
@@ -140,22 +148,6 @@ impl Agent {
             }
         }
         states
-    }
-
-    /// Current instructions when they differ from the latest snapshot in the
-    /// window. Without one, they are sent when any apply, or when compaction
-    /// summarized an earlier snapshot, so a summary cannot carry stale rules.
-    fn pending_snapshot(&self, context: &crate::context::Context) -> Option<String> {
-        let current = self.instruction_snapshot();
-        match context.latest_state(true) {
-            Some(latest) => (latest.text != current).then_some(current),
-            None => (self.has_instructions()
-                || context
-                    .states
-                    .iter()
-                    .any(crate::context::RequestState::is_snapshot))
-            .then_some(current),
-        }
     }
 
     pub(super) fn compact_review_receipt(&self, receipt: &mut Value) {
@@ -185,7 +177,7 @@ impl Agent {
             reports.retain(|entry| !delivered.contains(*entry));
         }
         let latest = context
-            .latest_state(false)
+            .latest_state(StateKind::Session)
             .map(|state| lasting_state(&state.text));
         let completions = &environment.completions;
         let root_notices = &environment.roots;
@@ -249,27 +241,21 @@ impl Agent {
         environment: &environment::Environment,
         messages: &[Value],
     ) -> usize {
-        let system = self.current_system_message_for(messages, environment.mode);
-        match context.measured_input(messages, self.client.inputs()) {
-            Some(tokens) => {
-                let estimate = context.estimate_growth(messages, tokens, self.client.inputs());
-                context.measured_overhead_bytes.map_or(estimate, |before| {
-                    context.adjust_system(
-                        estimate,
-                        before,
-                        self.request_overhead(context, &system, messages, environment),
-                    )
-                })
-            }
-            None => {
+        let inputs = self.client.inputs();
+        context
+            .estimate_from_measurement(messages, inputs, || {
+                let system = self.current_system_message_for(messages, environment.mode);
+                let states = self.pending_states(context, environment, messages);
+                self.request_overhead(context, &system, &states)
+            })
+            .unwrap_or_else(|| {
                 let projected = self.instructed_context(context, environment, messages);
-                context.estimate_projected_for(&projected, self.client.inputs(), !self.child)
-            }
-        }
+                context.estimate_projected_for(&projected, inputs, !self.child)
+            })
     }
 
     /// The request projection used by compaction's before/after size check.
-    /// Count both pending state kinds and any continuation note on each side.
+    /// Count all pending updates and any continuation note on each side.
     pub(super) fn instructed_context(
         &self,
         context: &crate::context::Context,

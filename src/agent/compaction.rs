@@ -118,8 +118,8 @@ impl Agent {
                 Ok(Some(completion)) => {
                     self.context
                         .record_request(completion.usage.as_ref(), request.measurement);
-                    for (before, state) in request.states {
-                        self.context.anchor_state(before, state);
+                    for state in request.states {
+                        self.context.anchor_state(state.before, state.text);
                     }
                     self.deliver_process_notices(
                         request.completions,
@@ -215,19 +215,7 @@ impl Agent {
         let mut next = self.context.clone();
         next.clear_measurement();
         next.from = end;
-        // State before the boundary is summarized away; current state is sent
-        // again. The last summarized instruction snapshot stays as a record
-        // outside the window, so the next request restates current
-        // instructions even when none apply.
-        let summarized = next
-            .states
-            .iter()
-            .rfind(|state| state.before < end && state.is_snapshot())
-            .cloned();
-        next.states.retain(|state| state.before >= end);
-        if next.latest_state(true).is_none() {
-            next.states.splice(0..0, summarized);
-        }
+        next.compact_states();
         next.skill_references = self.redact(&self.skill_checkpoint_instructions());
         let preview_limit = (input_budget / 12).clamp(512, 2048);
         next.request_limit = (input_budget / 4).max(1024);
@@ -265,7 +253,7 @@ impl Agent {
             .context
             .states
             .iter()
-            .filter(|s| s.before < end && !s.is_snapshot())
+            .filter(|s| s.before < end && s.kind() == context::StateKind::Session)
         {
             if let Some(section) = super::projection::process_section(&state.text) {
                 let at = transcript.partition_point(|(index, _)| *index < state.before);
@@ -288,7 +276,11 @@ impl Agent {
             None
         } else {
             let request = self.transport_request();
-            self.summarize_in_place(&request, end, limits, limit, events)?
+            let summary = self.summarize_in_place(&request, end, limits, limit, events)?;
+            if summary.is_some() {
+                next.remember_summary_sources(self.context.from, request.states);
+            }
+            summary
         };
         let (summary, output_floor) = match in_place {
             Some(summary) => summary,

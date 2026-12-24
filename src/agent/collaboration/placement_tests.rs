@@ -77,8 +77,8 @@ fn a_wait_receipt_delivers_a_report_once_in_the_projected_window() {
         };
         let first = parent.transport_request();
         assert_eq!(report_count(&first.messages), 1, "batched: {batched}");
-        for (position, text) in first.states {
-            parent.context.anchor_state(position, text);
+        for state in first.states {
+            parent.context.anchor_state(state.before, state.text);
         }
         let retained_start = {
             let mut messages = parent.messages.lock().unwrap();
@@ -160,8 +160,8 @@ fn review_keeps_report_text_until_the_complete_report_has_been_delivered() {
                 .is_some_and(|text| text.contains(&report))
         });
         assert_eq!(full, report.chars().count() <= 2000);
-        for (position, text) in before.states {
-            parent.context.anchor_state(position, text);
+        for state in before.states {
+            parent.context.anchor_state(state.before, state.text);
         }
 
         let reviewed = append_review(&mut parent);

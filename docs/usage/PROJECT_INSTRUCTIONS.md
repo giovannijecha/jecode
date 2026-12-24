@@ -74,16 +74,15 @@ then and joins the next request. A queued `@path` reference brings its rules
 with the request that first carries that message. After `/resume`, the next
 turn reads the current files.
 
-Instructions enter the model's context without changing the saved conversation.
-They travel in an instruction snapshot, together with the skill list, at the
-end of the first request that needs them. Each snapshot contains the current
-instructions in full. A later snapshot replaces it, and one that lists no
-instructions withdraws the earlier rules. An unchanged snapshot is not sent
-again, so a change adds one snapshot instead of altering
-the start of every later request, and the earlier conversation stays reusable
-from the provider's prompt cache. After compaction or `/resume`, the current
-snapshot is sent again when needed, so a summary cannot carry removed rules
-forward.
+Jecode adds the complete applicable instructions to the first model request
+that needs them. When a file changes or another directory comes into scope,
+a new project snapshot replaces the earlier rules. If no rules remain, Jecode
+explicitly withdraws them. The [skill catalog](SKILLS.md#how-the-model-uses-skills)
+updates independently: editing `AGENTS.md` does not repeat the list of skills.
+
+Updates stay where they were first sent, keeping earlier requests reusable
+as a prompt cache prefix. After compaction or `/resume`, Jecode restates the
+current rules when needed so a summary cannot carry removed rules forward.
 
 Collaborators start in the same project as the main agent. Each loads more
 specific instructions as its own conversation names paths in the project.

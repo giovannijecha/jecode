@@ -253,7 +253,8 @@ fn adjacent_snapshot_and_state_share_one_mid_system_message() {
                 ("role", Value::string("user")),
                 ("content", Value::string("Prompt")),
             ]),
-            state("Instruction snapshot"),
+            state("Project instructions"),
+            state("Skill catalog"),
             state("Runtime state"),
         ],
         None,
@@ -270,7 +271,7 @@ fn adjacent_snapshot_and_state_share_one_mid_system_message() {
     );
     assert_eq!(
         messages[1].get("content").and_then(Value::as_str),
-        Some("Instruction snapshot\n\nRuntime state")
+        Some("Project instructions\n\nSkill catalog\n\nRuntime state")
     );
     // The explicit breakpoint stays on the prompt; the request end is automatic.
     assert!(messages[0].encode().contains("cache_control"));
@@ -302,7 +303,7 @@ fn mid_system_is_limited_to_documented_model_ids() {
 }
 
 #[test]
-fn state_after_an_answer_or_first_stays_a_user_turn() {
+fn state_outside_a_valid_mid_system_position_stays_a_user_turn() {
     let state = |text: &str| {
         Value::object([
             ("role", Value::string("user")),
@@ -341,13 +342,28 @@ fn state_after_an_answer_or_first_stays_a_user_turn() {
             })
             .collect::<Vec<_>>()
     };
+    // In-place compaction appends a user instruction after pending updates.
+    let prompt = |text: &str| {
+        Value::object([
+            ("role", Value::string("user")),
+            ("content", Value::string(text)),
+        ])
+    };
+    let summary = roles(&[
+        prompt("Prompt"),
+        state("Project rules"),
+        state("Skill catalog"),
+        prompt("Context checkpoint"),
+    ]);
+    assert_eq!(summary.len(), 3);
+    assert!(
+        summary.iter().all(|(role, _)| role == "user"),
+        "{summary:?}"
+    );
     // A mid-conversation system message must follow a user turn.
     assert_eq!(roles(&[state("First")])[0].0, "user");
     let answered = roles(&[
-        Value::object([
-            ("role", Value::string("user")),
-            ("content", Value::string("Prompt")),
-        ]),
+        prompt("Prompt"),
         Value::object([
             ("role", Value::string("assistant")),
             ("content", Value::string("Answer")),

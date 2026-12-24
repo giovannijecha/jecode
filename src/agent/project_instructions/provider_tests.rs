@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::backend::{Backend, Service};
-use crate::context::SNAPSHOT_HEADER;
+use crate::context::{PROJECT_HEADER, SKILLS_HEADER};
 use crate::json::Value;
 use crate::test_support::{Directory, HttpFixture, Request, Response, completion, tool_call};
 use crate::tools::Tools;
@@ -56,8 +56,8 @@ fn native<'a>(request: &'a Request, field: &str, items: &str) -> Native<'a> {
     }
 }
 
-fn is_snapshot(item: &Value) -> bool {
-    item.encode().contains(SNAPSHOT_HEADER)
+fn is_project_snapshot(item: &Value) -> bool {
+    item.encode().contains(PROJECT_HEADER)
 }
 
 /// Runs the shared lifecycle: a tool exchange, then AGENTS.md creation, then
@@ -65,6 +65,9 @@ fn is_snapshot(item: &Value) -> bool {
 fn drive(client: Box<dyn Backend>, fixture: HttpFixture, directory: &Directory) -> Vec<Request> {
     fs::write(directory.path().join("note.txt"), "A note").unwrap();
     let mut agent = Agent::with_backend(client, Tools::new(directory.path()).unwrap());
+    let home = Directory::new();
+    super::snapshot_tests::write_skill(&home, "Route catalog v1.");
+    agent.skills.configure(home.path());
     agent.run_turn("Read the note", &mut |_| Ok(())).unwrap();
     fs::write(directory.path().join(FILE_NAME), "Route rules v1").unwrap();
     agent.run_turn("Second", &mut |_| Ok(())).unwrap();
@@ -105,10 +108,25 @@ fn assert_route(requests: &[Request], field: &str, items: &str, role: &str, repl
             .encode()
             .contains("Route rules")
     );
+    // The catalog already traveled with the first turn. Creating AGENTS.md
+    // must not repeat it, even on routes joining adjacent state messages.
+    for view in &views {
+        let mut catalogs = view
+            .items
+            .iter()
+            .filter(|item| item.encode().contains(SKILLS_HEADER));
+        let catalog = catalogs.next().unwrap();
+        assert!(catalog.encode().contains("Route catalog v1."));
+        assert_eq!(catalog.get("role").and_then(Value::as_str), Some(role));
+        assert!(catalogs.next().is_none());
+    }
     let created = &views[2].items;
-    let snapshots = created.iter().filter(|item| is_snapshot(item)).count();
+    let snapshots = created
+        .iter()
+        .filter(|item| is_project_snapshot(item))
+        .count();
     assert_eq!(snapshots, 1);
-    let at = created.iter().position(is_snapshot).unwrap();
+    let at = created.iter().position(is_project_snapshot).unwrap();
     let prompt = created
         .iter()
         .position(|item| item.encode().contains("\"Second\""))
@@ -120,7 +138,7 @@ fn assert_route(requests: &[Request], field: &str, items: &str, role: &str, repl
         views[3]
             .items
             .iter()
-            .filter(|item| is_snapshot(item))
+            .filter(|item| is_project_snapshot(item))
             .count(),
         1
     );

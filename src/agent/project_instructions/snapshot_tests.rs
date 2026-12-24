@@ -4,7 +4,7 @@
 use super::*;
 use crate::agent::environment::NO_INSTRUCTIONS;
 use crate::backend::openrouter::OpenRouter;
-use crate::context::SNAPSHOT_HEADER;
+use crate::context::{PROJECT_HEADER, SKILLS_HEADER, StateKind};
 use crate::events::Event;
 use crate::json::Value;
 use crate::test_support::{
@@ -105,7 +105,7 @@ fn instruction_changes_keep_earlier_requests_as_exact_prefixes() {
     // the unchanged turn and its plan update added none.
     assert_eq!(containing(last, "Project rules v1").len(), 1);
     assert_eq!(containing(last, "Project rules v2").len(), 1);
-    let snapshots = containing(last, SNAPSHOT_HEADER);
+    let snapshots = containing(last, PROJECT_HEADER);
     assert_eq!(snapshots.len(), 3);
     for snapshot in &snapshots {
         assert!(text(snapshot).contains("Explicit user requests take precedence"));
@@ -135,7 +135,7 @@ fn instruction_changes_keep_earlier_requests_as_exact_prefixes() {
     );
 }
 
-fn write_skill(home: &Directory, description: &str) {
+pub(super) fn write_skill(home: &Directory, description: &str) {
     let package = home.path().join("skills/audit");
     fs::create_dir_all(&package).unwrap();
     fs::write(
@@ -174,7 +174,8 @@ fn catalog_changes_are_snapshots_that_ordinary_state_neither_repeats_nor_withdra
     assert_eq!(latest_snapshot(&requests[0].body), None);
     let created = latest_snapshot(&requests[1].body).unwrap();
     assert!(created.contains("- audit: Audit a change. (skill:audit)"));
-    assert!(created.contains(NO_INSTRUCTIONS));
+    assert!(created.starts_with(SKILLS_HEADER));
+    assert!(!created.contains(NO_INSTRUCTIONS));
     // Metadata only: skill bodies stay behind on-demand reads.
     assert!(!created.contains("Skill body text"));
     // The plan update is new ordinary state; the catalog stays current.
@@ -196,7 +197,7 @@ fn catalog_changes_are_snapshots_that_ordinary_state_neither_repeats_nor_withdra
     assert_eq!(snapshot_count(&requests[5].body), 3);
 }
 
-fn failure(code: usize, message: &str) -> Value {
+pub(super) fn failure(code: usize, message: &str) -> Value {
     Value::object([(
         "error",
         Value::object([
@@ -220,6 +221,9 @@ fn rejected_and_cancelled_requests_do_not_mark_a_snapshot_delivered() {
         Response::Json(200, completion("Accepted", vec![])),
     ]);
     let mut agent = agent(&directory, &fixture);
+    let home = Directory::new();
+    write_skill(&home, "Pending catalog.");
+    agent.skills.configure(home.path());
     let signal = agent.cancellation.clone();
     let cancelled = agent.run_turn("Cancelled", &mut |event| {
         if matches!(event, Event::Recovering { .. }) {
@@ -228,23 +232,30 @@ fn rejected_and_cancelled_requests_do_not_mark_a_snapshot_delivered() {
         Ok(())
     });
     assert!(cancelled.unwrap_err().contains("cancelled"));
-    assert!(agent.context.latest_state(true).is_none());
+    assert!(agent.context.latest_state(StateKind::Project).is_none());
+    assert!(agent.context.latest_state(StateKind::Skills).is_none());
     signal.reset();
     assert!(agent.run_turn("Rejected", &mut |_| Ok(())).is_err());
-    assert!(agent.context.latest_state(true).is_none());
+    assert!(agent.context.latest_state(StateKind::Project).is_none());
+    assert!(agent.context.latest_state(StateKind::Skills).is_none());
     agent.run_turn("Accepted", &mut |_| Ok(())).unwrap();
     let requests = fixture.finish();
     assert_eq!(requests.len(), 3);
     for request in &requests {
-        assert_eq!(snapshot_count(&request.body), 1);
-        assert!(
-            latest_snapshot(&request.body)
-                .unwrap()
-                .contains("Delivered rules")
-        );
+        assert_eq!(snapshot_count(&request.body), 2);
+        assert_eq!(containing(request, "Delivered rules").len(), 1);
+        assert_eq!(containing(request, "Pending catalog.").len(), 1);
     }
-    let anchored = agent.context.latest_state(true).unwrap();
+    let anchored = agent.context.latest_state(StateKind::Project).unwrap();
     assert_eq!(anchored.before, agent.messages.lock().unwrap().len() - 1);
+    assert_eq!(
+        agent
+            .context
+            .latest_state(StateKind::Skills)
+            .unwrap()
+            .before,
+        anchored.before
+    );
 }
 
 #[test]
@@ -257,15 +268,32 @@ fn pending_and_retained_snapshots_count_toward_the_context_estimate() {
     let mut plain = agent(&plain_directory, &fixture);
     plain.prepare_turn("Inspect").unwrap();
     let mut agent = agent(&directory, &fixture);
+    let home = Directory::new();
+    let description = "Review the changes.".repeat(10);
+    write_skill(&home, &description);
+    agent.skills.configure(home.path());
     agent.prepare_turn("Inspect").unwrap();
-    let floor = plain.locked_estimate() + agent.context.estimate_bytes(rules.len());
+    let floor = plain.locked_estimate()
+        + agent
+            .context
+            .estimate_bytes(rules.len() + description.len());
     // Pending: the snapshot is not anchored yet.
-    assert!(agent.context.latest_state(true).is_none());
+    assert!(agent.context.latest_state(StateKind::Project).is_none());
+    assert!(agent.context.latest_state(StateKind::Skills).is_none());
     assert!(agent.locked_estimate() >= floor);
+    assert_eq!(
+        agent.transport_request().estimated_tokens,
+        agent.locked_estimate()
+    );
     agent.run_turn("Inspect", &mut |_| Ok(())).unwrap();
     // Retained: anchored in the window and no longer pending.
-    assert!(agent.context.latest_state(true).is_some());
+    assert!(agent.context.latest_state(StateKind::Project).is_some());
+    assert!(agent.context.latest_state(StateKind::Skills).is_some());
     assert!(agent.locked_estimate() >= floor);
+    assert_eq!(
+        agent.transport_request().estimated_tokens,
+        agent.locked_estimate()
+    );
     assert_eq!(fixture.finish().len(), 1);
 }
 
@@ -292,7 +320,14 @@ fn after_compaction_the_current_snapshot_overrides_rules_a_summary_still_mention
     agent
         .run_turn("Start the long task.", &mut |_| Ok(()))
         .unwrap();
-    assert_eq!(agent.context.latest_state(true).unwrap().before, 2);
+    assert_eq!(
+        agent
+            .context
+            .latest_state(StateKind::Project)
+            .unwrap()
+            .before,
+        2
+    );
     let budget = threshold(CAPACITY, AUTO_COMPACT_DEFAULT);
     fs::remove_file(&path).unwrap();
     run_compacting_turn(&mut agent, "Continue.", budget);
@@ -316,15 +351,18 @@ fn after_compaction_the_current_snapshot_overrides_rules_a_summary_still_mention
         .unwrap();
     let snapshot = next
         .iter()
-        .rposition(|message| text(message).starts_with(SNAPSHOT_HEADER))
+        .rposition(|message| text(message).starts_with(PROJECT_HEADER))
         .unwrap();
     assert!(snapshot > summary);
     assert!(text(&next[snapshot]).contains(NO_INSTRUCTIONS));
     assert_eq!(snapshot_count(&requests[2].body), 1);
     let states = &agent.context.states;
-    assert!(states[0].is_snapshot() && states[0].before < agent.context.from);
+    assert!(states[0].kind() == StateKind::Project && states[0].before < agent.context.from);
     assert_eq!(
-        agent.context.latest_state(true).map(|state| state.before),
+        agent
+            .context
+            .latest_state(StateKind::Project)
+            .map(|state| state.before),
         Some(agent.messages.lock().unwrap().len() - 1)
     );
 }
@@ -379,12 +417,11 @@ fn withdrawn_instructions_and_catalog_survive_resume_and_repeated_compaction() {
     let requests = fixture.finish();
     assert_eq!(requests.len(), 6);
     for request in [&requests[2], &requests[3], &requests[5]] {
-        let snapshot = latest_snapshot(&request.body).unwrap();
-        assert!(snapshot.contains(NO_INSTRUCTIONS));
-        assert!(snapshot.contains("Personal skills: none are available now"));
-        assert!(!snapshot.contains("Withdrawn project convention"));
-        assert!(!snapshot.contains("skill:audit"));
-        assert_eq!(snapshot_count(&request.body), 1);
+        let skills = latest_snapshot(&request.body).unwrap();
+        assert!(skills.starts_with(SKILLS_HEADER));
+        assert!(skills.contains("Personal skills: none are available now"));
+        assert!(!skills.contains("skill:audit"));
+        assert_eq!(snapshot_count(&request.body), 2);
         let body = messages(request);
         let summary = body
             .iter()
@@ -392,9 +429,12 @@ fn withdrawn_instructions_and_catalog_survive_resume_and_repeated_compaction() {
             .unwrap();
         let snapshot = body
             .iter()
-            .position(|message| text(message).starts_with(SNAPSHOT_HEADER))
+            .position(|message| text(message).starts_with(PROJECT_HEADER))
             .unwrap();
         assert!(snapshot > summary);
+        assert!(text(&body[snapshot]).contains(NO_INSTRUCTIONS));
+        assert!(!text(&body[snapshot]).contains("Withdrawn project convention"));
+        assert_eq!(text(&body[snapshot + 1]), skills);
     }
     // Resuming unchanged sources keeps the already delivered withdrawal at
     // its original position, instead of adding another instruction snapshot.
@@ -404,6 +444,11 @@ fn withdrawn_instructions_and_catalog_survive_resume_and_repeated_compaction() {
 }
 
 fn run_compacting_turn(agent: &mut Agent, prompt: &str, budget: usize) {
+    fill_to_budget(agent, prompt, budget);
+    agent.run_turn(prompt, &mut |_| Ok(())).unwrap();
+}
+
+pub(super) fn fill_to_budget(agent: &Agent, prompt: &str, budget: usize) {
     // Measure with the next user message. An assistant tail can add a longer
     // continuation note that disappears when the real prompt arrives.
     let environment = agent.environment();
@@ -425,6 +470,4 @@ fn run_compacting_turn(agent: &mut Agent, prompt: &str, budget: usize) {
         index += 1;
     }
     messages.pop();
-    drop(messages);
-    agent.run_turn(prompt, &mut |_| Ok(())).unwrap();
 }

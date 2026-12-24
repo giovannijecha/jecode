@@ -9,8 +9,8 @@ pub(crate) mod source;
 mod state;
 mod view;
 
-pub(crate) use state::CONTINUATION;
-pub use state::{RequestState, SNAPSHOT_HEADER, state_message};
+pub(crate) use state::{CONTINUATION, PROJECT_HEADER, SKILLS_HEADER, StateKind};
+pub use state::{RequestState, state_message};
 pub(crate) use view::preview;
 
 /// Introduces a compaction summary, which the same model wrote in an earlier context window.

@@ -455,7 +455,7 @@ fn opening_a_session_redacts_saved_context_text() {
             before: 2,
             text: format!(
                 "{}\n\nProject rule: fixture-key",
-                crate::context::SNAPSHOT_HEADER
+                crate::context::PROJECT_HEADER
             ),
         },
         crate::context::RequestState {
