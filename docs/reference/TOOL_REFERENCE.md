@@ -49,8 +49,9 @@ nested `steps`, unknown tools and empty arrays are refused before anything runs.
 The call has one result, a `steps` array in the same order. Each entry names its
 `tool` and has its `result`, or `outcome: "not_run"` if the sequence stopped
 before reaching it. A step fails on an `error`, a refused or unknown `outcome`,
-a timeout, a cancellation, a non-zero exit or, for `edit`, any file that failed;
-a multi-file `read` reports each path and goes on.
+a timeout, a cancellation, a non-zero exit or, for `edit`, any file that failed.
+A failed `read` stops the sequence. For independent reads, send separate calls
+in the same response instead.
 
 When `bash` or `exec` yields from the default wait, it reports `yielded: true`
 and a `process_id`. The process keeps running and later steps are `not_run`,
@@ -59,8 +60,8 @@ the same effect. If a command just returns a running process ID after an
 explicit `wait_ms` (including `0`), later independent steps may run. Check the
 process outcome before doing work that depends on its success.
 
-`ask_user` and `steps` cannot be steps. Media files need a `read` of their
-own, because the model is shown them only after a single read. A browser
+Read images and PDFs outside `steps`. A media `read` inside `steps` returns
+an error and leaves later steps `not_run`. A browser
 `screenshot` step still saves its PNG and returns the `reference` to read. If
 Jecode closes during the call, its outcome is unknown and the model is told to
 check before repeating it.
@@ -89,7 +90,7 @@ are marked `not executed`. Nothing is replayed.
 | Argument | Default | Notes |
 | --- | --- | --- |
 | `offset` | 1 | First line, 1-based. |
-| `limit` | 200 | Lines per page; a larger value returns 2,000. |
+| `limit` | 200 | Lines per page, capped at 2,000. |
 | `byte_offset` | — | Zero-based byte position; overrides `offset` and returns unnumbered text with a byte range. |
 | `encoding` | `utf-8` | Only for a single `output:` path. Also accepts `utf-16le` and `windows-1252`. |
 

@@ -25,7 +25,7 @@ fn moving_a_wait_to_the_background_does_not_hide_or_imply_failure() {
             ("moved_to_background", Value::Bool(true)),
         ]);
         assert!(blocks_following_steps("process", &result));
-        let batch = combined(&steps, &[("process".into(), result)]);
+        let batch = combined(&steps, vec![("process".into(), result)]);
         assert_eq!(result_failed("steps", &batch), error, "{status}");
     }
 }
@@ -141,6 +141,41 @@ fn a_background_command_timeout_stops_the_rest() {
 }
 
 #[test]
+fn a_media_read_in_steps_reports_the_error_before_the_next_write() {
+    let project = Directory::new();
+    let home = Directory::new();
+    let png = crate::attachments::tests::png(4, 3);
+    fs::write(project.path().join("shot.bin"), png).unwrap();
+    let fixture = fixture(vec![read("shot.bin"), write("after.txt", "never")]);
+    let mut agent = agent(&project, &fixture);
+    agent.enable_sessions(home.path()).unwrap();
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
+    let mut live = None;
+    agent
+        .run_turn("Inspect the file", &mut |event| {
+            if let crate::events::Event::ToolFinished { name, result, .. } = event
+                && name == "read"
+            {
+                live = Some(result);
+            }
+            Ok(())
+        })
+        .unwrap();
+    let results = results(&agent);
+    let steps = entries(&results[0].1);
+    let result = steps[0].get("result").unwrap();
+    assert!(result.get("view").is_none(), "no view would ever follow");
+    let error = result.get("error").and_then(Value::as_str).unwrap();
+    assert!(error.contains("read outside steps"), "{error}");
+    assert!(!project.path().join("after.txt").exists());
+    assert_eq!(
+        steps[1].get("outcome").and_then(Value::as_str),
+        Some("not_run")
+    );
+    assert_eq!(live.as_ref(), Some(result));
+}
+
+#[test]
 fn a_screenshot_step_keeps_the_capture_without_promising_a_view() {
     let call = ToolCall {
         id: "chain_s1".into(),
@@ -156,7 +191,8 @@ fn a_screenshot_step_keeps_the_capture_without_promising_a_view() {
             Value::string("The image follows in the next user message."),
         ),
     ]);
-    let batch = combined(&[call], &[("browser".into(), capture.clone())]);
+    let result = step_result(&call.name, capture.clone());
+    let batch = combined(&[call], vec![("browser".into(), result)]);
     assert!(!result_failed("steps", &batch), "{batch:?}");
     let shot = entries(&batch)[0].get("result").unwrap();
     assert_eq!(shot.get("screenshot_path"), capture.get("screenshot_path"));

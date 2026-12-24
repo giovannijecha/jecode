@@ -69,7 +69,7 @@ impl Agent {
         let Chain {
             results, changes, ..
         } = self.chain.take().expect("the chain was installed above");
-        self.tool_result(call, &combined(&steps, &results));
+        self.tool_result(call, &combined(&steps, results));
         for (step, change) in &changes {
             self.record_tool_change(call, Some(step), change);
         }
@@ -220,7 +220,7 @@ fn contains_failure(result: &Value) -> bool {
 
 /// A screenshot still produced a file even though only a standalone tool
 /// result can request an image on the next model turn.
-fn step_result(tool: &str, mut result: Value) -> Value {
+pub(super) fn step_result(tool: &str, mut result: Value) -> Value {
     if tool == "browser"
         && let Value::Object(fields) = &mut result
         && fields.contains_key("screenshot_path")
@@ -237,22 +237,20 @@ fn step_result(tool: &str, mut result: Value) -> Value {
     if result.get("view").is_some() {
         return Value::object([(
             "error",
-            Value::string("Media file: read it alone with path to view it"),
+            Value::string("Media file: call read outside steps to view it."),
         )]);
     }
     result
 }
 
-fn combined(steps: &[ToolCall], results: &[(String, Value)]) -> Value {
+fn combined(steps: &[ToolCall], results: Vec<(String, Value)>) -> Value {
+    let mut results = results.into_iter();
     let entries = steps
         .iter()
-        .enumerate()
-        .map(|(index, step)| {
+        .map(|step| {
             let tool = ("tool", Value::string(&step.name));
-            match results.get(index) {
-                Some((_, result)) => {
-                    Value::object([tool, ("result", step_result(&step.name, result.clone()))])
-                }
+            match results.next() {
+                Some((_, result)) => Value::object([tool, ("result", result)]),
                 None => Value::object([tool, ("outcome", Value::string("not_run"))]),
             }
         })

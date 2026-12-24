@@ -32,6 +32,12 @@ fn catalog_guidance_matches_the_available_tools() {
                     Some(&Value::Array(vec![Value::string("path")]))
                 );
                 assert!(read.get("properties").unwrap().get("paths").is_none());
+                assert!(
+                    !help("steps")
+                        .unwrap()
+                        .to_ascii_lowercase()
+                        .contains("per-file read")
+                );
                 assert_eq!(help("ask_user").is_some(), main);
                 assert_eq!(help("agent").is_some(), main);
                 if !main {

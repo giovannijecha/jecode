@@ -55,7 +55,7 @@ pub(super) fn steps(tools: &[Value]) -> Value {
             Value::string(concat!(
                 "Run prepared calls in order when later arguments are already known (e.g. edit then verify). Each step uses the current mode; results stay in order. ",
                 "Failure, refusal, nonzero exit, default-wait yield or user backgrounding leaves later steps not_run. A pending process is not a failure. Explicit wait_ms (even 0) allows later independent steps after a running result. ",
-                "No nesting. Read media separately. Per-file read errors do not stop steps; per-file edit errors do.",
+                "Any read error or failed file in an edit stops the sequence. No nesting. Read media outside steps.",
             )),
         ),
         (
