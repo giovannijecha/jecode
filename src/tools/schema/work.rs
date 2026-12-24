@@ -53,15 +53,9 @@ pub(super) fn steps(tools: &[Value]) -> Value {
         (
             "description",
             Value::string(concat!(
-                "Run several tools in order with one call, whenever you can already write the next calls without seeing earlier results: ",
-                "edit then bash to verify, several edits, todo_list then read, or read plus search. ",
-                "Every separate call sends the whole conversation again, so prefer this over consecutive calls. ",
-                "Each step uses the current mode and has its own card. Results return in order. ",
-                "The first failed or refused step, including a command with a non-zero exit, stops the rest, which report not_run. ",
-                "A command that yields from the default wait, or a wait the user moves to the background, also leaves the rest not_run. ",
-                "The process keeps running and the wait itself is not an error. An explicit wait_ms, even 0, lets later independent steps run ",
-                "if the command simply returns a running process ID. Check its outcome before dependent work. ",
-                "ask_user and steps cannot be steps; media files need a read of their own."
+                "Run prepared calls in order when later arguments are already known (e.g. edit then verify). Each step uses the current mode; results stay in order. ",
+                "Failure, refusal, nonzero exit, default-wait yield or user backgrounding leaves later steps not_run. A pending process is not a failure. Explicit wait_ms (even 0) allows later independent steps after a running result. ",
+                "Do not nest steps. Call ask_user and read media separately.",
             )),
         ),
         (
@@ -127,10 +121,8 @@ pub(super) fn todo() -> Value {
     super::tool(
         "todo_list",
         concat!(
-            "Own the plan shown in /todo. Skip for short work. Put set or update and the next independent tool in the same steps call. ",
-            "get reads it. set replaces it. update patches existing tasks by ID; omit unchanged fields, clear note or agent with an empty string. ",
-            "Changes are atomic and ordered, even with parallel:true. Update on progress. Use blocked with a note for obstacles, cancelled for removed work. ",
-            "Only the main agent marks its plan done after reviewing delegated work. Collaborators have separate plans."
+            "Manage /todo for substantial work. get reads, set replaces, update patches by ID (omit unchanged fields; empty note or agent clears it). Changes are atomic and ordered. ",
+            "Plan changes and prepared work can share the same steps call. Update on progress; blocked needs a note, cancelled removes work from scope. Each agent owns its plan; review delegated work before marking done.",
         ),
         Value::object([
             (
@@ -209,7 +201,10 @@ pub(super) fn ask_user() -> Value {
     );
     super::tool(
         "ask_user",
-        "Ask the user one or more focused questions and wait for explicit answers; they are answered one at a time and sent together. Each question may offer single or multiple choice options, and the user can always answer in their own words. Nothing is preselected and a recommendation is not an answer. The result lists each question's chosen option IDs and typed text. If interactive input is unavailable or the questions are dismissed, report that no answer was supplied; do not infer consent. Collaborators cannot ask the user directly. Calls run in order even with parallel:true.",
+        concat!(
+            "Send related questions together. The user answers one at a time; selected IDs and typed answers return together. Allow single or multiple choices and free text. No preselection; recommendations are not answers. ",
+            "If unavailable or dismissed, report no answer; never infer consent. Only the main agent can ask.",
+        ),
         Value::object([(
             "questions",
             Value::object([

@@ -33,6 +33,7 @@ fn input_during_a_summary_is_compacted_again_before_generation_when_needed() {
     let update = "updated requirement ".repeat(900);
     // The arriving request must fit after its second summary, while a recent
     // assistant tail still makes that second reduction necessary.
+    // Each reduction must fit in one portion, including without a browser.
     let limits = Limits::new(agent.fixture_capacity(update.len() + 2048, 80), Some(4096));
     agent.client.fixture_limits(limits.context, limits.output);
     agent
@@ -42,14 +43,14 @@ fn input_during_a_summary_is_compacted_again_before_generation_when_needed() {
         ("role", Value::string("assistant")),
         (
             "content",
-            Value::string("Recorded inspection result ".repeat(900)),
+            Value::string("Recorded inspection result ".repeat(800)),
         ),
     ]));
     agent.messages.lock().unwrap().push(Value::object([
         ("role", Value::string("assistant")),
         (
             "content",
-            Value::string("Recent inspection detail ".repeat(200)),
+            Value::string("Recent inspection detail ".repeat(100)),
         ),
     ]));
     agent.context.observe(

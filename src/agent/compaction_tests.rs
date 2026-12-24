@@ -140,7 +140,7 @@ fn a_rejected_calibrated_growth_request_recovers_with_native_compaction() {
 fn a_provider_context_rejection_compacts_and_retries_without_losing_the_prompt() {
     let directory = Directory::new();
     // Leave summary room after a rejection of the native prompt and tool contract.
-    let prompt = "original objective ".repeat(1500);
+    let prompt = "original objective ".repeat(900);
     let fixture = HttpFixture::new(vec![
         (
             400,

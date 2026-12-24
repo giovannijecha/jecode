@@ -171,18 +171,7 @@ pub(super) fn tool(
     required: &[&str],
 ) -> Value {
     if let Value::Object(fields) = &mut properties {
-        fields.insert(
-            "parallel".into(),
-            Value::object([
-                ("type", Value::string("boolean")),
-                (
-                    "description",
-                    Value::string(
-                        "True declares independence from adjacent parallel calls (up to four); false requires serial execution.",
-                    ),
-                ),
-            ]),
-        );
+        fields.insert("parallel".into(), boolean());
     }
     Value::object([
         ("name", Value::string(name)),
@@ -202,17 +191,6 @@ pub(super) fn tool(
     ])
 }
 
-/// The optional label that groups related calls into one Work chapter.
-pub(super) fn work() -> Value {
-    Value::object([
-        ("type", Value::string("string")),
-        (
-            "description",
-            Value::string("Optional short work label. Repeat it exactly for related calls."),
-        ),
-    ])
-}
-
 pub(crate) fn routine(
     name: &str,
     description: &str,
@@ -222,19 +200,8 @@ pub(crate) fn routine(
     let Value::Object(fields) = &mut properties else {
         unreachable!()
     };
-    fields.insert("work".into(), work());
-    fields.insert(
-            "description".into(),
-            Value::object([
-                ("type", Value::string("string")),
-                (
-                    "description",
-                    Value::string(
-                        "Optional short description of this call for the user. Omit it when the command is clear enough.",
-                    ),
-                ),
-            ]),
-        );
+    fields.insert("work".into(), string());
+    fields.insert("description".into(), string());
     tool(name, description, properties, required)
 }
 
@@ -242,7 +209,13 @@ fn base_definitions(browser: bool) -> Vec<Value> {
     vec![
         routine(
             "read",
-            "Read a project file or tmp:relative/path, or several at once with paths: when a step needs more than one file, read them in one call (each with the default window, results in order; Inspect refuses the entire batch if a path leaves the project; media need a single path; results past the inline size are saved in order to result_file, read it with offset and limit). UTF-8 text is paged; images/PDFs are detected by content, copied, and shown next request. Their attachment:ID survives source changes. Other paths: skill:<name>[/relative-path] (SKILL.md by default); output:SESSION:ID:stdout/:stderr (older output:ID refs also work; only a single output: path accepts encoding for non-UTF-8 text, repeat it on each page; byte positions count saved bytes); attachment:ID (text pages, media shown again, other files return a path); history:INDEX (zero-based original message), history:requests (ordered user requests), history:memory (conversation summary), history:processes (saved process outcomes). Input withdrawn to the composer is excluded from history reads. History, skills, attachments and output survive compaction/resume. Text pages default to offset 1 and limit 200 (at most 2000 returned per page), capped at 64 KiB. Follow next_offset, or next_byte_offset with byte_offset for split long lines. byte_offset takes precedence and returns unnumbered text. Paging arguments do not crop media. For context_truncated results, read history_reference in small pages. total_lines appears at EOF in line mode.",
+            concat!(
+                "Read a UTF-8 file by path. For several files use paths (default windows, results in order; Inspect rejects the whole batch for a path outside its scope). Page overflow via result_file, offset and limit. ",
+                "UTF-8: offset 1, limit 200 (max 2000), 64 KiB/page. Continue with next_offset, or use next_byte_offset as byte_offset for split lines. byte_offset overrides offset and omits line numbers. total_lines at EOF in line mode. ",
+                "Use a single path for images/PDFs: detected by content, shown next request, saved as attachment:ID independent of source. Paging does not crop. ",
+                "Refs: tmp:relative/path; skill:name[/file] (default SKILL.md); attachment:ID (text, media or path); output:SESSION:ID:stdout or :stderr (also older output:ID refs; only a single output stream accepts encoding, repeat per page; offsets count saved bytes). ",
+                "history:INDEX (zero-based original message), history:requests (ordered user requests), history:memory (summary), history:processes (outcomes). Withdrawn input excluded. History, skills, attachments and output survive compaction/resume. If context_truncated, read history_reference in small pages.",
+            ),
             Value::object([
                 ("path", string()),
                 (
@@ -275,13 +248,16 @@ fn base_definitions(browser: bool) -> Vec<Value> {
         ),
         tool(
             "write",
-            "Create or replace a complete UTF-8 file, creating any missing parent directories; text in the assistant reply does not execute a write. tmp:relative/path writes to session temporary storage for disposable scripts and one-off verification. Keep deliverables and durable tests in the project.",
+            "Create or replace a complete UTF-8 file and missing parent directories. Use tmp:relative/path for disposable scripts and one-off verification, project paths for deliverables.",
             Value::object([("path", string()), ("content", string())]),
             &["path", "content"],
         ),
         tool(
             "edit",
-            "Edit a UTF-8 project or tmp: file with path and one or more ordered replacements. Each nonempty old_text must match exactly once after preceding edits; any missing or ambiguous match leaves the file unchanged. Preserve exact whitespace and line endings. For several files send files ({path, edits} per file) instead of path and edits: each file applies all or nothing, the others are still written, and results follow call order; retry only entries with an error.",
+            concat!(
+                "Edit a UTF-8 project or tmp: file with path and ordered edits, or files of {path, edits} for multiple files. Each nonempty old_text must match exactly once after prior edits, including whitespace and line endings. ",
+                "Atomic per file: missing or ambiguous matches leave that file unchanged. Results in order; retry only failed files.",
+            ),
             Value::object([
                 ("path", string()),
                 ("edits", replacements()),
@@ -312,7 +288,15 @@ fn base_definitions(browser: bool) -> Vec<Value> {
         ),
         routine(
             "bash",
-            "Run Jecode's built-in command language in the project directory on every host. It supports quotes, $variables, ${variable:-default}, ;, newlines, &&, ||, pipelines, for/while/until loops, if, { ...; } groups, file redirection including 2>&1 and &>, here-documents, * ? [...] patterns, the built-ins cat, cd, command -v, cp, echo, env, export, grep, head, ls, mkdir, mktemp, mv, printenv, printf, pwd, rm, seq, sleep, tail, test, touch, tr -d, wc -l/-c, and literal argv for installed programs. break [N] leaves N (default 1) enclosing loops of the same shell, never a subshell's or pipeline stage's parent loop. An unquoted separate <(command) argument captures stdout to a temporary file before the consumer runs. Unsupported syntax, including >(command), fails before execution. stdin is closed; shell state does not persist. JECODE_TMP, TMPDIR, TEMP and TMP point to session temporary storage; quote paths and write disposable output under \"$JECODE_TMP\". Run related commands together in one command line instead of one call each. Every command is a managed process. Without wait_ms the call waits up to 10 seconds: a command that ends in time returns exit/cancellation/timeout status, byte counts, 16 KiB head/tail previews per stream and full saved-output refs; interrupting that wait stops the command. Still running, it returns yielded:true, a process_id and its next output window, and keeps running. If the command's root process exits while its descendants keep running, the wait ends early with root_process (pid, exit_code) and waiting_for (and descendants, on Windows); the process stays owned until they exit, its timeout or stop. Set wait_ms to choose the wait; it returns the process_id form, and interrupting it leaves the command running. Waiting never ends execution; timeout_seconds does, and omitted means no deadline. The outcome reaches you automatically when the process ends, so continue independent work; builds, tests, generation and exports still need their outcome before dependent work or a claim of success. Servers and watchers need a real readiness check; a live process or empty output does not establish readiness. output_limit_bytes sets a positive per-stream budget, capped at 256 KiB; logs remain complete. poll/stop via process. Shell & does not create a separate process_id.",
+            concat!(
+                "Run Jecode's built-in command language in the project directory on any host. No persistent shell state; stdin closed. Installed programs receive literal argv. ",
+                "Quotes, $variables, ${variable:-default}, ;, newlines, &&, ||, pipes, for/while/until, if, { ...; }, redirects incl. 2>&1 and &>, here-documents, * ? [...] globs. ",
+                "Built-ins: cat, cd, command -v, cp, echo, env, export, grep, head, ls, mkdir, mktemp, mv, printenv, printf, pwd, rm, seq, sleep, tail, test, touch, tr -d, wc -l/-c. ",
+                "break [N] exits N loops (default 1) within this shell only. Standalone unquoted <(command) saves stdout to a file argument first; >(command) and unsupported syntax fail before execution. ",
+                "Quote \"$JECODE_TMP\" for session temporary storage (also TMPDIR, TEMP, TMP). Shell & creates no separate process_id. ",
+                "Omit wait_ms to wait up to 10 seconds for final status, byte counts, head/tail previews and saved refs. Interrupting this default wait stops execution. If still running at 10 seconds, returns yielded:true, process_id and the next output window. ",
+                "Explicit wait_ms uses the process_id form; interruption ends only the wait. Early root exit reports root_process (pid, exit_code) and waiting_for while descendants run. Use process to poll or stop.",
+            ),
             Value::object([
                 ("command", string()),
                 (
@@ -323,7 +307,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
                         (
                             "description",
                             Value::string(
-                                "Optional execution deadline in seconds from launch; omitted means no deadline. Independent of wait_ms.",
+                                "Seconds from launch, independent of wait_ms; omitted means no deadline.",
                             ),
                         ),
                     ]),
@@ -336,7 +320,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
                         (
                             "description",
                             Value::string(
-                                "Initial wait in milliseconds before returning a process_id; does not end the process. Omit for the 10-second default, which returns the final result when the command ends in time.",
+                                "Initial wait in milliseconds; does not end the process.",
                             ),
                         ),
                     ]),
@@ -348,7 +332,13 @@ fn base_definitions(browser: bool) -> Vec<Value> {
         ),
         routine(
             "process",
-            "Manage conversation-owned Bash and exec processes, active and recently finished. list recovers IDs, status, elapsed time, commands and output refs. poll waits up to wait_ms (default 0) and returns the next unread output window; output_mode:tail jumps to the newest unread bytes and reports skipped bytes, still readable from the saved file. A finished process is reported to you once at your next request, so poll to read output or to wait with nothing else to do, not to learn that it ended. moved_to_background means the user released that wait; the process keeps running. stop terminates the process and descendants; poll if it returns stopping. A poll also ends when the root process exits during it; running with root_process means the command's root ended while supervised descendants keep it open. For tty exec, write sends text or one key (see key enum), resize changes cols/rows and interrupt sends Ctrl+C. Text writes accept any length and send confirmed segments in order; after unconfirmed delivery, later bytes are not sent and nothing is retried. A write receipt confirms control-pipe delivery, not command completion; unconfirmed input may still arrive, so inspect before retrying. Output windows default to 16 KiB per stream; output_limit_bytes is capped at 256 KiB. Poll until drained or read the saved file with byte_offset. Empty output does not prove readiness; check status. exit_code appears after exit. wait_cancelled interrupts only the wait. Processes belong to this conversation, not one turn. Switching conversations or quitting stops them; saved output remains readable.",
+            concat!(
+                "Manage conversation processes. For bash, exec and process, output_limit_bytes defaults to 16 KiB per stream (max 256 KiB); full logs stay saved. list: IDs, status, elapsed time, commands and output refs. poll waits up to wait_ms (default 0) for the next unread window; root exit also ends the wait. ",
+                "output_mode:tail skips to newest unread bytes and reports skipped bytes. Poll until drained or read saved refs with byte_offset. exit_code only after exit. ",
+                "wait_cancelled or moved_to_background ends the wait, not execution. stop terminates the tree; poll if stopping. ",
+                "watch with notify adds or replaces a live filter; unwatch removes it. Only the user can unmute. ",
+                "TTY: write text or one key, resize cols/rows, interrupt for Ctrl+C. Text segments are confirmed in order by the control pipe, not the command. Unconfirmed input may arrive; later bytes are withheld, no retries. Inspect before resending.",
+            ),
             Value::object([
                 (
                     "action",
@@ -426,7 +416,11 @@ fn base_definitions(browser: bool) -> Vec<Value> {
         web::browser(),
         routine(
             "exec",
-            "Run one executable with literal argv and no implicit shell; for several commands, use one bash call. A bare name uses PATH, including any shim found there; Jecode does not bypass it. cwd defaults to the project directory; relative cwd uses the project root, and executable paths with a directory use cwd. env strings set variables and null removes them after inherited provider credentials are stripped. stdin sends a string then closes; omitted means EOF. tty:true rejects stdin and always returns a process_id; use process write/resize/interrupt. Terminal stdout combines child streams; stderr holds bridge diagnostics. Without tty, waiting, yielding, outcome delivery, previews and saved refs follow Bash: omitted wait_ms waits up to 10 seconds for a final result, then returns yielded:true and a process_id while the program keeps running. timeout_seconds bounds execution. For applications and servers use wait_ms:0, then check readiness. They stop with the conversation.",
+            concat!(
+                "Run one executable with literal args, no shell. Bare names use PATH including shims. cwd relative to project (default); executable paths with directories relative to cwd. ",
+                "env strings set and null removes variables after stripping inherited provider credentials. stdin sends text then EOF (default EOF). Non-TTY waits (default 10 seconds), timeout_seconds, previews and saved refs follow bash. For servers use wait_ms:0 then check readiness. ",
+                "With tty:true omit stdin; always returns process_id for process write/resize/interrupt. stdout combines child streams, stderr carries bridge diagnostics.",
+            ),
             Value::object([
                 ("executable", string()),
                 ("args", strings()),

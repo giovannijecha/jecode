@@ -304,7 +304,8 @@ fn a_retry_is_rebuilt_with_messages_sent_while_it_waited() {
 #[test]
 fn messages_sent_during_compaction_join_the_request_after_it() {
     let directory = Directory::new();
-    let prompt = "original objective ".repeat(1500);
+    // Keep the objective within one portion of the reduced window.
+    let prompt = "original objective ".repeat(900);
     let mut responses = vec![(
         400,
         Value::object([(

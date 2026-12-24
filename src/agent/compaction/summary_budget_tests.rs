@@ -22,6 +22,19 @@ fn truncated() -> Value {
     )])
 }
 
+fn recovery_capacity(agent: &Agent) -> usize {
+    // The 12 KB transcript must still fit in one portion after the retry
+    // doubles the output allowance, even with a small tool catalog.
+    agent.fixture_capacity(8_192, 90).max(12_800)
+}
+
+fn reject_unexpected_retry(event: Event) -> Result<(), String> {
+    if matches!(event, Event::Recovering { .. }) {
+        return Err("Unexpected fixture request".into());
+    }
+    Ok(())
+}
+
 fn historical_notes(agent: &Agent) {
     agent.messages.lock().unwrap().push(Value::object([
         ("role", Value::string("assistant")),
@@ -86,14 +99,17 @@ fn charges_include_truncated_summary_attempts_and_their_recovery() {
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(directory.path()).unwrap(),
     );
-    // Reserve a fixed history margin beyond the native prompt and tool schema.
     agent.set_auto_compact(90);
-    let capacity = agent.fixture_capacity(8_192, 90);
+    let capacity = recovery_capacity(&agent);
     agent.client.fixture_limits(capacity, None);
     historical_notes(&agent);
     agent.prepare_turn("Inspect only").unwrap();
     agent
-        .compact_if_needed(Some(Limits::new(capacity, None)), true, &mut |_| Ok(()))
+        .compact_if_needed(
+            Some(Limits::new(capacity, None)),
+            true,
+            &mut reject_unexpected_retry,
+        )
         .unwrap();
     assert_eq!(agent.charges().requests, 2);
     assert!((agent.charges().cost - 0.005).abs() < 1e-9);
@@ -124,18 +140,18 @@ fn learned_summary_allowance_survives_resume_and_avoids_repeated_truncation() {
         // Keep output allowances while reserving room for native tools.
         agent.set_auto_compact(90);
         agent.enable_sessions(home.path()).unwrap();
-        let capacity = agent.fixture_capacity(8_192, 90);
+        let capacity = recovery_capacity(&agent);
         agent.client.fixture_limits(capacity, None);
         agent
     };
     let mut first = new_agent();
-    let capacity = first.fixture_capacity(8_192, 90);
+    let capacity = recovery_capacity(&first);
     let limits = Some(Limits::new(capacity, None));
     historical_notes(&first);
     first.prepare_turn("Inspect only").unwrap();
     let original = first.messages.lock().unwrap().clone();
     first
-        .compact_if_needed(limits, true, &mut |_| Ok(()))
+        .compact_if_needed(limits, true, &mut reject_unexpected_retry)
         .unwrap();
     let learned = first.context.summary_output_tokens;
     assert_eq!(*first.messages.lock().unwrap(), original);
@@ -152,7 +168,7 @@ fn learned_summary_allowance_survives_resume_and_avoids_repeated_truncation() {
         .unwrap();
     let original = resumed.messages.lock().unwrap().clone();
     resumed
-        .compact_if_needed(limits, true, &mut |_| Ok(()))
+        .compact_if_needed(limits, true, &mut reject_unexpected_retry)
         .unwrap();
     assert_eq!(resumed.context.summary_output_tokens, learned);
     assert_eq!(*resumed.messages.lock().unwrap(), original);

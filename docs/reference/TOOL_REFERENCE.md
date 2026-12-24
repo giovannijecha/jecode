@@ -37,8 +37,10 @@ Neither changes what the call does.
 
 ## Steps
 
-`steps` runs prepared tools in order with one call, so the model does not pay a
-request between calls that do not need each other's results. Each entry has
+Use `steps` to run prepared calls in order when later arguments are known.
+Independent calls in the same model response also avoid intermediate requests
+and can run [in parallel](#scheduling). When a result determines the next
+arguments, wait for that result before issuing the next call. Each step has
 `tool` and `arguments`, the same arguments as that tool alone, and keeps its own
 mode check and card. There is no fixed entry-count limit.
 The schema lists the tools available as steps. `ask_user` needs its own call;

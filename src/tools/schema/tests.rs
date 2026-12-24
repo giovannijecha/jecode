@@ -47,12 +47,7 @@ fn every_tool_advertises_optional_parallel_boolean() {
             Some(&Value::string("boolean")),
             "{name}"
         );
-        assert!(
-            parallel
-                .get("description")
-                .and_then(Value::as_str)
-                .is_some()
-        );
+        assert!(parallel.get("description").is_none(), "{name}");
         assert!(
             !parameters
                 .get("required")
@@ -110,24 +105,18 @@ fn work_and_description_are_optional_only_for_routine_tools() {
         ) {
             let work = properties.get("work").unwrap();
             assert_eq!(work.get("type"), Some(&Value::string("string")), "{name}");
-            assert!(work.get("description").and_then(Value::as_str).is_some());
+            assert!(work.get("description").is_none(), "{name}");
             let description = properties.get("description").unwrap();
             assert_eq!(
                 description.get("type"),
                 Some(&Value::string("string")),
                 "{name}"
             );
-            assert!(
-                description
-                    .get("description")
-                    .and_then(Value::as_str)
-                    .is_some(),
-                "{name}"
-            );
+            assert!(description.get("description").is_none(), "{name}");
         } else if name == "agent" {
             // Agent events join Work chapters by label; their rows describe themselves.
             let work = properties.get("work").unwrap();
-            assert_eq!(work.get("type"), Some(&Value::string("string")));
+            assert_eq!(work, &string());
             assert!(properties.get("description").is_none());
         } else {
             assert!(properties.get("work").is_none(), "{name}");
