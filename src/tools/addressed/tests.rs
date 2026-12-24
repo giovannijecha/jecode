@@ -112,6 +112,13 @@ fn commands_name_an_explicit_working_directory_and_steps_name_their_calls() {
     let steps = Value::Array(vec![
         Value::object([
             ("tool", Value::string("read")),
+            (
+                "arguments",
+                Value::object([("paths", Value::string(r#"["app/one","lib/two"]"#))]),
+            ),
+        ]),
+        Value::object([
+            ("tool", Value::string("jecode.read")),
             ("arguments", path("docs/guide.md")),
         ]),
         Value::object([
@@ -121,7 +128,7 @@ fn commands_name_an_explicit_working_directory_and_steps_name_their_calls() {
     ]);
     assert_eq!(
         named(&tools, "steps", Value::object([("steps", steps)])),
-        ["docs/guide.md", "web"]
+        ["app/one", "lib/two", "docs/guide.md", "web"]
     );
 }
 

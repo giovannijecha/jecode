@@ -31,11 +31,10 @@ impl Tools {
     }
 
     fn collect(&self, name: &str, arguments: &str, steps: bool, found: &mut Vec<PathBuf>) {
-        let arguments =
-            super::coerce::arguments(name, arguments).unwrap_or_else(|| arguments.to_owned());
-        let Ok(arguments) = json::parse(&arguments) else {
+        let Ok(mut arguments) = json::parse(arguments) else {
             return;
         };
+        super::coerce::recorded(name, &mut arguments);
         let mut note = |path: &str| found.extend(self.addressed_path(path));
         let path = arguments.get("path").and_then(Value::as_str);
         match name {
@@ -70,6 +69,7 @@ impl Tools {
                         Some(value @ Value::Object(_)) => value.encode(),
                         _ => continue,
                     };
+                    let tool = tool.strip_prefix("jecode.").unwrap_or(tool);
                     self.collect(tool, &arguments, false, found);
                 }
             }

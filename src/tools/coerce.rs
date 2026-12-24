@@ -9,13 +9,33 @@ use crate::json::{self, Value};
 /// tool's schema expects them; `None` when nothing changed or the tool is not
 /// a built-in one.
 pub(crate) fn arguments(name: &str, arguments: &str) -> Option<String> {
-    let schema = super::schema::definitions()
+    let schema = parameters(name)?;
+    let mut value = json::parse(arguments).ok()?;
+    coerce(&mut value, schema).then(|| value.encode())
+}
+
+fn parameters(name: &str) -> Option<&'static Value> {
+    super::schema::definitions()
         .as_array()?
         .iter()
         .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name))?
-        .get("parameters")?;
-    let mut value = json::parse(arguments).ok()?;
-    coerce(&mut value, schema).then(|| value.encode())
+        .get("parameters")
+}
+
+/// Reconstruct recorded arguments for cards and instruction scope, never execution.
+/// A steps message stores nested inputs before the individual tools decode them.
+pub(crate) fn recorded(name: &str, value: &mut Value) {
+    if let Some(schema) = parameters(name) {
+        coerce(value, schema);
+    }
+    if name == "read"
+        && let Value::Object(fields) = value
+        && let Some(paths) = fields.get_mut("paths")
+        && let Value::String(text) = paths
+        && let Ok(array @ Value::Array(_)) = json::parse(text.trim())
+    {
+        *paths = array;
+    }
 }
 
 fn coerce(value: &mut Value, schema: &Value) -> bool {
