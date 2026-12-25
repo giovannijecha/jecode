@@ -18,6 +18,12 @@ use scheduling::Prepared;
 #[cfg(test)]
 use scheduling::parallel_call;
 
+impl Prepared<'_> {
+    fn succeeded(&self, result: &Value) -> bool {
+        crate::conversation::outcome::succeeded(&self.call.name, &self.arguments, result)
+    }
+}
+
 impl Agent {
     pub(super) fn execute_calls(
         &mut self,
@@ -170,11 +176,7 @@ impl Agent {
             self.cancel_calls(remaining);
             return Err(error);
         }
-        Ok(crate::conversation::outcome::succeeded(
-            &call.name,
-            &prepared.arguments,
-            result,
-        ))
+        Ok(prepared.succeeded(result))
     }
 
     fn started_event(&self, prepared: &Prepared<'_>) -> Event {
@@ -183,11 +185,14 @@ impl Agent {
         if call.name == "agent"
             && let Value::Object(fields) = &mut arguments
         {
-            fields.remove("display_number");
+            // Object keys are masked too. Replace the event field under the
+            // same name instead of leaving a caller-supplied number behind.
+            let key = self.redact("display_number");
+            fields.remove(&key);
             if let Some(id) = prepared.arguments.get("id").and_then(Value::as_str)
                 && let Some(number) = self.collaboration.display_number(id)
             {
-                fields.insert("display_number".into(), Value::number(number));
+                fields.insert(key, Value::number(number));
             }
         }
         Event::ToolStarted {
@@ -209,11 +214,12 @@ impl Agent {
     }
 
     pub(super) fn finished_event(&self, call: &ToolCall, result: &Value) -> Event {
+        let result = self.redactor.value(result);
         Event::ToolFinished {
             id: self.redact(&call.id),
             name: self.redact(&call.name),
-            summary: self.redact(&tool_summary(&call.name, result)),
-            result: self.redactor.value(result),
+            summary: self.redact(&tool_summary(&call.name, &result)),
+            result,
         }
     }
 }

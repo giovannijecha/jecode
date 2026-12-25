@@ -47,8 +47,8 @@ impl Agent {
                 )
             },
             |index, outcome, timing| {
-                // Mask before summarizing or retaining a declared result.
-                outcome.result = self.redactor.value(&outcome.result);
+                // Mask copies at the receipt and event boundaries. Dependencies
+                // and the provider error flag need the original result keys.
                 outcome.change = outcome
                     .change
                     .take()
@@ -72,11 +72,7 @@ impl Agent {
         let mut succeeded = true;
         for (item, (outcome, timing)) in batch.iter().zip(&mut results) {
             let call = item.call;
-            succeeded &= crate::conversation::outcome::succeeded(
-                &call.name,
-                &item.arguments,
-                &outcome.result,
-            );
+            succeeded &= item.succeeded(&outcome.result);
             self.tool_result(call, &outcome.result);
             if let Some(timing) = timing.take() {
                 self.record_tool_timing(call, timing);
@@ -115,7 +111,7 @@ impl Agent {
         }
         let receipt = Value::object([
             ("id", Value::string(self.redact(&call.id))),
-            ("result", outcome.result.clone()),
+            ("result", self.redactor.value(&outcome.result)),
             ("timing", timing.clone()),
             (
                 "change",

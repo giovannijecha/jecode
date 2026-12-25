@@ -49,6 +49,62 @@ fn results(agent: &Agent) -> Vec<(String, Value)> {
 }
 
 #[test]
+fn masking_a_result_key_cannot_turn_a_failed_wave_into_success() {
+    let project = Directory::new();
+    let mut agent = Agent::new(
+        OpenRouter::fixture("http://127.0.0.1:1".into()),
+        Tools::new(project.path()).unwrap(),
+    );
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
+    agent.redactor.add_secret("error".into());
+    fs::create_dir(project.path().join("dir")).unwrap();
+    let write = |path: &str, policy: &str| ToolCall {
+        id: path.into(),
+        name: "write".into(),
+        arguments: Value::object([
+            ("path", Value::string(path)),
+            ("content", Value::string("error")),
+            ("execution", Value::string(policy)),
+        ])
+        .encode(),
+    };
+    let calls = [
+        write("dir", "parallel"),
+        write("ok", "parallel"),
+        write("blocked", "after_success"),
+    ];
+    agent
+        .execute_calls(&calls, &mut |event| {
+            match event {
+                Event::ToolStarted { arguments, .. } => {
+                    assert!(!arguments.encode().contains("error"))
+                }
+                Event::ToolFinished { result, .. } => assert!(!result.encode().contains("error")),
+                _ => (),
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(project.path().join("ok")).unwrap(),
+        "error"
+    );
+    assert!(!project.path().join("blocked").exists());
+    let receipts = results(&agent);
+    assert!(receipts[0].1.get("[redacted]").is_some());
+    assert_eq!(
+        receipts[2].1.get("outcome"),
+        Some(&Value::string("not_executed"))
+    );
+    let messages = agent.messages.lock().unwrap();
+    let failed = messages
+        .iter()
+        .find(|m| m.get("tool_call_id").and_then(Value::as_str) == Some("dir"))
+        .unwrap();
+    assert_eq!(failed.get("is_error"), Some(&Value::Bool(true)));
+}
+
+#[test]
 fn one_operation_failure_does_not_undo_or_cancel_an_independent_success() {
     let project = Directory::new();
     let home = Directory::new();

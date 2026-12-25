@@ -56,6 +56,14 @@ fn started_agent_call_captures_reused_number_without_changing_model_arguments() 
     };
     assert_eq!(arguments.get("display_number"), Some(&Value::number(1)));
     assert_eq!(arguments.get("id").and_then(Value::as_str), Some("a3"));
+    // A masked field name must neither leak back into the event nor
+    // leave the number supplied by the caller in the masked copy.
+    agent.redactor.add_secret("display_number".into());
+    let Event::ToolStarted { arguments, .. } = agent.started_event(&prepared) else {
+        panic!("Expected agent tool start");
+    };
+    assert!(arguments.get("display_number").is_none());
+    assert_eq!(arguments.get("[redacted]"), Some(&Value::number(1)));
     assert_eq!(call.arguments, raw.encode());
     assert_eq!(prepared.arguments, raw);
     agent
