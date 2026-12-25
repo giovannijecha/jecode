@@ -100,8 +100,9 @@ sequence receipts still supply cards, changes, plan and skill history.
 
 `conversation/outcome.rs` distinguishes confirmed operation success from a
 provider error. A poll can successfully report a failed process. An unfinished
-command cannot satisfy a dependency. Live execution and recovery both use
-`ToolCall::result_message`; replay preserves existing flags.
+command cannot satisfy a dependency. Live execution and recovery build the same
+tool messages. Declared calls checkpoint the error flag before masking can
+hide result keys. Replay preserves existing flags.
 
 Collaborators send the main conversation's cache key (`prompt_cache_key`,
 OpenRouter `session_id`), since they share most of its request prefix.

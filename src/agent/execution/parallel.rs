@@ -111,6 +111,14 @@ impl Agent {
         }
         let receipt = Value::object([
             ("id", Value::string(self.redact(&call.id))),
+            // Masking may change the keys needed to classify this call on recovery.
+            (
+                "failed",
+                Value::Bool(crate::conversation::outcome::is_error(
+                    &call.name,
+                    &outcome.result,
+                )),
+            ),
             ("result", self.redactor.value(&outcome.result)),
             ("timing", timing.clone()),
             (

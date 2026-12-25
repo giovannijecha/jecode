@@ -283,6 +283,7 @@ pub(super) fn validate_batch_receipt(receipt: &Value) -> Result<(), String> {
     if string(receipt, "id")?.is_empty()
         || !matches!(receipt.get("result"), Some(Value::Object(_)))
         || !matches!(receipt.get("timing"), Some(Value::Object(_) | Value::Null))
+        || !matches!(receipt.get("failed"), None | Some(Value::Bool(_)))
     {
         return Err("Invalid completed batch call".into());
     }
@@ -337,8 +338,7 @@ impl Document {
                     .iter()
                     .find(|receipt| receipt.get("id").and_then(Value::as_str) == Some(id))
                 {
-                    let result = receipt.get("result").unwrap();
-                    self.messages.push(call.result_message(result, None));
+                    self.messages.push(call.recovered_message(receipt));
                     let after_message = Value::number(self.messages.len());
                     if let Some(Value::Object(timing)) = receipt.get("timing") {
                         let mut timing = timing.clone();
