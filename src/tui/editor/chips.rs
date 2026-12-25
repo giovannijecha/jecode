@@ -66,6 +66,15 @@ impl Editor {
                 }
             })
             .unwrap_or_default();
+        // Fold only after checking the same reference boundaries as normal
+        // insertion. Keep potential slash commands visible even after edits.
+        if !typed
+            && super::paste::fold(&text)
+            && !self.text.trim_start().starts_with('/')
+            && !text.trim_start().starts_with('/')
+        {
+            return self.paste(format!("{before}{text}{after}"));
+        }
         if !self.put(&format!("{before}{text}{after}")) {
             return false;
         }

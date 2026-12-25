@@ -201,7 +201,7 @@ pub(super) fn resume_with_selection(
                 writeln!(
                     status,
                     "[restored tool: {name}] {} · {summary}",
-                    crate::events::description(&name, &arguments)
+                    crate::events::target(&name, &arguments)
                 )
                 .map_err(|error| error.to_string())?;
             }

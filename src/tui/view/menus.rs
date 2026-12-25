@@ -49,13 +49,7 @@ pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
         body,
         total: None,
         tail: Box::new(move |_| ending(menu, width)),
-        confirming: menu.delete_target().is_some()
-            || matches!(
-                menu.purpose,
-                Purpose::Account {
-                    confirm_sign_out: true
-                }
-            ),
+        confirming: menu.delete_target().is_some(),
     }
 }
 
@@ -63,7 +57,6 @@ fn noun(menu: &Selector) -> String {
     match &menu.purpose {
         Purpose::Models { .. } => "models".into(),
         Purpose::Providers { .. } => "providers".into(),
-        Purpose::ProviderGroups { .. } => "provider groups".into(),
         Purpose::Sessions { .. } => "conversations".into(),
         _ => menu.title.to_lowercase(),
     }
@@ -85,7 +78,6 @@ fn aside(menu: &Selector) -> Line {
         Purpose::Files(_) => references::aside(menu),
         Purpose::Models { .. } => count("model"),
         Purpose::Providers { .. } => count("provider"),
-        Purpose::ProviderGroups { .. } => count("group"),
         Purpose::Accounts => text::counted(
             menu.options
                 .iter()
@@ -125,29 +117,28 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
                 width,
             );
         }
-        Purpose::ApiKeys { .. } if deleting => {
-            return panel::confirm(
-                "Remove this saved key?",
-                &[key("Enter", "remove"), key("Esc", "cancel")],
-                width,
-            );
+        Purpose::Access if menu.configured_key().is_some() => vec![
+            key("↑↓", "move").optional(),
+            key("Enter", "replace"),
+            key("Ctrl+D", "remove"),
+            close[0],
+        ],
+        Purpose::Access if matches!(menu.chosen(), Some(Choice::ApiKey(_))) => {
+            vec![key("↑↓", "move").optional(), key("Enter", "add"), close[0]]
         }
-        Purpose::ApiKeys { .. } if menu.options.iter().any(|option| option.badge.is_some()) => {
+        // First-run setup shares the list, but doesn't manage saved accounts.
+        Purpose::Accounts
+            if menu.parent.is_some() && matches!(menu.chosen(), Some(Choice::Account(_))) =>
+        {
+            let row = &menu.options[menu.filtered[menu.selected].index];
+            let unavailable = matches!(&row.badge, Some(Badge::Note(_)));
             vec![
                 key("↑↓", "move").optional(),
-                key("Enter", "choose"),
-                key("Ctrl+D", "remove"),
+                key("Enter", if unavailable { "reconnect" } else { "use" }),
+                key("Tab", "usage"),
+                key("Ctrl+D", "sign out"),
                 close[0],
             ]
-        }
-        Purpose::Account {
-            confirm_sign_out: true,
-        } => {
-            return panel::confirm(
-                "Sign out of this account?",
-                &[key("Enter", "sign out"), key("Esc", "cancel")],
-                width,
-            );
         }
         Purpose::Sessions { .. } if menu.options.is_empty() => close.to_vec(),
         Purpose::Sessions { failure, .. } => {
@@ -166,6 +157,25 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
         Purpose::AutoCompact => vec![key("Enter", "save"), close[0]],
         Purpose::Loading if menu.title == "Sign out" => vec![],
         Purpose::Loading => close.to_vec(),
+        Purpose::Models { .. } => vec![
+            key("↑↓", "move").optional(),
+            key("Tab", "provider"),
+            key("Enter", "choose"),
+            close[0],
+        ],
+        Purpose::Settings
+            if matches!(
+                menu.chosen(),
+                Some(Choice::Setting(crate::tui::selector::Setting::Model))
+            ) =>
+        {
+            vec![
+                key("↑↓", "move").optional(),
+                key("Tab", "effort"),
+                key("Enter", "change"),
+                close[0],
+            ]
+        }
         Purpose::Settings | Purpose::Context => vec![
             key("↑↓", "move").optional(),
             key("Enter", "change"),
@@ -196,32 +206,6 @@ fn list(menu: &Selector, columns: usize, room: usize) -> Vec<(Line, Part)> {
         None
     };
     let notes = match &menu.purpose {
-        Purpose::Sessions { details, .. } if !menu.filtered.is_empty() => {
-            let hit = &menu.filtered[menu.selected];
-            let detail = &details[hit.index];
-            let width = panel::text_width(columns);
-            let time = crate::sessions::date_time(detail.created);
-            let mut started = if width >= 28 {
-                format!("Started {time}")
-            } else {
-                time
-            };
-            if text::cells(&started) + 3 + text::cells(&detail.backend) <= width {
-                started.push_str(&format!(" · {}", detail.backend));
-            }
-            let mut notes = vec![started];
-            if !detail.preview.is_empty() {
-                let label = if width < 28 {
-                    ""
-                } else if detail.prompts == 0 {
-                    "Preview: "
-                } else {
-                    "First request: "
-                };
-                notes.push(format!("{label}{}", detail.preview));
-            }
-            notes
-        }
         Purpose::Skills { .. } | Purpose::Files(_) => references::notes(menu),
         _ => Vec::new(),
     };
@@ -313,27 +297,36 @@ pub(super) fn highlighted(line: &mut Line, value: &str, matched: &[usize], style
     }
 }
 
-/// The marker, the name at column 2 with its match, the fact in its column
-/// and the badge ending two cells before the edge.
+/// Left-aligned name, optional fact and right-aligned status.
 fn option(menu: &Selector, hit: &Hit, on: bool, names: usize, columns: usize) -> Line {
     let value = &menu.options[hit.index];
     let deleting = menu.delete_target() == Some(hit.index);
     let end = columns.saturating_sub(2);
     let mut line = Line::default();
-    let style = if deleting { BAD } else { STRONG };
-    // The badge leaves before the marker and a few cells of the name.
+    let style = if deleting {
+        BAD.bold()
+    } else if on {
+        STRONG.bold()
+    } else {
+        STRONG
+    };
+    // The badge leaves before the last few cells of the name.
     let min_name = if matches!(menu.purpose, Purpose::Sessions { .. }) {
         text::cells(&value.name)
     } else {
         4
     };
     let right = Some(badge(value.badge.as_ref()))
-        .filter(|right| end >= 2 + min_name + 2 + panel::cells(right))
+        .filter(|right| end >= min_name + 2 + panel::cells(right))
         .unwrap_or_default();
     let badge = panel::cells(&right);
-    let room = end.saturating_sub(2 + badge + if badge > 0 { 2 } else { 0 });
-    let name = text::ellipsize(&text::clean(&value.name), room);
-    highlighted(&mut line, &name, &hit.name, style);
+    let room = end.saturating_sub(badge + if badge > 0 { 2 } else { 0 });
+    let name = if matches!(value.choice, Choice::Model(_)) {
+        text::ellipsize_start(&text::clean(&value.name), room)
+    } else {
+        text::ellipsize(&text::clean(&value.name), room)
+    };
+    highlighted(&mut line, &name, if on { &[] } else { &hit.name }, style);
     let column = names.max(text::cells(&name) + 2);
     // Saved settings read as values; other facts describe the option.
     let tone = match &menu.purpose {
@@ -341,33 +334,20 @@ fn option(menu: &Selector, hit: &Hit, on: bool, names: usize, columns: usize) ->
         _ => MUTED,
     };
     // A fact shows only with room for a few of its cells.
-    if room >= column + 6 && (!value.fact.is_empty() || matches!(value.choice, Choice::Session(_)))
-    {
+    if room > column && !value.fact.is_empty() {
         line = panel::fit(line, column, None);
-        let fact = match &menu.purpose {
-            Purpose::Sessions { details, .. } => {
-                session_fact(&value.fact, details[hit.index].prompts, room - column)
-            }
-            _ => text::ellipsize(&text::clean(&value.fact), room - column),
+        let full = text::clean(&value.fact).replace('\n', " ");
+        let fact = if matches!(
+            value.choice,
+            Choice::Setting(crate::tui::selector::Setting::Model)
+        ) {
+            text::ellipsize_start(&full, room - column)
+        } else {
+            text::ellipsize(&full, room - column)
         };
         highlighted(&mut line, &fact, &hit.fact, tone);
     }
-    panel::option(line, right, on, deleting, end)
-}
-
-/// Keep a partial model useful; show the prompt count only as a whole.
-pub(super) fn session_fact(model: &str, prompts: usize, width: usize) -> String {
-    let model = text::clean(model).replace('\n', " ");
-    let count = text::counted(prompts, "prompt");
-    if model.is_empty() {
-        return text::ellipsize(&count, width);
-    }
-    let fact = format!("{model} · {count}");
-    if text::cells(&fact) <= width {
-        fact
-    } else {
-        text::ellipsize(&model, width)
-    }
+    panel::spread(line, right, end, None)
 }
 
 pub(super) fn badge(badge: Option<&Badge>) -> Line {

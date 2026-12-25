@@ -1,4 +1,4 @@
-use super::{CODE_STRING, CODE_SURFACE, CODE_TEXT, KEYWORD, Line, MUTED, closer, quote_end};
+use super::{CODE_STRING, CODE_TEXT, KEYWORD, Line, MUTED, closer, quote_end};
 use crate::tui::theme::STRONG;
 
 #[derive(Clone, Default)]
@@ -10,7 +10,7 @@ pub(super) struct Markup {
 
 impl Markup {
     pub fn line(&mut self, value: &str) -> Line {
-        let mut row = Line::default().on(CODE_SURFACE);
+        let mut row = Line::default();
         let mut at = 0;
         while at < value.len() {
             let tail = &value[at..];

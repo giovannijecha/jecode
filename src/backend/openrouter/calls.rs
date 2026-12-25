@@ -100,7 +100,7 @@ mod tests {
         let call = ToolCall {
             id: "call-1".into(),
             name: "read".into(),
-            arguments: r#"{"path":"src/main.rs","work":"Inspect source"}"#.into(),
+            arguments: r#"{"path":"src/main.rs","limit":20}"#.into(),
         };
         let mut message = Value::object([
             ("role", Value::string("assistant")),

@@ -146,9 +146,8 @@ impl Agent {
             },
         );
         let mut final_context_error = None;
-        match &result {
+        let charges = match &result {
             Ok(completion) => {
-                self.record_charges(completion);
                 // Backends without streaming usage still report their final measurement.
                 if let Some(usage) = completion.usage {
                     has_usage = true;
@@ -162,12 +161,17 @@ impl Agent {
                         final_context_error = self.emit_context(emit).err();
                     }
                 }
+                completion.charges.as_ref()
             }
-            Err(error) => {
-                if let Some(charges) = &error.charges {
-                    self.charges.lock().unwrap().include(charges);
-                }
-            }
+            Err(error) => error.charges.as_deref(),
+        };
+        // Count each merged snapshot once, including maintenance and billed
+        // retries. A rejection with no usage or charge is not a served request.
+        if result.is_ok() || has_usage || charges.is_some() {
+            self.accounting
+                .lock()
+                .unwrap()
+                .include(reported_usage, charges);
         }
         self.record_request_timing(
             purpose.label(),

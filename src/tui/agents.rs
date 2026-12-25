@@ -1,23 +1,32 @@
-//! `/agents`: the collaborators of this conversation, and inside one, its own
-//! conversation, read only.
+//! Open assignments and read-only reports for this conversation.
 
 use super::{App, editor::Editor, terminal::Key};
 use crate::json::Value;
 
-pub(super) mod conversation;
-
+#[derive(Default)]
 pub(super) struct Panel {
     pub filter: Editor,
     pub selected: usize,
-    /// The collaborator whose conversation replaces the main one.
-    pub inside: Option<String>,
-    /// First conversation row shown inside, unless following the end.
+    pub expanded: Option<String>,
     pub offset: usize,
-    pub follow: bool,
-    /// The open collaborator's file changes with their hunks.
-    pub changes: conversation::Changes,
-    /// The open collaborator's rendered conversation.
-    pub rows: super::view::agents::Cache,
+}
+
+pub(super) fn detail(record: &Value) -> &str {
+    match value(record, "state") {
+        "returned" => record
+            .get("report")
+            .map(|report| value(report, "text"))
+            .filter(|s| !s.is_empty())
+            .unwrap_or("No report supplied"),
+        "running" => "Working on this assignment",
+        "queued" => "Waiting to start",
+        "stopping" => "Waiting for the assignment to stop",
+        "stopped" => "Assignment stopped",
+        _ => match value(record, "error") {
+            "" => "No result available",
+            error => error,
+        },
+    }
 }
 
 pub(super) fn value<'a>(record: &'a Value, key: &str) -> &'a str {
@@ -29,7 +38,7 @@ pub(super) fn number(record: &Value, key: &str) -> usize {
 }
 
 /// These actions have durable collaboration receipts in the transcript.
-/// Inspection, including recorded edit history, keeps its ordinary tool cards.
+/// Inspection, including recorded edit history, keeps its ordinary Trace receipt.
 pub(super) fn receipt_replaces_tool(arguments: &Value) -> bool {
     matches!(
         value(arguments, "action"),
@@ -103,19 +112,18 @@ pub(super) fn status(record: &Value) -> &'static str {
 
 impl Panel {
     fn reconcile(&mut self, records: &[Value]) {
-        if self.inside.is_some() && self.current(records).is_none() {
-            self.leave();
+        let filtered = self.filtered(records);
+        if let Some(id) = &self.expanded {
+            if let Some(at) = filtered
+                .iter()
+                .position(|&i| value(&records[i], "id") == id)
+            {
+                self.selected = at;
+                return;
+            }
+            self.expanded = None;
         }
-        self.selected = self
-            .selected
-            .min(self.filtered(records).len().saturating_sub(1));
-    }
-
-    fn leave(&mut self) {
-        self.inside = None;
-        self.offset = 0;
-        self.follow = true;
-        self.rows.clear();
+        self.selected = self.selected.min(filtered.len().saturating_sub(1));
     }
 
     pub fn filtered(&self, records: &[Value]) -> Vec<usize> {
@@ -123,43 +131,27 @@ impl Panel {
         records
             .iter()
             .enumerate()
-            .filter(|(_, record)| {
-                query.is_empty()
-                    || format!(
-                        "{} {} {} {}",
-                        label(record),
-                        value(record, "title"),
-                        status(record),
-                        value(record, "activity")
-                    )
-                    .to_lowercase()
-                    .contains(&query)
+            .filter(|(_, r)| {
+                r.get("closed") != Some(&Value::Bool(true))
+                    && (query.is_empty()
+                        || [
+                            value(r, "id"),
+                            &label(r),
+                            value(r, "title"),
+                            status(r),
+                            detail(r),
+                        ]
+                        .iter()
+                        .any(|s| s.to_lowercase().contains(&query)))
             })
-            .map(|(index, _)| index)
+            .map(|(i, _)| i)
             .collect()
     }
 
-    /// The collaborator shown inside, or the one selected in the list.
-    pub fn current<'a>(&self, records: &'a [Value]) -> Option<&'a Value> {
-        if let Some(id) = &self.inside {
-            return records.iter().find(|record| value(record, "id") == id);
-        }
-        let filtered = self.filtered(records);
-        records.get(*filtered.get(self.selected)?)
-    }
-}
-
-impl Default for Panel {
-    fn default() -> Self {
-        Self {
-            filter: Editor::default(),
-            selected: 0,
-            inside: None,
-            offset: 0,
-            follow: true,
-            changes: conversation::Changes::default(),
-            rows: super::view::agents::Cache::default(),
-        }
+    fn reset_filter(&mut self) {
+        self.selected = 0;
+        self.expanded = None;
+        self.offset = 0;
     }
 }
 
@@ -204,7 +196,7 @@ impl App {
         for event in events {
             dirty |= self.show_collaboration(event);
         }
-        dirty | self.refresh_agent_changes()
+        dirty
     }
 
     /// Copies only the records written since the last refresh: each one
@@ -273,48 +265,6 @@ impl App {
         changed
     }
 
-    /// Reads changes when line counts or session events advance. A step's
-    /// counts can arrive before its hunk is saved at the end of `steps`.
-    fn refresh_agent_changes(&mut self) -> bool {
-        let Some(panel) = &mut self.state.agents_panel else {
-            return false;
-        };
-        let (Some(id), Some(record)) = (&panel.inside, panel.current(&self.state.collaboration))
-        else {
-            return false;
-        };
-        let counted = conversation::changed_calls(record);
-        let revision = (counted > 0)
-            .then(|| self.collaboration_observer.change_revision(id))
-            .flatten();
-        if panel.changes.id == *id
-            && panel.changes.counted == counted
-            && panel.changes.revision == revision
-        {
-            return false;
-        }
-        let calls = if counted == 0 {
-            std::collections::HashMap::new()
-        } else {
-            let changes = self
-                .collaboration_observer
-                .changes(id)
-                .into_iter()
-                .map(|(call, change)| (call, change.redacted(&self.archive.redactor)))
-                .collect::<Vec<_>>();
-            conversation::unique_changes(record, changes)
-        };
-        panel.changes = conversation::Changes {
-            id: id.clone(),
-            counted,
-            revision,
-            calls,
-        };
-        panel.rows.clear();
-        self.state.changed();
-        true
-    }
-
     pub(super) fn show_collaboration(&mut self, event: Value) -> bool {
         let sequence = number(&event, "sequence");
         if !self.collaboration_seen.insert(sequence) {
@@ -356,109 +306,73 @@ impl App {
         let Some(panel) = &mut self.state.agents_panel else {
             return;
         };
-        if panel.inside.is_some() {
-            return;
-        }
-        if panel.filter.insert(text) {
-            panel.selected = 0;
+        if panel.filter.insert(&text.replace('\n', " ")) {
+            panel.reset_filter();
         }
     }
 
     pub(super) fn agents_scroll(&mut self, amount: i16) {
         for _ in 0..amount.unsigned_abs().min(30) {
-            self.agents_move(if amount < 0 { 38 } else { 40 });
+            self.agents_key(Key {
+                code: if amount < 0 { 38 } else { 40 },
+                modifiers: 0,
+                character: 0,
+            });
         }
-    }
-
-    fn agents_move(&mut self, code: u16) {
-        let room = super::view::agents_capacity(&self.state).max(1);
-        let (total, inside_room) = super::view::agents_inside_rows(&self.state);
-        let Some(panel) = &mut self.state.agents_panel else {
-            return;
-        };
-        if panel.inside.is_some() {
-            let room = inside_room.max(1);
-            let end = total.saturating_sub(room);
-            let offset = if panel.follow {
-                end
-            } else {
-                panel.offset.min(end)
-            };
-            panel.offset = match code {
-                38 => offset.saturating_sub(1),
-                40 => (offset + 1).min(end),
-                33 => offset.saturating_sub(room),
-                34 => (offset + room).min(end),
-                36 => 0,
-                _ => offset,
-            };
-            if matches!(code, 33..=40) {
-                // Alt+End (or End) follows; reaching the end by scrolling also does.
-                panel.follow = code == 35 || matches!(code, 34 | 40) && panel.offset == end;
-            }
-        } else {
-            let last = panel
-                .filtered(&self.state.collaboration)
-                .len()
-                .saturating_sub(1);
-            panel.selected = match code {
-                38 => panel.selected.saturating_sub(1),
-                40 => (panel.selected + 1).min(last),
-                33 => panel.selected.saturating_sub(room),
-                34 => (panel.selected + room).min(last),
-                36 => 0,
-                35 => last,
-                _ => panel.selected,
-            };
-        }
-    }
-
-    pub(super) fn agents_inside(&self) -> bool {
-        self.state
-            .agents_panel
-            .as_ref()
-            .is_some_and(|panel| panel.inside.is_some())
     }
 
     pub(super) fn agents_key(&mut self, key: Key) {
-        if key.code == 27 || key.ctrl() && key.code == 67 {
-            if let Some(panel) = &mut self.state.agents_panel {
-                if panel.inside.is_some() {
-                    panel.leave();
-                } else {
-                    self.state.agents_panel = None;
-                }
-            }
+        let room = super::view::agents_capacity(&self.state).max(1);
+        let records = &self.state.collaboration;
+        let Some(panel) = &mut self.state.agents_panel else {
             return;
-        }
-        if key.alt() && !key.ctrl() && matches!(key.code, 35 | 36) && self.agents_inside() {
-            self.agents_move(key.code);
+        };
+        if key.code == 27 || key.ctrl() && key.code == 67 {
+            if panel.expanded.take().is_none() {
+                self.state.agents_panel = None;
+            }
             return;
         }
         if key.ctrl() || key.alt() {
             return;
         }
-        let Some(panel) = &mut self.state.agents_panel else {
+        if matches!(key.code, 8 | 37 | 39 | 46) {
+            if panel.filter.key(key) && matches!(key.code, 8 | 46) {
+                panel.reset_filter();
+            }
+            return;
+        }
+        let filtered = panel.filtered(records);
+        let Some(&index) = filtered.get(panel.selected) else {
             return;
         };
-        if panel.inside.is_none() {
-            if key.code == 13 {
-                if let Some(record) = panel.current(&self.state.collaboration) {
-                    panel.inside = Some(value(record, "id").to_string());
-                    panel.offset = 0;
-                    panel.follow = true;
-                }
-                self.refresh_agent_changes();
-                return;
+        if key.code == 13 {
+            if panel.expanded.take().is_none() {
+                panel.expanded = Some(value(&records[index], "id").into());
             }
-            if matches!(key.code, 8 | 46) {
-                if panel.filter.key(key) {
-                    panel.selected = 0;
-                }
-                return;
-            }
+            panel.offset = 0;
+            return;
         }
-        self.agents_move(key.code);
+        if panel.expanded.is_some() {
+            let rows = super::view::agents::report(&records[index], self.state.width).len();
+            let page = room.saturating_sub(1).max(1);
+            let last = rows.saturating_sub(page);
+            panel.offset = position(panel.offset.min(last), key.code, page, last);
+        } else {
+            panel.selected = position(panel.selected, key.code, room, filtered.len() - 1);
+        }
+    }
+}
+
+fn position(at: usize, code: u16, page: usize, last: usize) -> usize {
+    match code {
+        38 => at.saturating_sub(1),
+        40 => (at + 1).min(last),
+        33 => at.saturating_sub(page),
+        34 => (at + page).min(last),
+        36 => 0,
+        35 => last,
+        _ => at,
     }
 }
 

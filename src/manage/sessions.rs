@@ -159,7 +159,7 @@ fn show(context: &Context, store: &Store, id: &str) -> Result<Report, Failure> {
             } => {
                 transcript.push_str(&format!(
                     "[tool: {name}] {} · {summary}\n",
-                    crate::events::description(&name, &arguments)
+                    crate::events::target(&name, &arguments)
                 ));
             }
             Record::Local {

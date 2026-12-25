@@ -105,11 +105,6 @@ pub(in crate::tui) fn state(case: &Value) -> State {
             presentation.elapsed = Some(Duration::from_millis(number(item, "elapsed_ms") as u64));
         }
     }
-    if flag(case, "expanded") && !flag(case, "active") {
-        state
-            .toggle_tools()
-            .expect("The comparison turn must contain tools");
-    }
     state
 }
 

@@ -1,6 +1,6 @@
 //! External access: HTTP fetches and crawls, and local Chromium control.
 
-use super::{boolean, integer, routine, string, strings};
+use super::{boolean, integer, string, strings, tool};
 use crate::json::Value;
 
 pub(super) fn web(browser: bool) -> Value {
@@ -15,7 +15,7 @@ pub(super) fn web(browser: bool) -> Value {
     } else {
         ""
     };
-    routine(
+    tool(
         "web",
         &format!("{description}{rendered}"),
         Value::object([
@@ -53,7 +53,7 @@ pub(super) fn web(browser: bool) -> Value {
 }
 
 pub(super) fn browser() -> Value {
-    routine(
+    tool(
         "browser",
         concat!(
             "Control installed Chromium via CDP (JECODE_BROWSER overrides executable). open defaults to headless, temporary; visible:true for login or 2FA, profile for persistence. width+height set page viewport on open before url, or screenshot. ",

@@ -99,11 +99,6 @@ fn delete_current_resets_screen_and_context_preserves_unsent_work_and_cannot_res
     current.state.editor.cursor = 5;
     current.state.queue.push("follow-up kept").unwrap();
     current.state.history.record("Delete this conversation");
-    current
-        .state
-        .history
-        .navigate(&mut current.state.editor, true);
-    assert_eq!(current.state.editor.text, "Delete this conversation");
     // Receipt sequences restart in the next conversation; the deleted
     // conversation's seen set must not drop them.
     current.collaboration_seen.extend([1, 2, 3]);

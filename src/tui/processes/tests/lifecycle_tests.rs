@@ -216,8 +216,7 @@ fn an_idle_conversation_shows_the_outcome_once_and_continues() {
     wait_until(&mut app, |app| app.worker.is_none());
     app.poll().unwrap();
     let running = footer(&app);
-    assert!(running.contains("  PROC   1 running"), "{running}");
-    assert!(running.contains("/process"), "{running}");
+    assert!(!running.contains("PROC"), "{running}");
     assert_eq!(completion_rows(&app), 0);
 
     // A draft waits untouched while the conversation continues.
@@ -229,24 +228,13 @@ fn an_idle_conversation_shows_the_outcome_once_and_continues() {
     assert_eq!(app.state.editor.prompt().text, "half a thought");
     assert_eq!(completion_rows(&app), 1);
     let transcript = rows(&app);
-    assert!(transcript.contains("PROC"), "{transcript}");
+    assert!(transcript.contains("↳ process"), "{transcript}");
     assert!(transcript.contains(GATED), "{transcript}");
     assert!(!footer(&app).contains("PROC"));
 
     poll_a_while(&mut app);
     assert_eq!(completion_rows(&app), 1);
-    // The turn it started keeps the row in Ctrl+O's range.
-    assert_eq!(
-        app.state.toggle_tools().map(|(expanded, _)| expanded),
-        Some(true)
-    );
-    let row = app.state.items.iter().find_map(|item| match item {
-        Item::Tool {
-            id, presentation, ..
-        } if id.starts_with("process:") => Some(presentation),
-        _ => None,
-    });
-    assert!(row.unwrap().expanded);
+    assert!(rows(&app).contains("exit 0"));
     let requests = fixture.finish();
     assert_eq!(requests.len(), 3);
     assert!(delivered(&requests[2].body));
@@ -305,10 +293,11 @@ fn an_explicit_stop_is_not_undone_by_a_process_that_finishes_later() {
         .iter()
         .position(|item| matches!(item, Item::Tool { id, .. } if id.starts_with("process:")))
         .unwrap();
-    assert!(!crate::tui::state::rows::in_chapter(
-        &app.state.items,
-        process_row
-    ));
+    assert!(
+        app.state.rows()[process_row]
+            .iter()
+            .any(|row| row.plain().starts_with("↳ process"))
+    );
     poll_a_while(&mut app);
     assert!(
         app.worker.is_none(),
@@ -335,7 +324,9 @@ fn an_explicit_stop_is_not_undone_by_a_process_that_finishes_later() {
         .unwrap();
     assert_eq!(completion_rows(&resumed), 1);
     assert!(
-        !crate::tui::state::rows::in_chapter(&resumed.state.items, process_row),
+        resumed.state.rows()[process_row]
+            .iter()
+            .any(|row| row.plain().starts_with("↳ process")),
         "a completion outside a turn must stay a lone row after resume: {}",
         rows(&resumed)
     );
@@ -373,73 +364,6 @@ fn a_pending_menu_holds_the_continuation_until_it_closes() {
 }
 
 #[test]
-fn a_waiting_command_moves_to_the_background_without_a_second_launch() {
-    let directory = Directory::new();
-    let command = "printf 'run\\n' >> runs; until [ -e go ]; do sleep 0.02; done";
-    let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![bash("wait", command, false)])),
-        (200, completion("It keeps running.", vec![])),
-        (200, completion("It finished.", vec![])),
-    ]);
-    let mut app = app(&directory, &fixture);
-    app.agent
-        .as_ref()
-        .unwrap()
-        .set_process_wait(Duration::from_secs(60));
-    submit(&mut app, "Run it.");
-    app.state.editor.insert("my draft");
-    let observer = app.process_observer.clone();
-    wait_until(&mut app, |_| {
-        observer
-            .processes()
-            .is_some_and(|list| list.iter().any(|process| process.awaited))
-    });
-    wait_until(&mut app, |_| directory.path().join("runs").exists());
-    let id = observer.processes().unwrap()[0].id.clone();
-    assert!(
-        footer(&app).contains("fixture"),
-        "not yet a background process"
-    );
-    assert!(!footer(&app).contains("PROCESS"));
-
-    app.open_processes("");
-    let list = frame(&app).join("\n");
-    assert!(list.contains("b background"), "{list}");
-    assert_eq!(panel(&app).selected_process().unwrap().id, id);
-    // A paste is text, not the key.
-    app.input(Decoded::Paste("b".into())).unwrap();
-    assert!(observer.processes().unwrap()[0].awaited);
-    app.input(Decoded::Text("b".into())).unwrap();
-    wait_until(&mut app, |app| {
-        app.worker.is_none() && rows(app).contains("It keeps running.")
-    });
-    assert_eq!(app.state.editor.prompt().text, "my draft");
-    assert!(observer.processes().unwrap()[0].active());
-    app.refresh_processes(true);
-    let list = frame(&app).join("\n");
-    assert!(!list.contains("b background"), "{list}");
-    assert_eq!(
-        std::fs::read_to_string(directory.path().join("runs")).unwrap(),
-        "run\n"
-    );
-    // Pressing it again with nothing waiting changes nothing.
-    app.input(Decoded::Text("b".into())).unwrap();
-    assert!(app.state.processes.is_some());
-
-    create(&directory, "go");
-    wait_until(&mut app, |app| {
-        app.worker.is_none() && rows(app).contains("It finished.")
-    });
-    assert_eq!(
-        std::fs::read_to_string(directory.path().join("runs")).unwrap(),
-        "run\n"
-    );
-    let requests = fixture.finish();
-    assert_eq!(requests.len(), 3);
-    assert!(delivered(&requests[2].body));
-}
-
-#[test]
 fn viewing_a_process_never_touches_the_conversation() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
@@ -453,7 +377,6 @@ fn viewing_a_process_never_touches_the_conversation() {
     submit(&mut app, "Run it.");
     wait_until(&mut app, |app| app.worker.is_none());
     let messages = app.archive.messages.lock().unwrap().len();
-    let history = app.state.history.snapshot();
     app.state.editor.insert("kept");
     app.open_processes("");
     assert_eq!(panel(&app).processes.len(), 1);
@@ -463,7 +386,6 @@ fn viewing_a_process_never_touches_the_conversation() {
     key(&mut app, ESC, 0);
     assert!(app.state.processes.is_none());
     assert_eq!(app.state.editor.prompt().text, "kept");
-    assert_eq!(app.state.history.snapshot(), history);
     assert_eq!(app.archive.messages.lock().unwrap().len(), messages);
     assert_eq!(completion_rows(&app), 0, "the receipt already showed it");
     assert_eq!(fixture.finish().len(), 2);
@@ -482,10 +404,8 @@ fn the_previous_command_name_is_gone() {
             .iter()
             .any(|command| command.name == "/terminal")
     );
-    assert!(commands::help(true).contains("/process [ID]"));
-    assert!(commands::help(false).contains("/process write ID TEXT"));
-    assert!(!commands::help(true).contains("/terminal"));
-    assert!(!commands::help(false).contains("/terminal"));
+    assert!(commands::help().contains("/process write ID TEXT"));
+    assert!(!commands::help().contains("/terminal"));
 }
 
 mod outcome_tests;

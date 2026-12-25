@@ -16,21 +16,22 @@ fn after_caret(app: &App) -> &str {
     &app.state.editor.text[app.state.editor.cursor..]
 }
 
-/// The composer's rows among the console cells: from its `› ` row to the rule below.
-/// Elsewhere the empty screen may list earlier conversations that name references.
+/// Only the rows between the two composer rules, without transcript or footer.
 fn composer(shown: &str, width: usize) -> String {
     let cells: Vec<char> = shown.chars().collect();
     let rows: Vec<String> = cells
         .chunks(width)
         .map(|row| row.iter().collect())
         .collect();
-    let start = rows.iter().rposition(|row| row.starts_with("› ")).unwrap();
-    rows[start..]
+    let mut rules = rows
         .iter()
-        .take_while(|row| !row.starts_with('─'))
-        .cloned()
-        .collect::<Vec<_>>()
-        .join("\n")
+        .enumerate()
+        .rev()
+        .filter(|(_, row)| row.starts_with('─'));
+    let (end, _) = rules.next().unwrap();
+    let (start, _) = rules.next().unwrap();
+    assert!(rows[start + 1].starts_with("Check "));
+    rows[start + 1..end].join("\n")
 }
 
 /// Paints the step through the one renderer, and reads the console back whenever the
@@ -69,7 +70,7 @@ pub(super) fn edits(native: &mut Native, home: &Directory, project: &Directory, 
     let words = " with @AGENTS.md and $accessibility, then @\"docs/my file.md\" ok";
     app.input(Decoded::Paste(words.into())).unwrap();
     for chip in [
-        " 1 Image ",
+        " Image ",
         " @AGENTS.md ",
         " $accessibility ",
         " @\"docs/my file.md\" ",
@@ -99,7 +100,7 @@ pub(super) fn edits(native: &mut Native, home: &Directory, project: &Directory, 
     press(&mut app, 46);
     let shown = composer(&native.paint(&app, "Check"), columns);
     assert!(!shown.contains("@AGENTS"), "Delete left part of a chip");
-    native.chip(&app, " 1 Image ");
+    native.chip(&app, " Image ");
 
     // Text typed beside the quoted chip keeps it whole, and Tab on its end reopens it.
     press(&mut app, 35);
@@ -132,8 +133,7 @@ pub(super) fn edge_cases(
     app.state.editor.insert(" ");
     text(&mut app, "file.md\" ");
     app.state.editor.attach(image());
-    native.chip(&app, " 1 Image ");
-    native.chip(&app, " 2 Image ");
+    native.chips(&app, " Image ", 2);
     app.state.editor.take();
     app.state.message(
         crate::tui::state::Kind::User,
@@ -189,7 +189,7 @@ pub(super) fn send(
 /// where the row is too narrow.
 pub(super) fn sent(native: &mut Native, app: &mut App, columns: usize) {
     app.state.width = columns;
-    for chip in [" 1 Image ", " @AGENTS.md ", " $review "] {
+    for chip in [" Image ", " @AGENTS.md ", " $review "] {
         native.chip(app, chip);
     }
     let frame = view::frame(&app.state, "fixture/model", "project");
@@ -205,10 +205,9 @@ pub(super) fn sent(native: &mut Native, app: &mut App, columns: usize) {
         .expect("the long reference chip")
         .text
         .replace('\u{a0}', " ");
-    // The request wraps at four cells less than the console.
-    if LONG.len() + 2 > columns - 4 {
+    if LONG.len() + 2 > columns {
         assert!(
-            long.ends_with("… ") && long.chars().count() <= columns - 4,
+            long.ends_with("… ") && long.chars().count() <= columns,
             "{long}"
         );
     } else {
@@ -219,7 +218,8 @@ pub(super) fn sent(native: &mut Native, app: &mut App, columns: usize) {
     let user = frame
         .live
         .iter()
-        .find(|line| line.plain().starts_with("› Check"))
+        .find(|line| line.plain().starts_with("Check"))
         .expect("the request row");
-    assert_eq!(user.background, Some(theme::USER_SURFACE));
+    assert!(user.background.is_none());
+    assert_eq!(user.spans[0].background, Some(theme::USER_SURFACE));
 }

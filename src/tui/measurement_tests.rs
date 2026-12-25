@@ -111,10 +111,6 @@ fn composer_stream_scroll_and_capture() {
         display.scroll(Scroll::Rows(-3));
         drain(&mut display, &state)
     });
-    samples("toggle_tools", 5000, || {
-        state.toggle_tools();
-        drain(&mut display, &state)
-    });
 
     for size in [65536, 262144] {
         let mut state = self::state();
@@ -430,13 +426,6 @@ fn scroll_samples(app: &mut App, size: usize) {
             app.poll().unwrap();
             0
         });
-        app.state.toggle_tools();
-        drain(&mut app.renderer, &app.state);
-        samples(&format!("scroll_expanded_{width}x{height}"), size, || {
-            app.renderer.scroll(Scroll::Rows(-3));
-            drain(&mut app.renderer, &app.state)
-        });
-        app.state.toggle_tools();
     }
 }
 

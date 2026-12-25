@@ -6,6 +6,8 @@ use super::*;
 use crate::tui::terminal::fixtures;
 use std::path::Path;
 
+mod native_unix_processes;
+
 fn pause(milliseconds: u64) {
     thread::sleep(Duration::from_millis(milliseconds));
 }
@@ -32,6 +34,11 @@ pub(super) fn fixture(case: &str, path: &Path, tty: &File, saved: &str) -> bool 
             fixtures::modes(path);
             assert_mode_restored(tty, saved);
             println!("NATIVE_MODES_RESTORED");
+        }
+        "process-recovery" => {
+            native_unix_processes::recover(path);
+            assert_mode_restored(tty, saved);
+            println!("NATIVE_RECOVERY_RESTORED");
         }
         "direct-input" => {
             fixtures::direct_input(path);
@@ -65,17 +72,14 @@ pub(super) fn fixture(case: &str, path: &Path, tty: &File, saved: &str) -> bool 
     true
 }
 
-fn launch(path: &Path, fixture: &HttpFixture) {
+fn launch(path: &Path, fixture: &HttpFixture, tools: Tools) {
     let settings = Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap();
     let config = SessionConfig {
         store: Store::new(path.join("home")),
         settings,
     };
     config.store.save(&config.settings).unwrap();
-    let agent = Agent::new(
-        OpenRouter::fixture(fixture.endpoint.clone()),
-        Tools::new(path).unwrap(),
-    );
+    let agent = Agent::new(OpenRouter::fixture(fixture.endpoint.clone()), tools);
     crate::tui::launch(
         agent,
         config,
@@ -89,7 +93,7 @@ fn launch(path: &Path, fixture: &HttpFixture) {
 
 fn idle_conversation(path: &Path) {
     let fixture = HttpFixture::new(vec![]);
-    launch(path, &fixture);
+    launch(path, &fixture, Tools::new(path).unwrap());
     assert!(fixture.finish().is_empty());
 }
 
@@ -115,7 +119,7 @@ fn palette_conversation(path: &Path) {
             completion("# Palette heading\nPalette answer.", vec![]),
         ),
     ]);
-    launch(path, &fixture);
+    launch(path, &fixture, Tools::new(path).unwrap());
     assert_eq!(
         std::fs::read_to_string(path.join("painted.txt")).unwrap(),
         "added line\n"
@@ -188,7 +192,7 @@ fn terminal_probe_conversation(path: &Path) {
 #[ignore = "requires the system script tool for a native Unix PTY"]
 fn native_unix_full_commands_have_no_terminal() {
     let mut t = Pty::new("terminal-probe");
-    t.wait("Ask anything");
+    t.wait("Write a message");
     command(&mut t, "probe");
     t.wait("Terminal probed.");
     t.quit_with(b"\x11", "NATIVE_TERMINAL_PROBE_RESTORED");
@@ -198,8 +202,8 @@ fn native_unix_full_commands_have_no_terminal() {
 #[ignore = "requires the system script tool for a native Unix PTY"]
 fn native_unix_modes() {
     let mut t = Pty::new("modes");
-    t.wait("Ask anything");
-    t.wait(" Inspect ");
+    t.wait("Write a message");
+    t.wait("Inspect ·");
     command(&mut t, "/mode");
     t.wait("new conversations use Inspect");
     t.wait("Read project files and consult the web");
@@ -208,82 +212,32 @@ fn native_unix_modes() {
     t.resize(44, 12);
     t.wait_after("Mode", narrowed);
     t.send(b"\x1b");
-    t.wait_screen("Ask anything", "Mode");
+    t.wait_screen("Write a message", "Mode");
     t.resize(80, 24);
     command(&mut t, "/settings");
     t.wait("Default mode");
     let defaults = t.mark();
-    t.send(b"3");
-    t.wait_after("Edit and run commands as your user", defaults);
-    let saved = t.mark();
     t.send(b"2");
-    t.wait_after("this conversation stays Inspect", saved);
+    t.wait_after("Edit and run commands as your user", defaults);
+    t.send(b"\x1b[B\r");
+    t.wait_screen("Settings · saved defaults", "Edit and run commands");
     t.send(b"\x1b");
-    t.wait_screen("Ask anything", "Settings");
+    t.wait_screen("Write a message", "Settings");
     let menu = t.mark();
     command(&mut t, "/mode");
     t.wait_after("new conversations use Full", menu);
     let applied = t.mark();
-    t.send(b"2");
-    t.wait_after("Inspect → Full", applied);
+    t.send(b"full\r");
+    t.wait_after("Full ·", applied);
     command(&mut t, "make the first file");
     t.wait("Native first call complete.");
     command(&mut t, "/mode inspect");
-    t.wait("Full → Inspect");
+    t.wait_screen("Inspect ·", "Full ·");
     command(&mut t, "make the second file");
     t.wait("Native second call complete.");
     t.send(b"kept draft");
     t.wait("kept draft");
     t.quit_with(b"\x11", "NATIVE_MODES_RESTORED");
-}
-
-#[test]
-#[ignore = "requires the system script tool for a native Unix PTY"]
-fn native_unix_direct_input() {
-    let mut t = Pty::new("direct-input");
-    t.wait("Ask anything");
-    command(&mut t, "start terminal");
-    t.wait("Native terminal started.");
-    t.wait("  PROC   1 running");
-    command(&mut t, "/process");
-    t.wait("1 running");
-    t.send(b"\r");
-    t.wait("i input");
-    let started = t.mark();
-    t.send(b"i");
-    t.wait_after("Ctrl+] back", started);
-    t.wait("NATIVE_PASSWORD_READY");
-    t.send("NATIVE_SECRET_42🙂\r".as_bytes());
-    t.wait_after("NATIVE_PTY_DONE", started);
-    t.ensure_no_text("NATIVE_SECRET_42", started);
-    let detached = t.mark();
-    t.send(b"\x1d");
-    t.wait_after("i input", detached);
-    // Match the new input-mode frame, not an earlier queued repaint.
-    let reattached = t.mark();
-    t.send(b"i");
-    t.wait_after("Ctrl+] back", reattached);
-    // The keyboard protocol reports the same key differently, and it must still leave.
-    let reported = t.mark();
-    t.send(b"\x1b[93;5u");
-    t.wait_after("i input", reported);
-    let again = t.mark();
-    t.send(b"i");
-    t.wait_after("Ctrl+] back", again);
-    t.wait("NATIVE_SECOND_READY");
-    t.send(b"finish\r");
-    t.wait_after("NATIVE_PTY_END", detached);
-    t.wait_for_terminal_exit(detached);
-    // Two Escapes inside the parser's wait for a sequence would count as one.
-    t.send(b"\x1b");
-    pause(200);
-    t.send(b"\x1b");
-    pause(200);
-    // The process ended by itself, so the idle conversation continued.
-    t.wait_after("Native terminal finished.", detached);
-    t.send(b"kept draft");
-    t.wait("kept draft");
-    t.quit_with(b"\x11", "NATIVE_DIRECT_INPUT_RESTORED");
 }
 
 /// What the light palette draws, as the bytes a terminal receives.
@@ -294,11 +248,10 @@ fn light_escape(style: impl std::fmt::Display) -> Vec<u8> {
     escape
 }
 
-/// The live opening paints only the caret, mode chip and AGENTS badge; every
-/// other cell must retain the terminal background. Check all complete SGR fills,
-/// as well as the resulting screen, rather than banning those intentional fills.
+/// Only the block caret paints a background on the empty composer. Inspect
+/// every complete SGR fill, not just what remains on the final screen.
 fn opening_backgrounds(raw: &[u8], painted: usize) {
-    use crate::tui::theme::{BADGE_IDLE, BADGE_READ, CURSOR};
+    use crate::tui::theme::CURSOR;
 
     let background = |escape: Vec<u8>| {
         let start = escape
@@ -310,10 +263,6 @@ fn opening_backgrounds(raw: &[u8], painted: usize) {
     let allowed = [
         background(escape_for(CURSOR)),
         background(light_escape(CURSOR)),
-        escape_for(BADGE_IDLE),
-        light_escape(BADGE_IDLE),
-        escape_for(BADGE_READ),
-        light_escape(BADGE_READ),
     ];
     let mut position = 0;
     let mut fills = 0;
@@ -334,17 +283,12 @@ fn opening_backgrounds(raw: &[u8], painted: usize) {
         fills += 1;
         position = start + end + 1;
     }
-    assert!(fills > 0, "the opening did not paint its caret or chips");
+    assert!(fills > 0, "the opening did not paint its caret");
     assert!(
         contains(raw, b";49m"),
         "default background was never restored"
     );
-    let max_painted = " Inspect ".len() + " AGENTS ".len() + 1; // one caret
-    assert!(painted > 0, "no complete opening frame was inspected");
-    assert!(
-        painted <= max_painted,
-        "opening painted {painted} cells, beyond its caret and chips"
-    );
+    assert_eq!(painted, 1, "only the caret should have a background");
 }
 
 #[test]
@@ -365,7 +309,7 @@ fn native_unix_light_background() {
         let mut t = Pty::new("background-native");
         t.wait_raw(b"\x1b]11;?\x07", 0);
         t.send(reply);
-        t.wait("Ask anything");
+        t.wait("Write a message");
         pause(300);
         t.wait_for_output(0);
         t.drain();
@@ -386,15 +330,13 @@ fn native_unix_light_background() {
 #[ignore = "requires the system script tool for a native Unix PTY"]
 fn native_unix_palette_and_keyboard_protocol() {
     let mut t = Pty::new("palette");
-    t.wait("Ask anything");
+    t.wait("Write a message");
     command(&mut t, "paint");
     let answer = t.wait("Palette answer.");
-    t.wait_after("Done", answer);
-    t.send(b"throwaway");
-    let typed = t.wait("throwaway");
-    t.send(b"\x1b[99;5u");
-    t.wait_after("Ask anything", typed);
-    t.send(b"first\x1b[13;2usecond");
+    t.wait_after("Write a message", answer);
+    t.send(b"first");
+    t.wait("first");
+    t.send(b"\x1b[99;5u\x1b[13;2usecond");
     t.wait("second");
     t.quit_with(b"\x1b[113;5u", "NATIVE_PALETTE_RESTORED");
     let raw = t.raw();
@@ -415,23 +357,23 @@ fn native_unix_palette_and_keyboard_protocol() {
 }
 
 fn startup_warnings(t: &mut Pty, scenario: &str) {
-    t.wait("Ask anything");
+    t.wait("Write a message");
     t.wait(if scenario.starts_with("startup-fallback") {
         "Default provider unavailable"
     } else {
         "No configured provider"
     });
     t.wait_raw(&escape_for(crate::tui::theme::WARNING), 0);
-    if scenario == "startup-unconfigured-prompt" {
-        let typed = t.mark();
+    if scenario == "startup-removed" {
         t.send(b"Keep my task");
-        t.wait_after("Keep my task", typed);
+        t.wait("Keep my task");
         let request = t.mark();
         t.send(b"\r");
         t.wait_after("No configured provider", request);
-        let cleared = t.mark();
+        t.send(b"!");
+        t.wait_after("Keep my task!", request);
         t.send(b"\x15");
-        t.wait_after("Ask anything", cleared);
+        t.wait_screen("Write a message", "Keep my task");
     }
     let next = t.mark();
     t.send(b"/new");
@@ -468,6 +410,22 @@ fn native_unix_startup() {
         "startup-key-removed",
     ] {
         let mut t = Pty::new(scenario);
+        if matches!(scenario, "startup-fresh" | "startup-unconfigured-prompt") {
+            t.wait("1/5");
+            t.send(b"\r");
+            t.wait("2/5");
+            let back = t.mark();
+            t.send(b"\x1b");
+            t.wait_after("1/5", back);
+            t.send(b"\x1b");
+            t.wait("Setup incomplete");
+            let restart = t.mark();
+            t.send(b"\r");
+            t.wait_after("1/5", restart);
+            t.quit_with(b"\x11", "NATIVE_STARTUP_RESTORED");
+            t.ensure_no_text("jecode resume ", 0);
+            continue;
+        }
         startup_warnings(&mut t, scenario);
         t.finish("NATIVE_STARTUP_RESTORED");
     }
@@ -479,15 +437,6 @@ fn native_unix_startup() {
 
     let mut t = Pty::new("startup-setup-fresh");
     t.wait("Providers:");
-    t.send(b"1\r");
-    t.wait("Default mode for new conversations:");
-    t.wait("1. Inspect");
-    t.wait("2. Full");
-    let prompt = "Choose a mode (1 or 2; /cancel leaves unchanged):";
-    t.wait(prompt);
-    let retry = t.mark();
-    t.send(b"\r");
-    t.wait_after(prompt, retry);
     t.send(b"1\r");
     t.wait("OpenRouter API key (hidden):");
     t.send(b"/cancel\r");
@@ -504,61 +453,33 @@ fn native_unix_startup() {
 
 #[test]
 #[ignore = "requires the system script tool for a native Unix PTY"]
-fn native_unix_startup_splash() {
+fn native_unix_startup_minimal() {
     let mut t = Pty::new("startup-splash");
-    t.wait("Ask anything");
-    let full = t.mark();
-    t.resize(100, 32);
-    t.wait_after("/ commands   Alt+V image   Ctrl+Q quit", full);
-    t.wait_after("✓ 1 skill   ✓ AGENTS.md", full);
-    t.wait_after("Recent in this folder", full);
-    t.wait_after("fixture/model · 1 prompt", full);
-    t.wait_after("/resume all", full);
-    t.wait_raw(&escape_for(crate::tui::theme::ACCENT), 0);
-    t.wait_raw(&escape_for(crate::tui::theme::LIT), 0);
-
-    let medium = t.mark();
-    t.resize(64, 16);
-    t.wait_after("▄", medium);
-    t.wait_after("Recent in this folder", medium);
-
-    let narrow = t.mark();
-    t.resize(48, 16);
-    t.wait_after(">_ jecode", narrow);
-    t.wait_after("Recent in this folder", narrow);
-
-    let restored = t.mark();
-    t.resize(100, 32);
-    t.wait_after("/ commands", restored);
-
-    // The command key arrives in the same input burst as the still unsent draft.
+    t.wait("Write a message");
+    for (width, height) in [(100, 32), (44, 12), (100, 32)] {
+        let at = t.mark();
+        t.resize(width, height);
+        t.wait_after("Write a message", at);
+    }
+    t.ensure_no_text("Recent in this folder", 0);
+    t.ensure_no_text(">_ jecode", 0);
+    t.ensure_no_text("Alt+V image", 0);
     let commands = t.mark();
     t.send(b"burst draft\x07");
-    t.wait_after("draft kept", commands);
-    t.wait_after(
-        &format!("{} commands", crate::session::commands::COMMANDS.len()),
-        commands,
-    );
-    let filtered = t.mark();
+    t.wait_after("/model", commands);
     t.send(b"mod");
-    t.wait_after(
-        &format!("2 of {} commands", crate::session::commands::COMMANDS.len()),
-        filtered,
-    );
+    t.wait_screen("/mode", "/settings");
     let returned = t.mark();
     t.send(b"\x1b");
-    t.wait_after("Ctrl+G commands", returned);
     t.wait_after("burst draft", returned);
     t.send(b"\x15");
-    pause(200);
-
+    t.wait_after("Write a message", returned);
     let prompted = t.mark();
     t.send(b"first prompt");
     t.wait_after("first prompt", prompted);
     t.send(b"\r");
     t.wait_after("Fixture answered.", prompted);
-    t.wait_after("Done", prompted);
-    t.wait_after(">_ jecode", prompted);
+    t.ensure_no_text(">_ jecode", prompted);
     t.quit_with(b"\x11", "NATIVE_STARTUP_RESTORED");
 }
 
@@ -567,7 +488,7 @@ fn native_unix_startup_splash() {
 #[ignore = "explicit native input-to-VT measurement on a Unix PTY"]
 fn measure_unix_input_to_vt_latency() {
     let mut t = Pty::new("latency");
-    t.wait("Ask anything");
+    t.wait("Write a message");
     pause(500);
     let mut samples = Vec::new();
     for index in 0..200 {

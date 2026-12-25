@@ -106,19 +106,18 @@ pub const FAINT: Style = Style::ink(0x6D6F72, 0x84868A);
 pub const HAIRLINE: Style = Style::ink(0x3B3D40, 0xCFD1D5);
 
 // Interaction and outcome. Red, amber and green only ever report a state.
-pub const ACCENT: Style = Style::ink(0xC7AFFF, 0x552B9A);
-pub const LIT: Style = Style::ink(0xDACEFF, 0x48198A);
-pub const KEYWORD: Style = Style::ink(0xC8B7FF, 0x553494);
+pub const ACCENT: Style = STRONG;
+pub const LIT: Style = STRONG;
+pub const KEYWORD: Style = Style::ink(0x8CBEEF, 0x245B92);
 pub const GOOD: Style = Style::ink(0x7CD992, 0x066F32);
 pub const BAD: Style = Style::ink(0xF48684, 0xB32228);
 pub const WARNING: Style = Style::ink(0xEDC06B, 0x875500);
-pub const BADGE_TEXT: Style = Style::ink(0xEFF0F3, 0xEFF0F3);
 
 // The activity shimmer: a five-cell band `S0 S1 S2 S1 S0` over `S_BASE`.
-pub const S0: Style = Style::ink(0xC7AFFF, 0x7250BA);
-pub const S1: Style = Style::ink(0xDACEFF, 0x522797);
-pub const S2: Style = Style::ink(0xFFFFFF, 0x27124B);
-pub const S_BASE: Style = Style::ink(0x75689C, 0x9C8DCA);
+pub const S0: Style = MUTED;
+pub const S1: Style = BODY;
+pub const S2: Style = STRONG;
+pub const S_BASE: Style = DIM;
 
 // Surfaces mean something: a request, a selection, code. `BASE` is the terminal's own
 // background, which Jecode never replaces.
@@ -133,13 +132,7 @@ pub const DIFF_REMOVED_STRONG: Surface = Surface::ink(0x523039, 0xFFD5D5);
 
 // Tool badges: the family colour when finished, the state otherwise. Family surfaces
 // and their labels stay the same on either terminal; the quiet one follows the theme.
-pub const BADGE_READ: Surface = Surface::ink(0x4852A0, 0x4852A0);
-pub const BADGE_EDIT: Surface = Surface::ink(0x7F3C93, 0x7F3C93);
-pub const BADGE_SHELL: Surface = Surface::ink(0x036387, 0x036387);
-pub const BADGE_COORD: Surface = Surface::ink(0x226558, 0x226558);
 pub const BADGE_IDLE: Surface = Surface::ink(0x3A3B42, 0xD8DBE0);
-pub const BADGE_BAD: Surface = Surface::ink(0x7A2E3A, 0x7A2E3A);
-pub const BADGE_WARN: Surface = Surface::ink(0x6B5222, 0x6B5222);
 
 // The software caret carries its own fill, even inside a shaded row.
 pub const CURSOR: Style = Style::ink(0x0C0C0C, 0xFFFFFF).filled(0xEFF0F3, 0x191B1D);
@@ -151,10 +144,8 @@ pub const INLINE_CODE_SURFACE: Surface = CODE_SURFACE;
 pub const LINK: Style = ACCENT.underline();
 pub const LINK_DESTINATION: Style = MUTED;
 // Code has its own inks, so green and amber only report states.
-pub const CODE_STRING: Style = Style::ink(0x99D3DA, 0x016770);
-pub const CODE_NUMBER: Style = Style::ink(0xE6B2CF, 0x943171);
-pub const METER_FILL: Style = ACCENT;
-pub const METER_TRACK: Style = FAINT;
+pub const CODE_STRING: Style = Style::ink(0x82CDBC, 0x096858);
+pub const CODE_NUMBER: Style = Style::ink(0xE4BB85, 0x854A10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Rgb(u8, u8, u8);
@@ -198,14 +189,11 @@ impl Rgb {
     /// tints that mean something would all turn grey, so they keep a chosen hue.
     fn nearest_palette_index(self) -> u8 {
         const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
-        const TINTS: [(Surface, u8); 7] = [
+        const TINTS: [(Surface, u8); 4] = [
             (DIFF_ADDED_SURFACE, 22),
             (DIFF_ADDED_STRONG, 22),
             (DIFF_REMOVED_SURFACE, 52),
             (DIFF_REMOVED_STRONG, 52),
-            (BADGE_SHELL, 25),
-            (BADGE_COORD, 23),
-            (BADGE_BAD, 88),
         ];
         if let Some((_, index)) = TINTS
             .iter()

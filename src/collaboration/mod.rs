@@ -31,10 +31,9 @@ use std::{
 };
 use tracked::Tracked;
 
-/// Shared collaboration state. A handle made for one agent call carries that
-/// call's work label, which every receipt it writes records.
+/// Shared collaboration state and whether this handle writes agent-call receipts.
 #[derive(Clone, Default)]
-pub struct Observer(Arc<Shared>, Option<String>);
+pub struct Observer(Arc<Shared>, bool);
 
 /// A record as an observer last read it: its id and revision.
 pub type Seen = (String, u64);

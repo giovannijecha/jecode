@@ -55,7 +55,7 @@ fn clipped_rejected_key_diagnostic_still_offers_settings() {
     app.dispatch("Check the account".into()).unwrap();
     tests::finish(&mut app);
     let ending = app.state.ending.as_ref().unwrap();
-    assert_eq!(ending.ending, Some(crate::tui::feedback::Ending::Failed));
+    assert!(matches!(ending.kind, Kind::Error));
     assert_eq!(ending.action, Some(("/settings", "update key")));
     // The diagnostic stays as the turn's last transcript row.
     let Some(crate::tui::state::Item::Text {
@@ -217,49 +217,56 @@ fn worker_completion_and_connection_events_keep_a_pending_session_error_visible(
             .rows()
             .iter()
             .flatten()
-            .any(|line| line.plain() == "● Completed answer")
+            .any(|line| line.plain() == "  Completed answer")
     );
     fixture.finish();
 }
 
 #[test]
-fn api_key_removal_needs_a_mark_and_enter_and_keeps_the_rest_of_the_file() {
+fn api_key_removal_is_immediate_scoped_and_safe_under_repeat() {
     let home = Directory::new();
     let project = Directory::new();
     let mut app = app(&home, &project, "http://127.0.0.1:1/chat/completions");
+    app.config
+        .settings
+        .credentials
+        .insert("anthropic-api".into(), "other-fixture-key".into());
     app.config.store.save(&app.config.settings).unwrap();
-    app.open_api_keys();
-    // The first row is OpenRouter, whose key is saved; the next is not.
-    key(&mut app, 40, 0);
+    app.open_access();
+    key(&mut app, 40, 0); // No saved OpenAI API key.
+    assert!(!live(&app).contains("Ctrl+D"));
     key(&mut app, 68, 4);
-    assert_eq!(app.state.selector.as_ref().unwrap().delete_target(), None);
+    assert!(app.config.settings.credential_for("openrouter").is_some());
+    app.input(Decoded::Text("anthropic api".into())).unwrap();
+    assert!(live(&app).contains("Ctrl+D remove"));
+    key(&mut app, 68, 4);
+    assert!(
+        app.config
+            .settings
+            .credential_for("anthropic-api")
+            .is_none()
+    );
+    let menu = app.state.selector.as_ref().unwrap();
+    assert_eq!(
+        menu.chosen(),
+        Some(selector::Choice::ApiKey("anthropic-api"))
+    );
+    assert!(menu.configured_key().is_none());
+    assert!(!live(&app).contains("other-fixture-key"));
+    // Even if focus returns to the first saved key, a held shortcut is inert.
+    app.open_access();
+    key(&mut app, 68, 4);
+    let saved = app.config.store.load().unwrap().unwrap();
+    assert!(saved.credential_for("anthropic-api").is_none());
+    assert!(saved.credential_for("openrouter").is_some());
+    key(&mut app, 40, 0);
     key(&mut app, 38, 0);
     key(&mut app, 68, 4);
-    assert_eq!(
-        app.state.selector.as_ref().unwrap().delete_target(),
-        Some(0)
-    );
-    assert!(
-        live(&app).contains("Remove this saved key?"),
-        "{}",
-        live(&app)
-    );
-    key(&mut app, 27, 0);
-    assert_eq!(app.state.selector.as_ref().unwrap().delete_target(), None);
-    assert!(app.config.settings.credential_for("openrouter").is_some());
-    key(&mut app, 68, 4);
-    key(&mut app, 13, 0);
     assert!(app.config.settings.credential_for("openrouter").is_none());
     let saved = std::fs::read_to_string(app.config.store.path()).unwrap();
     assert!(!saved.contains("isolated-fixture-key") && saved.contains("fixture/model"));
-    let menu = app.state.selector.as_ref().unwrap();
-    assert!(matches!(menu.purpose, selector::Purpose::ApiKeys { .. }));
-    assert!(menu.options.iter().all(|option| option.badge.is_none()));
-    assert!(
-        live(&app).contains("OpenRouter API key removed"),
-        "{}",
-        live(&app)
-    );
+    assert_eq!(app.archive.model, "fixture/model");
+    assert!(!live(&app).contains("OpenRouter API key removed"));
 }
 
 #[test]
@@ -282,20 +289,14 @@ fn closing_selectors_and_settings_is_silent_and_retains_the_draft() {
         assert!(!live(&app).contains("Selection cancelled"));
     }
     app.dispatch("/settings".into()).unwrap();
-    app.input(Decoded::Text("6".into())).unwrap();
-    app.input(Decoded::Text("1".into())).unwrap();
-    app.input(Decoded::Text("1".into())).unwrap();
+    app.input(Decoded::Text("5".into())).unwrap();
+    key(&mut app, 13, 0);
     key(&mut app, 27, 0);
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
-        selector::Purpose::ApiKeys { .. }
+        selector::Purpose::Access
     ));
     assert!(app.state.notice.is_none());
-    key(&mut app, 27, 0);
-    assert!(matches!(
-        app.state.selector.as_ref().unwrap().purpose,
-        selector::Purpose::ProviderSettings
-    ));
     key(&mut app, 27, 0);
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
@@ -322,14 +323,14 @@ fn closing_selectors_and_settings_is_silent_and_retains_the_draft() {
 }
 
 #[test]
-fn help_and_temporary_info_close_without_sending_or_losing_a_preserved_draft() {
+fn keyboard_help_closes_without_sending_or_losing_a_preserved_draft() {
     let home = Directory::new();
     let project = Directory::new();
     let mut app = app(&home, &project, "http://127.0.0.1:1/chat/completions");
     app.state.editor.replace("first\nsecond".into());
     app.state.editor.cursor = 2;
-    for command in ["/help", "/TMP"] {
-        app.dispatch(command.into()).unwrap();
+    {
+        app.help();
         assert!(app.state.information.is_some());
         assert!(
             view::frame(&app.state, "fixture", "fixture")
@@ -347,7 +348,7 @@ fn help_and_temporary_info_close_without_sending_or_losing_a_preserved_draft() {
         assert!(app.worker.is_none());
         assert_eq!(app.state.editor.text, "first\nsecond");
         assert_eq!(app.state.editor.cursor, 2);
-        app.dispatch(command.into()).unwrap();
+        app.help();
         key(&mut app, 67, 4);
         assert!(app.state.information.is_none());
         assert_eq!(app.state.editor.text, "first\nsecond");
@@ -379,15 +380,29 @@ fn expired_feedback_is_redrawn_while_idle_and_typing_dismisses_both_result_slots
     app.input(Decoded::Text("draft".into())).unwrap();
     assert!(app.state.notice.is_none());
     assert!(app.state.copy_notice.is_none());
-    app.dispatch("/tmp unknown".into()).unwrap();
-    assert!(app.state.notice.as_ref().unwrap().text.contains("Usage:"));
+    app.dispatch("/unknown".into()).unwrap();
+    assert!(
+        app.state
+            .notice
+            .as_ref()
+            .unwrap()
+            .text
+            .contains("Unknown command")
+    );
     assert!(
         !app.state
             .expire_feedback(Instant::now() + Duration::from_secs(60))
     );
     // Errors outlast keys and wait for the next send.
     key(&mut app, 37, 0);
-    assert!(app.state.notice.as_ref().unwrap().text.contains("Usage:"));
+    assert!(
+        app.state
+            .notice
+            .as_ref()
+            .unwrap()
+            .text
+            .contains("Unknown command")
+    );
     app.state.sent();
     assert!(app.state.notice.is_none());
     assert_eq!(app.state.editor.text, "draft");
@@ -414,9 +429,8 @@ fn catalog_and_key_validation_use_one_correct_loading_title() {
         .unwrap()
         .replace_client(OpenRouter::fixture(fixture.endpoint.clone()));
     app.dispatch("/settings".into()).unwrap();
-    app.input(Decoded::Text("6".into())).unwrap();
-    app.input(Decoded::Text("1".into())).unwrap();
-    app.input(Decoded::Text("1".into())).unwrap();
+    app.input(Decoded::Text("5".into())).unwrap();
+    key(&mut app, 13, 0);
     app.input(Decoded::Text("isolated-key".into())).unwrap();
     key(&mut app, 13, 0);
     assert_eq!(live(&app).matches("Checking API key…").count(), 1);
@@ -495,6 +509,12 @@ fn a_billed_failure_shows_the_serving_provider_and_cost() {
     app.state.width = 120;
     app.dispatch("Check the report".into()).unwrap();
     tests::finish(&mut app);
+    assert!(
+        !app.state
+            .items
+            .iter()
+            .any(|item| matches!(item, state::Item::TurnSummary { .. }))
+    );
     let row = live(&app);
     assert!(
         row.contains("Failed") && row.contains("Served by One · $0.004 charged"),

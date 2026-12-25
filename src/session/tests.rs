@@ -302,77 +302,8 @@ fn plain_quit_alias_is_local_and_accepts_mixed_case() {
     )
     .unwrap();
     let output = String::from_utf8(output).unwrap();
-    assert!(output.contains("/init"));
+    assert!(!output.contains("/init"));
     assert!(output.contains("/exit"));
     assert!(!output.contains("/quit"));
     assert!(fixture.finish().is_empty());
-}
-
-#[test]
-fn init_runs_a_model_tool_turn_for_root_project_instructions() {
-    let directory = Directory::new();
-    let path = directory.path().join("AGENTS.md");
-    std::fs::write(&path, "# Existing\n\nKeep this verified rule.\n").unwrap();
-    let fixture = HttpFixture::new(vec![
-        (
-            200,
-            crate::test_support::completion(
-                "I checked the existing project instructions.",
-                vec![crate::test_support::tool_call(
-                    "update-instructions",
-                    "write",
-                    Value::object([
-                        ("path", Value::string("AGENTS.md")),
-                        (
-                            "content",
-                            Value::string(
-                                "# Existing\n\nKeep this verified rule.\n\n# Commands\n\nRun cargo test.\n",
-                            ),
-                        ),
-                    ]),
-                )],
-            ),
-        ),
-        (200, response("Updated root AGENTS.md.")),
-    ]);
-    let mut agent = Agent::new(
-        OpenRouter::fixture(fixture.endpoint.clone()),
-        Tools::new(directory.path()).unwrap(),
-    );
-    let mut config = SessionConfig {
-        store: Store::new(directory.path().join(".jecode")),
-        settings: Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap(),
-    };
-    let mut output = Vec::new();
-    chat(
-        &mut agent,
-        &mut config,
-        &mut Cursor::new("/mode full\n/InIt\n/exit\n"),
-        &mut output,
-        &mut Vec::new(),
-        Vec::new(),
-    )
-    .unwrap();
-    assert!(
-        std::fs::read_to_string(&path)
-            .unwrap()
-            .contains("Keep this verified rule.\n\n# Commands")
-    );
-    assert!(
-        String::from_utf8(output)
-            .unwrap()
-            .contains("Updated root AGENTS.md.")
-    );
-    let requests = fixture.finish();
-    assert_eq!(requests.len(), 2);
-    let messages = crate::test_support::request_messages(&requests[0].body);
-    let request = messages
-        .last()
-        .unwrap()
-        .get("content")
-        .unwrap()
-        .as_str()
-        .unwrap();
-    assert!(request.starts_with("/init\n\n"));
-    assert!(request.contains("update only the root AGENTS.md"));
 }

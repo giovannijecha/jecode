@@ -1,16 +1,7 @@
 use super::{Terminal, probe};
 use crate::{
     events::Event,
-    json::Value,
-    tui::{
-        activity::Activity,
-        cards::{self, Presentation, Tool},
-        line::Line,
-        render::Renderer,
-        state::State,
-        text,
-        view::Frame,
-    },
+    tui::{activity::Activity, line::Line, render::Renderer, state::State, text, view::Frame},
 };
 use std::{
     io::{self, Write},
@@ -58,45 +49,6 @@ pub(super) fn console() {
     }
     paint_rows(rows, width, height);
 
-    let arguments = Value::object([
-        ("path", Value::string("large.txt")),
-        (
-            "edits",
-            Value::Array(vec![
-                Value::object([
-                    ("old_text", Value::string("alpha")),
-                    ("new_text", Value::string("gamma")),
-                ]),
-                Value::object([
-                    ("old_text", Value::string("gamma beta")),
-                    ("new_text", Value::string("delta")),
-                ]),
-            ]),
-        ),
-    ]);
-    let result = Value::object([("bytes_written", Value::number(1_048_577))]);
-    let presentation = Presentation {
-        expanded: true,
-        ..Presentation::default()
-    };
-    let rows = cards::render(
-        Tool {
-            name: "edit",
-            arguments: &arguments,
-            result: Some(&result),
-            change: None,
-            summary: "complete",
-            presentation: &presentation,
-        },
-        width,
-    );
-    assert!(
-        rows.iter()
-            .any(|row| row.plain().contains("Applied 2 replacements"))
-    );
-    assert!(rows.iter().any(|row| row.plain().contains("Replacement 2")));
-    assert!(!rows.iter().any(|row| row.plain().contains("No changes")));
-    paint_rows(rows, width, height);
     drop(terminal);
 }
 

@@ -74,7 +74,9 @@ fn default_prompt_and_literal_prompts_are_preserved() {
 #[test]
 fn retired_command_is_not_an_implicit_prompt() {
     for args in [
-        &["mcp"][..],
+        &["init"][..],
+        &["--json", "init"],
+        &["mcp"],
         &["--json", "mcp", "list"],
         &["-C", ".", "mcp", "login", "example"],
         &["lsp"],
@@ -83,6 +85,7 @@ fn retired_command_is_not_an_implicit_prompt() {
     ] {
         assert!(error(args).contains("removed"));
     }
+    assert_eq!(run(&["--", "init"]).prompt.as_deref(), Some("init"));
     assert_eq!(run(&["--", "lsp"]).prompt.as_deref(), Some("lsp"));
     assert_eq!(run(&["--", "mcp"]).prompt.as_deref(), Some("mcp"));
     assert_eq!(run(&["mcp login"]).prompt.as_deref(), Some("mcp login"));
@@ -126,10 +129,6 @@ fn run_options_are_validated_before_anything_runs() {
     assert!(error(&["--effort", "extreme", "task"]).contains("invalid --effort"));
     assert!(error(&["--mode", "workspace", "task"]).contains("inspect, full"));
     assert!(error(&["--permissions", "full", "task"]).contains("unknown option --permissions"));
-    assert_eq!(
-        run(&["init", "--mode=full"]).selection.mode,
-        Some(Mode::Full)
-    );
     assert_eq!(
         run(&["resume", "--last", "--mode", "inspect"])
             .selection
@@ -195,9 +194,6 @@ fn resume_takes_an_id_or_last_and_an_optional_prompt() {
     assert!(error(&["resume", "prompt", "--last"]).contains("follows the prompt"));
     // With --last the first word already starts the prompt.
     assert!(error(&["resume", "--last", "summarize", "--json"]).contains("follows the prompt"));
-    assert!(error(&["init", "extra"]).contains("takes no prompt"));
-    assert!(error(&["init", "--attach", "a"]).contains("does not apply"));
-    assert_eq!(run(&["init", "--model", "m"]).start, Start::Init);
 }
 
 #[test]
@@ -245,7 +241,6 @@ fn help_is_contextual_and_never_runs_the_command() {
 fn retired_routing_controls_are_usage_errors() {
     for args in [
         vec!["--routing", "auto", "task"],
-        vec!["init", "--routing=deepinfra/fp8"],
         vec!["resume", "--last", "--routing", "auto"],
     ] {
         assert_eq!(error(&args), "unknown option --routing");

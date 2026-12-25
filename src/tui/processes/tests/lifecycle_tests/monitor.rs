@@ -52,10 +52,7 @@ fn one_live_monitor_wakes_the_ui_twice_without_a_model_turn() {
     observer.on_change(Arc::new(move || {
         let _ = wake.send(());
     }));
-    for (index, gate, summary) in [
-        (0, "first", "1 update · Added"),
-        (1, "next", "3 updates · Moved"),
-    ] {
+    for (index, gate, summary) in [(0, "first", "1 update"), (1, "next", "3 updates")] {
         create(&directory, gate);
         // No process poll, user input or periodic redraw. Only wake and timer.
         wakes.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -77,18 +74,13 @@ fn one_live_monitor_wakes_the_ui_twice_without_a_model_turn() {
         assert!(!app.agent.as_ref().unwrap().can_continue_processes());
         assert_eq!(completion_rows(&app), 0);
         assert_eq!(saved_completions(&app), 0);
-        assert!(footer(&app).contains("1 running"));
+        assert!(!footer(&app).contains("1 running"));
         assert!(wakes.try_recv().is_err());
     }
-    key(&mut app, 79, 4); // Ctrl+O opens the batch, not the process log.
-    assert!(
-        rows(&app)
-            .lines()
-            .any(|row| row.trim_end().ends_with("Edited")),
-        "{}",
-        rows(&app)
+    assert_eq!(
+        updates(&app)[0].get("stdout").and_then(Value::as_str),
+        Some("Added\nEdited\nMoved")
     );
-    key(&mut app, 79, 4);
     create(&directory, "finish");
     wait_until(&mut app, |app| {
         app.worker.is_none() && rows(app).contains("Exited.")

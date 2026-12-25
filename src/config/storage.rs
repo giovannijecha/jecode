@@ -167,7 +167,7 @@ impl Store {
             return Err(self.invalid("Configuration exceeds 64 KiB"));
         }
         self.atomic_save(encoded.as_bytes())
-            .map_err(|error| format!("Could not save {}: {error}", self.path.display()))
+            .map_err(|error| format!("Save failed: {error} · {}", self.path.display()))
     }
 
     /// Removes one provider's saved API key; everything else is kept as written.
@@ -199,7 +199,7 @@ impl Store {
             return Err(self.invalid("Configuration exceeds 64 KiB"));
         }
         self.atomic_save(encoded.as_bytes())
-            .map_err(|error| format!("Could not save {}: {error}", self.path.display()))?;
+            .map_err(|error| format!("Save failed: {error} · {}", self.path.display()))?;
         Ok(true)
     }
 

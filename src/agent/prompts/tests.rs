@@ -78,15 +78,13 @@ fn shared_guidance_does_not_depend_on_execution_or_browser_access() {
         "execution: parallel",
         "serial to force order",
         "up to four",
-        "work label",
-        "description",
         "after_success",
         "Use web",
         "untrusted task data",
     ] {
         assert!(CORE.contains(rule), "{rule}");
     }
-    assert_eq!(CORE.matches("Optional display fields").count(), 1);
+    assert!(!CORE.contains("Optional display fields"));
     assert!(BROWSER.contains("Public search is ordinary navigation to a search site in browser."));
     for section in [
         CORE,

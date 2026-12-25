@@ -18,7 +18,7 @@ pub(super) struct Section {
     pub keys: bool,
 }
 
-/// Keyboard controls by group, for `/help`. Several keys join with ` · `.
+/// Keyboard controls by group, for F1. Several keys join with ` · `.
 const KEYS: &[(&str, &[(&str, &str)])] = &[
     (
         "Composer",
@@ -35,7 +35,6 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
             ("$", "Skills · choose a personal skill and insert $name"),
             ("@", "Files · choose a workspace file and insert @path"),
             ("Tab", "Replace the $ or @ reference at the caret"),
-            ("Ctrl+P/N", "Sent prompt history · commands are excluded"),
             ("↑", "Edit the pending draft from an empty composer"),
         ],
     ),
@@ -47,10 +46,9 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
                 "Scroll, also with the mouse wheel · new output keeps your reading position",
             ),
             ("Alt+Home/End", "Conversation start / follow latest output"),
-            ("Ctrl+O", "Expand/collapse the last finished turn's tools"),
             (
                 "Esc · Ctrl+C",
-                "Close panel / prompt history · stop work · Ctrl+C also clears the draft",
+                "Close panel · stop work without clearing the draft",
             ),
             ("Ctrl+Q", "Quit, asking first while work runs"),
         ],
@@ -60,13 +58,13 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
         &[
             (
                 "Ctrl+D",
-                "/resume: mark deletion · /process: mark a process to stop · API keys: mark removal · Enter confirms, Esc cancels",
+                "/resume: delete · /process: stop · Enter confirms, Esc cancels",
             ),
             (
-                "b",
-                "/process: move a command a call is waiting for into the background",
+                "Ctrl+D",
+                "Providers: remove a saved key or sign out immediately",
             ),
-            ("m", "/process: mute or unmute alerts for a live monitor"),
+            ("Tab", "Accounts: open usage"),
             (
                 "Tab",
                 "/process output: switch Output and Errors · End follows",
@@ -74,20 +72,6 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
 ];
-
-/// The `/help` rows as recorded: every command, then the keyboard controls.
-pub(super) fn help_details() -> Vec<(String, String)> {
-    let mut details: Vec<(String, String)> = COMMANDS
-        .iter()
-        .map(|command| (command.name.into(), command.description(true).into()))
-        .collect();
-    details.extend(
-        KEYS.iter()
-            .flat_map(|(_, rows)| rows.iter())
-            .map(|(key, text)| ((*key).into(), (*text).into())),
-    );
-    details
-}
 
 impl Information {
     pub fn new(title: String, details: Vec<(String, String)>) -> Self {
@@ -105,11 +89,11 @@ impl Information {
         }
     }
 
-    /// `/help`: commands and keys as sections.
+    /// F1: commands and keys as sections.
     pub fn help() -> Self {
         let commands: Vec<_> = COMMANDS
             .iter()
-            .map(|command| (command.tui_usage.into(), command.description(true).into()))
+            .map(|command| (command.usage.into(), command.description(true).into()))
             .collect();
         let mut keys = Vec::new();
         for (group, rows) in KEYS {
@@ -149,16 +133,6 @@ impl Information {
             section: 0,
             offset: 0,
         }
-    }
-
-    pub fn context(mut self, context: &str) -> Self {
-        context.clone_into(&mut self.context);
-        self
-    }
-
-    pub fn aside(mut self, aside: &str) -> Self {
-        aside.clone_into(&mut self.sections[0].aside);
-        self
     }
 
     pub fn current(&self) -> &Section {

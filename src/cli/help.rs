@@ -83,7 +83,7 @@ fn root() -> String {
     text.push_str(
         "\nOther options:\n  -h, --help             Show help; with a command, that command's help\n  -V, --version          Print the version and build identity\n",
     );
-    text.push_str("\nRun `jecode help COMMAND` or `jecode COMMAND --help` for a command's usage.\nInside Jecode, /help lists slash commands and keys.\nExit status: 0 success, 1 failure, 2 invalid usage.\nJECODE_HOME selects the Jecode home (default ~/.jecode).\n");
+    text.push_str("\nRun `jecode help COMMAND` or `jecode COMMAND --help` for a command's usage.\nUse Ctrl+G for commands in the TUI or /help in plain chat.\nExit status: 0 success, 1 failure, 2 invalid usage.\nJECODE_HOME selects the Jecode home (default ~/.jecode).\n");
     text
 }
 

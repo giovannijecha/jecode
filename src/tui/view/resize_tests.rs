@@ -46,13 +46,14 @@ fn short_command_suggestions_keep_the_selected_item_and_caret_in_view() {
                 .paint(state.width)
                 .contains(&CURSOR.to_string())
         );
-        // The caret's row and the panel's title come first, then the
-        // selected command.
-        assert!(rows[row + 1].starts_with("─ Commands"), "{rows:#?}");
+        assert!(
+            rows[..row].iter().any(|l| l.starts_with("─ Commands")),
+            "{rows:#?}"
+        );
         let shown = frame
             .live
             .iter()
-            .any(|line| focused(line) && line.plain().starts_with(&format!("› {selected}")));
+            .any(|line| focused(line) && line.plain().starts_with(selected));
         assert_eq!(shown, height >= 3, "{height}: {rows:#?}");
         assert_eq!(state.editor.text, "/");
     }

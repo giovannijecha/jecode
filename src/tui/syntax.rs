@@ -1,6 +1,6 @@
 use super::{
     line::Line,
-    theme::{CODE_NUMBER, CODE_STRING, CODE_SURFACE, CODE_TEXT, KEYWORD, MUTED, STRONG, Style},
+    theme::{CODE_NUMBER, CODE_STRING, CODE_TEXT, KEYWORD, MUTED, STRONG, Style},
 };
 
 mod diff;
@@ -42,10 +42,6 @@ pub struct Highlighter {
 impl Highlighter {
     /// A fenced-code label, in any case.
     pub fn new(label: &str) -> Self {
-        Self::from_label(label, true)
-    }
-
-    fn from_label(label: &str, fenced: bool) -> Self {
         let name = label
             .split_whitespace()
             .next()
@@ -53,7 +49,7 @@ impl Highlighter {
             .to_ascii_lowercase();
         let name = name.as_str();
         let listed = |names: &str| names.split(' ').any(|listed| listed == name);
-        let syntax = if fenced && matches!(name, "diff" | "patch") {
+        let syntax = if matches!(name, "diff" | "patch") {
             Some(Syntax::Diff(diff::Hunk::default()))
         } else if listed(profiles::MARKUP) {
             Some(Syntax::Markup)
@@ -72,30 +68,25 @@ impl Highlighter {
         }
     }
 
-    pub fn for_path(path: &str) -> Self {
-        Self::from_label(
-            std::path::Path::new(path)
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .unwrap_or(""),
-            false,
-        )
+    /// Shell examples prefer wrapping between arguments, not at punctuation.
+    pub fn shell(&self) -> bool {
+        matches!(self.syntax, Some(Syntax::Code(profile)) if profile.shell)
     }
 
-    /// Markup wraps before its tags and compares whole tags.
+    /// Markup wraps before its tags.
     pub fn markup(&self) -> bool {
         matches!(self.syntax, Some(Syntax::Markup))
     }
 
     pub fn line(&mut self, value: &str) -> Line {
         let profile = match self.syntax {
-            None => return Line::new(value, CODE_TEXT).on(CODE_SURFACE),
+            None => return Line::new(value, CODE_TEXT),
             Some(Syntax::Markup) => return self.markup.line(value),
             Some(Syntax::Markdown) => return markdown::line(value),
             Some(Syntax::Diff(ref mut hunk)) => return hunk.line(value),
             Some(Syntax::Code(profile)) => profile,
         };
-        let mut line = Line::default().on(CODE_SURFACE);
+        let mut line = Line::default();
         let mut position = 0;
         while position < value.len() {
             let tail = &value[position..];

@@ -6,7 +6,7 @@ fn rust_keywords_numbers_strings_and_comments_keep_the_original_code() {
     let source = r#"let widget = 40; println!("fn 40"); // let"#;
     let row = Highlighter::new("rust").line(source);
     assert_eq!(row.plain(), source);
-    assert_eq!(row.background, Some(CODE_SURFACE));
+    assert!(row.background.is_none());
     assert!(
         row.spans
             .iter()
@@ -63,7 +63,7 @@ fn nested_comments_and_raw_strings_continue_across_lines_and_end_cleanly() {
         .collect();
     for (row, source) in rows.iter().zip(sources) {
         assert_eq!(row.plain(), source);
-        assert_eq!(row.background, Some(CODE_SURFACE));
+        assert!(row.background.is_none());
     }
     assert!(rows[1].spans.iter().all(|span| span.style == MUTED));
     assert!(
@@ -151,9 +151,9 @@ fn unlabelled_and_unsupported_languages_stay_readable_plain_text() {
 }
 
 #[test]
-fn file_extensions_select_js_and_markup_without_changing_source_text() {
+fn fence_labels_select_js_and_markup_without_changing_source_text() {
     let source = "export const label = 'it\\'s ready'; // keep the source";
-    let row = Highlighter::for_path("site/test/architecture.test.mjs").line(source);
+    let row = Highlighter::new("mjs").line(source);
     assert_eq!(row.plain(), source);
     assert!(
         row.spans
@@ -171,7 +171,7 @@ fn file_extensions_select_js_and_markup_without_changing_source_text() {
             .any(|span| span.text == "// keep the source" && span.style == MUTED)
     );
     let source = "<urlset xmlns=\"https://example.test/schema\">";
-    let row = Highlighter::for_path("site/sitemap.xml").line(source);
+    let row = Highlighter::new("xml").line(source);
     assert_eq!(row.plain(), source);
     assert!(
         row.spans
@@ -447,24 +447,24 @@ fn profiles_cover_ruby_lua_php_and_batch() {
 }
 
 #[test]
-fn fenced_labels_and_file_extensions_select_the_same_profiles() {
+fn short_and_long_fenced_labels_select_the_same_profiles() {
     let source = "for x in \"y\" `z` # 12";
-    for (label, path) in [
-        ("python", "a.py"),
-        ("yaml", "a.yaml"),
-        ("golang", "a.go"),
-        ("csharp", "a.cs"),
-        ("kotlin", "a.kt"),
-        ("powershell", "a.ps1"),
-        ("perl", "a.pl"),
-        ("ruby", "a.rb"),
-        ("lua", "a.lua"),
-        ("batch", "a.bat"),
-        ("markdown", "README.md"),
-        ("CSS", "style.CSS"),
+    for (label, alias) in [
+        ("python", "py"),
+        ("yaml", "yaml"),
+        ("golang", "go"),
+        ("csharp", "cs"),
+        ("kotlin", "kt"),
+        ("powershell", "ps1"),
+        ("perl", "pl"),
+        ("ruby", "rb"),
+        ("lua", "lua"),
+        ("batch", "bat"),
+        ("markdown", "md"),
+        ("CSS", "CSS"),
     ] {
         let fenced = Highlighter::new(label).line(source);
-        assert_eq!(fenced, Highlighter::for_path(path).line(source), "{label}");
+        assert_eq!(fenced, Highlighter::new(alias).line(source), "{label}");
         assert_ne!(fenced, Highlighter::new("").line(source), "{label}");
     }
     // Names and keywords are single-space lists, across continued lines too.
@@ -476,6 +476,6 @@ fn fenced_labels_and_file_extensions_select_the_same_profiles() {
             );
         }
     }
-    let row = Highlighter::for_path("notes.unknown").line("fn x() { \"s\" } // 40");
+    let row = Highlighter::new("unknown").line("fn x() { \"s\" } // 40");
     assert!(row.spans.iter().all(|span| span.style == CODE_TEXT));
 }

@@ -1,34 +1,48 @@
 //! `/todo` reads the model's plan; the conversation shows only the call that
 //! creates one.
 
-use super::{App, terminal::Key};
+use super::{App, editor::Editor, terminal::Key};
 use crate::{
     json::Value,
     todo::{self, Phase, Plan},
 };
 
-/// The open menu. Nothing is selected: the window follows the plan until
-/// the reader scrolls it.
 #[derive(Default)]
 pub struct Panel {
-    /// The first visible row once scrolled; `None` follows the plan.
-    pub offset: Option<usize>,
+    pub filter: Editor,
+    pub selected: usize,
+    pub expanded: Option<String>,
+    pub offset: usize,
 }
 
 impl Panel {
-    /// The first of `room` visible rows. It opens one task above the first
-    /// unfinished one. Only blocked tasks add reason rows, so every
-    /// preceding task still occupies exactly one row.
-    pub fn start(&self, plan: &Plan, records: &[Value], total: usize, room: usize) -> usize {
-        let end = total.saturating_sub(room);
-        self.offset
-            .unwrap_or_else(|| {
-                plan.tasks
+    pub fn filtered(&self, plan: &Plan, records: &[Value]) -> Vec<usize> {
+        let query = self.filter.text.trim().to_lowercase();
+        plan.tasks
+            .iter()
+            .enumerate()
+            .filter(|(_, task)| {
+                let owner = todo::owner(task, records);
+                query.is_empty()
+                    || [
+                        &task.id,
+                        &task.title,
+                        &task.status,
+                        &task.note,
+                        task.agent.as_deref().unwrap_or(""),
+                        &todo::owner_label(task, owner).unwrap_or_default(),
+                        Phase::of(task, owner).word(false),
+                    ]
                     .iter()
-                    .position(|task| !Phase::of(task, todo::owner(task, records)).finished())
-                    .map_or(0, |first| first.saturating_sub(1))
+                    .any(|s| s.to_lowercase().contains(&query))
             })
-            .min(end)
+            .map(|(i, _)| i)
+            .collect()
+    }
+    fn reset_filter(&mut self) {
+        self.selected = 0;
+        self.expanded = None;
+        self.offset = 0;
     }
 }
 
@@ -81,6 +95,15 @@ impl App {
         else {
             return false;
         };
+        if let Some(panel) = &mut self.state.todo_panel {
+            panel.expanded = None;
+            panel.selected = panel.selected.min(
+                panel
+                    .filtered(plan, &self.state.collaboration)
+                    .len()
+                    .saturating_sub(1),
+            );
+        }
         self.state.todo_plan = Some(plan.clone());
         self.state.changed();
         true
@@ -94,7 +117,20 @@ impl App {
         self.state.selector = None;
         self.state.information = None;
         self.state.suggestions.dismiss();
-        self.state.todo_panel = Some(Panel::default());
+        let selected = self
+            .state
+            .todo_plan
+            .as_ref()
+            .and_then(|plan| {
+                plan.tasks.iter().position(|task| {
+                    !Phase::of(task, todo::owner(task, &self.state.collaboration)).finished()
+                })
+            })
+            .unwrap_or(0);
+        self.state.todo_panel = Some(Panel {
+            selected,
+            ..Default::default()
+        });
         self.state.changed();
     }
 
@@ -108,30 +144,79 @@ impl App {
         }
     }
 
-    /// ↑↓, PgUp/PgDn and Home/End scroll; Esc closes.
+    pub(super) fn todo_text(&mut self, text: &str) {
+        if let Some(panel) = &mut self.state.todo_panel
+            && panel.filter.insert(&text.replace('\n', " "))
+        {
+            panel.reset_filter();
+        }
+    }
+
     pub(super) fn todo_key(&mut self, key: Key) {
+        let room = super::view::todo_dimensions(&self.state).1.max(1);
+        let Some(panel) = &mut self.state.todo_panel else {
+            return;
+        };
         if key.code == 27 || key.ctrl() && key.code == 67 {
-            self.state.todo_panel = None;
+            panel.offset = 0;
+            if panel.expanded.take().is_none() {
+                self.state.todo_panel = None;
+            }
             return;
         }
         if key.ctrl() || key.alt() {
             return;
         }
-        let (total, room) = super::view::todo_dimensions(&self.state);
-        let room = room.max(1);
-        let (Some(panel), Some(plan)) = (&mut self.state.todo_panel, &self.state.todo_plan) else {
+        if matches!(key.code, 8 | 37 | 39 | 46) {
+            if panel.filter.key(key) && matches!(key.code, 8 | 46) {
+                panel.reset_filter();
+            }
+            return;
+        }
+        let Some(plan) = &self.state.todo_plan else {
             return;
         };
-        let start = panel.start(plan, &self.state.collaboration, total, room);
-        let end = total.saturating_sub(room);
-        panel.offset = Some(match key.code {
-            38 => start.saturating_sub(1),
-            40 => (start + 1).min(end),
-            33 => start.saturating_sub(room),
-            34 => (start + room).min(end),
+        let filtered = panel.filtered(plan, &self.state.collaboration);
+        let last = filtered.len().saturating_sub(1);
+        let at = panel.selected.min(last);
+        let Some(&i) = filtered.get(at) else { return };
+        let task = &plan.tasks[i];
+        let blocked = task.status == "blocked";
+        if key.code == 13 {
+            panel.offset = 0;
+            if panel.expanded.take().is_none() && !blocked && !task.note.is_empty() {
+                panel.expanded = Some(task.id.clone());
+            }
+            return;
+        }
+        let details = if blocked || panel.expanded.is_some() {
+            super::view::todo::note(task, self.state.width).len()
+        } else {
+            0
+        };
+        // Page through a long reason before advancing past its task.
+        let note_page = room.saturating_sub(1).max(1);
+        let last_note = details.saturating_sub(note_page);
+        panel.offset = panel.offset.min(last_note);
+        if key.code == 34 && panel.offset < last_note {
+            panel.offset = (panel.offset + note_page).min(last_note);
+            return;
+        }
+        if key.code == 33 && panel.offset > 0 {
+            panel.offset = panel.offset.saturating_sub(note_page);
+            return;
+        }
+        panel.offset = 0;
+        let page = room.saturating_sub(details).max(1);
+        panel.selected = match key.code {
+            38 => at.saturating_sub(1),
+            40 => (at + 1).min(last),
+            33 => at.saturating_sub(page),
+            34 => (at + page).min(last),
             36 => 0,
-            35 => end,
+            35 => last,
             _ => return,
-        });
+        };
+        panel.expanded = None;
     }
 }

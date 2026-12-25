@@ -23,12 +23,7 @@ const FOREGROUNDS: &[(&str, &[(&str, Style)])] = &[
     ),
     (
         "Interaction",
-        &[
-            ("ACCENT", ACCENT),
-            ("LIT", LIT),
-            ("KEYWORD", KEYWORD),
-            ("BADGE_TEXT", BADGE_TEXT),
-        ],
+        &[("ACCENT", ACCENT), ("LIT", LIT), ("KEYWORD", KEYWORD)],
     ),
     (
         "Outcome",
@@ -49,13 +44,7 @@ const BACKGROUNDS: &[(&str, Surface)] = &[
     ("DIFF_REMOVED_SURFACE", DIFF_REMOVED_SURFACE),
     ("DIFF_ADDED_STRONG", DIFF_ADDED_STRONG),
     ("DIFF_REMOVED_STRONG", DIFF_REMOVED_STRONG),
-    ("BADGE_READ", BADGE_READ),
-    ("BADGE_COORD", BADGE_COORD),
-    ("BADGE_EDIT", BADGE_EDIT),
-    ("BADGE_SHELL", BADGE_SHELL),
     ("BADGE_IDLE", BADGE_IDLE),
-    ("BADGE_BAD", BADGE_BAD),
-    ("BADGE_WARN", BADGE_WARN),
 ];
 
 const ATTRIBUTES: &[(&str, Style)] = &[
@@ -286,20 +275,13 @@ fn specimen() {
 
 mod alignment;
 mod catalog_sheets;
-mod chapter_live;
 mod composer;
-mod diffs;
-mod discovery;
+mod gallery;
 mod menus;
 mod messages;
 mod modes;
-mod multi_edit;
 mod notices;
 mod panels;
 mod references;
-mod rhythm;
 mod sheet;
-mod tinted;
-mod tools;
 pub(in crate::tui) mod work_catalog;
-mod work_chapters;

@@ -7,9 +7,8 @@ use crate::{
     process::{Remaining, RootExit},
     tools::processes::{Completion, Page, Process},
     tui::{
-        Feedback, Kind,
+        Kind,
         activity::Activity,
-        feedback::Ending,
         processes::{Logs, Panel},
         render::Renderer,
         state::State,
@@ -54,13 +53,25 @@ pub(super) fn console() {
         wait_for_width(&terminal, columns);
         for light in [false, true] {
             crate::tui::theme::set_light(light);
-            paint(columns, sheet(columns, list()), "b background");
+            paint(columns, sheet(columns, list()), "Find a process");
             paint(columns, sheet(columns, list()), "exited 1");
-            paint(columns, sheet(columns, list()), "alerts on");
-            paint(columns, sheet(columns, list()), "m mute");
-            paint(columns, sheet(columns, root_output()), "muted · following");
-            paint(columns, sheet(columns, root_output()), "m unmute");
-            paint(columns, sheet(columns, output()), "following");
+            paint(columns, sheet(columns, list()), "Ctrl+D stop");
+            paint(columns, sheet(columns, output()), "Tab errors");
+            let mut confirming = list();
+            confirming.confirm_stop = confirming.selected_process().cloned();
+            paint(columns, sheet(columns, confirming), "Stop process-1");
+            let mut state = footer(columns);
+            state.agents_panel = Some(crate::tui::agents::Panel::default());
+            paint(columns, state, "No open assignments");
+            let mut state = footer(columns);
+            state.todo_panel = Some(crate::tui::todo::Panel::default());
+            paint(columns, state, "Filter tasks");
+            let mut state = footer(columns);
+            let args=crate::json::parse(r#"{"questions":[{"id":"choice","title":"Folder","question":"Where should exports go?"}]}"#).unwrap();
+            let request = crate::ask::Request::parse("ask", &args).unwrap();
+            state.ask_panel = Some(crate::tui::ask::Panel::new(&request, None));
+            state.question = Some(request);
+            paint(columns, state, "Type your answer");
             paint(columns, sheet(columns, root_output()), "root exited 0");
             if columns >= 80 {
                 paint(
@@ -76,36 +87,26 @@ pub(super) fn console() {
                     "Legacy · app.exe",
                 );
             }
-            // Narrower, the aside gives way to the breadcrumb, as every sheet's does.
+            // A long command yields to its outcome and elapsed time.
             if columns >= 80 {
                 paint(columns, sheet(columns, long_output()), "exited 1");
                 paint(columns, sheet(columns, long_output()), "2m 14s");
             }
-            paint(columns, footer(columns), "PROC");
-            paint(columns, footer(columns), "2 running");
-            paint(columns, api_context(columns), "27%");
+            paint(columns, footer(columns), "61% context");
+            paint(columns, api_context(columns), "27% context");
+            paint(columns, combined_footer(columns), "61% context");
+            paint(columns, monitor(columns), "2 updates");
+            paint(columns, finished(columns, "exited", Some(1)), "exit 1");
+            paint(columns, finished(columns, "exited", None), "exit unknown");
+            paint(columns, finished(columns, "exited", Some(0)), "exit 0");
+            paint(columns, finished(columns, "stopped", None), "process");
+            paint(columns, finished(columns, "timed_out", None), "process");
+            paint(columns, completion_status(columns, true), "Thinking");
             paint(
                 columns,
-                combined_footer(columns),
-                if columns == 44 {
-                    "2 proc"
-                } else {
-                    "2 processes"
-                },
+                completion_status(columns, false),
+                "38.2s · ↑ 29.4k · ↓ 2.1k · 80% cache",
             );
-            paint(columns, monitor(columns), "2 updates · Card moved");
-            paint(columns, finished(columns, "exited", Some(1)), "Exit 1");
-            paint(columns, finished(columns, "exited", None), "Exit unknown");
-            paint(columns, finished(columns, "exited", Some(0)), "Done");
-            paint(columns, finished(columns, "stopped", None), "stopped");
-            paint(columns, finished(columns, "timed_out", None), "Timed out");
-            paint(columns, completion_status(columns, true), "Thinking");
-            paint(columns, completion_status(columns, false), "Done");
-            paint(columns, completion_status(columns, false), "4 tools");
-            if columns >= 80 {
-                paint(columns, completion_status(columns, false), "29.4k");
-                paint(columns, completion_status(columns, false), "2.1k");
-            }
         }
         crate::tui::theme::set_light(false);
         println!("PROCESS_NATIVE_{columns}_VERIFIED");
@@ -151,7 +152,6 @@ fn output() -> Panel {
         stream: 0,
         views: Default::default(),
         interactive: false,
-        input_mode: false,
     };
     logs.views[0].pages.push_back(Page {
         text: text.into(),
@@ -183,7 +183,6 @@ fn root_output() -> Panel {
         stream: 0,
         views: Default::default(),
         interactive: false,
-        input_mode: false,
     });
     panel
 }
@@ -204,7 +203,6 @@ fn long_output() -> Panel {
         stream: 0,
         views: Default::default(),
         interactive: false,
-        input_mode: false,
     });
     panel
 }
@@ -300,16 +298,18 @@ fn finished(columns: usize, status: &'static str, exit_code: Option<i32>) -> Sta
 fn completion_status(columns: usize, working: bool) -> State {
     let mut state = finished(columns, "exited", Some(101));
     if working {
-        let mut activity = Activity::with_elapsed(Duration::from_millis(38_200));
-        activity.sent = 29_400;
-        activity.generated = 2_100;
+        let activity = Activity::with_elapsed(Duration::from_millis(38_200));
         state.activity = Some(activity);
         state.status = "Thinking".into();
     } else {
-        state.notify(Feedback::ending(
-            Ending::Done,
-            "38.2s · 4 tools · ↑ 29.4k · ↓ 2.1k",
-        ));
+        state.turn_summary(
+            Duration::from_millis(38_200),
+            crate::agent::TurnUsage {
+                input: Some(29_400),
+                output: Some(2_100),
+                cached: Some(23_520),
+            },
+        );
     }
     state
 }

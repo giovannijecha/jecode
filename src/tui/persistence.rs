@@ -1,12 +1,7 @@
-use super::{
-    App, Feedback, Kind,
-    editor::Editor,
-    selector::Selector,
-    state::{Item, Recent},
-};
+use super::{App, Feedback, Kind, editor::Editor, selector::Selector, state::Item};
 use crate::{
     events::Event,
-    sessions::{Draft, Input, Record},
+    sessions::{Input, Record},
 };
 
 impl App {
@@ -32,54 +27,9 @@ impl App {
         } else {
             cursor
         };
-        self.state.history.edited();
         self.edited();
         handle.input(input);
         self.persist_input(true);
-    }
-
-    pub(super) fn recent_sessions(&mut self) {
-        let Some(handle) = &self.persistence else {
-            return;
-        };
-        match handle.store().list() {
-            Ok(listing) => {
-                // Unreadable sessions outrank the hint, so the warning shows.
-                if !listing.warnings.is_empty() {
-                    let count = listing.warnings.len();
-                    self.state.notify(
-                        Feedback::result(
-                            Kind::Warning,
-                            format!(
-                                "{count} saved {} could not be read",
-                                if count == 1 { "session" } else { "sessions" }
-                            ),
-                        )
-                        .action("/resume", "details"),
-                    );
-                }
-                self.offer_recent(&listing.sessions);
-            }
-            Err(error) => self.warn(&error),
-        }
-    }
-
-    /// The startup space offers other conversations until the first prompt.
-    pub(super) fn offer_recent(&mut self, sessions: &[crate::sessions::Summary]) {
-        let Some(handle) = &self.persistence else {
-            return;
-        };
-        self.state.opening.recent = sessions
-            .iter()
-            .filter(|session| session.id != handle.id())
-            .take(3)
-            .map(|session| Recent {
-                label: session.label(),
-                model: self.archive.redactor.text(&session.model),
-                prompts: session.prompts,
-                age: session.elapsed(),
-            })
-            .collect();
     }
 
     pub(super) fn capture_input(&self) {
@@ -90,18 +40,12 @@ impl App {
         let editor = &self.state.editor;
         // Capturing also lets the agent accept the queued prompts, so it runs
         // with or without session storage.
-        self.state.queue.capture(|queued, mut paused| {
+        self.state.queue.capture(|queued, paused| {
             let Some(handle) = &self.persistence else {
                 return;
             };
-            if self.state.history.has_edited_recall() {
-                paused = Some(paused.map_or_else(
-                    || draft(editor),
-                    |paused| Draft::from_prompt(paused.prompt().join(editor.prompt())),
-                ));
-            }
             handle.capture_input(Input {
-                draft: draft(self.state.history.draft(editor)),
+                draft: draft(editor),
                 staged: vec![],
                 queued,
                 paused,
@@ -252,9 +196,6 @@ impl App {
                             turn_recorded = true;
                         }
                         Record::Text { role, text } => match role.as_str() {
-                            "user" if text == crate::session::commands::INIT_PROMPT => {
-                                self.state.message(Kind::User, "/init");
-                            }
                             "user" => self.state.message(Kind::User, &text),
                             "assistant" => self.state.message(Kind::Assistant, &text),
                             _ => {}
@@ -470,7 +411,7 @@ fn resume_collaboration(
 fn follows_call(event: &crate::json::Value, messages: &[crate::json::Value]) -> bool {
     use crate::json::Value;
     event.get("in_call") == Some(&Value::Bool(true))
-        && event.get("work").is_none()
+        && event.get("agent_call") != Some(&Value::Bool(true))
         && event
             .get("after_message")
             .and_then(Value::as_usize)

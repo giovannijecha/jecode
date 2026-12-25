@@ -1,11 +1,20 @@
-//! Assistant voice opens with an accent marker and hangs two cells.
-use super::{line::Line, markdown, theme::ACCENT};
+//! Assistant replies share one two-cell inset, without a marker or filled gutter.
+use super::{line::Line, markdown, theme::BODY};
 
-fn gutter(lines: &mut [Line], start: usize, columns: usize) {
-    for (index, line) in lines.iter_mut().enumerate() {
-        *line = std::mem::take(line)
-            .gutter(if start + index == 0 { "● " } else { "  " }, ACCENT)
-            .shortened(columns);
+// Leave room for a wide glyph even at the smallest terminal widths.
+fn width(columns: usize) -> usize {
+    if columns < 4 {
+        columns.max(2)
+    } else {
+        columns - 2
+    }
+}
+
+fn inset(lines: &mut [Line], columns: usize) {
+    if columns >= 4 {
+        for line in lines {
+            *line = std::mem::take(line).indent("  ", BODY);
+        }
     }
 }
 
@@ -15,15 +24,13 @@ pub(super) fn render(value: &str, columns: usize) -> Vec<Line> {
 
 pub(super) struct Rows {
     markdown: markdown::Rows,
-    rendered: usize,
     columns: usize,
 }
 
 impl Rows {
     pub fn new(value: &str, columns: usize) -> Self {
         Self {
-            markdown: markdown::Rows::new(value, columns.saturating_sub(2)),
-            rendered: 0,
+            markdown: markdown::Rows::new(value, width(columns)),
             columns,
         }
     }
@@ -33,8 +40,7 @@ impl Iterator for Rows {
     type Item = Vec<Line>;
     fn next(&mut self) -> Option<Self::Item> {
         let mut lines = self.markdown.next()?;
-        gutter(&mut lines, self.rendered, self.columns);
-        self.rendered += lines.len();
+        inset(&mut lines, self.columns);
         Some(lines)
     }
 }
@@ -47,24 +53,23 @@ pub(super) struct Stream {
 impl Stream {
     pub fn new(value: &str, columns: usize) -> Self {
         Self {
-            markdown: markdown::Stream::new(value, columns.saturating_sub(2)),
+            markdown: markdown::Stream::new(value, width(columns)),
             columns,
         }
     }
     pub fn update(&mut self, value: &str, columns: usize) -> Option<usize> {
+        // Tiny widths can gain or lose the inset without changing the text width.
+        if (self.columns < 4) != (columns < 4) {
+            *self = Self::new(value, columns);
+            return Some(0);
+        }
         self.columns = columns;
-        self.markdown.update(value, columns.saturating_sub(2))
+        self.markdown.update(value, width(columns))
     }
     pub fn advance(&mut self, lines: &mut Vec<Line>, max_rows: usize) {
         let start = lines.len();
         self.markdown.advance(lines, max_rows);
-        // A transcript separator is outside the message's source rows.
-        let prefix = usize::from(lines.first().is_some_and(|line| line.origin.is_none()));
-        gutter(
-            &mut lines[start..],
-            start.saturating_sub(prefix),
-            self.columns,
-        );
+        inset(&mut lines[start..], self.columns);
     }
     pub fn ready(&self) -> bool {
         self.markdown.ready()
@@ -76,22 +81,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn voice_has_one_accent_dot_and_every_paragraph_hangs_two_cells() {
+    fn every_paragraph_hangs_two_cells_without_a_marker() {
         for columns in [40, 80] {
             let lines = render(
                 "A long assistant paragraph that wraps onto another line at narrow widths.\n\nThe second paragraph keeps the same indent.",
                 columns,
             );
-            assert!(lines[0].plain().starts_with("● A long"));
-            assert_eq!(lines[0].spans[0].style, crate::tui::theme::ACCENT);
-            assert!(lines[1..].iter().all(|line| line.plain().starts_with("  ")));
-            assert_eq!(
-                lines
-                    .iter()
-                    .filter(|line| line.plain().starts_with("● "))
-                    .count(),
-                1
-            );
+            assert!(lines[0].plain().starts_with("  A long"));
+            assert!(lines.iter().all(|line| line.plain().starts_with("  ")));
+            assert!(lines.iter().all(|line| line.spans[0].background.is_none()));
             assert!(
                 lines
                     .iter()

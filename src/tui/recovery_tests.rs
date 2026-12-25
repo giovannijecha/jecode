@@ -49,6 +49,29 @@ fn rejection() -> (u16, Value) {
 }
 
 #[test]
+fn failed_paste_returns_as_one_block_and_saves_the_full_text_and_caret() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let fixture = HttpFixture::new(vec![rejection()]);
+    let mut app = app(&home, &directory, &fixture);
+    let body = "日🦀\n".repeat(48);
+    app.input(Decoded::Paste(body.clone())).unwrap();
+    app.input(Decoded::Text("after".into())).unwrap();
+    for _ in 0..5 {
+        key(&mut app, 37);
+    }
+    key(&mut app, 13);
+    tests::finish(&mut app);
+    assert_eq!(app.state.editor.display(), "Paste · 48 linesafter");
+    let saved = app.persistence.as_ref().unwrap().snapshot().input.draft;
+    assert_eq!(saved.text, format!("{body}after"));
+    assert_eq!(saved.cursor, body.len());
+    key(&mut app, 8);
+    assert_eq!(app.state.editor.prompt(), "after");
+    assert_eq!(fixture.finish().len(), 1);
+}
+
+#[test]
 fn failed_image_prompt_returns_to_composer_and_resumed_retry_sends_one_image() {
     let home = Directory::new();
     let directory = Directory::new();
@@ -304,48 +327,32 @@ fn error_after_partial_text_keeps_the_prompt_and_response_in_the_transcript() {
 }
 
 #[test]
-fn failed_queued_preparation_while_recalling_history_keeps_the_failed_prompt_after_escape() {
-    for edited in [false, true] {
-        let home = Directory::new();
-        let root = Directory::new();
-        let fixture = HttpFixture::new(vec![]);
-        let mut app = app(&home, &root, &fixture);
-        app.state.history.record("Older prompt");
-        app.state.editor.insert("My unsent draft");
-        app.state.editor.cursor = 3;
-        let draft = app.state.editor.clone();
-        app.state.history.navigate(&mut app.state.editor, true);
-        if edited {
-            app.input(Decoded::Text(" revised".into())).unwrap();
-        }
-        std::fs::write(root.path().join("AGENTS.md"), [0xff]).unwrap();
-        app.state.queue.push("Queued task").unwrap();
-        app.capture_input();
-        app.poll().unwrap();
-        assert!(app.worker.is_none());
-        assert_eq!(app.state.editor.text, "Queued task");
-        app.input(Decoded::Key(terminal::Key {
-            code: 27,
-            modifiers: 0,
-            character: 0,
-        }))
-        .unwrap();
-        assert_eq!(
-            app.state.editor.text, "Queued task",
-            "Escape discarded the recovered prompt"
-        );
-        // The edited recall and the unsent draft join in one paused draft.
-        let paused = app.state.queue.paused.clone().unwrap();
-        if edited {
-            assert_eq!(paused.text, "Older prompt revised\n\nMy unsent draft");
-        } else {
-            assert_eq!(paused, draft);
-        }
-        let input = app.persistence.as_ref().unwrap().snapshot().input;
-        assert_eq!(input.draft.text, "Queued task");
-        assert_eq!(input.paused.unwrap().text, paused.text);
-        fixture.finish();
-    }
+fn failed_queued_preparation_keeps_the_failed_prompt_and_parks_the_newer_draft() {
+    let home = Directory::new();
+    let root = Directory::new();
+    let fixture = HttpFixture::new(vec![]);
+    let mut app = app(&home, &root, &fixture);
+    app.state.editor.insert("My unsent draft");
+    app.state.editor.cursor = 3;
+    let draft = app.state.editor.clone();
+    std::fs::write(root.path().join("AGENTS.md"), [0xff]).unwrap();
+    app.state.queue.push("Queued task").unwrap();
+    app.capture_input();
+    app.poll().unwrap();
+    assert!(app.worker.is_none());
+    assert_eq!(app.state.editor.text, "Queued task");
+    app.input(Decoded::Key(terminal::Key {
+        code: 27,
+        modifiers: 0,
+        character: 0,
+    }))
+    .unwrap();
+    assert_eq!(app.state.editor.text, "Queued task");
+    assert_eq!(app.state.queue.paused.as_ref(), Some(&draft));
+    let input = app.persistence.as_ref().unwrap().snapshot().input;
+    assert_eq!(input.draft.text, "Queued task");
+    assert_eq!(input.paused.unwrap().text, draft.text);
+    fixture.finish();
 }
 
 #[test]

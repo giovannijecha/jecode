@@ -12,14 +12,17 @@ impl App {
                 panel.confirm_stop = None;
             } else if key.code == 13 && !key.ctrl() && !key.alt() && !key.shift() {
                 let process = panel.confirm_stop.take().unwrap();
-                if process.active() {
+                if process.status == "running" {
                     self.stop_process(&process.id, Some(&process.command));
                 }
             }
             return true;
         }
-        if key.ctrl() && !key.alt() && key.code == 68 {
-            panel.confirm_stop = panel.selected_process().filter(|p| p.active()).cloned();
+        if key.ctrl() && !key.alt() && !key.shift() && key.code == 68 {
+            panel.confirm_stop = panel
+                .selected_process()
+                .filter(|p| p.status == "running")
+                .cloned();
             return true;
         }
         false
@@ -43,29 +46,6 @@ impl App {
                     format!("{status} · {}", process.id),
                 ));
             }
-            Err(error) => self.warn(&error),
-        }
-        self.refresh_processes(true);
-    }
-
-    /// Returns control from the call waiting for the selected process. The
-    /// command keeps running untouched, and its outcome arrives later.
-    pub(super) fn move_process_to_background(&mut self) {
-        let Some(id) = self
-            .state
-            .processes
-            .as_ref()
-            .and_then(|panel| panel.selected_process())
-            .filter(|process| process.awaited)
-            .map(|process| process.id.clone())
-        else {
-            return;
-        };
-        match self.process_observer.move_to_background(&id) {
-            Ok(process) => self.state.notify(Feedback::result(
-                Kind::Notice,
-                format!("Moved to background · {}", process.id),
-            )),
             Err(error) => self.warn(&error),
         }
         self.refresh_processes(true);

@@ -2,7 +2,7 @@ use super::{
     App, Kind,
     held::Deferred,
     jobs::Job,
-    selector::{Purpose, Selector},
+    selector::{Choice, Purpose, Selector},
 };
 use crate::backend;
 
@@ -115,8 +115,16 @@ impl App {
             // Nothing on disk: the key came from the environment or another edit.
             format!("{label} cleared for this session · config.json had no saved copy")
         };
-        self.finish_setting_change(Kind::Notice, &text, vec![]);
-        self.open_api_keys();
+        self.local_finish_change(Kind::Notice, &text, vec![]);
+        // Removing the key doesn't remove its row. Preserve filter and focus.
+        if let Some(menu) = &mut self.state.selector
+            && let Some(row) = menu
+                .options
+                .iter_mut()
+                .find(|row| row.choice == Choice::ApiKey(id))
+        {
+            row.badge = None;
+        }
     }
 
     /// Reconnects the conversation's model with a validated key, or keeps the

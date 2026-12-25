@@ -14,8 +14,8 @@ fn active_command_controls_describe_execution_queueing_and_closing() {
         ("/TODO", "run"),
         ("/settings", "run"),
         ("/MODEL", "run"),
-        ("/help", "run"),
-        ("/tmp clean", "queue"),
+        ("/agents", "run"),
+        ("/resume ABC123", "queue"),
     ] {
         state.editor.replace(command.into());
         state.suggestions.refresh(command);
@@ -30,7 +30,7 @@ fn active_command_controls_describe_execution_queueing_and_closing() {
             frame
                 .live
                 .iter()
-                .any(|line| line.plain().contains(" Esc close"))
+                .any(|line| line.plain().contains("Esc close"))
         );
         assert!(
             !frame
@@ -54,11 +54,11 @@ fn narrow_panels_keep_the_keyboard_controls_readable_instead_of_cutting_the_foot
         .live
         .iter()
         .map(Line::plain)
-        .filter(|line| line.contains("Ctrl+D") || line.contains(" Esc "))
+        .filter(|line| line.contains("Ctrl+D") || line.contains("Esc ") || line.contains("Enter "))
         .collect();
-    assert!(controls.contains(" Enter resume"), "{controls}");
-    assert!(controls.contains(" Ctrl+D delete"), "{controls}");
-    assert!(controls.contains(" Esc close"), "{controls}");
+    assert!(controls.contains("Enter resume"), "{controls}");
+    assert!(controls.contains("Ctrl+D delete"), "{controls}");
+    assert!(controls.contains("Esc close"), "{controls}");
     assert!(!controls.contains('…'));
     // The key form's keys end the dock whole, wrapping when they must.
     state.selector = Some(Selector::key("openrouter"));
@@ -69,12 +69,12 @@ fn narrow_panels_keep_the_keyboard_controls_readable_instead_of_cutting_the_foot
         // The title rule sits above the field, which holds the only caret.
         let title = rows
             .iter()
-            .position(|row| row.starts_with("─ Providers"))
+            .position(|row| row.contains("Provider") || row.contains("API key"))
             .unwrap();
         assert!(title < key.cursor.unwrap().0, "{rows:#?}");
         let controls = rows[key.cursor.unwrap().0 + 1..].concat();
-        assert!(controls.contains(" Enter validate and save"), "{rows:#?}");
-        assert!(controls.contains(" Esc back"), "{rows:#?}");
+        assert!(controls.contains("Enter validate and save"), "{rows:#?}");
+        assert!(controls.contains("Esc back"), "{rows:#?}");
         assert!(!controls.contains('…'), "{rows:#?}");
     }
     // With room, the title rule names where the key is stored.
@@ -82,7 +82,7 @@ fn narrow_panels_keep_the_keyboard_controls_readable_instead_of_cutting_the_foot
         frame(&state, "fixture/model", "directory")
             .live
             .iter()
-            .any(|line| line.plain().ends_with(" ~/.jecode/config.json ─"))
+            .any(|line| line.plain().contains("~/.jecode/config.json"))
     );
 }
 

@@ -8,14 +8,8 @@ pub(super) use palette::busy_waits;
 
 impl App {
     pub(super) fn help(&mut self) {
-        self.local_start("/help");
-        self.clear_unless_error();
+        self.state.clear_notice();
         self.state.information = Some(super::information::Information::help());
-        self.local_finish_quiet(
-            Kind::Notice,
-            "Commands and controls",
-            super::information::help_details(),
-        );
     }
 
     pub(super) fn submit(&mut self) -> Result<bool, String> {
@@ -24,7 +18,16 @@ impl App {
             return Ok(false);
         }
         let mut prompt = self.state.editor.prompt();
+        // Editing can expose a slash before a folded marker. Never interpret
+        // invisible text as local command arguments, even in the busy path.
+        if self.state.editor.folded() && prompt.text.trim_start().starts_with('/') {
+            self.warn("Remove the folded paste before running a command");
+            return Ok(false);
+        }
         if prompt.is_empty() {
+            if self.state.question.is_some() {
+                self.open_ask();
+            }
             return Ok(false);
         }
         self.state.sent();
@@ -73,10 +76,6 @@ impl App {
 
     pub(super) fn dispatch(&mut self, prompt: Prompt) -> Result<bool, String> {
         let command = prompt.attachments.is_empty() && prompt.text.trim_start().starts_with('/');
-        let init = command
-            && commands::split(&prompt.text).is_some_and(|(name, arguments)| {
-                name.eq_ignore_ascii_case("/init") && arguments.is_empty()
-            });
         if command && self.run_immediate(&prompt.text) {
             return Ok(false);
         }
@@ -84,14 +83,9 @@ impl App {
         // Automatic dispatch keeps unread errors; only a submission clears them.
         self.state.clear_notice();
         self.state.information = None;
-        if !command || init {
+        if !command {
             let input = self.agent.as_ref().unwrap().input_checkpoint();
-            let execution = if init {
-                Prompt::plain(commands::INIT_PROMPT)
-            } else {
-                prompt.clone()
-            };
-            if let Err(error) = self.agent.as_mut().unwrap().prepare_turn(&execution) {
+            if let Err(error) = self.agent.as_mut().unwrap().prepare_turn(&prompt) {
                 self.state.message(Kind::Error, &error);
                 self.restore_failed_start(prompt);
                 return Ok(false);
@@ -111,7 +105,7 @@ impl App {
             self.process_auto_resume = true;
             self.collaboration_auto_resume = true;
             self.collaboration_return_pending = false;
-            let worker = Worker::start(self.hold(), execution);
+            let worker = Worker::start(self.hold(), prompt);
             self.run_worker(worker);
             self.state.status = "Starting...".into();
             return Ok(false);
@@ -121,26 +115,6 @@ impl App {
         let name = commands::canonical(name).to_ascii_lowercase();
         if name == "/exit" && arguments.is_empty() {
             return Ok(true);
-        }
-        if name == "/help" && arguments.is_empty() {
-            self.help();
-            return Ok(false);
-        }
-        if name == "/skills" && arguments.is_empty() {
-            self.local_start("/skills");
-            match self.skill_catalog() {
-                Ok((skills, warnings)) => {
-                    let (result, details) = commands::skills_catalog(
-                        skills
-                            .into_iter()
-                            .map(|skill| (skill.name, skill.description)),
-                        &warnings,
-                    );
-                    self.local_finish(Kind::Notice, &result, details);
-                }
-                Err(error) => self.local_finish(Kind::Error, &error, vec![]),
-            }
-            return Ok(false);
         }
         if name == "/resume" {
             self.capture_input();
@@ -157,11 +131,6 @@ impl App {
         }
         self.local_start(value);
         match name.as_str() {
-            "/tmp" => match crate::session::temporary::run(self.agent.as_mut().unwrap(), arguments)
-            {
-                Ok(report) => self.local_finish(Kind::Notice, &report.message, report.details),
-                Err(error) => self.local_finish(Kind::Error, &error, vec![]),
-            },
             "/export" if arguments.is_empty() => match self.archive.save() {
                 Ok(path) => self.local_finish(
                     Kind::Notice,
@@ -228,10 +197,6 @@ impl App {
     /// Opens a command row. A menu used during a turn reports through notices
     /// instead, so the running turn keeps its rows.
     pub(super) fn local_start(&mut self, command: &str) {
-        self.local_command = command
-            .split_whitespace()
-            .next()
-            .map(str::to_ascii_lowercase);
         if self.held.is_some() {
             return;
         }
@@ -281,43 +246,12 @@ impl App {
                 )
             })
             .collect();
-        let information = match self.local_command.as_deref() {
-            Some("/tmp") => Some(
-                super::information::Information::new("Temporary files".into(), details.clone())
-                    .context("this session"),
-            ),
-            Some("/skills") => Some(
-                super::information::Information::new("Skills".into(), details.clone())
-                    .aside(&result),
-            ),
-            _ => None,
-        };
-        match information {
-            Some(information) if matches!(kind, Kind::Notice) && !details.is_empty() => {
-                self.clear_unless_error();
-                self.state.information = Some(information);
-            }
-            _ => {
-                let mut feedback = Feedback::result(kind, result.clone());
-                if change {
-                    feedback = feedback.change();
-                }
-                self.state.notify(feedback);
-            }
+        let mut feedback = Feedback::result(kind, result.clone());
+        if change {
+            feedback = feedback.change();
         }
+        self.state.notify(feedback);
         self.local_finish_quiet(kind, &result, details);
-    }
-
-    /// An information panel replaces the notice unless it reports an error.
-    fn clear_unless_error(&mut self) {
-        if self
-            .state
-            .notice
-            .as_ref()
-            .is_none_or(|notice| !matches!(notice.kind, Kind::Error))
-        {
-            self.state.notice = None;
-        }
     }
 
     pub(super) fn local_finish_quiet(
@@ -327,7 +261,6 @@ impl App {
         details: Vec<(String, String)>,
     ) {
         let result = self.archive.redactor.text(result);
-        self.local_command = None;
         if let Some(index) = self.pending_command.take()
             && let Some(Item::Local {
                 command,
@@ -382,12 +315,6 @@ impl App {
             } else {
                 self.warn("Usage: /agents");
             }
-        } else if name.eq_ignore_ascii_case("/ask") {
-            if arguments.is_empty() {
-                self.open_ask();
-            } else {
-                self.warn("Usage: /ask");
-            }
         } else if name.eq_ignore_ascii_case("/mode") {
             self.open_mode(arguments);
         } else if name.eq_ignore_ascii_case("/todo") {
@@ -405,7 +332,7 @@ impl App {
 
 /// Commands that run at once, even while a turn is busy.
 pub(super) fn immediate(name: &str) -> bool {
-    ["/copy", "/process", "/agents", "/ask", "/todo", "/mode"]
+    ["/copy", "/process", "/agents", "/todo", "/mode"]
         .iter()
         .any(|command| name.eq_ignore_ascii_case(command))
 }
@@ -414,7 +341,7 @@ pub(super) fn immediate(name: &str) -> bool {
 /// Commands that start work or replace the conversation still wait.
 pub(super) fn menu(name: &str) -> bool {
     let name = commands::canonical(name);
-    ["/settings", "/model", "/effort", "/help", "/skills"]
+    ["/settings", "/model", "/effort"]
         .iter()
         .any(|command| name.eq_ignore_ascii_case(command))
 }

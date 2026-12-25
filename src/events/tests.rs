@@ -6,7 +6,7 @@ fn local_web_and_browser_cards_show_actions_and_artifacts() {
         ("action", Value::string("fetch")),
         ("url", Value::string("https://example.org/")),
     ]);
-    assert_eq!(description("web", &fetch), "fetch https://example.org/");
+    assert_eq!(target("web", &fetch), "fetch https://example.org/");
     let fetched = Value::object([("status", Value::number(200)), ("bytes", Value::number(42))]);
     assert_eq!(tool_summary("web", &fetched), "HTTP 200 · 42 bytes");
 
@@ -14,7 +14,7 @@ fn local_web_and_browser_cards_show_actions_and_artifacts() {
         ("action", Value::string("screenshot")),
         ("tab_id", Value::string("tab-1")),
     ]);
-    assert_eq!(description("browser", &screenshot), "screenshot tab-1");
+    assert_eq!(target("browser", &screenshot), "screenshot tab-1");
     // Typed text can be a password: like fill, type names only its target.
     let typed = Value::object([
         ("action", Value::string("type")),
@@ -22,7 +22,7 @@ fn local_web_and_browser_cards_show_actions_and_artifacts() {
         ("text", Value::string("secret")),
         ("tab_id", Value::string("tab-1")),
     ]);
-    assert_eq!(description("browser", &typed), "type #editor");
+    assert_eq!(target("browser", &typed), "type #editor");
     let captured = Value::object([("screenshot_path", Value::string("tmp:browser/shot.png"))]);
     assert_eq!(
         tool_summary("browser", &captured),
@@ -70,7 +70,7 @@ fn recorded_read_paths_are_named_together() {
         "paths",
         Value::Array(vec![Value::string("src/a.rs"), Value::string("README.md")]),
     )]);
-    assert_eq!(description("read", &arguments), "src/a.rs, README.md");
+    assert_eq!(target("read", &arguments), "src/a.rs, README.md");
 }
 
 #[test]
@@ -80,10 +80,7 @@ fn multi_file_edits_name_their_files_and_count_outcomes() {
         "files",
         Value::Array(vec![file("src/a.rs"), file("src/b.rs"), file("README.md")]),
     )]);
-    assert_eq!(
-        description("edit", &arguments),
-        "src/a.rs, src/b.rs, README.md"
-    );
+    assert_eq!(target("edit", &arguments), "src/a.rs, src/b.rs, README.md");
     let entry = |path: &str, outcome: (&str, Value)| {
         Value::object([("path", Value::string(path)), outcome])
     };
@@ -250,7 +247,7 @@ fn an_emptied_file_without_a_retained_diff_counts_as_changed() {
 }
 
 #[test]
-fn routine_description_overrides_command_and_blank_falls_back() {
+fn routine_targets_ignore_unrelated_arguments() {
     for (name, key, command, fallback) in [
         (
             "read",
@@ -268,21 +265,7 @@ fn routine_description_overrides_command_and_blank_falls_back() {
             (key, Value::string(command)),
             ("description", Value::string("Inspect relevant results")),
         ]);
-        assert_eq!(
-            description(name, &arguments),
-            "Inspect relevant results",
-            "{name}"
-        );
         assert_eq!(target(name, &arguments), fallback, "{name}");
-        for blank in ["", " \t "] {
-            let arguments = Value::object([
-                (key, Value::string(command)),
-                ("description", Value::string(blank)),
-            ]);
-            assert_eq!(description(name, &arguments), fallback, "{name}");
-        }
-        let arguments = Value::object([(key, Value::string(command))]);
-        assert_eq!(description(name, &arguments), fallback, "{name}");
     }
 }
 

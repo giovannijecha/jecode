@@ -1,4 +1,4 @@
-use super::{Fence, Line, Rows, backslash_break, list_item, quoted, setext, table, text};
+use super::{Block, Fence, Line, Rows, backslash_break, list_item, quoted, setext, table, text};
 
 // An append may change the last source line, turn the preceding line into a
 // setext heading or table, or extend an open table. Keep only the prefix before
@@ -8,13 +8,14 @@ pub(in crate::tui) struct Stream {
     rows: Rows,
     trailing: String,
     checkpoint: Checkpoint,
-    previous_plain: Option<(usize, usize)>,
+    previous_plain: Option<(usize, usize, Block)>,
     ready: bool,
 }
 
 struct Checkpoint {
     position: usize,
     rendered: usize,
+    previous: Block,
     fenced: Option<Fence>,
 }
 
@@ -30,6 +31,7 @@ impl Stream {
             checkpoint: Checkpoint {
                 position: 0,
                 rendered: 0,
+                previous: Block::Start,
                 fenced: None,
             },
             previous_plain: None,
@@ -53,6 +55,7 @@ impl Stream {
         self.rows.value.push_str(&suffix);
         self.trailing = self.rows.value.split_off(self.rows.value.trim_end().len());
         self.rows.position = self.checkpoint.position;
+        self.rows.previous = self.checkpoint.previous;
         self.rows.fenced = self.checkpoint.fenced.clone();
         self.rows.table = None;
         self.rows.empty_pending = self.rows.value.is_empty();
@@ -70,6 +73,7 @@ impl Stream {
             let before = self.rows.table.is_none().then(|| Checkpoint {
                 position: self.rows.position,
                 rendered: lines.len(),
+                previous: self.rows.previous,
                 fenced: self.rows.fenced.clone(),
             });
             let Some(next) = self.rows.next() else {
@@ -78,18 +82,20 @@ impl Stream {
             };
             if let Some(before) = before {
                 let previous = self.previous_plain;
-                self.previous_plain = before
-                    .fenced
-                    .is_none()
-                    .then_some((before.position, before.rendered));
+                self.previous_plain = before.fenced.is_none().then_some((
+                    before.position,
+                    before.rendered,
+                    before.previous,
+                ));
                 self.checkpoint = match previous {
-                    Some((position, rendered))
+                    Some((position, rendered, previous))
                         if before.fenced.is_none()
                             && self.rewind_previous(before.position, position) =>
                     {
                         Checkpoint {
                             position,
                             rendered,
+                            previous,
                             fenced: None,
                         }
                     }

@@ -1,4 +1,4 @@
-use crate::events::description;
+use crate::events::target;
 use crate::events::{Event, EventSink};
 use std::collections::HashMap;
 use std::io::Write;
@@ -71,7 +71,7 @@ impl<O: Write, E: Write> EventSink for Console<'_, O, E> {
                 name,
                 arguments,
             } => {
-                let target = clean(&description(&name, &arguments));
+                let target = clean(&target(&name, &arguments));
                 let overlap = !self.active.is_empty();
                 if overlap {
                     for call in self.active.values_mut() {
@@ -259,10 +259,7 @@ mod tests {
         let start = |id: &str, path: &str| Event::ToolStarted {
             id: id.into(),
             name: "read".into(),
-            arguments: Value::object([
-                ("path", Value::string(path)),
-                ("description", Value::string(path)),
-            ]),
+            arguments: Value::object([("path", Value::string(path))]),
         };
         let finish = |id: &str| Event::ToolFinished {
             id: id.into(),
@@ -279,7 +276,7 @@ mod tests {
         drop(console);
         assert_eq!(
             String::from_utf8(status).unwrap(),
-            "[tool: read] src/a.rs\n[tool: read] src/b.rs\n[read: 9 lines] src/b.rs\n[read: 9 lines] src/a.rs\n[tool: read] src/c.rs\n[read: 9 lines]\n"
+            "[tool: read] src/a.rs (from line 1, up to 200 lines)\n[tool: read] src/b.rs (from line 1, up to 200 lines)\n[read: 9 lines] src/b.rs (from line 1, up to 200 lines)\n[read: 9 lines] src/a.rs (from line 1, up to 200 lines)\n[tool: read] src/c.rs (from line 1, up to 200 lines)\n[read: 9 lines]\n"
         );
     }
 
@@ -293,7 +290,6 @@ mod tests {
                 name: "read".into(),
                 arguments: Value::object([
                     ("path", Value::string("src/first.rs")),
-                    ("description", Value::string("First\nsource")),
                     ("execution", Value::string("parallel")),
                 ]),
             })
@@ -318,10 +314,7 @@ mod tests {
             .emit(Event::ToolStarted {
                 id: "next".into(),
                 name: "read".into(),
-                arguments: Value::object([
-                    ("path", Value::string("new.rs")),
-                    ("description", Value::string("New source")),
-                ]),
+                arguments: Value::object([("path", Value::string("new.rs"))]),
             })
             .unwrap();
         console
@@ -335,7 +328,7 @@ mod tests {
         drop(console);
         assert_eq!(
             String::from_utf8(status).unwrap(),
-            "[tool: read] First source\n[read: done] First source\n[tool: read] old.rs (from line 1, up to 200 lines)\n[tool: read] New source\n[read: done]\n"
+            "[tool: read] src/first.rs (from line 1, up to 200 lines)\n[read: done] src/first.rs (from line 1, up to 200 lines)\n[tool: read] old.rs (from line 1, up to 200 lines)\n[tool: read] new.rs (from line 1, up to 200 lines)\n[read: done]\n"
         );
     }
 }

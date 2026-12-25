@@ -143,7 +143,7 @@ fn failed_queued_preparation_returns_unsent_work_in_order() {
 }
 
 #[test]
-fn fresh_launch_is_empty_and_numbered_resume_restores_tools_local_details_and_unsent_work() {
+fn fresh_launch_is_empty_and_filtered_resume_restores_tools_local_details_and_unsent_work() {
     let home = Directory::new();
     let directory = Directory::new();
     let fixture = HttpFixture::with_wait(
@@ -169,7 +169,6 @@ fn fresh_launch_is_empty_and_numbered_resume_restores_tools_local_details_and_un
     let mut first = app(&home, &directory, &fixture.endpoint);
     submit(&mut first, "First saved request");
     finish(&mut first);
-    submit(&mut first, "/help");
     submit(&mut first, "/export");
     first.apply_selection("fixture/other".into(), Effort::High, false);
     first
@@ -187,17 +186,22 @@ fn fresh_launch_is_empty_and_numbered_resume_restores_tools_local_details_and_un
     let mut resumed = app(&home, &directory, "http://127.0.0.1:1/chat/completions");
     assert!(resumed.state.items.is_empty());
     assert_eq!(resumed.archive.messages.lock().unwrap().len(), 1);
-    // The startup space offers the saved session until the first prompt.
     let code = resumed.persistence.as_ref().unwrap().store().code_for(&id);
-    assert_eq!(resumed.state.opening.recent.len(), 1);
-    assert_eq!(resumed.state.opening.recent[0].label, format!("#{code}"));
     submit(&mut resumed, "/resume");
+    assert_eq!(resumed.saved_sessions[0].label(), format!("#{code}"));
     assert!(matches!(
         resumed.state.selector.as_ref().unwrap().purpose,
         selector::Purpose::Sessions { .. }
     ));
-    assert!(!resumed.state.selector.as_ref().unwrap().searchable);
-    resumed.input(Decoded::Text("1".into())).unwrap();
+    assert!(resumed.state.selector.as_ref().unwrap().searchable);
+    resumed.input(Decoded::Text(code.clone())).unwrap();
+    resumed
+        .input(Decoded::Key(terminal::Key {
+            code: 13,
+            modifiers: 0,
+            character: 0,
+        }))
+        .unwrap();
     assert_eq!(resumed.persistence.as_ref().unwrap().id(), id);
     assert_eq!(resumed.archive.model, "fixture/other");
     assert_eq!(resumed.state.effort, "high");
@@ -215,7 +219,7 @@ fn fresh_launch_is_empty_and_numbered_resume_restores_tools_local_details_and_un
         "changed after save"
     );
     assert!(resumed.state.items.iter().any(|item| matches!(item, state::Item::Tool { name, result: Some(_), last: Some(true), .. } if name == "write")));
-    assert!(resumed.state.items.iter().any(|item| matches!(item, state::Item::Local { command, details, .. } if command == "/help" && details.iter().any(|(key, _)| key == "/resume"))));
+    assert!(resumed.state.items.iter().any(|item| matches!(item, state::Item::Local { command, result: Some(_), .. } if command == "/export")));
     let rows = resumed
         .state
         .rows()
@@ -225,8 +229,7 @@ fn fresh_launch_is_empty_and_numbered_resume_restores_tools_local_details_and_un
         .collect::<Vec<_>>()
         .join("\n");
     assert!(rows.contains("Answer preserved"));
-    assert!(rows.contains("  SAVE   file.txt  New file · 1 line"));
-    assert!(rows.contains("original"));
+    assert!(rows.contains("file.txt"), "{rows}");
     assert!(resumed.state.items.iter().any(|item| matches!(item, state::Item::Tool { name, change: Some(change), .. } if name == "write" && change.created && change.added == 1)));
     assert!(
         resumed
@@ -363,28 +366,7 @@ fn resume_rejects_another_folder_and_new_transfers_only_unsent_input() {
 }
 
 #[test]
-fn browsing_prompt_history_persists_the_unsent_draft_instead_of_the_recalled_prompt() {
-    let home = Directory::new();
-    let directory = Directory::new();
-    let mut current = app(&home, &directory, "http://127.0.0.1:1/chat/completions");
-    current.state.history.record("earlier prompt");
-    current.state.editor.replace("unsent draft".into());
-    current.state.editor.cursor = 2;
-    current
-        .state
-        .history
-        .navigate(&mut current.state.editor, true);
-    assert_eq!(current.state.editor.text, "earlier prompt");
-    current.persist_input(true);
-    let saved = current.persistence.as_ref().unwrap().snapshot().input;
-    assert_eq!(saved.draft.text, "unsent draft");
-    assert_eq!(saved.draft.cursor, 2);
-    assert_eq!(saved.history, ["earlier prompt"]);
-    assert!(saved.paused.is_none());
-}
-
-#[test]
-fn an_edited_history_recall_is_recovered_as_the_paused_draft() {
+fn saved_prompts_cannot_replace_the_unsent_draft_before_or_after_resume() {
     let home = Directory::new();
     let directory = Directory::new();
     let mut current = app(&home, &directory, "http://127.0.0.1:1/chat/completions");
@@ -392,41 +374,27 @@ fn an_edited_history_recall_is_recovered_as_the_paused_draft() {
     current.state.history.record("earlier prompt");
     current.state.editor.replace("unsent β draft".into());
     current.state.editor.cursor = 2;
-    let main = current.state.editor.clone();
-    current
-        .input(Decoded::Key(terminal::Key {
-            code: 80,
-            modifiers: 4,
-            character: 0,
-        }))
-        .unwrap();
-    current.input(Decoded::Text(" revised".into())).unwrap();
-    current.state.editor.cursor = 4;
-    let recall = current.state.editor.clone();
-    for _ in 0..3 {
-        current.persist_input(true);
-        let input = current.persistence.as_ref().unwrap().snapshot().input;
-        assert_eq!(input.draft.text, main.text);
-        assert_eq!(input.draft.cursor, main.cursor);
-        assert_eq!(
-            input.paused,
-            Some(crate::sessions::Draft {
-                text: recall.text.clone(),
-                cursor: recall.cursor,
-                ..Default::default()
-            })
-        );
-    }
+    let draft = current.state.editor.clone();
+    let check = |app: &mut App| {
+        for (code, modifiers) in [(80, 4), (78, 4), (38, 0), (40, 0)] {
+            app.input(Decoded::Key(terminal::Key {
+                code,
+                modifiers,
+                character: 0,
+            }))
+            .unwrap();
+            assert_eq!(app.state.editor, draft);
+            assert!(app.state.queue.is_empty());
+        }
+        assert_eq!(app.state.history.snapshot(), ["earlier prompt"]);
+    };
+    check(&mut current);
+    current.persist_input(true);
     let id = current.persistence.as_ref().unwrap().id();
     drop(current);
     let mut resumed = app(&home, &directory, "http://127.0.0.1:1/chat/completions");
     resumed.resume_session(&id);
-    assert_eq!(resumed.state.editor, main);
-    assert_eq!(resumed.state.queue.paused, Some(recall));
-    assert!(resumed.state.queue.messages().is_empty());
-    resumed.poll().unwrap();
-    assert!(resumed.worker.is_none());
-    assert_eq!(resumed.state.history.snapshot(), ["earlier prompt"]);
+    check(&mut resumed);
 }
 
 #[test]

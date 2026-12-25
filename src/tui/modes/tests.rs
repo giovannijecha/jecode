@@ -61,7 +61,7 @@ fn exact_mode_opens_its_sheet_and_only_a_choice_changes_the_chip() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
     let mut app = app(&directory, &fixture);
-    assert!(screen(&app).contains(" Inspect  ─"));
+    assert!(screen(&app).contains("Inspect ·"));
     submit(&mut app, "/mode");
     let rows = screen(&app);
     for fact in [
@@ -80,9 +80,10 @@ fn exact_mode_opens_its_sheet_and_only_a_choice_changes_the_chip() {
     assert_eq!(notice(&app), "Usage: /mode [inspect|full]");
     assert_eq!(app.modes.current(), Mode::Inspect);
     submit(&mut app, "/MODE");
-    text(&mut app, "2");
+    text(&mut app, "full");
+    key(&mut app, 13, 0);
     assert_eq!(notice(&app), "Mode: Inspect → Full · this conversation");
-    assert!(screen(&app).contains(" Full  ─"));
+    assert!(screen(&app).contains("Full ·"));
     submit(&mut app, "/mode");
     let menu = app.state.selector.as_ref().unwrap();
     assert_eq!(menu.selected, 1);
@@ -90,7 +91,8 @@ fn exact_mode_opens_its_sheet_and_only_a_choice_changes_the_chip() {
         menu.chosen(),
         Some(selector::Choice::Mode(Mode::Full))
     ));
-    text(&mut app, "1");
+    text(&mut app, "inspect");
+    key(&mut app, 13, 0);
     assert_eq!(app.modes.current(), Mode::Inspect);
     assert!(fixture.finish().is_empty());
 }
@@ -102,12 +104,13 @@ fn settings_saves_the_default_without_switching_this_conversation() {
     let mut app = app(&directory, &fixture);
     submit(&mut app, "/settings");
     assert!(screen(&app).contains("Default mode"));
-    text(&mut app, "3");
+    text(&mut app, "2");
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
         selector::Purpose::DefaultMode
     ));
-    text(&mut app, "2");
+    text(&mut app, "full");
+    key(&mut app, 13, 0);
     assert_eq!(
         app.config.store.load().unwrap().unwrap().default_mode,
         Mode::Full

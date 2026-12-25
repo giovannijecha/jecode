@@ -70,8 +70,8 @@ fn menus_open_during_a_turn_while_work_commands_still_wait() {
     assert!(app.state.queue.is_empty());
     assert_eq!(app.state.status, "Writing the response…");
     app.close_selector();
-    submit(&mut app, "/init");
-    assert_eq!(app.state.queue.messages(), ["/init"], "work still waits");
+    submit(&mut app, "second");
+    assert_eq!(app.state.queue.messages(), ["second"], "work still waits");
     release.send(()).unwrap();
     wait_until(&mut app, |app| {
         app.worker.is_none() && app.state.queue.is_empty()
@@ -82,7 +82,7 @@ fn menus_open_during_a_turn_while_work_commands_still_wait() {
         "a menu leaves the turn's rows alone"
     );
     let requests = fixture.finish();
-    assert_eq!(requests.len(), 2, "/init ran after the turn");
+    assert_eq!(requests.len(), 2, "second ran after the turn");
 }
 
 #[test]
@@ -104,14 +104,10 @@ fn skills_list_the_library_during_a_turn() {
     let mut app = App::new(agent, config(&directory), None);
     submit(&mut app, "first");
     wait_until(&mut app, |app| app.state.status == "Writing the response…");
-    submit(&mut app, "/skills");
+    app.input(Decoded::Text("$".into())).unwrap();
     assert!(app.state.queue.is_empty());
-    let panel = app.state.information.as_ref().expect("the Skills panel");
-    assert_eq!(panel.title, "Skills");
-    assert_eq!(
-        panel.sections[0].details,
-        [("review".to_string(), "Inspect a change.".to_string())]
-    );
+    let panel = app.state.selector.as_ref().expect("the Skills picker");
+    assert_eq!(panel.options[0].name, "review");
     release.send(()).unwrap();
     wait_until(&mut app, |app| app.worker.is_none());
     assert!(local_rows(&app).is_empty());

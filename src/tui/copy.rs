@@ -74,7 +74,7 @@ impl App {
         {
             let (label, job) = self.copy_job.take().unwrap();
             let result = job.finish().and_then(|delivery| match delivery {
-                Delivery::Confirmed => Ok((Kind::Notice, format!("Copied {label} to clipboard"))),
+                Delivery::Confirmed => Ok((Kind::Notice, format!("Copied {label}"))),
                 Delivery::Terminal(packet) => {
                     let mut output = io::stdout().lock();
                     output

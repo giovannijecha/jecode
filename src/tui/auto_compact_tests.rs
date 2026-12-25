@@ -30,10 +30,10 @@ fn enter(app: &mut App) {
 
 fn open(app: &mut App) {
     app.dispatch("/settings".into()).unwrap();
-    app.input(Decoded::Text("4".into())).unwrap();
+    app.input(Decoded::Text("3".into())).unwrap();
     let menu = app.state.selector.as_ref().unwrap();
     assert!(matches!(menu.purpose, selector::Purpose::Context));
-    app.input(Decoded::Text("1".into())).unwrap();
+    enter(app);
     let menu = app.state.selector.as_ref().unwrap();
     assert!(matches!(menu.purpose, selector::Purpose::AutoCompact));
     assert_eq!(menu.parent, Some("Context"));
@@ -87,7 +87,7 @@ fn a_saved_threshold_applies_to_this_and_new_conversations() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(rows.contains("Auto-compact at") && rows.contains("55%"));
-    // The footer meter now fills toward the new threshold.
+    // The context indicator now follows the new threshold.
     assert_eq!(
         app.state.context.as_ref().map(|status| status.auto_compact),
         Some(55)
@@ -98,7 +98,7 @@ fn a_saved_threshold_applies_to_this_and_new_conversations() {
     app.close_selector();
     let menu = app.state.selector.as_ref().unwrap();
     assert!(matches!(menu.purpose, selector::Purpose::Settings));
-    assert_eq!(menu.selected, 3);
+    assert_eq!(menu.selected, 2);
     let rows = view::frame(&app.state, "fixture/model", "directory")
         .live
         .iter()
@@ -129,7 +129,7 @@ fn cancelling_or_a_failed_save_keeps_the_previous_threshold_active_and_saved() {
     app.close_selector();
     let menu = app.state.selector.as_ref().unwrap();
     assert!(matches!(menu.purpose, selector::Purpose::Settings));
-    assert_eq!(menu.selected, 3);
+    assert_eq!(menu.selected, 2);
     app.close_selector();
     let path = app.config.store.path().to_path_buf();
     let original = std::fs::read(&path).unwrap();

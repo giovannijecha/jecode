@@ -11,10 +11,10 @@ use crate::ask::Request;
 use std::time::Instant;
 
 mod panel;
-pub use panel::{Entry, Panel};
+pub use panel::Panel;
+mod transcript;
+pub(super) use transcript::transcript;
 
-#[cfg(test)]
-mod step_tests;
 #[cfg(test)]
 mod tests;
 
@@ -26,7 +26,7 @@ impl App {
         }
         match pending {
             Some(request) => {
-                // A new question closes any menu over it, as /ask does.
+                // A new question closes any menu over it.
                 if self.state.question.is_none() {
                     self.make_room_for_ask();
                 }
@@ -134,33 +134,10 @@ impl App {
             return;
         };
         let question = &request.questions[panel.step];
-        if !pasted
-            && panel.entry().row == usize::MAX
-            && text.len() == 1
-            && let Some(index) = text
-                .chars()
-                .next()
-                .and_then(|ch| ch.to_digit(10))
-                .and_then(|number| number.checked_sub(1))
-                .map(|number| number as usize)
-            && index <= question.options.len()
-        {
-            let multiple = question.is_multiple();
-            let option = index < question.options.len();
-            let request = request.clone();
-            panel.entries[panel.step].row = index;
-            if option {
-                panel.select(question);
-            }
-            self.ask_changed();
-            if !multiple && option {
-                self.ask_enter(&request);
-            }
-            return;
-        }
-        let selected = text == " " && panel.select(question);
+        let selected = !pasted && text == " " && panel.select(question);
         if !selected && !panel.type_text(question, text) {
-            self.warn("Answer exceeds 64 KiB");
+            self.answer_warning("Answer exceeds 64 KiB");
+            return;
         }
         self.ask_changed();
     }
@@ -178,6 +155,9 @@ impl App {
     }
 
     fn ask_changed(&mut self) {
+        if let Some(panel) = &mut self.state.ask_panel {
+            panel.warning = None;
+        }
         self.save_ask_draft();
         self.capture_input();
         self.state.changed();
@@ -207,20 +187,12 @@ impl App {
     }
 
     pub(super) fn ask_key(&mut self, key: Key) {
-        if key.ctrl() && key.code == 67 {
-            self.stop();
-            return;
-        }
-        if key.code == 27 {
-            self.close_ask();
-            return;
-        }
         let Some(request) = self.state.question.clone() else {
             return;
         };
-        if key.ctrl() && key.code == 68 && !key.alt() {
+        if key.code == 27 || key.ctrl() && key.code == 67 {
             if let Err(error) = self.question_observer.dismiss(&request.id) {
-                self.warn(&error);
+                self.answer_warning(&error);
             } else {
                 self.state.ask_panel = None;
                 self.refresh_question();
@@ -292,12 +264,19 @@ impl App {
         }
         let before = panel.entry().editor.clone();
         if !panel.edit(question, key) {
-            self.warn("Answer exceeds 64 KiB");
+            self.answer_warning("Answer exceeds 64 KiB");
             return;
         }
         if panel.entry().editor != before {
             self.ask_changed();
         }
+    }
+
+    fn answer_warning(&mut self, message: &str) {
+        if let Some(panel) = &mut self.state.ask_panel {
+            panel.warning = Some(message.to_owned());
+        }
+        self.state.changed();
     }
 
     /// Enter chooses the cursor row of a single choice, or keeps what is
@@ -317,10 +296,10 @@ impl App {
         };
         if !chosen || panel.entry().answer(question).is_none() {
             self.ask_changed();
-            self.warn(if question.is_multiple() {
+            self.answer_warning(if question.is_multiple() {
                 "Select an answer with Space, or type your own"
             } else if question.options.is_empty() {
-                "Type your answer, or press Ctrl+D to dismiss"
+                "Type your answer, or press Esc to dismiss"
             } else {
                 "Type your own answer, or choose an option"
             });
@@ -338,13 +317,13 @@ impl App {
                 panel.top = None;
                 let title = request.questions[index].title.clone();
                 self.ask_changed();
-                self.warn(&format!("Answer {title} before sending"));
+                self.answer_warning(&format!("Answer {title} before sending"));
                 return;
             }
         };
         self.ask_changed();
         if let Err(error) = self.question_observer.answer(&request.id, answers) {
-            self.warn(&error);
+            self.answer_warning(&error);
         } else {
             self.state.ask_panel = None;
             self.refresh_question();

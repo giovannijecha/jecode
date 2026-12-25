@@ -186,7 +186,7 @@ fn chat_inner(
         }
         let (name, arguments) = commands::split(line).unwrap_or(("", ""));
         let name = commands::canonical(name).to_ascii_lowercase();
-        let runs_agent = !line.starts_with('/') || name == "/init" && arguments.is_empty();
+        let runs_agent = !line.starts_with('/');
         if runs_agent {
             process_resume = true;
         }
@@ -211,13 +211,11 @@ fn chat_inner(
                     "/help",
                     "Commands and controls",
                     "notice",
-                    &commands::COMMANDS
-                        .iter()
-                        .filter(|command| command.plain_usage.is_some())
+                    &commands::plain()
                         .map(|command| (command.name.into(), command.description(false).into()))
                         .collect::<Vec<_>>(),
                 );
-                writeln!(output, "{}", commands::help(false)).map_err(|error| error.to_string())
+                writeln!(output, "{}", commands::help()).map_err(|error| error.to_string())
             }
             ("/skills", "") => agent.skills().and_then(|skills| {
                 let (result, details) = commands::skills_catalog(
@@ -279,12 +277,13 @@ fn chat_inner(
             ("/effort", _) => config.change_effort(agent, Some(arguments), input, output),
             ("/model", "") => config.change_model(agent, None, input, output),
             ("/model", _) => config.change_model(agent, Some(arguments), input, output),
-            ("/init", "") => {
-                let prompt = Prompt::plain(commands::INIT_PROMPT);
-                run_plain(agent, Work::Turn(prompt), input, output, status)
-            }
             (name, _) if name.starts_with('/') => {
-                agent.record_local_details(line, &commands::unknown(line), "error", &[]);
+                agent.record_local_details(
+                    line,
+                    "Unknown command. Use /help to see commands.",
+                    "error",
+                    &[],
+                );
                 writeln!(output, "Unknown command. Use /help to see commands.")
                     .map_err(|error| error.to_string())
             }

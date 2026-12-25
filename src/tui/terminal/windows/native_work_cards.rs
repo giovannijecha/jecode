@@ -1,4 +1,4 @@
-//! The approved WORK matrix in a real 120-column Windows console.
+//! Synthetic Trace receipts in a real 120-column Windows console.
 
 use super::{Terminal, native_pty_source, native_script, probe};
 use crate::{
@@ -17,7 +17,7 @@ const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
 
 #[test]
-#[ignore = "requires Windows ConPTY and JECODE_WORK_INPUT for native WORK cards"]
+#[ignore = "requires Windows ConPTY and JECODE_WORK_INPUT for native Trace receipts"]
 fn native_windows_work_cards() {
     let input = std::env::var_os("JECODE_WORK_INPUT")
         .expect("Set JECODE_WORK_INPUT to the synthetic work matrix JSON");
@@ -77,7 +77,7 @@ pub(super) fn console() {
             .get("cols")
             .and_then(crate::json::Value::as_usize)
             .unwrap();
-        assert!(matches!(columns, 40 | 44 | 80 | 120));
+        assert!(matches!(columns, 40 | 44 | 80 | 100 | 120));
         theme::set_light(case.get("light") == Some(&crate::json::Value::Bool(true)));
         let rows = work_catalog::rows(case);
         if rows.is_empty() {

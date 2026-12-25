@@ -141,23 +141,22 @@ fn tool_change_survives_journal_and_replays_without_entering_tool_result() {
 }
 
 #[test]
-fn routine_labels_and_descriptions_survive_journal_resume_and_record_projection() {
+fn operational_arguments_survive_journal_resume_and_record_projection() {
     let (_directory, _home, store, mut doc) = fixture();
     let read = Value::object([
         ("path", Value::string("src/lib.rs")),
-        ("work", Value::string("Inspect the parser")),
-        ("description", Value::string("Read the parser entry point")),
+        ("offset", Value::number(23)),
+        ("limit", Value::number(50)),
     ]);
     let bash = Value::object([
         ("command", Value::string("cargo test --locked --offline")),
-        ("work", Value::string("Verify the parser")),
-        ("description", Value::string("Run the parser tests")),
+        ("execution", Value::string("after_success")),
     ]);
     let calls = vec![
-        stored_tool_call("read-labeled", "read", read.clone()),
-        stored_tool_call("bash-labeled", "bash", bash.clone()),
+        stored_tool_call("read-range", "read", read.clone()),
+        stored_tool_call("bash-check", "bash", bash.clone()),
         stored_tool_call(
-            "read-legacy",
+            "read-defaults",
             "read",
             Value::object([("path", Value::string("README.md"))]),
         ),
@@ -166,7 +165,7 @@ fn routine_labels_and_descriptions_survive_journal_resume_and_record_projection(
         ("role", Value::string("assistant")),
         ("tool_calls", Value::Array(calls)),
     ]));
-    for id in ["read-labeled", "bash-labeled", "read-legacy"] {
+    for id in ["read-range", "bash-check", "read-defaults"] {
         doc.messages.push(Value::object([
             ("role", Value::string("tool")),
             ("tool_call_id", Value::string(id)),
@@ -194,13 +193,13 @@ fn routine_labels_and_descriptions_survive_journal_resume_and_record_projection(
         })
         .collect();
     assert_eq!(tools.len(), 3);
-    assert_eq!(tools[0].0, "read-labeled");
+    assert_eq!(tools[0].0, "read-range");
     assert_eq!(tools[0].1, "read");
     assert_eq!(tools[0].2, read);
-    assert_eq!(tools[1].0, "bash-labeled");
+    assert_eq!(tools[1].0, "bash-check");
     assert_eq!(tools[1].1, "bash");
     assert_eq!(tools[1].2, bash);
-    assert_eq!(tools[2].0, "read-legacy");
+    assert_eq!(tools[2].0, "read-defaults");
     assert_eq!(tools[2].1, "read");
     assert_eq!(
         tools[2].2,

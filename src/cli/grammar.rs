@@ -149,7 +149,6 @@ const RUN: &[&Opt] = &[&PLAIN, &PROVIDER, &MODEL, &EFFORT, &MODE, &ATTACH, &JSON
 const RESUME: &[&Opt] = &[
     &LAST, &PLAIN, &PROVIDER, &MODEL, &EFFORT, &MODE, &ATTACH, &JSON,
 ];
-const INIT: &[&Opt] = &[&PROVIDER, &MODEL, &EFFORT, &MODE, &JSON];
 const JSON_ONLY: &[&Opt] = &[&JSON];
 const NONE: &[&Opt] = &[];
 

@@ -18,11 +18,7 @@ fn discovery_descriptions_and_summaries_show_targets_and_continuation() {
         ("complete", Value::Bool(true)),
     ]);
     assert_eq!(tool_summary("search", &search), "0 matches in 7 files");
-    let args = Value::object([
-        ("query", Value::string("needle")),
-        ("description", Value::string(" Find callers ")),
-    ]);
-    assert_eq!(description("search", &args), "Find callers");
+    let args = Value::object([("query", Value::string("needle"))]);
     assert_eq!(target("search", &args), "needle in .");
     assert_eq!(target("list", &Value::object([])), ".");
 }

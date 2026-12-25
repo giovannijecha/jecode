@@ -1,19 +1,14 @@
-//! The commands sheet's list: the catalogue `/` shows, in the same groups and order.
+//! The commands sheet's list: the catalogue `/` shows, in the same order.
 
 use super::{Choice, OptionRow, Purpose, Selector, row};
-use crate::session::commands::{COMMANDS, GROUPS};
+use crate::session::commands::COMMANDS;
 
 impl Selector {
     /// The rows carry no fact, so a filter matches names alone, as `/` does.
     pub fn commands(waits: impl Fn(&str) -> bool) -> Self {
-        let options: Vec<OptionRow> = GROUPS
+        let options: Vec<OptionRow> = COMMANDS
             .iter()
-            .flat_map(|group| {
-                COMMANDS
-                    .iter()
-                    .enumerate()
-                    .filter(move |(_, command)| command.group() == *group)
-            })
+            .enumerate()
             .map(|(index, command)| row(command.name, "", Choice::Command(index)))
             .collect();
         let later = vec![false; options.len()];

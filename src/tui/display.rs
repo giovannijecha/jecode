@@ -2,14 +2,13 @@ use super::{
     line::Line,
     render::Renderer,
     resize::Resize,
-    state::{self, State},
+    state::State,
     transcript::Layout,
     view,
     viewport::{Scroll, Viewport},
 };
 use std::{
     io::{self, Write},
-    ops::Range,
     time::{Duration, Instant},
 };
 
@@ -24,7 +23,6 @@ pub(super) struct Display {
     layout: Layout,
     viewport: Viewport,
     generation: Option<u64>,
-    expanded_turn: Option<Range<usize>>,
     visible: Vec<Line>,
     working: bool,
     output_revision: Option<u64>,
@@ -43,7 +41,6 @@ impl Display {
             layout: Layout::default(),
             viewport: Viewport::default(),
             generation: None,
-            expanded_turn: None,
             visible: vec![],
             working: true,
             output_revision: None,
@@ -63,6 +60,10 @@ impl Display {
     pub fn repaint(&mut self) {
         self.renderer.repaint();
     }
+    pub fn reading(&self) -> bool {
+        !self.viewport.following()
+    }
+
     pub fn scroll(&mut self, request: Scroll) {
         self.viewport.scroll(request);
     }
@@ -74,34 +75,6 @@ impl Display {
         }
         self.viewport.scroll(Scroll::End);
         true
-    }
-
-    fn remap_collapsed_chapter(&mut self, state: &State) {
-        let expanded = state
-            .tool_details
-            .expanded
-            .then(|| state.tool_details.turn.clone())
-            .flatten();
-        if self.expanded_turn == expanded {
-            return;
-        }
-        if let Some(previous) = self.expanded_turn.take() {
-            self.viewport.remap_anchor(|block, _origin| {
-                let index = block.checked_sub(1)?;
-                if !previous.contains(&index) {
-                    return None;
-                }
-                let tool = state.items.get(index)?.tool()?;
-                if !state::rows::in_chapter(&state.items, index) || tool.presentation.expanded {
-                    return None;
-                }
-                let start = state::rows::chapter_start(&state.items, index);
-                // Open cards have no chapter header or shared source offsets.
-                // Any anchor inside them returns to the compact chapter block.
-                Some(start + 1)
-            });
-        }
-        self.expanded_turn = expanded;
     }
 
     pub fn needs_draw(&self, state: &State, now: Instant) -> bool {
@@ -161,7 +134,6 @@ impl Display {
         }
         if self.generation != Some(state.generation) {
             self.viewport = Viewport::default();
-            self.expanded_turn = None;
             self.visible.clear();
             self.generation = Some(state.generation);
             self.output_revision = None;
@@ -182,11 +154,10 @@ impl Display {
             self.layout.prepare(state, columns, LAYOUT_BLOCKS);
             self.working = !self.layout.ready(state);
             // A rebuild in place keeps a whole page: blocks not yet drawn again
-            // stay, and the tail stays live, so streaming, cards and scrolling
+            // stay, and the tail stays live, so streaming, receipts and scrolling
             // never wait for the whole conversation.
             let held = self.layout.backlog(state) > LIVE_BACKLOG;
             if !held {
-                self.remap_collapsed_chapter(state);
                 self.layout.prepare_pending(state, 256);
                 self.working |= !self.layout.pending_ready(state);
                 let slice = self.viewport.view(
@@ -209,16 +180,9 @@ impl Display {
         if !self.viewport.following() {
             lines.truncate(capacity);
         }
-        // Inside a collaborator in `/agents`, its conversation takes the column.
-        if let Some(frame) = view::agents_inside(state) {
-            return self.renderer.paint(&frame, state.width, state.height);
-        }
         let mut frame = view::lower_with_chrome(lines, state.height, chrome);
-        if frame.composer >= 2 {
-            let gap = &mut frame.live[frame.composer - 1];
-            if reading || !self.viewport.following() {
-                *gap = view::reading_row(columns, self.below, self.fresh);
-            }
+        if reading || !self.viewport.following() {
+            view::reading(&mut frame, state, self.below, self.fresh);
         }
         self.renderer.paint(&frame, state.width, state.height)
     }

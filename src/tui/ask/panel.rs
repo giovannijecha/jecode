@@ -25,6 +25,7 @@ pub struct Panel {
     /// The block's first visible row once the user scrolls it; otherwise
     /// the block follows the cursor.
     pub top: Option<usize>,
+    pub warning: Option<String>,
     /// Arrived while the draft was typed in: until the keys pause or an
     /// arrow or Tab moves, typing continues the draft and answers nothing.
     pub guard: Option<Guard>,
@@ -126,12 +127,13 @@ impl Panel {
             }),
             entries,
             top: None,
+            warning: None,
             guard: None,
         }
     }
 
     /// A waiting question must not turn an Enter meant for a hidden chat draft
-    /// into a choice. No option has the cursor until an arrow or number acts.
+    /// into a choice. No option has the cursor until an arrow moves.
     pub fn protect_arrival(&mut self, request: &Request) {
         let question = &request.questions[self.step];
         let entry = &mut self.entries[self.step];

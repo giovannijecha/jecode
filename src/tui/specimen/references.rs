@@ -151,7 +151,7 @@ fn states(project: &Directory, columns: usize) -> Vec<(&'static str, State)> {
             skills(
                 "",
                 &[],
-                vec!["2 skipped · /skills shows why".into()],
+                vec!["2 skipped · jecode skills shows why".into()],
                 columns,
             ),
         ),

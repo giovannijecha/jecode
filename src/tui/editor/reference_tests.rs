@@ -6,6 +6,7 @@ use crate::tui::references::syntax;
 
 mod attachment_tests;
 mod layout_tests;
+mod paste_tests;
 
 const LEFT: u16 = 37;
 const RIGHT: u16 = 39;
@@ -318,7 +319,7 @@ fn references_beside_attachments_stay_separate_elements() {
     let mut editor = draft("Look ");
     editor.attach(image());
     assert!(editor.compose("@AGENTS.md", false));
-    assert_eq!(shown(&editor, 80), [" 1 Image ", " @AGENTS.md "]);
+    assert_eq!(shown(&editor, 80), [" Image ", " @AGENTS.md "]);
     press(&mut editor, BACKSPACE, 0);
     assert_eq!(editor.text, format!("Look {MARKER}"));
     assert_eq!(editor.attachments, [image()]);
@@ -392,8 +393,7 @@ fn assert_cached_layout(editor: &Editor, width: usize) {
     let labels = editor
         .attachments
         .iter()
-        .enumerate()
-        .map(|(index, attachment)| attachment.chip(index + 1))
+        .map(|attachment| attachment.chip())
         .collect::<Vec<_>>();
     let actual = editor.layout(width, true);
     let expected = Layout::new(&editor.text, editor.cursor, width, &labels, &editor.chips());

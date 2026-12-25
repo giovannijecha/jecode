@@ -7,8 +7,8 @@ public sealed partial class JecodeTestPty {
     }
 
     void Modes() {
-        Wait("Ask anything");
-        Wait(" Inspect ");
+        Wait("Write a message");
+        Wait("Inspect · ");
         Command("/mode");
         Wait("new conversations use Inspect");
         Wait("Read project files and consult the web");
@@ -22,23 +22,26 @@ public sealed partial class JecodeTestPty {
         Command("/settings");
         Wait("Default mode");
         int defaults = Mark();
-        Send("3");
+        Send("2");
         Wait("Edit and run commands as your user", defaults);
         int saved = Mark();
-        Send("2");
-        Wait("this conversation stays Inspect", saved);
+        Command("full");
+        Wait("Default mode    Full", saved);
         Send("\x1b");
-        Thread.Sleep(200);
+        Wait("this conversation stays Inspect", saved);
         int menu = Mark();
         Command("/mode");
         Wait("new conversations use Full", menu);
         int applied = Mark();
-        Send("2");
+        Command("full");
         Wait("Inspect → Full", applied);
+        Wait("Full · ", applied);
         Command("make the first file");
         Wait("Native first call complete.");
+        int inspect = Mark();
         Command("/mode inspect");
-        Wait("Full → Inspect");
+        Wait("Full → Inspect", inspect);
+        Wait("Inspect · ", inspect);
         Command("make the second file");
         Wait("Native second call complete.");
         Send("kept draft");

@@ -4,7 +4,7 @@ use super::{
     line::Line,
     markdown,
     state::{Item, Kind},
-    theme::{CODE_SURFACE, USER_SURFACE},
+    theme::USER_SURFACE,
     view,
 };
 use crate::{events::Event, json::Value};
@@ -21,10 +21,7 @@ fn start(state: &mut State, label: &str) {
     state.event(Event::ToolStarted {
         id: label.into(),
         name: "bash".into(),
-        arguments: Value::object([
-            ("command", Value::string(label)),
-            ("work", Value::string(label)),
-        ]),
+        arguments: Value::object([("command", Value::string(label))]),
     });
 }
 
@@ -73,7 +70,6 @@ fn block_transitions_have_one_neutral_separator_and_no_padding_rows() {
         (Tool, Assistant, 1),
         (Assistant, Assistant, 1),
         (User, User, 1),
-        (Tool, Tool, 1), // Every tool block has one external separator.
     ];
     for width in [12, 40, 80] {
         for (before, after, expected) in cases {
@@ -108,7 +104,7 @@ fn block_transitions_have_one_neutral_separator_and_no_padding_rows() {
 }
 
 #[test]
-fn requests_are_one_band_and_hang_their_text_after_the_request_marker() {
+fn requests_highlight_the_text_at_the_left_edge() {
     let mut state = State::default();
     state.message(Kind::User, "one\ntwo\nthree");
     state.message(Kind::Assistant, "answer");
@@ -117,14 +113,14 @@ fn requests_are_one_band_and_hang_their_text_after_the_request_marker() {
     assert!(
         blocks[0]
             .iter()
-            .all(|row| row.background == Some(USER_SURFACE))
+            .all(|row| row.background.is_none() && row.spans[0].background == Some(USER_SURFACE))
     );
-    assert_eq!(blocks[0][0].plain(), "› one");
-    assert_eq!(blocks[0][1].plain(), "  two");
-    assert_eq!(blocks[0][2].plain(), "  three");
+    assert_eq!(blocks[0][0].plain(), "one");
+    assert_eq!(blocks[0][1].plain(), "two");
+    assert_eq!(blocks[0][2].plain(), "three");
     assert_eq!(blocks[1][0], Line::default());
-    assert_eq!(blocks[1][1].plain(), "● answer");
-    assert_eq!(blocks[1][1].spans[0].style, super::theme::ACCENT);
+    assert_eq!(blocks[1][1].plain(), "  answer");
+    assert!(blocks[1][1].spans[0].background.is_none());
 }
 
 #[test]
@@ -151,41 +147,20 @@ fn empty_assistant_updates_leave_tool_blocks_unchanged_and_add_no_rows() {
     state.finish_tool_turn();
     let rows = state.rows();
     assert!(rows[1].is_empty());
-    assert!(rows[0][0].plain().starts_with("  BASH   first"));
-    assert!(rows[0][1].plain().contains("five"));
-    assert!(!rows[0].iter().any(|row| row.plain() == "  │ one"));
+    assert!(rows[0][0].plain().starts_with("↳ bash first"));
+    assert_eq!(rows[0].len(), 1);
     assert_eq!(rows[2][0], Line::default());
-    assert!(rows[2][1].plain().starts_with("  BASH   second"));
-    assert!(
-        rows[2]
-            .iter()
-            .any(|row| row.plain().contains("second output"))
-    );
-    assert!(!rows[2].iter().any(|row| row.plain() == "  │ second output"));
-    // Earlier results remain available when the completed turn expands.
-    state.toggle_tools();
-    let expanded = state
-        .rows()
-        .into_iter()
-        .flatten()
-        .map(|row| row.plain())
-        .collect::<Vec<_>>();
-    let first_output = expanded.iter().position(|row| row == "  │ one").unwrap();
-    assert_eq!(
-        &expanded[first_output..first_output + 3],
-        &["  │ one", "  │ ", "  │ three"]
-    );
+    assert!(rows[2][1].plain().starts_with("↳ bash second"));
+    assert_eq!(rows[2].len(), 2);
     let response = "\n\nanswer\n \n";
     state.event(Event::Streaming {
         text: response.into(),
     });
     let streamed = state.rows();
     let answer = streamed.last().unwrap();
-    assert_eq!(answer.len(), 4); // External separator and two initial Markdown blanks.
+    assert_eq!(answer.len(), 2); // External separator only.
     assert_eq!(answer[0], Line::default());
-    assert_eq!(answer[1].plain(), "● ");
-    assert_eq!(answer[2].plain(), "  ");
-    assert_eq!(answer[3].plain(), "  answer");
+    assert_eq!(answer[1].plain(), "  answer");
     state.event(Event::Message {
         text: response.into(),
     });
@@ -194,66 +169,23 @@ fn empty_assistant_updates_leave_tool_blocks_unchanged_and_add_no_rows() {
 }
 
 #[test]
-fn tool_output_keeps_actual_trailing_empty_rows_only_when_expanded() {
-    for (output, count) in [("line\n", 1), ("line\n\n\n", 3)] {
-        let mut state = State::default();
-        state.begin_tool_turn();
-        start(&mut state, "fixture");
-        finish(&mut state, "fixture", output);
-        state.close_tools();
-        state.finish_tool_turn();
-        let rows = state.rows();
-        assert!(rows[0][0].plain().starts_with("  BASH   fixture"));
-        assert!(rows[0][1].plain().contains("line"));
-        assert!((2..=3).contains(&rows[0].len()));
-        assert!(!rows[0].iter().any(|row| row.plain() == "  │ "));
-        state.toggle_tools();
-        let rows = state.rows();
-        let output_row = rows[0]
-            .iter()
-            .position(|row| row.plain() == "  │ line")
-            .unwrap();
-        assert_eq!(
-            rows[0].len(),
-            output_row + count + 1,
-            "{:?}",
-            rows[0].iter().map(Line::plain).collect::<Vec<_>>()
-        );
-        assert!(
-            rows[0][output_row + 1..output_row + count]
-                .iter()
-                .all(|row| row.plain() == "  │ ")
-        );
-        assert!(rows[0].last().unwrap().plain().starts_with("  └ exit 0"));
-        let Item::Tool {
-            result: Some(result),
-            ..
-        } = &state.items[0]
-        else {
-            panic!("expected the retained tool result");
-        };
-        assert_eq!(result.get("stdout").and_then(Value::as_str), Some(output));
-    }
-}
-
-#[test]
-fn assistant_markdown_keeps_internal_and_leading_blanks_without_automatic_margins() {
+fn assistant_markdown_groups_headings_and_normalizes_inter_block_margins() {
     let source = "\n# Title\nParagraph\n\n\n- one\n- two\n> quote\n---\nEnd\n \n\t";
     let rows = markdown::render(source, 20);
     let plain = rows.iter().map(Line::plain).collect::<Vec<_>>();
     assert_eq!(
         plain,
         [
-            "",
             "Title",
-            "",
             "Paragraph",
-            "",
             "",
             "• one",
             "• two",
+            "",
             "│ quote",
+            "",
             &"─".repeat(20),
+            "",
             "End"
         ]
     );
@@ -265,33 +197,24 @@ fn assistant_markdown_keeps_internal_and_leading_blanks_without_automatic_margin
 }
 
 #[test]
-fn complete_code_panels_have_two_colored_frame_rows_and_preserve_blank_code_lines() {
+fn code_rails_preserve_blank_code_lines_without_extra_frame_rows() {
     for language in ["", "rust", "an-unsupported-long-language-name"] {
         let source = format!("before\n```{language}\nfirst\n\nsecond\n```\n\nafter");
         let rows = markdown::render(&source, 10);
-        assert_eq!(rows.len(), 8);
-        assert!(
-            rows[1..6]
-                .iter()
-                .all(|row| row.background == Some(CODE_SURFACE))
-        );
-        // Code rows, blank ones included, use the full terminal width.
-        assert_eq!(rows[3].plain(), "");
-        assert_eq!(rows[5].plain(), "");
-        assert_eq!(rows[6], Line::default());
-        assert_eq!(rows[7].plain(), "after");
-        assert!(super::text::cells(&rows[1].plain()) <= 10);
-        if language.is_empty() {
-            assert_eq!(rows[1].plain(), "");
-        }
+        let start = 2 + usize::from(!language.is_empty());
+        assert_eq!(rows.len(), start + 5);
+        assert!(rows.iter().all(|row| row.background.is_none()));
+        assert_eq!(rows[1], Line::default());
+        assert_eq!(rows[start].plain(), "│ first");
+        assert_eq!(rows[start + 1].plain(), "│ ");
+        assert_eq!(rows[start + 2].plain(), "│ second");
+        assert_eq!(rows[start + 3], Line::default());
+        assert_eq!(rows[start + 4].plain(), "after");
+        assert!(super::text::cells(&rows[2].plain()) <= 10);
     }
     let wrapped = markdown::render("```\nabcdefghijkl\n```", 8);
-    assert_eq!(wrapped.len(), 5); // Label, three hung code rows, closing row.
-    assert!(
-        wrapped
-            .iter()
-            .all(|row| row.background == Some(CODE_SURFACE))
-    );
+    assert_eq!(wrapped.len(), 3);
+    assert!(wrapped.iter().all(|row| row.plain().starts_with("│ ")));
 }
 
 #[test]
@@ -328,22 +251,22 @@ fn the_lower_area_stays_at_the_bottom_with_space_before_notices_activity_and_que
     state.queue.push("next prompt").unwrap();
     state.notice = Some(super::Feedback::result(Kind::Warning, "notice"));
     let frame = view::frame(&state, "model", "directory");
-    assert_eq!(frame.composer, state.height - 6);
+    assert_eq!(frame.composer, state.height - 5);
     assert_eq!(frame.live[frame.composer - 1], Line::default());
-    assert!(frame.live[frame.composer].plain().contains("next prompt"));
-    assert!(frame.live[frame.composer + 1].plain().contains("notice"));
     assert!(
-        frame.live[frame.composer + 2]
+        frame.live[frame.composer + 1]
             .plain()
-            .starts_with("─ Draft · ↑ ─")
+            .contains("next prompt")
     );
+    assert!(frame.live[frame.composer + 3].plain().contains("notice"));
+    assert!(frame.live[frame.composer + 1].plain().contains("↑ edit"));
     state.items.clear();
     let empty = view::frame(&state, "model", "directory");
     assert_eq!(empty.composer, frame.composer);
     assert!(
-        empty.live[empty.composer]
+        empty.live[empty.composer + 1]
             .plain()
-            .starts_with("› next prompt")
+            .starts_with("─ Queued · next prompt")
     );
 }
 
@@ -363,13 +286,13 @@ fn a_short_viewport_drops_the_gap_before_displacing_input_or_all_visible_content
                 .plain()
                 .contains("draft")
         );
-        // The dock is five rows: status, two rules, the draft and the footer.
-        if height <= 5 {
+        // The dock is four rows: two rules, the draft and the footer.
+        if height <= 4 {
             assert_eq!(frame.composer, 0);
         } else {
             // One spare row keeps the answer visible rather than a gap.
-            assert_eq!(frame.composer, height - 5);
-            assert!(frame.live[frame.composer - 1].plain().contains("answer"));
+            assert_eq!(frame.composer, height - 4);
+            assert!(frame.live[0].plain().contains("answer"));
         }
     }
 }

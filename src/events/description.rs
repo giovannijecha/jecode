@@ -1,18 +1,6 @@
 use crate::json::Value;
 
-pub fn description(name: &str, arguments: &Value) -> String {
-    if matches!(
-        name,
-        "read" | "list" | "search" | "bash" | "exec" | "process" | "web" | "browser"
-    ) && let Some(label) = arguments.get("description").and_then(Value::as_str)
-        && !label.trim().is_empty()
-    {
-        return label.trim().into();
-    }
-    target(name, arguments)
-}
-
-/// The invocation target, independently of an optional display description.
+/// The operational target of this invocation.
 pub fn target(name: &str, arguments: &Value) -> String {
     if name == "ask_user"
         && let Ok(request) = crate::ask::Request::parse("", arguments)
@@ -142,7 +130,7 @@ pub fn target(name: &str, arguments: &Value) -> String {
             return paths.join(", ");
         }
     }
-    // Only a refused call reaches a card; steps that run have their own.
+    // Only a refused batch has its own receipt; otherwise each step has one.
     if name == "steps" {
         let tools: Vec<_> = arguments
             .get("steps")

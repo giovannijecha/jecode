@@ -385,7 +385,9 @@ impl Pty {
             }
             fs::write(self.directory.path().join("owner-mode-checked"), "").unwrap();
         }
-        self.wait(marker);
+        if !marker.is_empty() {
+            self.wait(marker);
+        }
         drop(self.input.take());
         let at = Instant::now();
         loop {

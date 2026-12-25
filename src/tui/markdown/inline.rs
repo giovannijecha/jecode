@@ -1,6 +1,6 @@
 use crate::tui::{
     line::Line,
-    theme::{BODY, DIM, INLINE_CODE, INLINE_CODE_SURFACE, LINK, LINK_DESTINATION, STRONG, Style},
+    theme::{DIM, INLINE_CODE, INLINE_CODE_SURFACE, LINK, LINK_DESTINATION, MUTED, STRONG, Style},
 };
 
 const BOLD: u8 = 1;
@@ -302,6 +302,20 @@ fn style(base: Style, flags: u8, strong: Style) -> Style {
     if flags == 0 {
         return base;
     }
+    // Quoted prose stays muted and italic even inside emphasis and links.
+    if base == MUTED.italic() {
+        let mut style = base;
+        if flags & BOLD != 0 {
+            style = style.bold();
+        }
+        if flags & LINKED != 0 {
+            style = style.underline();
+        }
+        if flags & DELETED != 0 {
+            style = style.strike();
+        }
+        return style;
+    }
     // Links keep their colour; struck text recedes to DIM; bold text takes the
     // strong role; other marks inherit.
     let mut style = if flags & LINKED != 0 {
@@ -311,7 +325,7 @@ fn style(base: Style, flags: u8, strong: Style) -> Style {
     } else if flags & BOLD != 0 {
         strong
     } else {
-        BODY
+        base
     };
     if flags & BOLD != 0 {
         style = style.bold();

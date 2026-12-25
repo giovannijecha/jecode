@@ -1,24 +1,10 @@
 pub struct Command {
     pub name: &'static str,
     pub description: &'static str,
-    pub tui_usage: &'static str,
-    pub plain_usage: Option<&'static str>,
+    pub usage: &'static str,
 }
 
-/// Command groups in the order menus list them.
-pub const GROUPS: [&str; 4] = ["Conversation", "Model", "Workspace", "Jecode"];
-
 impl Command {
-    pub fn group(&self) -> &'static str {
-        match self.name {
-            "/new" | "/resume" | "/copy" | "/export" | "/agents" | "/ask" | "/todo" | "/exit" => {
-                GROUPS[0]
-            }
-            "/model" | "/effort" | "/mode" => GROUPS[1],
-            "/settings" | "/help" => GROUPS[3],
-            _ => GROUPS[2],
-        }
-    }
     pub fn description(&self, tui: bool) -> &'static str {
         match (tui, self.name) {
             (false, "/process") => "List processes, inspect output or send local input",
@@ -29,128 +15,99 @@ impl Command {
     }
 }
 
-pub const COMMANDS: [Command; 17] = [
+pub const COMMANDS: [Command; 12] = [
     Command {
         name: "/new",
         description: "Start a new conversation",
-        tui_usage: "/new",
-        plain_usage: Some("/new"),
+        usage: "/new",
     },
     Command {
         name: "/resume",
         description: "Resume or delete a conversation in this folder",
-        tui_usage: "/resume [CODE|ID]",
-        plain_usage: Some("/resume [CODE|ID]"),
+        usage: "/resume [CODE|ID]",
     },
     Command {
         name: "/model",
         description: "Choose the model for this conversation",
-        tui_usage: "/model [ID]",
-        plain_usage: Some("/model [ID]"),
+        usage: "/model [ID]",
     },
     Command {
         name: "/effort",
         description: "Choose the reasoning effort for this conversation",
-        tui_usage: "/effort [NAME]",
-        plain_usage: Some("/effort [NAME]"),
+        usage: "/effort [NAME]",
     },
     Command {
         name: "/mode",
         description: "Choose Inspect or Full for this conversation",
-        tui_usage: "/mode [inspect|full]",
-        plain_usage: Some("/mode [inspect|full]"),
+        usage: "/mode [inspect|full]",
     },
     Command {
         name: "/settings",
         description: "Change saved defaults and account credentials",
-        tui_usage: "/settings",
-        plain_usage: Some("/settings"),
-    },
-    Command {
-        name: "/init",
-        description: "Inspect this project and create or update root AGENTS.md",
-        tui_usage: "/init",
-        plain_usage: Some("/init"),
-    },
-    Command {
-        name: "/help",
-        description: "Show commands and keyboard controls",
-        tui_usage: "/help",
-        plain_usage: Some("/help"),
-    },
-    Command {
-        name: "/skills",
-        description: "List available personal skills",
-        tui_usage: "/skills",
-        plain_usage: Some("/skills"),
+        usage: "/settings",
     },
     Command {
         name: "/export",
         description: "Save the current conversation as JSON",
-        tui_usage: "/export",
-        plain_usage: Some("/export"),
+        usage: "/export",
     },
     Command {
         name: "/copy",
         description: "Copy the last completed response or one of its blocks",
-        tui_usage: "/copy",
-        plain_usage: Some("/copy"),
-    },
-    Command {
-        name: "/tmp",
-        description: "Show session temporary files; /tmp clean clears them",
-        tui_usage: "/tmp [clean]",
-        plain_usage: Some("/tmp [clean]"),
+        usage: "/copy",
     },
     Command {
         name: "/process",
-        description: "Inspect, stop or type into running and recent processes",
-        tui_usage: "/process [ID]",
-        plain_usage: Some("/process [ID]"),
+        description: "Inspect output or stop a running process",
+        usage: "/process [ID]",
     },
     Command {
         name: "/agents",
         description: "Inspect collaborators in this conversation",
-        tui_usage: "/agents",
-        plain_usage: Some("/agents"),
-    },
-    Command {
-        name: "/ask",
-        description: "Return to the pending question",
-        tui_usage: "/ask",
-        plain_usage: None,
+        usage: "/agents",
     },
     Command {
         name: "/todo",
         description: "Inspect this conversation's current plan",
-        tui_usage: "/todo",
-        plain_usage: Some("/todo"),
+        usage: "/todo",
     },
     Command {
         name: "/exit",
         description: "Quit after pending work completes",
-        tui_usage: "/exit",
-        plain_usage: Some("/exit"),
+        usage: "/exit",
     },
 ];
 
-const TUI_CONTROLS: &str = "Enter         Send, or queue while working\nCtrl+J        New line (Shift/Alt+Enter when supported)\n$             Insert a personal skill reference, $name\n@             Insert a workspace file reference, @path\nTab           Change the $ or @ reference at the caret\nAlt+V         Attach the clipboard image; Ctrl+V too on Linux\nBackspace/Del Remove an attachment element whole\nUp            Edit the pending draft from an empty composer\nCtrl+P/N      Sent prompt history, excluding commands\nEsc           Close a panel or prompt history, or stop work\nCtrl+C        Stop work, close a menu, or clear the draft; never quit\nCtrl+Q        Quit, asking first while work runs\nCtrl+D        In /process, mark stop; in /resume, mark deletion; in API keys, mark removal; Enter confirms, Esc cancels\nb             In /process, move a command a call is waiting for into the background\ni             In active process output, enter direct input mode\nCtrl+]       Leave direct input; Ctrl+C sends an interrupt there\n\nPage Up/Down and mouse wheel browse the conversation.\nAlt+End returns to the bottom and follows new output.\nHost scrolling shortcuts take precedence.";
-const PLAIN_CONTROLS: &str = "/process write ID TEXT    Send one line directly to an interactive process\n/process interrupt ID     Send Ctrl+C to an interactive process\n/process resize ID C R    Resize its terminal to C columns and R rows\n/process stop ID          Request a stop for a running process\n\nUse fullscreen direct input for hidden password entry.\nType a message and press Enter to send it. Type /exit to quit.\nIn /resume, type d NUMBER or d ID to delete a listed conversation.";
+const PLAIN_ONLY: [Command; 3] = [
+    Command {
+        name: "/help",
+        description: "Show commands and keyboard controls",
+        usage: "/help",
+    },
+    Command {
+        name: "/skills",
+        description: "List available personal skills",
+        usage: "/skills",
+    },
+    Command {
+        name: "/tmp",
+        description: "Show session temporary files; /tmp clean clears them",
+        usage: "/tmp [clean]",
+    },
+];
 
-pub fn help(tui: bool) -> String {
-    let mut rows = COMMANDS
-        .iter()
-        .filter_map(|command| {
-            let usage = if tui {
-                Some(command.tui_usage)
-            } else {
-                command.plain_usage
-            }?;
-            Some(format!("{usage:<16} {}", command.description(tui)))
-        })
+pub fn plain() -> impl Iterator<Item = &'static Command> {
+    COMMANDS.iter().chain(&PLAIN_ONLY)
+}
+
+const PLAIN_CONTROLS: &str = "/process write ID TEXT    Send one line directly to an interactive process\n/process interrupt ID     Send Ctrl+C to an interactive process\n/process resize ID C R    Resize its terminal to C columns and R rows\n/process stop ID          Request a stop for a running process\n\nDo not enter passwords here. Plain input is visible.\nType a message and press Enter to send it. Type /exit to quit.\nIn /resume, type d NUMBER or d ID to delete a listed conversation.";
+
+pub fn help() -> String {
+    let mut rows = plain()
+        .map(|command| format!("{:<16} {}", command.usage, command.description(false)))
         .collect::<Vec<_>>();
     rows.push(String::new());
-    rows.push(if tui { TUI_CONTROLS } else { PLAIN_CONTROLS }.into());
+    rows.push(PLAIN_CONTROLS.into());
     rows.join("\n")
 }
 
@@ -199,7 +156,6 @@ pub fn canonical(name: &str) -> &str {
     }
 }
 
-pub const INIT_PROMPT: &str = "/init\n\nInspect this project's files and conventions using the available tools. Create or update only the root AGENTS.md with concise, verified project instructions for coding agents. Preserve useful existing content and make targeted updates instead of replacing it wholesale. Base every rule on what you observe in this project; do not invent commands or policies. Do not write other files.";
 /// Returns the ID after a local `/process stop ID` action, including an empty
 /// ID when `stop` was supplied without an argument.
 pub fn process_stop_id(arguments: &str) -> Option<&str> {
@@ -254,20 +210,10 @@ pub fn suggestions(query: &str) -> Vec<Match> {
             })
         })
         .collect();
-    // The bare slash lists every command under its group.
-    let grouped = |matched: &Match| {
-        let group = COMMANDS[matched.index].group();
-        if query == "/" {
-            GROUPS.iter().position(|name| *name == group).unwrap_or(0)
-        } else {
-            0
-        }
-    };
     // An exact /mode must come before its longer prefix match /model.
     matches.sort_by_key(|matched| {
         (
             matched.score,
-            grouped(matched),
             !COMMANDS[matched.index].name.eq_ignore_ascii_case(query),
             matched.index,
         )
@@ -284,7 +230,7 @@ pub fn unknown(name: &str) -> String {
         Some((distance, correction)) if distance <= 2 => {
             format!("Unknown command: {name}. Did you mean {correction}?")
         }
-        _ => format!("Unknown command: {name}. Use /help to see commands."),
+        _ => format!("Unknown command: {name}. Use Ctrl+G to see commands."),
     }
 }
 
@@ -332,33 +278,26 @@ mod tests {
 
     #[test]
     fn visible_commands_share_catalog_and_help_without_hidden_aliases() {
-        for command in COMMANDS.iter() {
-            assert!(help(true).contains(command.tui_usage), "{}", command.name);
-            if let Some(usage) = command.plain_usage {
-                assert!(help(false).contains(usage), "{}", command.name);
-            }
-            assert!(
-                suggestions(command.name)
-                    .iter()
-                    .any(|entry| COMMANDS[entry.index].name == command.name)
-            );
+        assert_eq!(suggestions("/").len(), 12);
+        for command in plain() {
+            assert!(help().contains(command.usage));
         }
-        for hidden in ["/quit", "/clear", "/setup", "/goal", "/routing"] {
+        for name in ["/skills", "/help", "/tmp"] {
+            assert!(help().contains(name));
+            assert!(suggestions(name).is_empty());
+        }
+        for hidden in [
+            "/ask", "/init", "/quit", "/clear", "/setup", "/goal", "/routing",
+        ] {
             assert!(!COMMANDS.iter().any(|command| command.name == hidden));
-            assert!(!help(true).contains(hidden));
-            assert!(!help(false).contains(hidden));
+            assert!(!help().contains(hidden));
         }
         assert_eq!(canonical("/QUIT"), "/exit");
         assert_eq!(canonical("/CLEAR"), "/new");
         assert_eq!(canonical("/SETUP"), "/settings");
-        assert_eq!(split("  /InIt \t "), Some(("/InIt", "")));
-        assert!(!help(false).contains("Alt+V"));
-        assert!(help(true).contains("Alt+V"));
-        assert!(help(true).contains("/skills"));
-        assert!(help(false).contains("/skills"));
-        for tui in [false, true] {
-            assert_eq!(help(tui).matches("/todo ").count(), 1);
-        }
+        assert_eq!(split("  /MoDe \t "), Some(("/MoDe", "")));
+        assert!(!help().contains("Alt+V"));
+        assert_eq!(help().matches("/todo ").count(), 1);
     }
 
     #[test]

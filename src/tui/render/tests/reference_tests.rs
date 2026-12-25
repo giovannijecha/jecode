@@ -112,7 +112,7 @@ fn composer_chips_repaint_cleanly_through_movement_deletion_and_resize() {
             let mut screen = Screen::new(state.width, state.height);
             let now = Instant::now();
             settled(&mut display, &mut screen, &state, now);
-            for chip in ["1 Image", "@AGENTS.md", "$accessibility"] {
+            for chip in ["Image", "@AGENTS.md", "$accessibility"] {
                 filled(&screen, chip);
             }
             // Repeated movement across every chip, then back.
@@ -138,7 +138,7 @@ fn composer_chips_repaint_cleanly_through_movement_deletion_and_resize() {
                 "{}",
                 screen.visible()
             );
-            filled(&screen, "1 Image");
+            filled(&screen, "Image");
             press(&mut state, 8);
             press(&mut state, 8);
             settled(&mut display, &mut screen, &state, now);
@@ -158,7 +158,7 @@ fn composer_chips_repaint_cleanly_through_movement_deletion_and_resize() {
 }
 
 #[test]
-fn sent_requests_keep_their_chips_in_the_user_box_across_frames() {
+fn sent_requests_keep_their_chips_and_text_only_highlight_across_frames() {
     let request = format!("Check [1# Image] with @AGENTS.md, $review and {LONG} please");
     for light in [false, true] {
         theme::set_light(light);
@@ -186,15 +186,18 @@ fn sent_requests_keep_their_chips_in_the_user_box_across_frames() {
             }
             display.scroll(Scroll::Start);
             step(&mut display, &mut screen, &state, now);
-            for chip in ["1 Image", "@AGENTS.md", "$review"] {
+            for chip in ["Image", "@AGENTS.md", "$review"] {
                 filled(&screen, chip);
             }
             let (row, column) = find(&screen, "Check").unwrap();
-            assert_eq!(column, 2, "the request hangs at column 2");
-            assert_eq!(screen.rows[row][0], '›');
+            assert_eq!(column, 0);
             let surface = Some(rgb(&theme::USER_SURFACE.to_string()));
             assert_eq!(screen.backs[row][column], surface);
-            assert_eq!(screen.backs[row][width - 3], surface, "the full-row box");
+            let (last, end) = find(&screen, "please").expect("end of the request");
+            assert!(
+                screen.backs[last][end + 6..].iter().all(Option::is_none),
+                "no fill after the text"
+            );
             let tail = if shortened {
                 "@\"docs/a very long folder name/with"
             } else {

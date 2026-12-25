@@ -30,7 +30,7 @@ impl App {
         self.finish_setting_change(
             Kind::Notice,
             &format!(
-                "Prompt cache: {} → {} · {}",
+                "Cache retention: {} → {} · {}",
                 previous.name(),
                 retention.name(),
                 if first_setup {

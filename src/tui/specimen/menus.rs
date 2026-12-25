@@ -136,7 +136,6 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
                 Selector::providers(
                     &[crate::backend::Services::fixture("http://127.0.0.1:1")],
                     false,
-                    crate::tui::selector::ProviderGroup::ApiKeys,
                     "openrouter",
                     "openai",
                 ),
@@ -166,21 +165,16 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
         ),
         (
             "Providers",
-            selecting(columns, Selector::providers_settings()),
-        ),
-        (
-            "Credentials",
-            selecting(columns, Selector::credentials(true, true)),
-        ),
-        (
-            "API keys",
             selecting(
                 columns,
-                Selector::api_keys(&[
-                    ("openrouter", true),
-                    ("openai-api", true),
-                    ("anthropic-api", false),
-                ]),
+                Selector::access_methods(
+                    &[
+                        ("openrouter", true),
+                        ("openai-api", true),
+                        ("anthropic-api", false),
+                    ],
+                    [Some(1), Some(0)],
+                ),
             ),
         ),
         (
@@ -273,7 +267,7 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
             selecting(columns, Selector::auto_compact(80)),
         ),
         (
-            "Prompt cache",
+            "Cache retention",
             selecting(
                 columns,
                 Selector::prompt_cache(crate::backend::CacheRetention::Short),

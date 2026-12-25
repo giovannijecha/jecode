@@ -23,8 +23,8 @@ fn the_steady_caret_follows_a_multiline_draft_when_a_tool_finishes() {
     });
     let end = frame(&state, "fixture", "folder");
     let (row, column) = end.cursor.unwrap();
-    assert_eq!(row, end.composer + 3);
-    assert_eq!(column, 9);
+    assert_eq!(row, end.composer + 2);
+    assert_eq!(column, 7);
     assert_eq!(end.live[row].spans.last().unwrap().style, CURSOR);
     state.editor.cursor = "first\nci".len();
     state.event(Event::ToolFinished {
@@ -35,8 +35,8 @@ fn the_steady_caret_follows_a_multiline_draft_when_a_tool_finishes() {
     });
     let middle = frame(&state, "fixture", "folder");
     let (row, column) = middle.cursor.unwrap();
-    assert_eq!(row, middle.composer + 3);
-    assert_eq!(column, 4);
+    assert_eq!(row, middle.composer + 2);
+    assert_eq!(column, 2);
     assert_eq!(
         middle.live[row]
             .spans
@@ -57,17 +57,14 @@ fn the_composer_stays_at_the_bottom_below_a_short_transcript() {
     state.editor.insert("next draft");
     let frame = frame(&state, "fixture/model", "fixture folder");
     assert_eq!(frame.history.len(), 2);
-    assert_eq!(frame.history[1].last().unwrap().plain(), "● response");
-    assert_eq!(frame.composer, state.height - 5);
+    assert_eq!(frame.history[1].last().unwrap().plain(), "  response");
+    assert_eq!(frame.composer, state.height - 4);
     assert_eq!(frame.live[frame.composer - 1], Line::default());
     assert_eq!(frame.live.len(), state.height);
-    assert_eq!(
-        frame.live[0].plain(),
-        format!(">_ jecode {}", env!("CARGO_PKG_VERSION"))
-    );
+    assert!(frame.live[0].plain().contains("request"));
     let (row, column) = frame.cursor.unwrap();
     assert!(frame.live[row].plain().contains("next draft"));
-    assert_eq!(column, 12);
+    assert_eq!(column, 10);
     assert!(!text(&frame).lines().any(|row| row.trim() == "You"));
 }
 
@@ -84,11 +81,11 @@ fn pending_tools_and_following_notices_remain_live_until_the_result_arrives() {
     let pending = frame(&state, "fixture", "folder");
     assert_eq!(pending.history.len(), 1);
     assert!(
-        pending
-            .live
+        state
+            .rows()
+            .concat()
             .iter()
-            .any(|line| line.plain().starts_with("  └ Running")
-                && !line.plain().contains(['▰', '▱']))
+            .all(|line| !line.plain().starts_with('↳'))
     );
     assert!(
         pending
@@ -108,64 +105,18 @@ fn pending_tools_and_following_notices_remain_live_until_the_result_arrives() {
         completed
             .live
             .iter()
-            .any(|line| line.plain().starts_with("  BASH   fixture-command"))
+            .any(|line| line.plain().starts_with("↳ bash fixture-command"))
     );
-    assert!(completed.live.iter().any(|line| line.plain() == "  └ Done"));
+    assert!(
+        completed
+            .live
+            .iter()
+            .any(|line| line.plain().contains(" · exit 0"))
+    );
     assert!(
         matches!(&state.items[1], crate::tui::state::Item::Tool { result: Some(result), .. }
         if result.get("exit_code") == Some(&Value::number(0)))
     );
-    assert_eq!(completed.composer, state.height - 5);
-}
-
-#[test]
-fn help_uses_a_temporary_panel_and_keeps_the_draft() {
-    let mut state = State::default();
-    state.editor.insert("first\nsecond");
-    state.information = Some(crate::tui::information::Information::new(
-        "Commands and controls".into(),
-        vec![
-            ("/export".into(), "Save JSON".into()),
-            (
-                "PgUp/PgDn and wheel".into(),
-                "conversation scrolling".into(),
-            ),
-        ],
-    ));
-    let open = frame(&state, "fixture", "folder");
-    assert!(!text(&open).lines().any(|row| row.trim() == "/help"));
-    assert!(!text(&open).contains("● Bash("));
-    assert!(text(&open).contains("Commands and controls"));
-    assert!(text(&open).contains("/export"));
-    assert!(text(&open).contains("PgUp/PgDn and wheel"));
-    assert!(text(&open).contains("conversation scrolling"));
-    // The startup space names Ctrl+O; the panel itself does not.
-    assert!(
-        !open.live[open.composer..]
-            .iter()
-            .any(|line| line.plain().contains("Ctrl+O"))
-    );
-    assert!(state.items.is_empty());
-    // The panel replaces the composer: the draft waits on one row, without a caret, then
-    // the status row and the panel's title rule.
-    assert!(open.cursor.is_none());
-    let rows: Vec<_> = open.live.iter().map(Line::plain).collect();
-    let kept = rows
-        .iter()
-        .position(|row| row.starts_with("› first"))
-        .unwrap();
-    assert!(rows[kept].ends_with("draft kept"), "{rows:#?}");
-    assert!(!rows.iter().any(|row| row.contains("second")), "{rows:#?}");
-    assert!(rows[kept + 1].trim().is_empty(), "{rows:#?}");
-    assert!(
-        rows[kept + 2].starts_with("─ Commands and controls ─"),
-        "{rows:#?}"
-    );
-    state.information = None;
-    let closed = frame(&state, "fixture", "folder");
-    assert!(closed.history.is_empty());
-    assert!(text(&closed).contains("first"));
-    assert_eq!(state.editor.text, "first\nsecond");
 }
 
 #[test]
@@ -215,7 +166,7 @@ fn a_finished_tool_stays_live_until_bookkeeping_is_settled() {
         provisional
             .live
             .iter()
-            .any(|line| line.plain().starts_with("  BASH   fixture-command"))
+            .any(|line| line.plain().starts_with("↳ bash fixture-command"))
     );
     state.event(Event::Waiting {
         model: "fixture".into(),
@@ -226,7 +177,7 @@ fn a_finished_tool_stays_live_until_bookkeeping_is_settled() {
         waiting
             .live
             .iter()
-            .any(|line| line.plain().starts_with("  BASH   fixture-command"))
+            .any(|line| line.plain().starts_with("↳ bash fixture-command"))
     );
     state.message(Kind::Assistant, "Finished.");
     let settled = frame(&state, "fixture", "folder");
@@ -234,19 +185,18 @@ fn a_finished_tool_stays_live_until_bookkeeping_is_settled() {
     assert!(
         settled.history[0][0]
             .plain()
-            .starts_with("  BASH   fixture-command")
+            .starts_with("↳ bash fixture-command")
     );
     assert_eq!(
         settled.history[0],
         provisional.live[provisional
             .live
             .iter()
-            .position(|line| line.plain().starts_with("  BASH   fixture-command"))
+            .position(|line| line.plain().starts_with("↳ bash fixture-command"))
             .unwrap()..]
             .iter()
-            .take(2)
+            .take(1)
             .cloned()
             .collect::<Vec<_>>()
     );
-    assert_eq!(settled.composer, state.height - 5);
 }

@@ -18,7 +18,6 @@ mod feedback;
 mod held;
 mod information;
 mod input;
-mod inspection;
 mod jobs;
 mod key_settings;
 mod keys;
@@ -93,23 +92,23 @@ struct App {
     state: State,
     renderer: display::Display,
     job: Option<Job>,
+    setup: Option<startup::Setup>,
     catalog: Vec<Model>,
     catalog_services: Option<crate::backend::Services>,
-    provider_parent: Option<(bool, selector::ProviderGroup)>,
+    settings_filters: Vec<editor::Editor>,
     /// What the terminal last reported, which only the Auto theme follows.
     light_terminal: bool,
     /// The open panel came from the commands sheet, so Esc goes back to it.
     from_commands: bool,
+    command_filter: Option<(editor::Editor, usize)>,
     auth_accounts: Vec<crate::auth::Account>,
     auth_provider: &'static str,
-    auth_account_index: Option<usize>,
+    provider_delete_held: bool,
     auth_updates: Option<std::sync::mpsc::Receiver<crate::auth::SignInUpdate>>,
     auth_browser_url: Option<String>,
     auth_model_switch: bool,
     auth_signing_out: bool,
     pending_command: Option<usize>,
-    /// The open command row's name, also while a turn keeps it off the conversation.
-    local_command: Option<String>,
     exit_requested: bool,
     persistence: Option<crate::sessions::Handle>,
     saved_sessions: Vec<crate::sessions::Summary>,
@@ -155,21 +154,12 @@ struct App {
 }
 
 impl App {
-    fn new(mut agent: Agent, config: SessionConfig, terminal: Option<Terminal>) -> Self {
-        let skills = agent.skills().map_or(0, |skills| skills.len());
-        let agents = agent.archive().directory.join("AGENTS.md").is_file();
-        let needs_model = !config.settings.has_model() || !agent.has_model();
+    fn new(agent: Agent, config: SessionConfig, terminal: Option<Terminal>) -> Self {
         let state = State {
             width: terminal.as_ref().map_or(80, |terminal| terminal.size.0),
             height: terminal.as_ref().map_or(24, |terminal| terminal.size.1),
             effort: agent.effort().name().into(),
             queue: drafts::Queue::new(agent.inbox()),
-            opening: state::Opening {
-                skills,
-                agents,
-                needs_model,
-                ..state::Opening::default()
-            },
             ..State::default()
         };
         let persistence = agent.sessions();
@@ -202,20 +192,21 @@ impl App {
             terminal,
             state,
             job: None,
+            setup: None,
             catalog: vec![],
             catalog_services: None,
-            provider_parent: None,
+            settings_filters: Vec::new(),
             light_terminal: false,
             from_commands: false,
+            command_filter: None,
             auth_accounts: vec![],
             auth_provider: "openai",
-            auth_account_index: None,
+            provider_delete_held: false,
             auth_updates: None,
             auth_browser_url: None,
             auth_model_switch: false,
             auth_signing_out: false,
             pending_command: None,
-            local_command: None,
             exit_requested: false,
             persistence,
             saved_sessions: vec![],
@@ -230,7 +221,6 @@ impl App {
             #[cfg(test)]
             clipboard_image: None,
         };
-        app.recent_sessions();
         app.watch_processes();
         app.refresh_agents();
         app.question_observer.set_available(true);
@@ -246,8 +236,6 @@ impl App {
     fn refresh_context(&mut self) {
         if let Some(agent) = &self.agent {
             self.state.context = Some(agent.context_status());
-            self.state.opening.needs_model =
-                !self.config.settings.has_model() || !agent.has_model();
         }
     }
 
@@ -295,9 +283,13 @@ pub(crate) fn launch(
     if !draft.is_empty() {
         app.state.editor.set(draft);
     }
+    let first_run =
+        resume.is_none() && selection.provider.is_none() && !app.config.settings.has_model();
     app.prepare_resume(resume, &selection)?;
     app.restore_staged();
-    if let Some(notice) = notice {
+    if first_run {
+        app.start_setup(selection);
+    } else if let Some(notice) = notice {
         let mut feedback = Feedback::result(Kind::Warning, app.archive.redactor.text(&notice.text));
         feedback.action = Some(notice.action);
         app.state.notify(feedback);
@@ -308,7 +300,11 @@ pub(crate) fn launch(
     let mut drawn_clock = None;
     loop {
         app.terminal.as_mut().unwrap().check()?;
-        dirty |= app.poll()?;
+        dirty |= if app.setup.is_some() {
+            app.poll_setup()
+        } else {
+            app.poll()?
+        };
         if app.exit_requested {
             return Ok(());
         }
@@ -365,6 +361,12 @@ pub(crate) fn launch(
                 .redactor
                 .text(&app.archive.directory.to_string_lossy());
             app.renderer.draw(&app.state, &model, &directory)?;
+            if app.renderer.reading()
+                && !app.state.queue.is_empty()
+                && !view::panel_open(&app.state)
+            {
+                app.state.discard_brief();
+            }
             drawn_clock = Some(motion::clock(&app.state));
             dirty = false;
         }
@@ -390,7 +392,7 @@ pub(crate) fn launch(
             let delay = delay.min(decoder.wait().unwrap_or(Duration::MAX));
             if app.copy_job.is_some() || !app.imports.is_empty() || app.references_pending() {
                 delay.min(Duration::from_millis(20))
-            } else if motion::loading(&app.state) || view::opening::animated(&app.state) {
+            } else if motion::loading(&app.state) {
                 delay.min(motion::FRAME)
             } else if app.state.processes.is_some() {
                 delay.min(processes::REFRESH)
@@ -404,9 +406,7 @@ pub(crate) fn launch(
             }
             Err(RecvTimeoutError::Timeout) => {
                 // Animation draws once per motion frame or clock second.
-                dirty |= (app.state.activity.is_some()
-                    || motion::loading(&app.state)
-                    || view::opening::animated(&app.state))
+                dirty |= (app.state.activity.is_some() || motion::loading(&app.state))
                     && drawn_clock != Some(motion::clock(&app.state));
             }
         }
@@ -448,16 +448,11 @@ impl Drop for App {
         // The guardian leaves the alternate screen before any shell output.
         drop(self.terminal.take());
         if fullscreen {
-            self.print_exit();
-        }
-        if let Some(error) = deletion_error.or(alert_error) {
-            eprintln!("{}", self.archive.redactor.text(&error));
-        }
-        if let Some(error) = checkpoint_error {
-            eprintln!("{}", self.archive.redactor.text(&error));
-        }
-        if let Some(error) = &self.save_error {
-            eprintln!("{error}");
+            let error = deletion_error
+                .or(alert_error)
+                .or(checkpoint_error)
+                .or_else(|| self.save_error.take());
+            self.print_exit(error.as_deref());
         }
     }
 }
@@ -514,5 +509,3 @@ mod startup_session_tests;
 mod startup_tests;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tool_details_tests;

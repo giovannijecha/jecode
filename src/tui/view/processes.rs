@@ -1,185 +1,216 @@
-//! The `/process` panel in the menu standard: the process list is a menu,
-//! stopping asks in place of the key row, and output runs on the code
-//! surface from column 2 to the edge, with Output and Errors as tabs.
-
-use super::panel::{self, Key, Part, Sheet, key};
+//! A filtered list and the selected command's retained output. The panel
+//! follows its own stream positions, independent of the model's cursors.
+use super::panel::{self, Field, Part, Sheet, key};
 use crate::tools::processes::Process;
 use crate::tui::{
     activity,
     line::Line,
-    processes::{Logs, Panel, STREAMS, alerts},
+    processes::{Logs, Panel, STREAMS},
     text,
-    theme::{BAD, BODY, CODE_SURFACE, GOOD, MUTED, STRONG, Style, WARNING},
+    theme::{BAD, BODY, MUTED, SELECTED_SURFACE, STRONG, WARNING},
 };
 
-/// A row names the process ID beside its time from this width on.
-const ID_COLUMNS: usize = 72;
-
 pub(super) fn sheet(panel: &Panel, columns: usize) -> Sheet<'_> {
-    match &panel.logs {
-        Some(logs) => output(panel, logs, columns),
-        None => list(panel, columns),
-    }
-}
-
-/// Log text width on the code surface: column 3 to two cells before the
-/// edge, leaving the last column to the scrollbar.
-pub(in crate::tui) fn text_width(columns: usize) -> usize {
-    columns.saturating_sub(5).max(1)
-}
-
-/// The stop confirmation, or the key row it replaces.
-fn ending(panel: &Panel, keys: &[Key], width: usize, overflow: bool) -> Vec<Line> {
-    match &panel.confirm_stop {
-        Some(process) if process.active() => panel::confirm(
-            "Stop this process?",
-            &[key("Enter", "stop"), key("Esc", "cancel")],
-            width,
-        ),
-        Some(_) => {
-            let mut rows = vec![Line::new("Already finished", MUTED)];
-            rows.extend(panel::keys(
-                &[key("Enter", "back"), key("Esc", "cancel")],
-                width,
-                false,
-            ));
-            rows
-        }
-        None => panel::keys(keys, width, overflow),
-    }
-}
-
-fn alert_label(enabled: bool) -> &'static str {
-    if enabled { "alerts on" } else { "muted" }
-}
-
-fn controls(panel: &Panel, keys: &mut Vec<Key<'static>>) {
-    let Some(process) = panel.selected_process() else {
-        return;
-    };
-    if process.awaited {
-        keys.push(key("b", "background"));
-    }
-    if let Some((_, enabled)) = panel.selected_monitor() {
-        keys.push(key("m", if enabled { "mute" } else { "unmute" }));
-    }
-    if process.active() {
-        if panel.logs.as_ref().is_some_and(|logs| logs.interactive) {
-            keys.push(key("i", "input"));
-        }
-        keys.push(key("Ctrl+D", "stop"));
-    }
-}
-
-fn list(panel: &Panel, columns: usize) -> Sheet<'_> {
     let total = panel.processes.len();
     let running = panel.processes.iter().filter(|p| p.active()).count();
-    let recent = total - running;
-    let aside = match (running, recent) {
-        (0, 0) => String::new(),
-        (running, 0) => format!("{running} running"),
-        (0, recent) => format!("{recent} recent"),
-        (running, recent) => format!("{running} running · {recent} recent"),
-    };
-    let mut keys: Vec<Key> = Vec::new();
-    if total > 0 {
+    let (value, caret) = panel
+        .filter
+        .viewport(columns.saturating_sub(1).max(1), false);
+    let mut keys = vec![];
+    if let Some(logs) = &panel.logs {
+        keys.push(key("↑↓", "scroll").optional());
+        keys.push(key(
+            "Tab",
+            if logs.stream == 0 { "errors" } else { "output" },
+        ));
+    } else if panel.selected_process().is_some() {
         keys.push(key("↑↓", "move").optional());
         keys.push(key("Enter", "output"));
     }
-    controls(panel, &mut keys);
-    keys.push(key("Esc", "close"));
-    let width = panel::text_width(columns);
+    if panel
+        .selected_process()
+        .is_some_and(|p| p.status == "running")
+    {
+        keys.push(key("Ctrl+D", "stop"));
+    }
+    keys.push(key(
+        "Esc",
+        if panel.logs.is_some() {
+            "back"
+        } else {
+            "close"
+        },
+    ));
     Sheet {
-        title: panel::title(None, "Processes", "this conversation"),
-        aside: Line::new(&aside, MUTED),
-        field: None,
+        title: panel::title(None, "Processes", ""),
+        aside: if total == 0 {
+            Line::default()
+        } else {
+            Line::new(
+                &format!("{running} running · {} recent", total - running),
+                MUTED,
+            )
+        },
+        field: Some(Field {
+            label: String::new(),
+            value,
+            caret,
+            placeholder: "Find a process",
+            suffix: "",
+        }),
         draft_caret: false,
-        head: Vec::new(),
-        body: Box::new(move |room| processes(panel, columns, room)),
+        head: vec![],
         total: None,
-        tail: Box::new(move |_| ending(panel, &keys, width, true)),
+        body: Box::new(move |room| body(panel, columns, room)),
+        tail: Box::new(move |overflow| {
+            if let Some(target) = &panel.confirm_stop {
+                panel::keys(
+                    &[
+                        key(
+                            "Enter",
+                            if target.status == "running" {
+                                "stop"
+                            } else {
+                                "back"
+                            },
+                        ),
+                        key("Esc", "cancel"),
+                    ],
+                    columns,
+                    false,
+                )
+            } else {
+                panel::keys(&keys, columns, overflow)
+            }
+        }),
         confirming: panel.confirm_stop.is_some(),
     }
 }
 
-fn processes(panel: &Panel, columns: usize, room: usize) -> Vec<(Line, Part)> {
-    let total = panel.processes.len();
-    if total == 0 {
-        let empty = Line::new("No processes yet", MUTED);
-        return vec![(panel::indent(empty, columns), Part::Keep)];
-    }
-    let start = panel::start(panel.selected, total, room);
-    let end = columns.saturating_sub(2);
-    let labels = panel
-        .processes
-        .iter()
-        .map(|process| text::cells(&display_status(process)))
-        .max()
-        .unwrap_or(0);
-    let stopping = panel
-        .confirm_stop
-        .as_ref()
-        .map(|process| process.id.as_str());
-    let shown = panel
-        .processes
-        .iter()
-        .enumerate()
-        .skip(start)
-        .take(room)
-        .map(|(index, process)| {
-            let on = index == panel.selected;
-            let deleting = on && stopping == Some(process.id.as_str());
-            let mut line = panel::marker(on, deleting);
-            let label = display_status(process);
-            line.push(&label, status_style(process));
-            line.push(&" ".repeat(labels - text::cells(&label) + 2), MUTED);
-            line.push(
-                &single_line(&process.command),
-                if deleting { BAD } else { STRONG },
-            );
-            let facts = facts(process, columns, labels);
-            let line = panel::spread(line, Line::new(&facts, MUTED), end, None);
-            panel::choice(line, on, columns)
-        })
-        .collect();
-    panel::window(shown, start, total, room, columns)
-        .into_iter()
-        .enumerate()
-        .map(|(offset, line)| {
-            let index = start + offset;
-            let part = if index == panel.selected {
-                Part::Keep
-            } else {
-                Part::Row(index.abs_diff(panel.selected))
-            };
-            (line, part)
-        })
-        .collect()
+pub(in crate::tui) fn text_width(columns: usize) -> usize {
+    columns.saturating_sub(3).max(1)
 }
 
-/// Leave room for the status and a few cells of the command before the facts.
-fn facts(process: &Process, columns: usize, labels: usize) -> String {
-    let mut facts = activity::duration(process.elapsed());
-    if let Some(enabled) = alerts(process) {
-        // Two-cell marker, label gap, facts gap and inset, plus four command cells.
-        let room = columns.saturating_sub(labels + 12);
-        let label = alert_label(enabled);
-        if text::cells(label) > room {
-            return String::new();
-        }
-        if text::cells(label) + 3 + text::cells(&facts) > room {
-            return label.into();
-        }
-        facts = format!("{label} · {facts}");
-        if text::cells(&facts) + 3 + text::cells(&process.id) > room {
-            return facts;
-        }
+fn command(process: &Process, on: bool, columns: usize) -> Line {
+    let name = Line::new(
+        &single_line(&process.command),
+        if on { STRONG.bold() } else { STRONG },
+    );
+    let mut facts = String::new();
+    if columns >= 80 {
+        facts.push_str(&format!("{} · ", process.id));
     }
-    if columns >= ID_COLUMNS {
-        format!("{facts} · {}", process.id)
+    facts.push_str(&display_status(process));
+    if columns >= 32 {
+        facts.push_str(&format!(" · {}", activity::duration(process.elapsed())));
+    }
+    panel::spread(
+        name,
+        Line::new(&facts, MUTED),
+        columns.saturating_sub(1),
+        None,
+    )
+}
+
+fn body(panel: &Panel, columns: usize, room: usize) -> Vec<(Line, Part)> {
+    let filtered = panel.filtered();
+    let total = filtered.len();
+    let mut details = vec![];
+    let mut stream_rows = vec![];
+    if let Some(target) = &panel.confirm_stop {
+        let prompt = if target.status == "running" {
+            format!("Stop {} · {}?", target.id, single_line(&target.command))
+        } else {
+            format!("{} · {}", target.id, target.label())
+        };
+        details.push((Line::new(&prompt, WARNING).shortened(columns), Part::Focus));
+    } else if let Some(logs) = &panel.logs {
+        let mode = if logs.views[logs.stream].follow {
+            ""
+        } else {
+            " · paused"
+        };
+        let stream = format!("{}{mode}", STREAMS[logs.stream]);
+        let id_width = panel::text_width(columns).saturating_sub(text::cells(&stream) + 3);
+        let title = if id_width >= 4 {
+            format!("{} · {stream}", text::ellipsize_start(&logs.id, id_width))
+        } else {
+            stream
+        };
+        details.push((panel::indent(Line::new(&title, MUTED), columns), Part::Keep));
+        stream_rows = log(panel, logs, columns, room.saturating_sub(2).max(1));
+    }
+    let limit = room
+        .saturating_sub(details.len() + stream_rows.len())
+        .max(1);
+    let start = panel::start(panel.selected, total, limit);
+    let mut out = if let Some(process) = panel
+        .confirm_stop
+        .as_ref()
+        .or_else(|| panel.logs.as_ref()?.process.as_ref())
+        && filtered
+            .get(panel.selected)
+            .is_none_or(|p| p.id != process.id)
+    {
+        // A live state change may remove the selected item from the filter.
+        vec![(
+            panel::surfaced(
+                panel::fit(command(process, true, columns), columns, None),
+                SELECTED_SURFACE,
+            ),
+            Part::Keep,
+        )]
+    } else if panel
+        .logs
+        .as_ref()
+        .is_some_and(|logs| logs.process.is_none())
+    {
+        vec![(Line::new("Process unavailable", MUTED), Part::Keep)]
+    } else if total == 0 {
+        vec![(
+            Line::new(
+                if panel.processes.is_empty() {
+                    "No processes"
+                } else {
+                    "No matches"
+                },
+                MUTED,
+            ),
+            Part::Keep,
+        )]
     } else {
-        facts
-    }
+        let shown = filtered
+            .iter()
+            .enumerate()
+            .skip(start)
+            .take(limit)
+            .map(|(index, process)| {
+                let on = index == panel.selected;
+                (
+                    command(process, on, columns),
+                    on.then_some(SELECTED_SURFACE),
+                )
+            })
+            .collect();
+        panel::window(shown, start, total, limit, columns)
+            .into_iter()
+            .enumerate()
+            .map(|(index, line)| {
+                let distance = (index + start).abs_diff(panel.selected);
+                (
+                    line,
+                    if distance == 0 {
+                        Part::Keep
+                    } else {
+                        Part::Row(distance)
+                    },
+                )
+            })
+            .collect()
+    };
+    out.append(&mut details);
+    out.append(&mut stream_rows);
+    out
 }
 
 /// The log rows of `text` wrapped at spaces to `width` cells.
@@ -234,23 +265,6 @@ pub(in crate::tui) fn row_at(starts: &[usize], anchor: usize) -> usize {
         .saturating_sub(1)
 }
 
-fn keys(panel: &Panel, logs: &Logs) -> Vec<Key<'static>> {
-    if logs.input_mode {
-        return vec![key("Ctrl+]", "back"), key("Ctrl+C", "interrupt")];
-    }
-    let other = STREAMS[1 - logs.stream];
-    let mut keys = vec![key("↑↓", "scroll").scrolling(), key("Tab", other)];
-    keys.push(if logs.views[logs.stream].follow {
-        key("Home", "start").scrolling().optional()
-    } else {
-        key("End", "follow").scrolling()
-    });
-    keys.push(key("PgUp/PgDn", "page").scrolling().optional());
-    controls(panel, &mut keys);
-    keys.push(key("Esc", "back"));
-    keys
-}
-
 /// The rows above the stream: failures, or why there is no output.
 fn notes(panel: &Panel, logs: &Logs, columns: usize) -> Vec<Line> {
     let process = panel.selected_process();
@@ -270,13 +284,10 @@ fn notes(panel: &Panel, logs: &Logs, columns: usize) -> Vec<Line> {
     {
         let (label, tone) = if process.active() {
             // The header already names the live state. Keep room for what remains.
-            (Process::root_detail(root), status_style(process))
+            (Process::root_detail(root), MUTED)
         } else {
             match root.exit_code {
-                Some(code) => (
-                    format!("Root had exited {code}"),
-                    if code == 0 { MUTED } else { BAD },
-                ),
+                Some(code) => (format!("Root had exited {code}"), MUTED),
                 None => ("Root had exited without a code".into(), WARNING),
             }
         };
@@ -295,7 +306,9 @@ fn notes(panel: &Panel, logs: &Logs, columns: usize) -> Vec<Line> {
     let empty = rows(&stream(logs), text_width(columns)).is_empty();
     if empty && view.error.is_none() {
         let finished = process.is_none_or(|process| !process.active());
-        let empty = if finished {
+        let empty = if logs.stream == 1 {
+            "No errors"
+        } else if finished {
             "No output"
         } else {
             "No output yet"
@@ -318,63 +331,8 @@ pub(in crate::tui) fn metrics(panel: &Panel, columns: usize, room: usize) -> (us
     let notes = notes(panel, logs, columns).len();
     (
         rows(&stream(logs), text_width(columns)).len(),
-        room.saturating_sub(notes).max(1),
+        room.saturating_sub(notes + 2).max(1),
     )
-}
-
-fn output<'a>(panel: &'a Panel, logs: &'a Logs, columns: usize) -> Sheet<'a> {
-    let process = panel.selected_process();
-    let view = &logs.views[logs.stream];
-    let title = process.map_or_else(|| "Process".into(), |process| single_line(&process.command));
-    let mut aside = match process {
-        Some(process) if process.active() => Line::new(process.status, MUTED),
-        Some(process) => Line::new(&display_status(process), status_style(process)),
-        None => Line::new("unavailable", BAD),
-    };
-    if let Some(process) = process {
-        aside.push(
-            &format!(" · {}", activity::duration(process.elapsed())),
-            MUTED,
-        );
-    }
-    // Keep the outcome visible beside long commands at ordinary widths.
-    // The breadcrumb and the rule use twelve and eight cells respectively,
-    // and the title keeps twelve. The ID goes first: the list names it too.
-    let id = format!(" · {}", logs.id);
-    if panel::cells(&aside) + id.chars().count() + 32 <= columns {
-        aside.push(&id, MUTED);
-    }
-    let title = text::ellipsize(
-        &title,
-        columns.saturating_sub(panel::cells(&aside) + 20).max(12),
-    );
-    let mode = if logs.input_mode {
-        Line::new("input", GOOD)
-    } else if view.follow {
-        Line::new("following", MUTED)
-    } else {
-        Line::new("paused", WARNING)
-    };
-    let width = panel::text_width(columns);
-    // Never squeeze the tabs or the follow state to fit the alert label.
-    let mode = match panel.selected_monitor() {
-        Some((_, enabled)) if width >= 38 => {
-            Line::new(&format!("{} · ", alert_label(enabled)), MUTED).append(mode)
-        }
-        _ => mode,
-    };
-    let total = notes(panel, logs, columns).len() + rows(&stream(logs), text_width(columns)).len();
-    Sheet {
-        title: panel::title(Some("Processes"), &title, ""),
-        aside,
-        field: None,
-        draft_caret: false,
-        head: panel::tabs(&STREAMS, logs.stream, mode, columns).to_vec(),
-        body: Box::new(move |room| log(panel, logs, columns, room)),
-        total: Some(total),
-        tail: Box::new(move |overflow| ending(panel, &keys(panel, logs), width, overflow)),
-        confirming: panel.confirm_stop.is_some(),
-    }
 }
 
 /// The notes, then the stream's window: the newest rows while following,
@@ -403,10 +361,7 @@ fn log(panel: &Panel, logs: &Logs, columns: usize, room: usize) -> Vec<(Line, Pa
     let overflow = total > limit && columns >= 7;
     let inset = columns.saturating_sub(2 + usize::from(overflow)).max(1);
     for (index, line) in all.into_iter().enumerate().skip(offset).take(limit) {
-        let mut row = Line::default();
-        panel::push(&mut row, " ", MUTED, Some(CODE_SURFACE));
-        let row = panel::surfaced(row.append(line), CODE_SURFACE);
-        let mut row = panel::fit(row, inset, Some(CODE_SURFACE)).indent("  ", MUTED);
+        let mut row = panel::fit(line, inset, None).indent("  ", MUTED);
         if overflow {
             let (glyph, style) = panel::scrollbar(index - offset, offset, total, limit);
             row.push(glyph, style);
@@ -417,27 +372,16 @@ fn log(panel: &Panel, logs: &Logs, columns: usize, room: usize) -> Vec<(Line, Pa
         } else {
             index - offset
         };
-        out.push((row, Part::Row(distance)));
+        out.push((
+            row,
+            if distance == 0 {
+                Part::Focus
+            } else {
+                Part::Row(distance)
+            },
+        ));
     }
     out
-}
-
-fn status_style(process: &Process) -> Style {
-    if process.status == "running"
-        && let Some(root) = &process.root
-    {
-        return match root.exit_code {
-            Some(0) => GOOD,
-            Some(_) => BAD,
-            None => WARNING,
-        };
-    }
-    match (process.status, process.exit_code) {
-        ("running" | "stopping", _) => GOOD,
-        ("timed_out", _) => WARNING,
-        ("exited", Some(0)) | ("stopped", _) => MUTED,
-        _ => BAD,
-    }
 }
 
 /// The state column's short word; the output view explains a root exit.

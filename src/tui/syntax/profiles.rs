@@ -4,6 +4,7 @@
 /// universal; everything else is opted into here.
 pub(super) struct Profile {
     /// File extensions and fenced-code labels, lowercase, separated by spaces.
+    pub shell: bool,
     pub names: &'static str,
     pub line_comments: &'static [&'static str],
     /// Line comments open only at the start or after whitespace, as `#` in a
@@ -48,6 +49,7 @@ pub(super) struct Profile {
 
 const BASE: Profile = Profile {
     names: "",
+    shell: false,
     line_comments: &[],
     spaced: false,
     block: None,
@@ -107,11 +109,12 @@ pub(super) const PROFILES: &[Profile] = &[
     },
     Profile {
         names: "bash sh shell zsh",
+        shell: true,
         line_comments: HASH,
         spaced: true,
         quotes: "\"'",
         verbatim: Some('\''),
-        keywords: "case do done elif else esac fi for function if in select then until while",
+        keywords: "case do done elif else esac export fi for function if in select then until while",
         ..BASE
     },
     Profile {
@@ -187,6 +190,7 @@ pub(super) const PROFILES: &[Profile] = &[
     },
     Profile {
         names: "powershell pwsh ps1 psm1 psd1",
+        shell: true,
         line_comments: HASH,
         spaced: true,
         block: Some(("<#", "#>", false)),
@@ -262,6 +266,7 @@ pub(super) const PROFILES: &[Profile] = &[
     },
     Profile {
         names: "bat cmd batch",
+        shell: true,
         line_start_comments: &["rem", "::"],
         verbatim: Some('"'),
         caseless: true,

@@ -132,11 +132,12 @@ fn tables_stop_at_blocks_and_fences_keep_literal_table_syntax() {
         let rows = rendered(&format!("{table}\n{next}"), 60);
         assert!(rows[3].contains("one"));
         assert!(rows[4].starts_with('└'));
-        assert!(rows.len() > 5);
+        assert_eq!(rows[5], "");
+        assert!(!rows[6].is_empty());
     }
     let rows = rendered(&format!("```\n{table}\n```"), 60);
-    assert_eq!(rows[1], " | A | B |");
-    assert_eq!(rows[2], " |---|---|");
+    assert_eq!(rows[0], "│ | A | B |");
+    assert_eq!(rows[1], "│ |---|---|");
     assert_eq!(rendered("a | b\n---\ntext", 60)[0], "a | b");
     // An invalid delimiter leaves one paragraph.
     assert_eq!(rendered("|a|b|\n|---|bad|", 60), ["|a|b| |---|bad|"]);

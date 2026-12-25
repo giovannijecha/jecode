@@ -12,7 +12,7 @@ fn composer_windows_smoke() {
     let directory = Directory::new();
     eprintln!("Composer fixture: {}", directory.path().display());
     eprintln!(
-        "Send a task, queue /help and a second task while busy. Then /model, search model-11, choose high; /effort low; /settings (Esc); /export; /exit."
+        "Send a task, open Ctrl+G, close it with Esc and queue a second task while busy. Then /model, search model-11, choose high; /effort low; /settings (Esc); /export; /exit."
     );
     let stream = Response::Stream(vec![
         (Duration::ZERO, ": OPENROUTER PROCESSING\n\n".into()),
@@ -76,7 +76,7 @@ fn resize_windows_smoke() {
     let directory = Directory::new();
     eprintln!("Resize fixture: {}", directory.path().display());
     eprintln!(
-        "Send first task; queue /help and second task; resize while waiting, streaming and running the tool. Then /export, /new, /settings, Esc, /help, /exit."
+        "Send first task; open Ctrl+G, close it with Esc and queue second task; resize while waiting, streaming and running the tool. Then /export, /new, /settings, Esc, Ctrl+G, Esc, /exit."
     );
     let delta = |field: &str, text: &str| {
         format!(
@@ -182,6 +182,6 @@ fn resize_windows_smoke() {
     assert!(exported.contains("First turn complete"));
     assert!(exported.contains("history-239"));
     assert!(exported.contains("resize tool output"));
-    // /help is local and must not create provider requests while queued.
+    // Opening the command list must not add anything to a provider request.
     assert!(!requests[1].body.encode().contains("Commands and controls"));
 }

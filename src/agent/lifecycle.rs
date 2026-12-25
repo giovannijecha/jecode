@@ -1,6 +1,6 @@
 use super::{Agent, ProcessResume};
 use crate::{
-    backend::{Backend, Charges},
+    backend::Backend,
     effort::Effort,
     mode::Mode,
     sessions::{Document, Handle, Input},
@@ -233,7 +233,7 @@ impl Agent {
         }
         self.redactor = archive.redactor;
         self.tools.include_credentials(self.redactor.clone());
-        *self.charges.lock().unwrap() = Charges::default();
+        *self.accounting.get_mut().unwrap() = super::backend::Accounting::default();
         self.tools.stop_processes();
         self.messages = archive.messages;
         self.rebuild_used_skills();

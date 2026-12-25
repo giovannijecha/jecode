@@ -7,37 +7,20 @@ use crate::tui::{
     theme::{CURSOR, DIM, MUTED, STRONG},
 };
 
-/// The cells a field's value keeps beside its label before the label stacks above it.
-const FIELD_MIN: usize = 18;
-
-/// The field's rows and caret: the label, two cells, the value wrapping under itself. A
-/// label too wide to leave the value room stacks above it. Below seven columns the value
-/// takes the whole row, as the draft does.
+/// Draw the active filter at the same origin as the draft.
 pub(super) fn rows(field: &Field, columns: usize, limit: usize) -> (Vec<Line>, (usize, usize)) {
-    let label = text::clean(&field.label);
-    let narrow = columns < 7;
-    let stacked = !narrow && columns.saturating_sub(4 + text::cells(&label)) < FIELD_MIN;
-    let indent = match (narrow, stacked) {
-        (true, _) => 0,
-        (_, true) => 2,
-        _ => 4 + text::cells(&label),
-    };
-    // The value ends two cells from the edge, as text does; below seven columns it has them.
-    let width = columns
-        .saturating_sub(indent + if narrow { 0 } else { 2 })
-        .max(1);
+    let width = columns.max(1);
+    let indent = 0;
     let mut lead = Vec::new();
-    let start = if narrow {
-        Line::default()
-    } else if stacked {
-        lead.push(Line::new(&format!("  {label}"), MUTED).shortened(columns));
-        Line::new("  ", MUTED)
-    } else {
-        Line::new(&format!("  {label}  "), MUTED)
-    };
+    let start = Line::default();
     if field.value.is_empty() {
         let mut line = start;
-        line.push(field.placeholder, DIM);
+        let placeholder = if field.placeholder.is_empty() {
+            &field.label
+        } else {
+            field.placeholder
+        };
+        line.push(placeholder, DIM);
         line.push(field.suffix, MUTED);
         let row = lead.len();
         lead.push(line.shortened(columns).caret(indent, CURSOR));

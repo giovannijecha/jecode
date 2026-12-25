@@ -1,6 +1,7 @@
 mod cache;
 mod chips;
 mod layout;
+mod paste;
 #[cfg(test)]
 mod reference_tests;
 use super::terminal::Key;
@@ -16,8 +17,9 @@ const LIMIT: usize = 1024 * 1024;
 pub struct Editor {
     pub text: String,
     pub cursor: usize,
-    /// One per marker in `text`, in order. Only `attach` adds markers.
+    /// Markers in `text` own a paste or an attachment, in insertion order.
     pub attachments: Vec<Attachment>,
+    pastes: Vec<paste::Paste>,
     goal: Option<usize>,
     /// In the chat composer, the start of the reference being typed at the caret. It
     /// stays plain, editable text until a space or any other action ends it.
@@ -31,6 +33,7 @@ impl Clone for Editor {
             text: self.text.clone(),
             cursor: self.cursor,
             attachments: self.attachments.clone(),
+            pastes: self.pastes.clone(),
             goal: self.goal,
             typing: self.typing,
             layout: RefCell::default(),
@@ -43,6 +46,7 @@ impl PartialEq for Editor {
         self.text == other.text
             && self.cursor == other.cursor
             && self.attachments == other.attachments
+            && self.pastes == other.pastes
             && self.goal == other.goal
             && self.typing == other.typing
     }
@@ -57,7 +61,7 @@ impl Editor {
     }
 
     fn put(&mut self, text: &str) -> bool {
-        if text.len() > LIMIT.saturating_sub(self.text.len()) {
+        if text.len() > LIMIT.saturating_sub(self.expanded_len()) {
             return false;
         }
         self.text.insert_str(self.cursor, text);
@@ -68,19 +72,16 @@ impl Editor {
 
     /// Inserts an attachment element at the cursor.
     pub fn attach(&mut self, attachment: Attachment) {
-        self.typing = None;
-        let index = self.markers(self.cursor);
-        self.attachments.insert(index, attachment);
-        self.text.insert(self.cursor, MARKER);
-        self.cursor += MARKER.len_utf8();
-        self.goal = None;
+        let marker = self.markers(self.cursor);
+        let pastes = self.insert_marker(marker);
+        self.attachments.insert(marker - pastes, attachment);
     }
 
     /// Replaces the byte range `start..end` with `text`, together with any attachments
     /// inside the range, leaving the caret after the new text.
     pub fn splice(&mut self, start: usize, end: usize, text: &str) -> bool {
         let text = attachments::strip(text);
-        if text.len() > LIMIT.saturating_sub(self.text.len() - (end - start)) {
+        if text.len() > LIMIT.saturating_sub(self.expanded_len() - self.removed_len(start, end)) {
             return false;
         }
         self.remove(start, end);
@@ -100,15 +101,21 @@ impl Editor {
         self.cursor = prompt.text.len();
         self.text = prompt.text;
         self.attachments = prompt.attachments;
+        self.pastes.clear();
         self.goal = None;
         self.typing = None;
     }
 
     pub fn prompt(&self) -> Prompt {
-        Prompt::new(self.text.clone(), self.attachments.clone())
+        Prompt::new(self.expanded(), self.attachments.clone())
     }
 
+    #[cfg(test)]
     pub fn take(&mut self) -> Prompt {
+        if !self.pastes.is_empty() {
+            self.text = self.expanded();
+            self.pastes.clear();
+        }
         self.cursor = 0;
         self.goal = None;
         self.typing = None;
@@ -118,9 +125,9 @@ impl Editor {
         )
     }
 
-    /// Text with numbered labels in place of markers.
+    /// Compact preview with labels in place of markers.
     pub fn display(&self) -> String {
-        attachments::expand(&self.text, &self.attachments)
+        self.preview(self.text.len())
     }
 
     fn markers(&self, end: usize) -> usize {
@@ -134,19 +141,14 @@ impl Editor {
             .chars()
             .filter(|&c| c == MARKER)
             .count();
-        self.attachments.drain(first..first + count);
+        self.remove_markers(first, count);
         self.text.drain(start..end);
     }
 
     /// Rows for `columns` cells. The composer passes `references` to draw `$skill`
     /// and `@path` as chips, like attachments; other editors keep them as plain text.
     pub fn layout(&self, columns: usize, references: bool) -> Rc<Layout> {
-        let labels = self
-            .attachments
-            .iter()
-            .enumerate()
-            .map(|(index, attachment)| attachment.chip(index + 1))
-            .collect::<Vec<_>>();
+        let labels = self.labels(true);
         self.layout.borrow_mut().get(
             &self.text,
             self.cursor,
@@ -166,7 +168,7 @@ impl Editor {
         let before = if secret {
             self.text[..self.cursor].chars().count()
         } else {
-            let prefix = attachments::expand(&self.text[..self.cursor], &self.attachments);
+            let prefix = self.preview(self.cursor);
             text::cells(&text::clean(&prefix).replace('\n', " "))
         };
         let wanted = before.saturating_sub(columns - 1);

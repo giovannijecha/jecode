@@ -85,7 +85,7 @@ fn explicit_stop_before_quit_cancels_the_question_instead_of_suspending_it() {
     submit(&mut app, "Export the report");
     wait_until(&mut app, |app| app.state.question.is_some());
     let id = app.persistence.as_ref().unwrap().id();
-    app.input(Decoded::Key(key(67, 4))).unwrap();
+    app.stop();
     assert!(app.state.activity.as_ref().unwrap().stopping);
     drop(app);
     assert_eq!(fixture.finish().len(), 1);

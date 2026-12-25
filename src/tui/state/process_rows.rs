@@ -1,27 +1,12 @@
-//! Process receipts in the transcript. Each is a separate `process` row
-//! whose result is the event, so it reads and opens like any other call.
+//! Process receipts retain their own payload and timing in the Trace.
 
 use super::{Item, State};
 use crate::{json::Value, tui::cards::Presentation};
 use std::time::Duration;
 
 impl State {
-    /// Begins the turn a completion started. The rows that prompted it stay in
-    /// the range Ctrl+O opens when the turn finishes.
-    pub fn begin_process_turn(&mut self) {
-        let start = self
-            .items
-            .iter()
-            .rposition(|item| !matches!(item, Item::Tool { id, .. } if id.starts_with("process:") || id.starts_with("process-root:")))
-            .map_or(0, |last| last + 1);
-        self.begin_tool_turn();
-        if let Some(turn) = &mut self.tool_details.turn {
-            turn.start = start;
-        }
-    }
-
     /// Only merge a live update into its immediate predecessor. Keep the
-    /// original position, turn, expansion and receipt ID. Replay already has
+    /// original position, turn and receipt ID. Replay already has
     /// the final snapshots and never has to guess which groups were adjacent.
     pub(in crate::tui) fn extend_alert(&mut self, next: &Value) -> Option<(usize, Value)> {
         if next.get("type")?.as_str()? != "process_update" {
@@ -68,19 +53,15 @@ impl State {
         }
         *summary = crate::events::tool_summary("process", previous);
         let event = previous.clone();
-        // Restoring an unanswered prompt clears the expandable range even
-        // when this receipt remains the final visible item.
-        if self.tool_details.turn.is_none() {
-            self.tool_details.turn = Some(at..at + 1);
-        }
-        self.tool_changed(at..at + 1);
+        let start = presentation.trace_start;
+        self.tool_changed(start..start + 1);
         self.output_changed();
         self.changed();
         Some((at, event))
     }
 
     /// Insert a receipt before any streaming prose, returning its position for
-    /// persistence. Outside a turn it gets its own Ctrl+O range.
+    /// persistence.
     pub fn process_receipt(&mut self, result: Value) -> usize {
         let streaming = matches!(self.items.last(), Some(Item::Streaming { .. }));
         let inside = self.tool_details.active;
@@ -89,7 +70,6 @@ impl State {
             self.begin_tool_turn();
         }
         let at = self.items.len() - usize::from(streaming);
-        // An open branch stays open so the chapter can keep growing.
         let open = inside && !streaming;
         if open && let Some(last) = self.open_branch() {
             *last = Some(false);
@@ -131,8 +111,8 @@ impl State {
         self.items.insert(at, item);
         self.changed();
         self.output_changed();
-        self.cache_chapter(at);
-        self.update_chapters(&[at]);
+        self.index_tool(at);
+        self.completed_tool(at);
         if !inside {
             self.finish_tool_turn();
         }
@@ -207,8 +187,8 @@ mod tests {
             })
             .collect();
         assert_eq!(ids, ["process-root:process-1", "process:process-1"]);
-        state.begin_process_turn();
-        assert_eq!(state.tool_details.turn.as_ref().unwrap().start, 0);
+        assert!(rows(&state).contains("root exit 7"));
+        assert!(rows(&state).contains(" · exit 7"));
     }
 
     #[test]
@@ -217,11 +197,10 @@ mod tests {
         state.message(Kind::User, "Build it.");
         state.process_receipt(finished("process-1", 1));
         assert!(!state.tool_details.active);
-        assert!(state.tool_details_available(), "Ctrl+O opens this row");
         let shown = rows(&state);
-        assert!(shown.contains("PROC"), "{shown}");
+        assert!(shown.contains("↳ process"), "{shown}");
         assert!(shown.contains("cargo test --locked"), "{shown}");
-        assert!(shown.contains("Exit 1"), "{shown}");
+        assert!(shown.contains("exit 1"), "{shown}");
     }
 
     #[test]
@@ -233,7 +212,7 @@ mod tests {
         }
         state.process_receipt(killed);
         let shown = rows(&state);
-        assert!(shown.contains("Exit unknown"), "{shown}");
+        assert!(shown.contains("exit unknown"), "{shown}");
     }
 
     #[test]
@@ -241,11 +220,11 @@ mod tests {
         let mut state = state();
         state.process_receipt(finished("process-1", 0));
         let shown = rows(&state);
-        assert!(shown.contains("Done in 2m 14s"), "{shown}");
+        assert!(shown.contains("exit 0 · 2m 14s"), "{shown}");
     }
 
     #[test]
-    fn inside_a_turn_it_joins_the_chapter_and_never_splits_streaming_prose() {
+    fn inside_a_turn_it_joins_the_trace_and_never_splits_streaming_prose() {
         let mut state = state();
         state.begin_tool_turn();
         state.event(Event::ToolStarted {
@@ -266,7 +245,7 @@ mod tests {
         assert!(state.tool_details.active);
         assert!(matches!(state.items.last(), Some(Item::Streaming { .. })));
         let shown = rows(&state);
-        assert!(shown.contains("WORK"), "{shown}");
+        assert_eq!(shown.matches('↳').count(), 1);
         assert!(shown.contains("cargo test --locked"), "{shown}");
     }
 }
@@ -291,7 +270,6 @@ mod alert_tests {
         let mut state = super::tests::state();
         let first = state.process_receipt(alert("a", "one\ntwo\nthree", 3));
         let length = state.items.len();
-        state.toggle_tools();
         let (at, merged) = state
             .extend_alert(&alert("a", "three\nfour\nfive\nsix", 4))
             .unwrap();
@@ -302,10 +280,7 @@ mod alert_tests {
             merged.get("stdout").and_then(Value::as_str),
             Some("two\nthree\nfour\nfive\nsix")
         );
-        assert!(matches!(&state.items[at], Item::Tool {presentation, ..} if presentation.expanded));
-        state.reset_tool_details(); // unanswered prompt restored to the composer
         state.extend_alert(&alert("a", "after cancel", 1)).unwrap();
-        assert!(state.toggle_tools().is_some());
         assert!(state.extend_alert(&alert("b", "other", 1)).is_none());
         state.begin_tool_turn();
         assert!(state.extend_alert(&alert("a", "new turn", 1)).is_none());

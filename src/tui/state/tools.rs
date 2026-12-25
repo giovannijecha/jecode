@@ -5,9 +5,7 @@ const RECENT_TOOL_CHANGES: usize = 64;
 
 #[derive(Default)]
 pub struct ToolDetails {
-    pub turn: Option<Range<usize>>,
     pub active: bool,
-    pub expanded: bool,
     pub(super) turn_id: u64,
     /// Changed item ranges; equal consecutive ranges share a record, even
     /// across a large read batch.
@@ -34,29 +32,59 @@ impl ToolDetails {
 }
 
 impl State {
-    pub(super) fn cache_chapter(&mut self, index: usize) {
-        if self.items[index].groupable() {
-            let start = super::rows::chapter_start(&self.items, index);
-            if let Item::Tool { presentation, .. } = &mut self.items[index] {
-                presentation.chapter_start = Some(start);
-            }
+    /// A run keeps its first block as its viewport anchor. Completing a call
+    /// updates that block in constant space, even for long parallel batches.
+    pub(super) fn index_tool(&mut self, index: usize) {
+        let previous = index.checked_sub(1).and_then(|i| match &self.items[i] {
+            Item::Tool {
+                name, presentation, ..
+            } if name != "ask_user" => Some((presentation.turn_id, presentation.trace_start)),
+            _ => None,
+        });
+        if let Item::Tool {
+            name, presentation, ..
+        } = &mut self.items[index]
+        {
+            presentation.trace_start = previous
+                .filter(|(turn, _)| *turn == presentation.turn_id && name != "ask_user")
+                .map_or(index, |(_, start)| start);
+            presentation.trace = Default::default();
         }
     }
 
-    /// Item removal changes indices; reconstruct derived chapter starts in a
-    /// forward pass, retaining the original execution-turn identities.
-    pub fn reindex_chapters(&mut self) {
+    fn record_result(&mut self, index: usize) -> Option<usize> {
+        let Item::Tool {
+            name,
+            result: Some(result),
+            presentation,
+            ..
+        } = &self.items[index]
+        else {
+            return None;
+        };
+        if name == "ask_user" {
+            return Some(index);
+        }
+        let start = presentation.trace_start;
+        let nonzero = crate::tui::cards::exit(result).is_some_and(|code| code != 0);
+        if let Item::Tool { presentation, .. } = &mut self.items[start] {
+            presentation.trace.record(index, nonzero);
+        }
+        Some(start)
+    }
+
+    pub(super) fn completed_tool(&mut self, index: usize) {
+        if let Some(start) = self.record_result(index) {
+            self.tool_changed(start..start + 1);
+        }
+    }
+
+    /// Items retained during recovery have new indices and a new layout generation.
+    pub fn reindex_traces(&mut self) {
         for index in 0..self.items.len() {
-            if let Item::Tool { presentation, .. } = &mut self.items[index] {
-                presentation.chapter_start = None;
-            }
-            self.cache_chapter(index);
+            self.index_tool(index);
+            self.record_result(index);
         }
-    }
-
-    /// Everything from `first` on may draw differently.
-    pub(super) fn tool_changed_from(&mut self, first: usize) {
-        self.tool_changed(first..usize::MAX);
     }
 
     /// Only `items` draw differently; later rows keep their layout.
@@ -81,89 +109,13 @@ impl State {
     }
 
     pub fn begin_tool_turn(&mut self) {
-        self.reset_tool_details();
         self.tool_details.turn_id = self.tool_details.turn_id.wrapping_add(1);
-        self.tool_details.turn = Some(self.items.len()..self.items.len());
         self.tool_details.active = true;
     }
 
     pub fn finish_tool_turn(&mut self) {
         if self.tool_details.active {
-            if let Some(turn) = &mut self.tool_details.turn {
-                turn.end = self.items.len();
-            }
             self.tool_details.active = false;
-            self.changed();
-        }
-    }
-
-    pub fn tool_details_available(&self) -> bool {
-        !self.tool_details.active
-            && self.tool_details.turn.as_ref().is_some_and(|turn| {
-                self.items[turn.clone()].iter().any(|item| {
-                    matches!(
-                        item,
-                        Item::Tool {
-                            result: Some(_),
-                            ..
-                        }
-                    )
-                })
-            })
-    }
-
-    pub fn toggle_tools(&mut self) -> Option<(bool, usize)> {
-        if !self.tool_details_available() {
-            return None;
-        }
-        let turn = self.tool_details.turn.clone()?;
-        let first = turn
-            .clone()
-            .find(|&index| matches!(self.items[index], Item::Tool { .. }))?;
-        let expanded = !self.tool_details.expanded;
-        let mut count = 0;
-        let end = turn.end;
-        for item in &mut self.items[turn] {
-            if let Item::Tool { presentation, .. } = item {
-                presentation.expanded = expanded;
-                count += 1;
-            }
-        }
-        self.tool_details.expanded = expanded;
-        // Cards after the finished turn keep their layout.
-        self.tool_changed(first..end);
-        self.changed();
-        Some((expanded, count))
-    }
-
-    /// A changed call updates the chapter heading at its first member without
-    /// invalidating earlier conversation blocks.
-    pub(super) fn update_chapters(&mut self, changed: &[usize]) {
-        let start = changed
-            .iter()
-            .filter(|&&index| self.items[index].groupable())
-            .map(|&index| super::rows::chapter_start(&self.items, index))
-            .min();
-        if let Some(start) = start {
-            self.tool_changed_from(start);
-        }
-    }
-
-    pub fn reset_tool_details(&mut self) {
-        let mut first = None;
-        for (index, item) in self.items.iter_mut().enumerate() {
-            if let Item::Tool { presentation, .. } = item
-                && presentation.expanded
-            {
-                presentation.expanded = false;
-                first.get_or_insert(index);
-            }
-        }
-        self.tool_details.turn = None;
-        self.tool_details.active = false;
-        self.tool_details.expanded = false;
-        if let Some(first) = first {
-            self.tool_changed_from(first);
             self.changed();
         }
     }

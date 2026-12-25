@@ -36,9 +36,7 @@ fn state(columns: usize) -> State {
 
 fn working(state: &mut State, seconds: f64) {
     state.status = "Working…".into();
-    let mut activity = Activity::with_elapsed(Duration::from_secs_f64(seconds));
-    activity.sent = 48_200;
-    activity.generated = 1_200;
+    let activity = Activity::with_elapsed(Duration::from_secs_f64(seconds));
     state.activity = Some(activity);
 }
 
@@ -50,7 +48,7 @@ fn queued(state: &mut State) {
         .unwrap();
 }
 
-fn states(columns: usize) -> Vec<(&'static str, State)> {
+pub(super) fn states(columns: usize) -> Vec<(&'static str, State)> {
     let idle = state(columns);
 
     let mut typing = state(columns);
@@ -79,9 +77,9 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
     working(&mut stopping, 48.2);
     stopping.activity.as_mut().unwrap().stopping = true;
 
-    let mut history = state(columns);
-    history.history.record("explain the session store");
-    history.history.navigate(&mut history.editor, true);
+    let mut paste = state(columns);
+    paste.editor.insert("Review ");
+    paste.editor.compose(&"sample line\n".repeat(48), false);
 
     let mut inspection = state(columns);
     inspection.begin_tool_turn();
@@ -139,7 +137,7 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
         ("Working past an hour", long),
         ("Paused draft", paused),
         ("Stopping", stopping),
-        ("Prompt history", history),
+        ("Folded paste", paste),
         ("Completed turn tools", inspection),
         ("Reconnecting", reconnecting),
     ]

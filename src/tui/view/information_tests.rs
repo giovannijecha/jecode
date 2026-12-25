@@ -38,15 +38,16 @@ fn information_scrolls_by_visual_rows_and_reaches_every_entry_after_resize() {
     // At nine rows the sheet takes the whole dock; the draft row yields first.
     assert!(!plain(&state).contains("unsent draft"));
     // A page is the body rows left below the title, above the blank row and the keys.
+    let page = composer::panel_room(&state);
     scroll_information(&mut state, 34);
-    assert_eq!(state.information.as_ref().unwrap().offset, 5);
+    assert_eq!(state.information.as_ref().unwrap().offset, page);
     scroll_information(&mut state, 35);
     assert!(plain(&state).contains("Description 29"));
     state.width = 80;
     state.height = 12;
     assert!(plain(&state).contains("Description 29"));
-    // From twelve rows the draft waits on its own row above the sheet.
-    assert!(plain(&state).contains("› unsent draft"));
+    // The draft stays hidden even when the panel gains room.
+    assert!(!plain(&state).contains("unsent draft"));
     scroll_information(&mut state, 38);
     assert!(plain(&state).contains("Description 28"));
     scroll_information(&mut state, 36);
@@ -107,16 +108,12 @@ fn notices_take_the_status_row_without_moving_the_draft() {
     let mut idle = State::default();
     idle.editor.insert("kept draft");
     let before = frame(&idle, "fixture", "fixture");
-    for (kind, glyph) in [
-        (Kind::Notice, "✓"),
-        (Kind::Warning, "▲"),
-        (Kind::Error, "✕"),
-    ] {
+    for kind in [Kind::Notice, Kind::Warning, Kind::Error] {
         let mut state = State::default();
         state.editor.insert("kept draft");
         state.notice = Some(Feedback::result(kind, "A brief result"));
         let rendered = frame(&state, "fixture", "fixture");
-        assert_eq!(rendered.live[0].plain(), format!("{glyph}  A brief result"));
+        assert!(rendered.live[0].plain().starts_with("─ A brief result ─"));
         assert_eq!(rendered.live.len(), before.live.len());
         assert_eq!(rendered.cursor, before.cursor);
         assert_eq!(rendered.live[1..], before.live[1..]);
@@ -137,7 +134,10 @@ fn long_errors_shorten_within_the_status_row() {
     state.editor.cursor = 2;
     let rendered = frame(&state, "fixture", "fixture");
     let status = rendered.live[0].plain();
-    assert_eq!(status, "✕  Could not write  read-only");
+    assert!(
+        status.contains("Could not write") && status.contains("read-only"),
+        "{status}"
+    );
     assert!(rendered.live[1].plain().starts_with('─'));
     assert!(
         rendered.live[rendered.cursor.unwrap().0]

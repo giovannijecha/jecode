@@ -14,17 +14,19 @@ fn npm_launcher_native_tui() {
     assert!(node.is_absolute() && node.is_file());
     assert!(launcher.is_absolute() && launcher.is_file());
     let mut terminal = driver::Pty::new_external(&node, &launcher);
-    terminal.wait("Ask anything");
-    terminal.wait("No configured provider");
-    terminal.send(b"npm draft");
-    terminal.wait("npm draft");
-    terminal.resize(40, 12);
-    terminal.resize(80, 24);
-    let cleared = terminal.mark();
-    terminal.send(b"\x03");
-    terminal.wait_after("Ask anything", cleared);
-    terminal.send(b"kept after resize");
-    terminal.wait("kept after resize");
+    terminal.wait("1/5");
+    terminal.send(b"router");
+    terminal.wait("router");
+    for (columns, rows) in [(44, 12), (80, 24)] {
+        let at = terminal.mark();
+        terminal.resize(columns, rows);
+        terminal.wait_after("router", at);
+    }
+    terminal.send(b"\r");
+    terminal.wait("2/5");
+    let at = terminal.raw().len();
     terminal.send(b"\x11");
-    terminal.finish("jecode closed");
+    terminal.wait_raw(b"\x1b[?1049l", at);
+    terminal.finish("");
+    terminal.ensure_no_text("jecode resume ", 0);
 }

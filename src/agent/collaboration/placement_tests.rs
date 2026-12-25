@@ -192,9 +192,9 @@ fn review_keeps_report_text_until_the_complete_report_has_been_delivered() {
     }
 }
 
-type Stamps = (String, Option<String>, Option<bool>, Option<bool>);
+type Stamps = (String, bool, Option<bool>, Option<bool>);
 
-/// A receipt's kind, the work label it records and whether a turn and a
+/// A receipt's kind, whether it came from an agent call and whether a turn and a
 /// call of the main agent ran.
 fn stamps(receipt: &Value) -> Stamps {
     let flag = |key| match receipt.get(key) {
@@ -207,7 +207,7 @@ fn stamps(receipt: &Value) -> Stamps {
             .and_then(Value::as_str)
             .unwrap_or("")
             .into(),
-        receipt.get("work").and_then(Value::as_str).map(Into::into),
+        flag("agent_call").unwrap_or(false),
         flag("in_turn"),
         flag("in_call"),
     )
@@ -222,7 +222,6 @@ fn receipts_record_the_call_that_wrote_them_and_whether_a_turn_ran() {
         ("id", Value::string("a1")),
         ("report_version", Value::number(1)),
         ("note", Value::string("Checked the report")),
-        ("work", Value::string("Review the search work")),
     ]);
     let fixture = HttpFixture::new(vec![
         (200, completion("Child report", vec![])),
@@ -237,10 +236,7 @@ fn receipts_record_the_call_that_wrote_them_and_whether_a_turn_ran() {
         Tools::new(project.path()).unwrap(),
     );
     parent.enable_sessions(home.path()).unwrap();
-    let mut create = super::tests::create();
-    if let Value::Object(fields) = &mut create {
-        fields.insert("work".into(), Value::string("Split the search work"));
-    }
+    let create = super::tests::create();
     parent.agent_tool(&create).unwrap();
     let observer = parent.collaboration();
     observer
@@ -259,21 +255,15 @@ fn receipts_record_the_call_that_wrote_them_and_whether_a_turn_ran() {
         ]))
         .unwrap();
     let expected: [Stamps; 5] = [
-        ("created", Some("Split the search work"), false, false),
+        ("created", true, false, false),
         // The child's own receipts belong to no call.
-        ("received", None, false, false),
-        ("returned", None, false, false),
-        ("reviewed", Some("Review the search work"), true, true),
-        // A call without a work label records an empty one.
-        ("closed", Some(""), false, false),
+        ("received", false, false, false),
+        ("returned", false, false, false),
+        ("reviewed", true, true, true),
+        ("closed", true, false, false),
     ]
-    .map(|(kind, work, in_turn, in_call)| {
-        (
-            kind.into(),
-            work.map(Into::into),
-            Some(in_turn),
-            Some(in_call),
-        )
+    .map(|(kind, agent_call, in_turn, in_call)| {
+        (kind.into(), agent_call, Some(in_turn), Some(in_call))
     });
     let receipts = observer.events_since(0).1;
     assert_eq!(receipts.iter().map(stamps).collect::<Vec<_>>(), expected);

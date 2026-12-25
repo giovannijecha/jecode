@@ -142,7 +142,7 @@ fn live_stream_renders_a_bounded_prefix_and_discards_replaced_or_removed_text() 
     assert!(!layout.pending_ready(&state));
     // A pass emits a bounded number of complete source lines.
     let prefix: Vec<_> = layout.pending_blocks()[0].iter().map(Line::plain).collect();
-    assert_eq!(&prefix[..3], ["● Line 0", "  ", "  Line 1"]);
+    assert_eq!(&prefix[..3], ["  Line 0", "  ", "  Line 1"]);
     assert!(prefix.len() <= 32);
     assert!(!prefix.iter().any(|line| line == "Line 599"));
 
@@ -190,7 +190,7 @@ fn empty_stream_snapshot_emits_no_phantom_row_before_visible_text() {
             .iter()
             .map(Line::plain)
             .collect::<Vec<_>>(),
-        ["", "● Answer"]
+        ["", "  Answer"]
     );
 }
 

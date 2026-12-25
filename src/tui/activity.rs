@@ -1,12 +1,13 @@
+use super::{
+    line::Line,
+    text,
+    theme::{DIM, MUTED},
+};
+use crate::agent::TurnUsage;
 use std::time::{Duration, Instant};
 
 pub struct Activity {
     pub started: Instant,
-    pub tools: usize,
-    /// Input tokens the turn's requests sent, cached input included, as reported.
-    pub sent: usize,
-    /// Tokens the turn's responses generated, as they reported them.
-    pub generated: usize,
     pub stopping: bool,
     #[cfg(test)]
     fixed_elapsed: Option<Duration>,
@@ -15,9 +16,6 @@ impl Activity {
     pub fn new() -> Self {
         Self {
             started: Instant::now(),
-            tools: 0,
-            sent: 0,
-            generated: 0,
             stopping: false,
             #[cfg(test)]
             fixed_elapsed: None,
@@ -54,30 +52,39 @@ pub fn duration(elapsed: Duration) -> String {
     }
 }
 
-/// `↑ 640`, `↑ 1.2k`, `↑ 46.4M`: input tokens sent, cached input included,
-/// absent at zero.
-pub fn sent(tokens: usize) -> Option<String> {
-    quantity(tokens).map(|value| format!("↑ {value}"))
-}
-
-/// `↓ 640`, `↓ 1.2k`, `↓ 128k`, `↓ 1.4M`: generated tokens, absent at zero.
-pub fn generated(tokens: usize) -> Option<String> {
-    quantity(tokens).map(|value| format!("↓ {value}"))
-}
-
-fn quantity(tokens: usize) -> Option<String> {
-    Some(match tokens {
-        0 => return None,
-        1..1000 => tokens.to_string(),
-        1000..100_000 => format!("{:.1}k", tokens as f64 / 1000.0),
-        100_000..1_000_000 => format!("{}k", tokens / 1000),
-        _ => format!("{:.1}M", tokens as f64 / 1_000_000.0),
-    })
-}
-
-/// `1 tool`, `4 tools`, absent at zero.
-pub fn tools(count: usize) -> Option<String> {
-    (count > 0).then(|| format!("{count} {}", if count == 1 { "tool" } else { "tools" }))
+/// A single, reflowable transcript row. Drop whole facts from the right.
+pub(super) fn summary(elapsed: Duration, usage: TurnUsage, columns: usize) -> Line {
+    let time = format!("  {}", duration(elapsed));
+    let mut line = Line::new(&text::ellipsize(&time, columns), MUTED);
+    let mut remaining = columns.saturating_sub(text::cells(&time));
+    let cache = usage
+        .input
+        .zip(usage.cached)
+        .filter(|&(input, _)| input > 0)
+        .map(|(input, cached)| {
+            let percent = (100 * cached as u128 + input as u128 / 2) / input as u128;
+            format!("{percent}% cache")
+        });
+    for fact in [
+        usage
+            .input
+            .map(|n| format!("↑ {}", crate::backend::quantity(n))),
+        usage
+            .output
+            .map(|n| format!("↓ {}", crate::backend::quantity(n))),
+        cache,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let part = format!(" · {fact}");
+        let Some(left) = remaining.checked_sub(text::cells(&part)) else {
+            break;
+        };
+        line.push(&part, DIM);
+        remaining = left;
+    }
+    line
 }
 
 #[cfg(test)]
@@ -93,17 +100,33 @@ mod tests {
     }
 
     #[test]
-    fn generated_tokens_and_tools_read_compactly_and_hide_at_zero() {
-        assert_eq!(generated(0), None);
-        assert_eq!(generated(640).as_deref(), Some("↓ 640"));
-        assert_eq!(generated(1234).as_deref(), Some("↓ 1.2k"));
-        assert_eq!(generated(128_400).as_deref(), Some("↓ 128k"));
-        assert_eq!(generated(1_420_000).as_deref(), Some("↓ 1.4M"));
-        assert_eq!(sent(0), None);
-        assert_eq!(sent(46_432_593).as_deref(), Some("↑ 46.4M"));
-        assert_eq!(sent(9_136).as_deref(), Some("↑ 9.1k"));
-        assert_eq!(tools(0), None);
-        assert_eq!(tools(1).as_deref(), Some("1 tool"));
-        assert_eq!(tools(4).as_deref(), Some("4 tools"));
+    fn summary_includes_only_known_totals_and_keeps_each_fact_whole() {
+        let usage = TurnUsage {
+            input: Some(1_400_000),
+            output: Some(46_400),
+            cached: Some(1_358_000),
+        };
+        let time = Duration::from_secs(4200);
+        assert_eq!(
+            summary(time, usage, 44).plain(),
+            "  1h 10m · ↑ 1.4M · ↓ 46.4k · 97% cache"
+        );
+        assert_eq!(
+            summary(
+                time,
+                TurnUsage {
+                    input: None,
+                    ..usage
+                },
+                44
+            )
+            .plain(),
+            "  1h 10m · ↓ 46.4k"
+        );
+        for width in 1..44 {
+            let row = summary(time, usage, width).plain();
+            assert!(text::cells(&row) <= width);
+            assert!(!row.ends_with(['·', '↑', '↓']));
+        }
     }
 }

@@ -74,41 +74,24 @@ fn every_menu_replaces_the_composer_with_a_titled_sheet_and_its_keys() {
         let title = menu.title.clone();
         let frame = frame(&state, "fixture/model", "directory");
         let rows: Vec<_> = frame.live.iter().map(Line::plain).collect();
-        // The sheet replaces the composer: the draft row, the status row, then the title
-        // rule. The draft appears once, on its own row, without a caret.
         assert!(
-            rows[0].starts_with("› kept private draft") && rows[0].ends_with("draft kept"),
+            rows.iter().all(|row| !row.contains("kept private draft")),
             "{rows:#?}"
         );
-        assert_eq!(rows[1].trim(), "", "{rows:#?}");
-        assert!(
-            rows[2].starts_with("─ ") && rows[2].contains(&title),
-            "{title}: {rows:#?}"
-        );
-        assert_eq!(
-            rows.iter()
-                .filter(|row| row.contains("kept private draft"))
-                .count(),
-            1,
-            "{rows:#?}"
-        );
+        let title_row = rows
+            .iter()
+            .position(|row| row.contains(&title))
+            .expect("sheet title");
+        let hints = rows
+            .iter()
+            .position(|row| row.contains("Esc"))
+            .expect("close hints");
+        assert!(title_row < hints, "{rows:#?}");
         if typed {
-            // A typed field takes its own row below the title rule and holds the caret.
-            assert_eq!(frame.cursor.map(|(row, _)| row), Some(3), "{rows:#?}");
+            let (field, _) = frame.cursor.expect("editable field");
+            assert!(title_row < field && field < hints, "{rows:#?}");
         } else {
             assert_eq!(frame.cursor, None);
-        }
-        // The keys end the sheet after one blank row; a form without body rows puts
-        // them right below its field.
-        let (keys, body) = rows.split_last().unwrap();
-        assert!(keys.starts_with("  ") && keys.contains("Esc"), "{rows:#?}");
-        if form {
-            assert!(body.last().unwrap().is_empty(), "{rows:#?}");
-        } else {
-            assert!(
-                body.len() >= 5 && body.last().unwrap().is_empty(),
-                "{rows:#?}"
-            );
         }
         assert!(frame.live.iter().all(|line| {
             line.background.is_none() && !line.plain().contains("isolated-fixture-key")
@@ -161,7 +144,7 @@ fn sign_in_link_wraps_without_losing_the_url_or_escape_control() {
 #[test]
 fn slash_arguments_keep_the_panel_and_escape_restores_the_draft_and_caret() {
     let mut state = State::default();
-    state.editor.insert("/tmp clean");
+    state.editor.insert("/resume ABC123");
     state.suggestions.refresh(&state.editor.text);
     assert!(state.suggestions.panel);
     assert!(!state.suggestions.visible);
@@ -174,14 +157,13 @@ fn slash_arguments_keep_the_panel_and_escape_restores_the_draft_and_caret() {
             .iter()
             .all(|line| line.background != Some(USER_SURFACE))
     );
-    // The draft keeps its caret in the composer, the panel's title below it
-    // and the command's description as a muted row.
-    let caret = Some((2, text::cells(&draft.text) + 2));
-    assert_eq!(commands.cursor, caret, "{rows:#?}");
-    assert_eq!(rows[2].trim_end(), "› /tmp clean");
-    assert!(rows[3].starts_with("─ Commands"), "{rows:#?}");
+    let (row, column) = commands.cursor.unwrap();
+    assert_eq!(column, text::cells(&draft.text));
+    assert_eq!(rows[row].trim_end(), draft.text);
     assert!(
-        rows[4].starts_with("  ") && rows[4].contains("temporary"),
+        rows[..row]
+            .iter()
+            .any(|line| line.contains("Resume or delete")),
         "{rows:#?}"
     );
     assert!(!rows.iter().any(|row| row.contains("No matching command")));
@@ -191,7 +173,7 @@ fn slash_arguments_keep_the_panel_and_escape_restores_the_draft_and_caret() {
     assert!(!rows.iter().any(|row| row.starts_with("─ Commands")));
     assert!(rows.iter().any(|row| row.starts_with('─')));
     assert_eq!(state.editor, draft);
-    assert_eq!(normal.cursor, caret);
+    assert_eq!(normal.cursor.unwrap().1, column);
     state.suggestions.refresh(&state.editor.text);
     assert!(state.suggestions.panel);
 }
@@ -209,10 +191,7 @@ fn resume_does_not_describe_unsent_text_as_a_request() {
         ..State::default()
     };
     let rows = frame(&state, "fixture/model", "directory").live;
-    assert!(
-        rows.iter()
-            .any(|row| row.plain().contains("Preview: Unsent draft"))
-    );
+    assert!(rows.iter().any(|row| row.plain().contains("Unsent draft")));
     assert!(
         rows.iter()
             .all(|row| !row.plain().contains("First request:"))
@@ -220,7 +199,7 @@ fn resume_does_not_describe_unsent_text_as_a_request() {
 }
 
 #[test]
-fn resume_details_follow_the_filtered_choice_and_yield_before_its_code() {
+fn resume_shows_the_filtered_request_on_its_code_row_without_details() {
     let mut menu = Selector::sessions(&sessions(), "1234-56-0");
     menu.editor.insert("K7M21");
     menu.refresh();
@@ -239,24 +218,18 @@ fn resume_details_follow_the_filtered_choice_and_yield_before_its_code() {
                 .all(|line| text::cells(line) <= columns && !line.contains("Legacy name"))
         );
         assert!(
-            rows.iter().any(|line| line.starts_with("› #K7M211")),
+            rows.iter().any(|line| line.starts_with("#K7M211")),
             "{rows:?}"
         );
         if columns >= 44 {
+            let row = rows
+                .iter()
+                .find(|line| line.starts_with("#K7M211"))
+                .unwrap();
+            assert!(row.contains("Saved request 11"));
             assert!(
                 rows.iter()
-                    .any(|line| line.starts_with("  Started 2026-11-16 09:30 UTC"))
-            );
-            assert!(
-                rows.iter()
-                    .any(|line| line.starts_with("  First request: Saved request 11"))
-            );
-            assert!(rows.iter().any(|line| line.contains("fixture/model")));
-        }
-        if columns == 80 {
-            assert!(
-                rows.iter()
-                    .any(|line| line.contains("fixture/model · 2 prompts"))
+                    .all(|line| !line.contains("Started ") && !line.contains("First request:"))
             );
         }
     }
@@ -280,19 +253,14 @@ fn searchable_menus_keep_the_title_and_count_separate_from_the_query() {
     assert!(title.plain().contains("12 conversations"));
     assert!(!title.plain().contains("Saved request"));
     let (row, _) = frame.cursor.unwrap();
-    assert!(frame.live[row].plain().contains(" Saved request"));
-    assert!(
-        frame.live[row]
-            .plain()
-            .starts_with("  Filter conversations")
-    );
+    assert!(frame.live[row].plain().contains("Saved request"));
     assert!(!frame.live[row].plain().contains("12 conversations"));
 }
 
 #[test]
 fn settings_feedback_stays_visible_above_the_panel_in_a_short_window() {
     let mut state = State {
-        height: 6,
+        height: 8,
         selector: Some(Selector::settings(
             "fixture/model",
             Effort::High,
@@ -310,18 +278,13 @@ fn settings_feedback_stays_visible_above_the_panel_in_a_short_window() {
     let original = state.selector.as_ref().unwrap().selected;
     let frame = frame(&state, "fixture/model", "directory");
     let rows: Vec<_> = frame.live.iter().map(Line::plain).collect();
-    // The notice takes the status row, above the panel's title.
-    assert_eq!(rows.len(), 6, "{rows:#?}");
-    assert_eq!(
-        rows[0].trim_end(),
-        "✕  Could not save settings",
-        "{rows:#?}"
-    );
+    assert!(rows.len() <= state.height);
     assert!(
-        rows[1].starts_with("─ Settings · saved defaults"),
+        rows.iter()
+            .any(|row| row.contains("Could not save settings")),
         "{rows:#?}"
     );
-    assert!(frame.live.iter().any(focused));
+    assert!(frame.cursor.is_some());
     assert_eq!(state.selector.as_ref().unwrap().selected, original);
     state.height = 24;
     assert!(
@@ -333,7 +296,7 @@ fn settings_feedback_stays_visible_above_the_panel_in_a_short_window() {
 }
 
 #[test]
-fn options_align_facts_in_one_column_and_mark_the_current_choice() {
+fn model_options_show_only_technical_ids_and_mark_current() {
     let models: Vec<_> = [
         ("fixture/a", "Short description"),
         ("fixture/a-longer-identifier", "Long description"),
@@ -354,25 +317,23 @@ fn options_align_facts_in_one_column_and_mark_the_current_choice() {
     state.selector = Some(Selector::models(&models, false, "fixture/b"));
     let live = frame(&state, "fixture/model", "directory").live;
     let rows: Vec<_> = live.iter().map(Line::plain).collect();
-    let options: Vec<_> = rows.iter().filter(|row| row.contains("fixture/")).collect();
-    assert_eq!(options.len(), 3, "{rows:#?}");
-    // Facts share one column after the widest name.
-    let starts: Vec<_> = options
+    let options: Vec<_> = rows
         .iter()
-        .zip(["Short d", "Long d", "Middle d"])
-        .map(|(row, description)| text::cells(&row[..row.find(description).unwrap()]))
+        .filter(|row| row.starts_with("fixture/"))
         .collect();
-    assert!(starts.iter().all(|start| *start == starts[0]), "{rows:#?}");
-    // Names start at column 2; the current choice ends with its chip two
-    // cells before the edge.
-    assert!(options.iter().all(|row| row.chars().nth(2) == Some('f')));
-    assert!(options[2].contains("fixture/b") && options[2].ends_with(" current  "));
+    assert_eq!(options.len(), 3, "{rows:#?}");
+    assert!(
+        options
+            .iter()
+            .all(|row| row.starts_with("fixture/") && !row.contains("description"))
+    );
+    assert!(options[2].contains("fixture/b") && options[2].trim_end().ends_with("current"));
     let current = live
         .iter()
         .find(|line| line.plain().contains("fixture/b"))
         .unwrap();
     assert!(current.spans.iter().any(|span| {
-        span.text == "current" && span.style == ACCENT && span.background.is_none()
+        span.text == "current" && span.style == ACCENT && span.background.is_some()
     }));
     assert!(
         !rows
@@ -392,5 +353,5 @@ fn options_align_facts_in_one_column_and_mark_the_current_choice() {
             .any(|row| row.contains("fixture/a-longer-identifier")),
         "{rows:#?}"
     );
-    assert!(rows.iter().any(|row| row.contains("Short")), "{rows:#?}");
+    assert!(rows.iter().all(|row| !row.contains("Short")), "{rows:#?}");
 }

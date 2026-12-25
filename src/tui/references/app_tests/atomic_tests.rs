@@ -1,4 +1,4 @@
-//! Reference chips through the composer's real input: keys, Tab, history, restored
+//! Reference chips through the composer's real input: keys, Tab, queued and restored
 //! drafts and the fields that keep ordinary editing.
 
 use super::*;
@@ -36,6 +36,23 @@ pub(super) fn drawn(app: &App) -> Vec<String> {
         .filter(|span| span.style == theme::LIT && span.background == Some(theme::BADGE_IDLE))
         .map(|span| span.text.replace('\u{a0}', " "))
         .collect()
+}
+
+#[test]
+fn tab_never_opens_a_reference_inside_a_folded_paste() {
+    let (home, project) = (Directory::new(), Directory::new());
+    let mut app = app(&home, &project);
+    typed(&mut app, "Read ");
+    let text = "sensitive line\n".repeat(47) + "@AGENTS.md";
+    paste(&mut app, &text);
+    assert_eq!(drawn(&app), [" Paste · 48 lines "]);
+    assert!(!live(&app).join("\n").contains("sensitive line"));
+    key(&mut app, TAB);
+    assert!(app.state.selector.is_none());
+    assert_eq!(app.state.editor.prompt(), format!("Read {text}"));
+    key(&mut app, BACKSPACE);
+    assert_eq!(app.state.editor.prompt(), "Read ");
+    nothing_sent(&app);
 }
 
 #[test]
@@ -130,17 +147,16 @@ fn tab_reopens_a_reference_from_either_end_and_esc_restores_the_draft() {
 }
 
 #[test]
-fn recalled_and_restored_drafts_keep_references_whole() {
+fn queued_and_restored_drafts_keep_references_whole() {
     let (home, project) = (Directory::new(), Directory::new());
     let mut app = app(&home, &project);
-    app.state.history.record(Prompt::plain("see @AGENTS.md"));
-    ctrl(&mut app, 80);
+    app.state.queue.push("see @AGENTS.md").unwrap();
+    key(&mut app, UP);
     assert_eq!(app.state.editor.text, "see @AGENTS.md");
     assert_eq!(drawn(&app), [" @AGENTS.md "]);
     key(&mut app, BACKSPACE);
     assert_eq!(app.state.editor.text, "see ");
 
-    app.state.history.cancel(&mut app.state.editor);
     app.state.editor.take();
     app.edited();
     let mut paused = Editor::default();

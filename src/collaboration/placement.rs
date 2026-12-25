@@ -1,5 +1,4 @@
-//! What a receipt records about where it happened: the work label of the
-//! agent call that wrote it, whether a turn of the main agent was running
+//! A receipt records whether it came from an agent call, whether a turn of the main agent was running
 //! and whether one of its calls was. The interface places each event from
 //! these facts, live and after resume, never from when it sees the event.
 
@@ -20,10 +19,10 @@ impl Drop for Running {
 }
 
 impl Observer {
-    /// A handle whose receipts record `work`, the label of the agent call
-    /// that uses it, so they join that call's chapter wherever they appear.
-    pub(crate) fn calling(&self, work: &str) -> Self {
-        Self(Arc::clone(&self.0), Some(work.to_owned()))
+    /// Distinguish the caller's own receipts from asynchronous worker
+    /// events so replay keeps them on the correct side of the tool result.
+    pub(crate) fn calling(&self) -> Self {
+        Self(Arc::clone(&self.0), true)
     }
 
     /// Receipts written until the guard drops happened inside a turn.
@@ -46,8 +45,8 @@ impl Observer {
         if let Value::Object(fields) = event {
             fields.insert("in_turn".into(), Value::Bool(state.turns > 0));
             fields.insert("in_call".into(), Value::Bool(state.calls > 0));
-            if let Some(work) = &self.1 {
-                fields.insert("work".into(), Value::string(work));
+            if self.1 {
+                fields.insert("agent_call".into(), Value::Bool(true));
             }
         }
     }

@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) static COMMANDS: [Command; 13] = [
+pub(super) static COMMANDS: [Command; 12] = [
     Command {
         name: "resume",
         summary: "Continue a saved conversation from this folder",
@@ -17,17 +17,6 @@ pub(super) static COMMANDS: [Command; 13] = [
         operands: (0, usize::MAX),
         prompt: true,
         details: "SESSION_ID accepts a short code from sessions list or the full ID.\nWithout SESSION_ID or --last, choose a conversation interactively. With PROMPT,\nor with piped stdin, send one message and exit.\nThe conversation keeps its own provider, model, effort and mode\nunless a run option overrides them, without changing saved defaults.",
-    },
-    Command {
-        name: "init",
-        summary: "Have the model create or update this project's AGENTS.md",
-        usage: &["init [OPTIONS]"],
-        options: INIT,
-        subcommands: &[],
-        default: None,
-        operands: (0, 0),
-        prompt: false,
-        details: "Runs the same model task as /init in a new conversation, then exits.\nWriting AGENTS.md requires Full mode. Use jecode init --mode full.",
     },
     leaf(
         "setup",

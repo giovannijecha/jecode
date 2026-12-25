@@ -18,17 +18,8 @@ mod mark_tests;
 #[path = "work_tests.rs"]
 mod work_tests;
 
-#[path = "card_tests.rs"]
-mod card_tests;
-
-#[path = "badge_cards.rs"]
-mod badge_cards;
-
-#[path = "multi_edit_cards.rs"]
-mod multi_edit_cards;
-
-#[path = "steps_cards.rs"]
-mod steps_cards;
+#[path = "trace_tests.rs"]
+mod trace_tests;
 
 #[path = "console_probe.rs"]
 mod console_probe;
@@ -92,8 +83,9 @@ fn native_pty_source() -> String {
     let (light_body, light_placeholder) = (format!("{}m", theme::BODY), format!("{}m", theme::DIM));
     theme::set_light(false);
     format!(
-        "{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}",
         include_str!("native_pty.cs"),
+        include_str!("native_direct_input.cs"),
         include_str!("native_modes.cs"),
         include_str!("native_splash.cs"),
         include_str!("native_title.cs")
@@ -115,41 +107,35 @@ fn native_pty_source() -> String {
         "JECODE_COMMAND_COUNT",
         &crate::session::commands::COMMANDS.len().to_string(),
     )
-    .replace(
-        "JECODE_SPLASH_ACCENT",
-        &format!("\\x1b[{}m", crate::tui::theme::ACCENT),
-    )
-    .replace(
-        "JECODE_SPLASH_LIT",
-        &format!("\\x1b[{}m", crate::tui::theme::LIT),
-    )
 }
 
 #[test]
 #[ignore = "requires Windows ConPTY for the real startup screen"]
-fn native_windows_startup_splash() {
-    let directory = Directory::new();
-    let executable = std::env::current_exe().unwrap();
-    let result = native_script::pty(
-        native_pty_source(),
-        "Run",
-        &[
-            &executable.to_string_lossy(),
-            &directory.path().to_string_lossy(),
-            "startup-splash",
-        ],
-        &directory,
-        Duration::from_secs(60),
-        false,
-    );
-    assert_eq!(
-        result.exit_code,
-        Some(0),
-        "{}\n{}",
-        String::from_utf8_lossy(&result.stderr),
-        String::from_utf8_lossy(&result.stdout)
-    );
-    assert!(!result.timed_out);
+fn native_windows_startup_minimal() {
+    for scenario in ["startup-splash", "startup-fresh", "startup-setup-fresh"] {
+        let directory = Directory::new();
+        let executable = std::env::current_exe().unwrap();
+        let result = native_script::pty(
+            native_pty_source(),
+            "Run",
+            &[
+                &executable.to_string_lossy(),
+                &directory.path().to_string_lossy(),
+                scenario,
+            ],
+            &directory,
+            Duration::from_secs(60),
+            false,
+        );
+        assert_eq!(
+            result.exit_code,
+            Some(0),
+            "{}\n{}",
+            String::from_utf8_lossy(&result.stderr),
+            String::from_utf8_lossy(&result.stdout)
+        );
+        assert!(!result.timed_out);
+    }
 }
 
 #[test]
@@ -350,6 +336,12 @@ fn native_console_fixture() {
         return;
     }
     if scenario == "direct-input" {
+        native_direct_input::console(&path);
+        restored(&path);
+        println!("NATIVE_DIRECT_INPUT_RESTORED");
+        return;
+    }
+    if scenario == "stop-terminal" {
         fixtures::direct_input(&path);
         restored(&path);
         return;
@@ -449,9 +441,9 @@ fn native_console_fixture() {
     full_width_console();
     restored(&path);
     println!("NATIVE_FULL_WIDTH_VERIFIED");
-    card_tests::console();
+    trace_tests::console();
     restored(&path);
-    println!("NATIVE_CARDS_VERIFIED");
+    println!("NATIVE_TRACE_VERIFIED");
     activity_tests::console();
     restored(&path);
     println!("NATIVE_ACTIVITY_VERIFIED");
@@ -482,13 +474,10 @@ fn native_console_fixture() {
                     tool_call(
                         "native-read",
                         "read",
-                        crate::json::Value::object([
-                            ("path", crate::json::Value::string("drop me.txt")),
-                            (
-                                "work",
-                                crate::json::Value::string("Inspect the dropped file"),
-                            ),
-                        ]),
+                        crate::json::Value::object([(
+                            "path",
+                            crate::json::Value::string("drop me.txt"),
+                        )]),
                     ),
                     tool_call(
                         "native-write",
