@@ -57,6 +57,9 @@ fn long_work_windows_smoke() {
     ));
     responses.push(Response::Json(200, completion("# Long work fixture completed\nThe command ran once, the connection recovered and original output is retained.\n\n```rust\nlet verified = true;\n```", vec![])));
     let fixture = HttpFixture::streaming_with_wait(responses, Duration::from_secs(180));
+    eprintln!(
+        "Send a task. During retry, queue /export, type draft kept without sending it and resize. After the export finishes, press Ctrl+Q."
+    );
     let mut client = OpenRouter::fixture(fixture.endpoint.clone());
     client.fixture_limits(24000, Some(4096));
     launch(
@@ -85,7 +88,7 @@ fn long_work_windows_smoke() {
         saved
             .events
             .iter()
-            .any(|event| event.get("command").and_then(Value::as_str) == Some("/help"))
+            .any(|event| event.get("command").and_then(Value::as_str) == Some("/export"))
     );
     let export = std::fs::read_dir(directory.path())
         .unwrap()

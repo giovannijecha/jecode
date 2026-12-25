@@ -13,7 +13,7 @@ fn stream_updates_and_finalization_keep_one_block_and_one_gap_without_replaying_
     update(&mut renderer, &mut screen, &mut state);
     let short = screen.visible();
     let rows = short.lines().collect::<Vec<_>>();
-    let answer = rows.iter().position(|row| row.trim_end() == "● A").unwrap();
+    let answer = rows.iter().position(|row| row.trim_end() == "  A").unwrap();
     assert!(rows[answer + 1].trim().is_empty());
     let border = rows.iter().position(|row| row.starts_with('─')).unwrap();
     assert!(
@@ -66,30 +66,9 @@ fn a_blank_model_request_adds_no_rows_between_tool_blocks() {
     finish(&mut state, "second", "second output\n");
     state.close_tools();
     state.finish_tool_turn();
-    state.toggle_tools();
     update(&mut renderer, &mut screen, &mut state);
     let visible = screen.visible();
-    let rows = visible.lines().collect::<Vec<_>>();
-    let first = rows
-        .iter()
-        .position(|row| row.contains("first output"))
-        .unwrap();
-    let second = rows
-        .iter()
-        .position(|row| row.starts_with("  BASH   second"))
-        .unwrap();
-    assert!(second > first + 1);
-    assert_eq!(rows[second - 1].trim(), "");
-    assert!(rows[second + 1].contains("second output"), "{visible}");
-    assert!(rows[second + 2].contains("exit 0"));
-    let border = rows.iter().position(|row| row.starts_with('─')).unwrap();
-    assert!(!visible.contains("Ctrl+O"));
-    assert!(border > second + 4);
-    assert!(!visible.contains("Elapsed"));
-    assert!(
-        rows[second + 3..border]
-            .iter()
-            .all(|row| row.trim().is_empty())
-    );
-    assert_eq!(visible.matches("first output").count(), 1);
+    assert_eq!(visible.matches('↳').count(), 1);
+    let trace = visible.lines().find(|line| line.starts_with('↳')).unwrap();
+    assert!(trace.contains("bash first") && trace.contains("bash second"));
 }

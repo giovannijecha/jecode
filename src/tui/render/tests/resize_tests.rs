@@ -59,8 +59,11 @@ pub(super) fn owned_transcript(
     step(display, screen, state, now);
     let mut result = Vec::new();
     for _ in 0..20_000 {
-        let status: String = screen.rows[capacity].iter().collect();
-        if !status.starts_with("↓") {
+        let reading = screen.rows[capacity..].iter().any(|row| {
+            let line: String = row.iter().collect();
+            line.starts_with('─') && line.contains(" below")
+        });
+        if !reading {
             result.extend(
                 screen.rows[..capacity]
                     .iter()
@@ -82,7 +85,7 @@ pub(super) fn assert_clean_history(screen: &Screen) {
         !screen
             .history
             .iter()
-            .any(|line| line.contains("Ask anything")
+            .any(|line| line.contains("Write a message")
                 || line.contains("fixture/model ·")
                 || line.contains("queued")
                 || line.contains("Working ·")
@@ -133,7 +136,6 @@ fn resizing_during_streaming_then_tools_and_finalization_never_saves_provisional
         text: "All done.".into(),
     });
     state.finish_tool_turn();
-    state.toggle_tools().expect("completed tool output");
     state.activity = None;
     let final_frame = step(&mut display, &mut screen, &state, settled);
     assert!(!final_frame.contains("\x1b[3J"));
@@ -144,7 +146,7 @@ fn resizing_during_streaming_then_tools_and_finalization_never_saves_provisional
     assert_eq!(text.matches("retained paragraph").count(), 30);
     assert_eq!(text.matches("A completed answer.").count(), 1);
     assert_eq!(text.matches("inspect-command").count(), 1);
-    assert_eq!(text.matches("captured output").count(), 1);
+    assert!(!text.contains("captured output"));
     assert_eq!(text.matches("All done.").count(), 1);
     assert_clean_history(&screen);
     assert!(step(&mut display, &mut screen, &state, settled).is_empty());
@@ -229,7 +231,7 @@ fn hidden_local_commands_and_new_conversations_survive_later_reconstructions() {
     assert!(!text.contains("/model fixture/new"));
     assert!(!text.contains("Model set to fixture/new"));
     assert_eq!(text.matches("Current conversation.").count(), 1);
-    assert_eq!(text.matches(">_ jecode").count(), 1);
+    assert!(!text.contains(">_ jecode"));
     assert!(!text.contains("Applying selection"));
     assert_eq!(state.items.len(), 2);
 }
@@ -248,7 +250,7 @@ fn selectors_preserve_query_selection_and_the_separate_draft_in_very_short_windo
         Default::default(),
         Default::default(),
     ));
-    state.selector.as_mut().unwrap().selected = 5;
+    state.selector.as_mut().unwrap().selected = 4;
     let mut screen = Screen::new(state.width, state.height);
     let mut display = Display::new((state.width, state.height));
     step(&mut display, &mut screen, &state, now);
@@ -260,8 +262,14 @@ fn selectors_preserve_query_selection_and_the_separate_draft_in_very_short_windo
             &state,
             now + Duration::from_millis(75),
         );
-        assert!(screen.visible().contains("Providers"));
-        assert_eq!(state.selector.as_ref().unwrap().selected, 5);
+        if height >= 3 {
+            assert!(
+                screen.visible().contains("Providers"),
+                "{height}: {}",
+                screen.visible()
+            );
+        }
+        assert_eq!(state.selector.as_ref().unwrap().selected, 4);
         assert_eq!(state.editor, draft);
     }
     let models: Vec<_> = (0..12)
@@ -290,7 +298,7 @@ fn selectors_preserve_query_selection_and_the_separate_draft_in_very_short_windo
     );
     assert!(screen.visible().contains(&selected));
     // The search field keeps its query.
-    assert!(screen.visible().contains(" model "));
+    assert!(screen.visible().lines().any(|l| l.trim() == "model"));
     assert_eq!(state.selector.as_ref().unwrap().editor.text, "model");
     assert_eq!(state.editor, draft);
 }

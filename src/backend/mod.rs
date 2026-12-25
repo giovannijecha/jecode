@@ -12,6 +12,7 @@ pub(crate) mod retention;
 mod retry;
 pub(crate) mod unconfigured;
 mod window;
+pub(crate) use charges::quantity;
 pub use providers::{available, info};
 pub use retention::CacheRetention;
 pub use window::{Limits, ModelContext};

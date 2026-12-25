@@ -1,4 +1,4 @@
-use crate::{json::Value, tools::schema::routine};
+use crate::{json::Value, tools::schema::tool};
 
 pub(crate) fn definitions() -> Vec<Value> {
     let common = || {
@@ -23,7 +23,7 @@ pub(crate) fn definitions() -> Vec<Value> {
     search.insert("context".into(), integer(0, Some(10)));
     search.insert("limit".into(), integer(1, None));
     vec![
-        routine(
+        tool(
             "list",
             concat!(
                 "List a directory (default '.') or own tmp: directory. recursive:true walks breadth-first (default false). Returns workspace-relative, absolute outside (Full) or tmp: paths, type, depth (default 1) and file size. ",
@@ -34,7 +34,7 @@ pub(crate) fn definitions() -> Vec<Value> {
             Value::Object(list),
             &[],
         ),
-        routine(
+        tool(
             "search",
             concat!(
                 "Find literal single-line query in UTF-8 (no regex). Recurse from path (default '.', or own tmp: directory) or name a file. case_sensitive defaults true; false folds ASCII. context defaults 2 (0-10). ",

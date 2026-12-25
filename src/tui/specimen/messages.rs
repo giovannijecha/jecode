@@ -2,9 +2,8 @@
 // a native terminal: cargo test --locked --offline specimen::messages -- --ignored --nocapture
 use crate::tui::{
     line::Line,
-    state::{Item, Kind, State, rows::Rows},
+    state::{Item, Kind, rows::Rows},
     theme::STRONG,
-    view,
 };
 
 const WIDE: usize = 80;
@@ -93,13 +92,6 @@ fn messages() {
     let mut rows = Vec::new();
     for columns in [NARROW, WIDE, EXTRA_WIDE] {
         heading(&mut rows, &format!("Messages  ·  {columns} columns"));
-        let state = State {
-            items: conversation(),
-            ..State::default()
-        };
-        for line in view::opening::rows(&state, columns) {
-            rows.push((line, columns));
-        }
         let mut context = Rows::default();
         for item in conversation() {
             for line in context.render(&item, columns) {

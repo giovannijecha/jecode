@@ -1,10 +1,45 @@
 use super::Agent;
 use crate::{
-    backend::{Backend, Completion, Services},
+    backend::{Backend, Charges, Services, Usage},
     conversation::Origin,
     json::Value,
     sessions::Stage,
 };
+
+#[derive(Default)]
+pub(super) struct Accounting {
+    charges: Charges,
+    usage: Option<TurnUsage>,
+}
+
+/// One total per counter, only when every request reported it. Cache reads
+/// are part of input, not additional tokens. Cache writes are not reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TurnUsage {
+    pub input: Option<usize>,
+    pub output: Option<usize>,
+    pub cached: Option<usize>,
+}
+
+impl Accounting {
+    pub(super) fn include(&mut self, usage: Usage, charges: Option<&Charges>) {
+        if let Some(charges) = charges {
+            self.charges.include(charges);
+        }
+        let totals = self.usage.get_or_insert(TurnUsage {
+            input: Some(0),
+            output: Some(0),
+            cached: Some(0),
+        });
+        let add = |total: Option<usize>, count: Option<usize>| total?.checked_add(count?);
+        totals.input = add(totals.input, usage.input_tokens);
+        totals.output = add(totals.output, usage.output_tokens);
+        let reads = usage
+            .cached_tokens
+            .filter(|&cached| usage.input_tokens.is_some_and(|input| cached <= input));
+        totals.cached = add(totals.cached, reads);
+    }
+}
 
 impl Agent {
     pub fn has_model(&self) -> bool {
@@ -113,21 +148,20 @@ impl Agent {
     /// Consume the facts once, including billed failures. A later turn may
     /// fail before its first request and must not report a previous charge.
     pub(crate) fn take_charge_summary(&mut self) -> Option<String> {
-        let charges = std::mem::take(self.charges.get_mut().unwrap());
-        charges
+        self.take_turn_summary().1
+    }
+
+    pub(crate) fn take_turn_summary(&mut self) -> (Option<TurnUsage>, Option<String>) {
+        let Accounting { charges, usage } = std::mem::take(self.accounting.get_mut().unwrap());
+        let description = charges
             .describe()
-            .map(|text| self.redact(&text).replace(char::is_control, " "))
+            .map(|text| self.redact(&text).replace(char::is_control, " "));
+        (usage, description)
     }
 
     #[cfg(test)]
     pub fn charges(&self) -> crate::backend::Charges {
-        self.charges.lock().unwrap().clone()
-    }
-
-    pub(super) fn record_charges(&self, completion: &Completion) {
-        if let Some(charges) = &completion.charges {
-            self.charges.lock().unwrap().include(charges);
-        }
+        self.accounting.lock().unwrap().charges.clone()
     }
 
     /// The OpenRouter `session_id` follows the saved conversation it belongs to.

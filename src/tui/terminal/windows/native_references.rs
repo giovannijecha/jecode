@@ -110,7 +110,7 @@ fn flow(native: &mut Native, home: &Directory, project: &Directory, columns: usi
     one_caret(&app);
     for expected in [
         "─ Skills",
-        "draft kept",
+        "2 skills",
         "Filter",
         "Inspect a change",
         "Esc cancel",
@@ -169,7 +169,7 @@ fn flow(native: &mut Native, home: &Directory, project: &Directory, columns: usi
     press(&mut app, 27);
     assert_eq!(app.state.editor.text, before);
     assert_eq!(app.state.editor.attachments.len(), 1);
-    native.paint(&app, "1 Image");
+    native.chip(&app, " Image ");
 }
 
 pub(super) fn image() -> Attachment {
@@ -235,13 +235,13 @@ pub(super) fn settle(app: &mut App) {
 /// The composer is gone and the sheet's filter holds the only caret.
 fn one_caret(app: &App) {
     let frame = view::frame(&app.state, "fixture/model", "project");
-    let (row, _) = frame.cursor.expect("a caret");
-    assert!(frame.live[row].plain().starts_with("  Filter"));
+    let (row, column) = frame.cursor.expect("a caret");
+    assert_eq!(column, 0);
+    assert_eq!(frame.live[row].plain(), "Filter");
     assert!(
-        !frame
-            .live
-            .iter()
-            .any(|line| line.plain().contains("Ask anything"))
+        !frame.live.iter().any(
+            |line| line.plain().contains("Write a message") || line.plain().contains("Review ")
+        )
     );
 }
 
@@ -326,18 +326,29 @@ impl Native {
 
     /// Check the same filled surface as attachments before reading the native cells.
     pub fn chip(&mut self, app: &App, expected: &str) {
+        self.chips(app, expected, 1);
+    }
+
+    pub fn chips(&mut self, app: &App, expected: &str, count: usize) {
         let frame = view::frame(&app.state, "fixture/model", "project");
-        assert!(
-            frame.live.iter().flat_map(|line| &line.spans).any(|span| {
-                span.text.replace('\u{a0}', " ") == expected
-                    && span.style == theme::LIT
-                    && span.background == Some(theme::BADGE_IDLE)
-            }),
+        assert_eq!(
+            frame
+                .live
+                .iter()
+                .flat_map(|line| &line.spans)
+                .filter(|span| {
+                    span.text.replace('\u{a0}', " ") == expected
+                        && span.style == theme::LIT
+                        && span.background == Some(theme::BADGE_IDLE)
+                })
+                .count(),
+            count,
             "reference lacked its attachment surface: {expected}"
         );
         let shown = self.paint(app, expected.trim());
-        assert!(
-            shown.replace('\u{a0}', " ").contains(expected),
+        assert_eq!(
+            shown.replace('\u{a0}', " ").matches(expected).count(),
+            count,
             "ConPTY lacked the chip {expected}"
         );
     }

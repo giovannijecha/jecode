@@ -125,7 +125,6 @@ impl App {
             }
             if attached > 0 {
                 self.edited();
-                self.state.history.edited();
                 self.persist_input(true);
             }
             if !errors.is_empty() {

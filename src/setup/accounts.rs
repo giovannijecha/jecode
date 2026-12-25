@@ -1,4 +1,4 @@
-use super::{Prompter, SignIn, answer, cancelled, choose_model};
+use super::{Prompter, SignIn, answer, cancelled};
 use crate::{
     auth::{AccountStore, SignInUpdate},
     backend::Services,
@@ -21,9 +21,10 @@ pub(super) fn configure(
         "anthropic" => ("Claude", "Claude account"),
         _ => return Err(format!("Unknown account provider: {provider}")),
     };
-    let Some(mode) = super::choose_mode(current, ui)? else {
-        return cancelled(ui).map(Outcome::Finished);
-    };
+    let initial = current.is_none_or(|settings| !settings.has_model());
+    if initial {
+        ui.message("2/5 · Sign in")?;
+    }
     if provider == "anthropic" {
         ui.message("Anthropic reserves Claude login for its native apps. Use an Anthropic API key for Jecode.")?;
     }
@@ -90,21 +91,24 @@ pub(super) fn configure(
     let services = Services::for_credential(&session.credential())?;
     services.check_credential()?;
     let current_model = current
-        .filter(|settings| settings.backend_id == provider)
+        .filter(|settings| settings.backend_id == provider && settings.has_model())
         .map(|settings| settings.model.as_str());
-    let Some(model) = choose_model(&services, current_model, ui)? else {
+    let Some((model, effort)) = super::models::defaults(&services, current_model, initial, ui)?
+    else {
+        return cancelled(ui).map(Outcome::Finished);
+    };
+    let Some(mode) = super::choose_mode(current, ui)? else {
         return cancelled(ui).map(Outcome::Finished);
     };
     let mut settings = match current {
         Some(settings) => settings.clone(),
         None => Settings::selected(provider, String::new(), model.clone())?,
     };
-    let same_model = settings.backend_id == provider && settings.model == model;
     settings.select_backend(provider, String::new())?;
     settings.model = model;
     settings.default_mode = mode;
-    if !same_model {
-        settings.effort = crate::effort::Effort::Default;
+    if current_model != Some(settings.model.as_str()) {
+        settings.effort = effort;
     }
     config.save(&settings)?;
     accounts.activate(session.id())?;

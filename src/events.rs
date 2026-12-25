@@ -367,8 +367,7 @@ pub fn process_status(result: &Value) -> Option<&str> {
 
 mod batch;
 mod description;
-pub use batch::file_changed;
-pub use description::{description, edited, target};
+pub use description::{edited, target};
 
 #[cfg(test)]
 mod discovery_tests;

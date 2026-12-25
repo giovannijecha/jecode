@@ -5,11 +5,11 @@ use std::time::{Duration, Instant};
 pub struct Presentation {
     pub started: Option<Instant>,
     pub elapsed: Option<Duration>,
-    pub expanded: bool,
     /// Rebuilt execution-turn identity; keeps adjacent resumed turns separate.
     pub turn_id: u64,
-    /// First item in this chapter; rebuilt when retained items are reindexed.
-    pub chapter_start: Option<usize>,
+    /// Index of the one block that draws this group, rebuilt after removal.
+    pub trace_start: usize,
+    pub trace: super::Trace,
 }
 
 impl Presentation {

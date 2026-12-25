@@ -69,7 +69,6 @@ pub enum Resume {
 pub enum Start {
     New,
     Resume(Resume),
-    Init,
 }
 
 pub struct Run {
@@ -242,7 +241,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Invocation
         }
         if !literal && positionals.is_empty() {
             // Retired commands and their piped input must not become model prompts.
-            if path.is_empty() && matches!(token.as_str(), "mcp" | "lsp") {
+            if path.is_empty() && matches!(token.as_str(), "mcp" | "lsp" | "init") {
                 return Err(Usage::new(
                     format!(
                         "'jecode {token}' was removed. Use 'jecode -- {token}' for a literal prompt."

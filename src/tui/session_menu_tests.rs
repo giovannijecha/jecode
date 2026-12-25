@@ -68,22 +68,12 @@ fn escape_from_empty_resume_after_deleting_current_returns_to_composer() {
     delete(&mut current, &id);
     assert!(current.saved_sessions.is_empty());
     assert!(current.state.selector.as_ref().unwrap().options.is_empty());
-    assert!(current.state.tool_details.turn.is_none());
+    assert!(!current.state.tool_details.active);
 
     assert!(!escape(&mut current));
     assert!(current.state.selector.is_none());
     assert!(!current.exit_requested);
     assert_eq!(current.state.editor.text, "kept draft");
-    assert!(!current.state.tool_details_available());
-    assert!(
-        !current
-            .input(Decoded::Key(terminal::Key {
-                code: 79,
-                character: 0,
-                modifiers: 4,
-            }))
-            .unwrap()
-    );
     current.poll().unwrap();
     assert!(!current.exit_requested);
     let visible = view::frame(&current.state, "fixture/model", "fixture")
@@ -213,7 +203,9 @@ fn resuming_or_deleting_the_current_conversation_clears_the_last_turn_outcome() 
     assert_eq!(current.persistence.as_ref().unwrap().id(), saved_id);
     assert!(current.state.ending.is_none(), "after resume");
 
-    current.state.notify(Feedback::ending(Ending::Done, "2.0s"));
+    current
+        .state
+        .notify(Feedback::ending(Ending::Failed, "2.0s"));
     current.open_sessions();
     delete(&mut current, &saved_id);
     assert_ne!(current.persistence.as_ref().unwrap().id(), saved_id);

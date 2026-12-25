@@ -116,6 +116,7 @@ impl Updates {
         monitor.filter = None;
     }
 
+    #[cfg(test)]
     pub(in crate::tools) fn toggle(&self) -> Result<bool, String> {
         let mut monitor = self.monitor.lock().unwrap();
         if monitor.filter.is_none() {

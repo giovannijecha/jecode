@@ -26,10 +26,6 @@ impl Agent {
         }
     }
 
-    #[cfg(test)]
-    pub fn set_process_wait(&self, wait: std::time::Duration) {
-        self.tools.set_default_wait(wait);
-    }
     /// Whether a process that ended by itself still needs a main-agent
     /// response. A stopped turn or a pending question keeps it waiting for
     /// the user; the next request carries it either way.

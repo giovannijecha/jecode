@@ -1,4 +1,4 @@
-//! Ask's answered-question step row and rendered Markdown task lists, read
+//! Ask's answer choices and rendered Markdown task lists, read
 //! back from the native console at 40 and 80 columns in both palettes. One
 //! renderer paints every transition, so stale marks or titles would remain.
 use super::work_tests::paint;
@@ -15,38 +15,46 @@ const CLEANUP: &str = r#"{"questions":[
      "options":[{"id":"csv","label":"CSV"},{"id":"xlsx","label":"XLSX"}]},
     {"id":"delivery","title":"Consegna","question":"Dove inviare?"}]}"#;
 
-/// The step row starts with `prefix` and has `marks` circles, each followed by
-/// one space and its title; the console then reads back the whole frame.
+/// The rule tracks the current question. Only picked options have filled marks.
 fn ask_frame(
     state: &State,
     renderer: &mut Renderer,
     size: (usize, usize),
-    prefix: &str,
-    marks: usize,
+    step: usize,
+    expected: &[&str],
 ) {
     let frame = view::frame(state, "fixture/model", "fixture");
-    let panel = state.ask_panel.as_ref().unwrap();
-    let count = format!("{} of 3", panel.step + 1);
+    let question = &state.question.as_ref().unwrap().questions[step - 1];
     let shown: Vec<String> = frame.live.iter().map(Line::plain).collect();
-    let row = shown
+    let rule = shown
         .iter()
-        .find(|row| row.trim_end().ends_with(&count))
+        .find(|row| row.starts_with("─ Question · "))
         .unwrap();
-    assert!(row.starts_with(prefix), "{row:?} lacks {prefix:?}");
-    assert_eq!(row.matches('◉').count(), marks, "{row:?}");
-    assert!(
-        !row.contains("◉…") && !row.contains("◉ …") && !row.contains('☑'),
-        "{row:?}"
-    );
-    assert_eq!(text::cells(row.trim_end()), state.width - 2, "{row:?}");
-    let output = paint(renderer, frame.live, size.0, size.1);
-    if marks > 0 {
-        assert!(output.contains(&format!(
-            "\x1b[0m\x1b[{}m\x1b[{}m◉ ",
-            theme::ACCENT,
-            theme::BASE
-        )));
+    assert!(rule.contains(&question.title), "{rule:?}");
+    // At 40 cells the long first title takes precedence over the count.
+    if state.width == 40 && step == 1 {
+        assert!(!rule.contains("1/3"));
+    } else {
+        assert!(rule.ends_with(&format!(" {step}/3 ─")), "{rule:?}");
     }
+    assert_eq!(text::cells(rule), state.width);
+    assert!(shown.contains(&question.question));
+    for value in expected {
+        assert!(
+            shown.iter().any(|row| row.trim_end() == *value),
+            "{shown:?}"
+        );
+    }
+    let choices: Vec<_> = frame
+        .live
+        .iter()
+        .filter(|row| row.plain().starts_with(['●', '○']))
+        .collect();
+    assert_eq!(choices.len(), question.options.len());
+    for row in choices {
+        assert_eq!(row.spans[0].style, theme::MUTED);
+    }
+    paint(renderer, frame.live, size.0, size.1);
 }
 
 fn steps(renderer: &mut Renderer, size: (usize, usize), columns: usize) {
@@ -59,52 +67,37 @@ fn steps(renderer: &mut Renderer, size: (usize, usize), columns: usize) {
         ask_panel: Some(Panel::new(&request, None)),
         ..State::default()
     };
-    let wide = columns == 80;
-    let first = "  Ambito della pulizia   ";
-    ask_frame(&state, renderer, size, first, 0);
-    let panel = state.ask_panel.as_mut().unwrap();
-    panel.choose(&scope);
-    panel.switch(&request, true);
-    let second = if wide {
-        "  ◉ Ambito della pulizia   Formati   Consegna"
-    } else {
-        "  …   Formati   Consegna"
-    };
-    ask_frame(&state, renderer, size, second, usize::from(wide));
+    let unpicked = &["○ CSV", "○ XLSX"];
+    ask_frame(&state, renderer, size, 1, &["○ Build", "○ Cache"]);
+    state.ask_panel.as_mut().unwrap().choose(&scope);
+    ask_frame(&state, renderer, size, 1, &["● Build", "○ Cache"]);
+    state.ask_panel.as_mut().unwrap().switch(&request, true);
+    ask_frame(&state, renderer, size, 2, unpicked);
     let panel = state.ask_panel.as_mut().unwrap();
     panel.select(&formats);
     panel.move_row(&formats, false);
     panel.select(&formats);
+    ask_frame(&state, renderer, size, 2, &["● CSV", "● XLSX"]);
+    let panel = state.ask_panel.as_mut().unwrap();
     panel.select(&formats);
     panel.switch(&request, true);
-    let third = if wide {
-        "  ◉ Ambito della pulizia   ◉ Formati   Consegna"
-    } else {
-        "  …   ◉ Formati   Consegna"
-    };
-    ask_frame(&state, renderer, size, third, 1 + usize::from(wide));
+    ask_frame(&state, renderer, size, 3, &["Type your answer"]);
     let panel = state.ask_panel.as_mut().unwrap();
     panel.type_text(&delivery, "Via email");
     panel.switch(&request, false);
-    let back = if wide {
-        "  ◉ Ambito della pulizia   Formati   ◉ Consegna"
-    } else {
-        "  …   Formati   ◉ Consegna"
-    };
-    ask_frame(&state, renderer, size, back, 1 + usize::from(wide));
-    // Clearing the formats removes their mark; reopening keeps the rest.
+    ask_frame(&state, renderer, size, 2, &["● CSV", "○ XLSX"]);
+    // Clearing the formats removes their marks; reopening keeps the other answers.
     let panel = state.ask_panel.as_mut().unwrap();
     panel.move_row(&formats, true);
     panel.select(&formats);
     panel.switch(&request, false);
     let draft = panel.draft(&request);
     state.ask_panel = Some(Panel::new(&request, Some(&draft)));
-    let start = if wide {
-        "  Ambito della pulizia   Formati   ◉ Consegna"
-    } else {
-        first
-    };
-    ask_frame(&state, renderer, size, start, usize::from(wide));
+    ask_frame(&state, renderer, size, 1, &["● Build", "○ Cache"]);
+    state.ask_panel.as_mut().unwrap().switch(&request, true);
+    ask_frame(&state, renderer, size, 2, unpicked);
+    state.ask_panel.as_mut().unwrap().switch(&request, true);
+    ask_frame(&state, renderer, size, 3, &["Via email"]);
 }
 
 /// Task lists switch states and shrink between frames.

@@ -87,12 +87,8 @@ impl State {
                 self.question = Some(request);
             }
             Event::Context(status) => self.context = Some(status),
-            Event::Generated { input, tokens } => {
-                if let Some(activity) = &mut self.activity {
-                    activity.sent += input;
-                    activity.generated += tokens;
-                }
-            }
+            // Complete per-turn usage arrives with the worker, not the live counters.
+            Event::Generated { .. } => {}
             Event::Streaming { text } => {
                 self.status = "Writing the response…".into();
                 // Updates contain the entire response so far. Its leading whitespace
@@ -131,9 +127,6 @@ impl State {
                 arguments,
             } => {
                 self.status = "Working…".into();
-                if let Some(activity) = &mut self.activity {
-                    activity.tools += 1;
-                }
                 // The plan lives in /todo; only the call creating one has a row.
                 if name == "todo_list" && !self.todo_calls.creates(&arguments) {
                     return;
@@ -153,8 +146,7 @@ impl State {
                 });
                 let index = self.items.len() - 1;
                 self.output_changed();
-                self.cache_chapter(index);
-                self.update_chapters(&[index]);
+                self.index_tool(index);
             }
             Event::ToolChanged { id, change } => {
                 if let Some(Item::Tool { change: captured, .. }) = self.items.iter_mut().rev().find(|item| matches!(item, Item::Tool { id: current, result: None, .. } if *current == id)) {
@@ -185,7 +177,7 @@ impl State {
                     *captured = Some(result);
                     presentation.finish();
                     self.output_changed();
-                    self.update_chapters(&[index]);
+                    self.completed_tool(index);
                 }
             }
         }

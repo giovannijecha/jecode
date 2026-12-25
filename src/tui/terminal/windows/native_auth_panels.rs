@@ -1,11 +1,5 @@
 use super::{Terminal, probe};
-use crate::tui::{
-    feedback::Feedback,
-    render::Renderer,
-    selector::{ProviderGroup, Selector},
-    state::{Kind, State},
-    view,
-};
+use crate::tui::{render::Renderer, selector::Selector, state::State, view};
 use std::io::{self, Write};
 
 pub(super) fn console() {
@@ -47,40 +41,22 @@ pub(super) fn console() {
         loading.parent = Some("Anthropic");
         for (menu, expected) in [
             (
-                Selector::provider_groups(&services, false, "openrouter", "anthropic", None),
-                "API keys",
-            ),
-            (
-                Selector::provider_groups(&services, true, "openrouter", "anthropic", None),
-                "Credentials",
-            ),
-            (
-                Selector::providers(
-                    &services[..3],
-                    false,
-                    ProviderGroup::ApiKeys,
-                    "openrouter",
-                    "anthropic",
-                ),
+                Selector::providers(&services[..3], false, "openrouter", "anthropic"),
                 "OpenAI API",
             ),
             (
-                Selector::providers(
-                    &services[3..],
-                    true,
-                    ProviderGroup::Credentials,
-                    "openrouter",
-                    "anthropic",
-                ),
+                Selector::providers(&services[3..], true, "openrouter", "anthropic"),
                 "Anthropic",
             ),
-            (Selector::credentials(true, true), "Claude plan"),
             (
-                Selector::api_keys(&[
-                    ("openrouter", true),
-                    ("openai-api", false),
-                    ("anthropic-api", true),
-                ]),
+                Selector::access_methods(
+                    &[
+                        ("openrouter", true),
+                        ("openai-api", false),
+                        ("anthropic-api", true),
+                    ],
+                    [Some(1), Some(0)],
+                ),
                 "Anthropic API",
             ),
             (Selector::key("openai-api"), "OpenAI API key"),
@@ -91,10 +67,6 @@ pub(super) fn console() {
                     Some("fixture-claude"),
                 ),
                 "claude.account@example.test",
-            ),
-            (
-                Selector::account("anthropic", &account, true),
-                "Manage usage",
             ),
             (loading, "Continue with Claude"),
         ] {
@@ -114,29 +86,34 @@ pub(super) fn console() {
                 std::slice::from_ref(&account),
                 None,
             )),
-            notice: Some(Feedback::result(
-                Kind::Warning,
-                crate::tui::providers::CLAUDE_COMPATIBILITY_WARNING,
-            )),
             ..State::default()
         };
-        paint(&state, "Claude login unapproved", columns, height);
-        // A saved key marked for removal asks before anything changes.
-        let mut keys = Selector::api_keys(&[
-            ("openrouter", true),
-            ("openai-api", false),
-            ("anthropic-api", true),
-        ]);
-        keys.toggle_delete();
-        assert_eq!(keys.delete_target(), Some(0));
-        let state = State {
-            width: columns,
-            height,
-            selector: Some(keys),
-            ..State::default()
-        };
-        paint(&state, "Remove this saved key?", columns, height);
-        // /help lists the shell commands in its third section.
+        paint(&state, "Anthropic", columns, height);
+        let shown = probe();
+        for action in ["Enter use", "Tab usage", "Ctrl+D sign out"] {
+            assert!(
+                shown.contains(action),
+                "missing {action} at {columns} columns"
+            );
+        }
+        assert!(!shown.contains("Sign out of this account?"));
+        // Only a configured key offers direct removal.
+        for saved in [true, false] {
+            let state = State {
+                width: columns,
+                height,
+                selector: Some(Selector::access_methods(
+                    &[("openrouter", saved)],
+                    [Some(1), Some(0)],
+                )),
+                ..State::default()
+            };
+            paint(&state, "OpenRouter", columns, height);
+            let shown = probe();
+            assert_eq!(shown.contains("Ctrl+D remove"), saved);
+            assert!(!shown.contains("Remove this saved key?"));
+        }
+        // The CLI reference still lists the resume command.
         let mut help = crate::tui::information::Information::help();
         help.section = 2;
         let state = State {
@@ -156,7 +133,8 @@ fn paint(state: &State, expected: &str, columns: usize, height: usize) {
         frame
             .live
             .iter()
-            .any(|line| line.plain().contains(expected))
+            .any(|line| line.plain().contains(expected)),
+        "Missing {expected} at {columns} columns"
     );
     write!(
         io::stdout(),

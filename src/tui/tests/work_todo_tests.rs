@@ -114,17 +114,17 @@ fn only_the_call_creating_a_plan_has_a_conversation_row() {
     call(&mut state, &mut plan, "after-end", get());
     let next = [("n1", "pending"), ("n2", "pending")];
     call(&mut state, &mut plan, "next", set("Release notes", &next));
-    assert_eq!(
-        todo_rows(&state),
-        [
-            "  TODO   CSV export  3 tasks",
-            "  TODO   Release notes  2 tasks"
-        ]
-    );
+    let rows = todo_rows(&state);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].matches("todo_list set").count(), 2);
+    assert!(rows[1].is_empty());
     assert_eq!(plan.unwrap().revision, 5);
-    // A row stays as written while the plan moves on, at any width.
     state.width = 24;
-    assert_eq!(todo_rows(&state)[0], "  TODO   CSV e…  3 tasks");
+    let trace = &todo_rows(&state)[0];
+    assert!(
+        trace.starts_with("↳ ") && crate::tui::text::cells(trace) <= 24,
+        "{trace}"
+    );
 }
 
 #[test]
@@ -145,13 +145,15 @@ fn a_failed_creating_call_keeps_its_row_and_the_next_set_creates_again() {
     );
     let rows = todo_rows(&state);
     assert_eq!(rows.len(), 2);
-    assert!(rows[0].starts_with("  TODO   Export  1 task\n  └ "));
-    assert!(rows[0].contains("Invalid task status"));
-    assert_eq!(rows[1], "  TODO   Export  1 task");
+    assert!(
+        rows[0].contains("todo_list set") && rows[0].contains("error"),
+        "{rows:?}"
+    );
+    assert!(rows[1].is_empty());
 }
 
 #[test]
-fn hidden_calls_neither_split_chapters_nor_offer_ctrl_o() {
+fn hidden_calls_do_not_split_traces() {
     let mut state = State::default();
     let mut plan = None;
     call(
@@ -165,10 +167,7 @@ fn hidden_calls_neither_split_chapters_nor_offer_ctrl_o() {
         state.event(Event::ToolStarted {
             id: id.into(),
             name: "read".into(),
-            arguments: Value::object([
-                ("path", Value::string(path)),
-                ("work", Value::string("Map the flow")),
-            ]),
+            arguments: Value::object([("path", Value::string(path))]),
         });
         state.event(Event::ToolFinished {
             id: id.into(),
@@ -180,17 +179,16 @@ fn hidden_calls_neither_split_chapters_nor_offer_ctrl_o() {
     }
     state.finish_tool_turn();
     assert_eq!(state.items.len(), 3);
-    let chapter = state.rows()[1..].concat();
-    assert!(chapter[1].plain().starts_with("  WORK   Map the flow"));
-    assert!(chapter[1].plain().contains("2 calls"));
+    let trace = state.rows()[1..].concat();
+    assert!(trace[1].plain().starts_with("↳ read a.rs"));
+    assert!(trace[1].plain().contains("read b.rs"));
 
     state.begin_tool_turn();
     call(&mut state, &mut plan, "done", set("Map", &[("t1", "done")]));
     call(&mut state, &mut plan, "read", get());
     state.finish_tool_turn();
     assert_eq!(state.items.len(), 3);
-    assert!(!state.tool_details_available());
-    assert!(state.toggle_tools().is_none());
+    assert_eq!(state.rows()[1..].concat(), trace);
 }
 
 #[test]
@@ -224,7 +222,7 @@ fn creating_rows_and_the_latest_plan_survive_resume() {
     let mut app = App::new(agent, config(&directory), None);
     submit(&mut app, "Add CSV export");
     finish(&mut app);
-    assert_eq!(todo_rows(&app.state), ["  TODO   CSV export  2 tasks"]);
+    assert!(todo_rows(&app.state)[0].starts_with("↳ todo_list set"));
     assert_eq!(app.state.todo_plan.as_ref().unwrap().revision, 2);
     let id = app.persistence.as_ref().unwrap().id();
     drop(app);
@@ -238,7 +236,7 @@ fn creating_rows_and_the_latest_plan_survive_resume() {
     agent.enable_sessions(home.path()).unwrap();
     let mut resumed = App::new(agent, config(&directory), None);
     resumed.resume_session(&id);
-    assert_eq!(todo_rows(&resumed.state), ["  TODO   CSV export  2 tasks"]);
+    assert!(todo_rows(&resumed.state)[0].starts_with("↳ todo_list set"));
     let plan = resumed.state.todo_plan.as_ref().unwrap();
     assert_eq!((plan.revision, plan.tasks[0].status.as_str()), (2, "done"));
     // A later set on the open plan adds no row after resume either.
@@ -303,206 +301,57 @@ fn delegated_plan() -> (Plan, Vec<Value>) {
 }
 
 #[test]
-fn menu_rows_align_owner_and_state_columns_and_narrow_drops_numbers() {
-    let (plan, records) = delegated_plan();
-    let rows = |columns| {
-        view::todo::rows(&plan, &records, columns)
-            .iter()
-            .map(Line::plain)
-            .collect::<Vec<_>>()
-    };
-    let pad = |row: &str| format!("{row:<78}");
-    assert_eq!(
-        rows(80),
-        [
-            "   1  ◉ Inspect the report                                     done",
-            "   2  ○ Write the exporter                                     in progress",
-            "   3  ○ Cover edge cases                           AGENTS  #1  awaiting review",
-            "   4  ○ Benchmark large files                      AGENTS  #2  failed",
-            "   5  ○ Ask about encoding                                     waiting",
-            "      ○ Support XML                                            cancelled",
-            "   6  ○ Update the docs",
-        ]
-        .map(pad)
-    );
-    let pad = |row: &str| format!("{row:<46}");
-    assert_eq!(
-        rows(48),
-        [
-            "  ◉ Inspect the rep…               done",
-            "  ○ Write the expor…               in progress",
-            "  ○ Cover edge cases   AGENTS  #1  review",
-            "  ○ Benchmark large…   AGENTS  #2  failed",
-            "  ○ Ask about encod…               waiting",
-            "  ○ Support XML                    cancelled",
-            "  ○ Update the docs",
-        ]
-        .map(pad)
-    );
-    // Marks, titles and words carry the state colours.
-    let lines = view::todo::rows(&plan, &records, 80);
-    let style = |row: usize, text: &str| {
-        let lines = &lines[row];
-        lines
-            .spans
-            .iter()
-            .find(|span| span.text.contains(text))
-            .unwrap()
-            .style
-    };
-    use crate::tui::theme::{ACCENT, BAD, DIM, FAINT, GOOD, MUTED, STRONG};
-    assert_eq!(style(0, "◉"), GOOD);
-    assert_eq!(style(0, "Inspect"), MUTED);
-    assert_eq!(style(1, "○"), ACCENT.bold());
-    assert_eq!(style(1, "Write"), STRONG.bold());
-    // A returned collaborator's task awaits review: open, not completed.
-    assert_eq!(style(2, "○"), MUTED);
-    assert_eq!(style(2, "awaiting review"), MUTED);
-    assert_eq!(style(3, "○"), BAD.bold());
-    assert_eq!(style(3, "failed"), BAD);
-    assert_eq!(style(4, "○"), MUTED);
-    assert_eq!(style(5, "○"), FAINT);
-    assert_eq!(style(5, "Support"), DIM.strike());
-    assert_eq!(style(5, "cancelled"), DIM);
-    assert_eq!(style(6, "○"), MUTED);
-}
-
-#[test]
-fn the_menu_rule_carries_the_plan_title_and_the_progress_strip() {
+fn current_plan_count_and_notes_survive_filtering() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
     let mut app = app(&directory, &fixture);
     let (plan, records) = delegated_plan();
     app.state.todo_plan = Some(plan);
     app.state.collaboration = records;
+    app.state.width = 44;
+    app.state.height = 12;
+    app.state.editor.insert("saved draft");
     app.open_todo();
-    let rule = |app: &App| {
-        let frame = view::composer_frame(&app.state, "fixture", "folder");
-        let rows = frame.live.iter().map(Line::plain);
-        rows.into_iter().find(|row| row.contains("Todo")).unwrap()
-    };
-    app.state.width = 80;
-    let wide = rule(&app);
-    assert!(wide.contains("Todo · CSV export"), "{wide}");
-    assert!(wide.ends_with(" ▰▰▰▰▰▱ 1 of 6 done ─"), "{wide}");
-    assert!(!wide.contains("↑↓"), "nothing to scroll");
-    app.state.width = 30;
-    let narrow = rule(&app);
-    assert!(narrow.contains("Todo · CSV export"), "{narrow}");
-    assert!(!narrow.contains("done"), "{narrow}");
-    assert!(fixture.finish().is_empty());
-}
-
-/// The task titles in the open menu, top to bottom.
-fn shown(app: &App) -> Vec<String> {
-    view::composer_frame(&app.state, "fixture", "folder")
-        .live
-        .iter()
-        .map(Line::plain)
-        .filter_map(|row| {
-            let start = row.find("Task ")?;
-            Some(
-                row[start..]
-                    .split_whitespace()
-                    .take(2)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            )
-        })
-        .collect()
-}
-
-#[test]
-fn the_menu_opens_above_the_first_unfinished_task_and_scrolls_without_a_cursor() {
-    let directory = Directory::new();
-    let fixture = HttpFixture::new(vec![]);
-    let mut app = app(&directory, &fixture);
-    app.state.width = 80;
-    app.state.height = 32;
-    app.state.editor.insert("unsent draft");
-    app.state.editor.cursor = 3;
-    let chat = app.state.editor.clone();
-    app.open_todo();
-    app.state.todo_plan = Some(long_plan());
-    let (total, room) = view::todo_dimensions(&app.state);
-    assert_eq!(total, 14);
-    assert!(room < 14, "the long plan must overflow");
-    let rows = shown(&app);
-    assert_eq!(rows.len(), room);
-    assert_eq!(rows[0], "Task 3", "one task above the first unfinished");
-    let frame = view::composer_frame(&app.state, "fixture", "folder");
-    let thumb = frame
-        .live
-        .iter()
-        .filter(|row| row.plain().ends_with('┃'))
-        .count();
-    assert!(thumb > 0 && thumb < room);
-    let mut tasks = frame
-        .live
-        .iter()
-        .filter(|row| row.plain().contains("Task "));
-    assert!(!tasks.any(view::focused), "no cursor");
-    assert!(frame.live.iter().any(|row| {
-        let row = row.plain();
-        row.contains("↑↓") && row.contains("scroll") && row.contains("Esc") && row.contains("close")
-    }));
-
-    app.input(Decoded::Key(key(38))).unwrap();
-    assert_eq!(shown(&app)[0], "Task 2");
-    app.input(Decoded::Text("typed text".into())).unwrap();
-    assert_eq!(app.state.editor, chat);
-    app.input(Decoded::Key(key(35))).unwrap();
-    assert_eq!(shown(&app).last().unwrap(), "Task 13");
-    app.input(Decoded::Key(key(40))).unwrap();
-    assert_eq!(shown(&app).last().unwrap(), "Task 13");
-    app.input(Decoded::Key(key(36))).unwrap();
-    assert_eq!(shown(&app)[0], "Task 0");
-    app.input(Decoded::Scroll(2)).unwrap();
-    assert_eq!(shown(&app)[0], "Task 2");
-    app.input(Decoded::Key(key(27))).unwrap();
-    assert!(app.state.todo_panel.is_none());
-    assert_eq!(app.state.editor, chat);
-    assert!(fixture.finish().is_empty());
-}
-
-#[test]
-fn without_a_plan_the_menu_shows_one_dim_line_and_only_escape() {
-    let directory = Directory::new();
-    let fixture = HttpFixture::new(vec![]);
-    let mut app = app(&directory, &fixture);
-    for (width, height) in [(80, 24), (40, 16), (120, 40), (24, 12)] {
-        app.state.width = width;
-        app.state.height = height;
-        submit(&mut app, "/todo");
-        assert!(app.state.todo_panel.is_some());
-        let frame = view::composer_frame(&app.state, "fixture", "folder");
-        let text = frame.live.iter().map(Line::plain).collect::<Vec<_>>();
-        let notice = text
-            .join(" ")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        assert!(
-            notice.contains(crate::tui::view::todo::NO_PLAN),
-            "{width}x{height}: {text:#?}"
-        );
-        assert!(
-            text.iter()
-                .any(|row| row.contains("Esc") && row.contains("close"))
-        );
-        assert!(!text.iter().any(|row| row.contains("scroll")));
-        let line = frame
+    let dock = |app: &App| {
+        view::composer_frame(&app.state, "fixture", "folder")
             .live
             .iter()
-            .find(|row| row.plain().contains("No plan"))
-            .unwrap();
-        assert!(
-            line.spans
-                .iter()
-                .any(|span| span.style == crate::tui::theme::DIM)
-        );
-        app.input(Decoded::Key(key(27))).unwrap();
-        assert!(app.state.todo_panel.is_none());
-    }
+            .map(Line::plain)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    app.input(Decoded::Paste("edge".into())).unwrap();
+    let shown = dock(&app);
+    assert!(
+        shown.contains("1/6 done") && shown.contains("review"),
+        "{shown}"
+    );
+    assert!(!shown.contains("Write the exporter") && !shown.contains("for the model"));
+    app.input(Decoded::Key(key(13))).unwrap();
+    assert!(dock(&app).contains("for the model"));
+    app.input(Decoded::Key(key(27))).unwrap();
+    assert!(!dock(&app).contains("for the model"));
+    app.input(Decoded::Text("missing".into())).unwrap();
+    assert!(dock(&app).contains("No matches"));
+    app.input(Decoded::Key(key(27))).unwrap();
+    assert_eq!(app.state.editor.text, "saved draft");
+    assert!(fixture.finish().is_empty());
+}
+
+#[test]
+fn the_menu_opens_on_the_first_unfinished_task_and_pages_by_visible_rows() {
+    let directory = Directory::new();
+    let fixture = HttpFixture::new(vec![]);
+    let mut app = app(&directory, &fixture);
+    app.state.todo_plan = Some(long_plan());
+    app.state.height = 12;
+    app.open_todo();
+    let selected = |app: &App| app.state.todo_panel.as_ref().unwrap().selected;
+    assert_eq!(selected(&app), 4);
+    let (_, room) = view::todo_dimensions(&app.state);
+    app.input(Decoded::Key(key(34))).unwrap();
+    assert_eq!(selected(&app), 4 + room);
+    app.input(Decoded::Key(key(36))).unwrap();
+    assert_eq!(selected(&app), 0);
     assert!(fixture.finish().is_empty());
 }

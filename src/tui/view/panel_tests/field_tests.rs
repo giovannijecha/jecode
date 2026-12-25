@@ -101,41 +101,23 @@ fn narrow_selector_fields_show_typed_text_when_a_cell_can_hold_it() {
 }
 
 #[test]
-fn a_long_value_wraps_under_itself_and_a_long_label_stacks_above_it() {
+fn a_long_secret_wraps_at_the_left_edge_without_exposing_its_contents() {
     let mut key = Selector::key("openrouter");
     key.editor.insert(&"k".repeat(200));
     let mut state = State {
-        width: 80,
         height: 40,
         selector: Some(key),
         ..State::default()
     };
-    let frame = frame(&state, "fixture/model", "directory");
-    let rows: Vec<String> = frame.live.iter().map(Line::plain).collect();
-    let first = rows
-        .iter()
-        .position(|row| row.starts_with("  Paste your key  •"))
-        .unwrap();
-    // The value ends two cells from the edge and continues under itself.
-    let width = 80 - "  Paste your key  ".len() - 2;
-    assert_eq!(rows[first].trim_end().len(), 18 + "•".len() * width);
-    for row in &rows[first + 1..first + 3] {
-        assert!(
-            row.starts_with(&format!("{}•", " ".repeat(18))),
-            "{rows:#?}"
-        );
+    for width in [80, 30, 44, 100] {
+        state.width = width;
+        let f = frame(&state, "fixture/model", "directory");
+        let (r, c) = f.cursor.unwrap();
+        assert_eq!(c, 200 % width);
+        assert!(f.live[r].paint(width).contains(&CURSOR.to_string()));
+        let rows = f.live.iter().map(Line::plain).collect::<Vec<_>>();
+        assert!(rows.iter().any(|l| l.starts_with('•')));
+        assert!(!rows.join(" ").contains("kk"));
+        assert!(rows.iter().all(|l| text::cells(l) <= width));
     }
-    let (row, column) = frame.cursor.unwrap();
-    assert_eq!(row, first + 3, "{rows:#?}");
-    assert_eq!(column, 18 + 200 - 2 * width - width);
-    assert!(frame.live[row].paint(80).contains(&CURSOR.to_string()));
-    // No room beside the label: it takes its own row, and the value has the cells it needs.
-    state.width = 30;
-    let frame = super::frame(&state, "fixture/model", "directory");
-    let rows: Vec<String> = frame.live.iter().map(Line::plain).collect();
-    let label = rows
-        .iter()
-        .position(|row| row.trim() == "Paste your key")
-        .unwrap();
-    assert!(rows[label + 1].starts_with("  •"), "{rows:#?}");
 }

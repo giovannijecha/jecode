@@ -11,19 +11,17 @@ use crate::{
         keys::Decoded,
         line::Line,
         state::{Item, State},
-        theme::{BAD, WARNING},
         view,
     },
 };
 use std::{
-    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
 
 #[path = "fixtures.rs"]
 mod fixtures;
-use fixtures::{record, sync_log};
+use fixtures::record;
 
 fn event(sequence: usize, kind: &str, number: usize, records: Vec<Value>) -> Value {
     let id = if number == 0 {
@@ -60,10 +58,11 @@ fn receipt(records: Vec<Value>) -> Value {
     event(1, "created", 0, records)
 }
 
-/// The event as an agent call labelled `work` recorded it during a turn.
-fn labelled(mut event: Value, work: &str) -> Value {
+/// A receipt written by an agent call during a turn.
+fn agent_receipt(mut event: Value) -> Value {
     set(&mut event, "in_turn", Value::Bool(true));
-    set(&mut event, "work", Value::string(work));
+    set(&mut event, "in_call", Value::Bool(true));
+    set(&mut event, "agent_call", Value::Bool(true));
     event
 }
 
@@ -79,49 +78,6 @@ fn text(rows: &[Line]) -> String {
 
 fn all(state: &State) -> String {
     text(&state.rows().concat())
-}
-
-#[test]
-fn creation_event_is_a_lone_row_that_opens_every_assignment() {
-    let original = receipt(vec![record(1, "running"), record(2, "running")]);
-    let mut state = State {
-        width: 40,
-        ..State::default()
-    };
-    state.collaboration_event(original.clone());
-    let compact = all(&state);
-    assert!(compact.contains("AGENTS  2 tasks assigned"), "{compact}");
-    assert!(!compact.contains("AGENT 1"));
-    assert_eq!(state.toggle_tools(), Some((true, 1)));
-    let expanded = all(&state);
-    assert!(expanded.contains("AGENT 1") && expanded.contains("AGENT 2"));
-    assert!(expanded.contains("Implement search"), "{expanded}");
-    assert!(matches!(&state.items[0],
-        Item::Tool { name, result: Some(event), .. } if name == "collaboration" && *event == original));
-}
-
-#[test]
-fn expanded_receipt_wraps_a_long_assignment_name_at_narrow_width() {
-    let mut agent = record(1, "running");
-    set(
-        &mut agent,
-        "title",
-        Value::string(
-            "A long assignment name that has to remain readable through the terminal-marker",
-        ),
-    );
-    let mut state = State {
-        width: 40,
-        ..State::default()
-    };
-    state.collaboration_event(receipt(vec![agent]));
-    state.toggle_tools();
-    let rows = state.rows().concat();
-    assert!(text(&rows).contains("terminal-marker"));
-    assert!(
-        rows.iter()
-            .all(|row| crate::tui::text::cells(&row.plain()) <= 40)
-    );
 }
 
 #[test]
@@ -145,20 +101,21 @@ fn model_written_titles_reports_and_names_are_sanitized() {
         ..State::default()
     };
     state.collaboration_event(returned);
-    state.toggle_tools();
     let rows = all(&state);
-    assert!(
-        rows.contains("Title [ESC][31mred") && rows.contains("Report [ESC]"),
-        "{rows}"
-    );
-    state.agents_panel = Some(Panel::default());
+    state.agents_panel = Some(Panel {
+        expanded: Some("a1".into()),
+        ..Default::default()
+    });
     let list = text(&view::composer_frame(&state, "fixture/model", "fixture").live);
-    assert!(list.contains("Title [ESC][31mred"), "{list}");
+    assert!(
+        list.contains("Title [ESC][31mred") && list.contains("Report [ESC]"),
+        "{list}"
+    );
     assert!(!rows.contains('\u{1b}') && !list.contains('\u{1b}'));
 }
 
 #[test]
-fn panel_list_inside_and_nested_escape_keep_the_exact_main_draft() {
+fn panel_report_and_nested_escape_keep_the_exact_main_draft() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
     let settings = Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap();
@@ -180,216 +137,50 @@ fn panel_list_inside_and_nested_escape_keep_the_exact_main_draft() {
     app.open_agents();
     app.state.collaboration = vec![record(1, "running"), record(2, "returned")];
     let list = text(&view::composer_frame(&app.state, "fixture/model", "fixture").live);
-    assert!(list.contains("Agents · 2 open"), "{list}");
-    assert!(list.contains("returned · main review"), "{list}");
-    assert!(!list.contains("v1") && !list.contains("v2"), "{list}");
+    assert!(
+        list.contains("2 open") && list.contains("returned"),
+        "{list}"
+    );
     app.input(Decoded::Text("agent 2".into())).unwrap();
-    let panel = app.state.agents_panel.as_ref().unwrap();
-    assert_eq!(panel.filtered(&app.state.collaboration), vec![1]);
-    let key = |app: &mut App, code| {
+    let press = |app: &mut App, code| {
         app.input(Decoded::Key(Key {
             code,
             modifiers: 0,
             character: 0,
         }))
-        .unwrap();
+        .unwrap()
     };
-    key(&mut app, 13);
+    press(&mut app, 13);
+    let shown = text(&view::composer_frame(&app.state, "fixture/model", "fixture").live);
+    assert!(shown.contains("Search implemented"), "{shown}");
+    assert!(!shown.contains("Implement search") && !shown.contains("src/search.rs"));
     assert_eq!(
-        app.state.agents_panel.as_ref().unwrap().inside.as_deref(),
-        Some("a2")
-    );
-    key(&mut app, 38);
-    assert!(!app.state.agents_panel.as_ref().unwrap().follow);
-    key(&mut app, 35);
-    assert!(app.state.agents_panel.as_ref().unwrap().follow);
-    // Alt+Home and Alt+End move the agent's conversation, not the hidden main one.
-    let alt = |app: &mut App, code| {
-        app.input(Decoded::Key(Key {
-            code,
-            modifiers: 1,
-            character: 0,
-        }))
-        .unwrap();
-    };
-    alt(&mut app, 36);
-    assert!(!app.state.agents_panel.as_ref().unwrap().follow);
-    alt(&mut app, 35);
-    assert!(app.state.agents_panel.as_ref().unwrap().follow);
-    assert!(app.state.agents_panel.as_ref().unwrap().inside.is_some());
-    let inside = text(&view::frame(&app.state, "fixture/model", "fixture").live);
-    assert!(inside.contains("Implement search"), "{inside}");
-    assert!(inside.contains(" UPDATE  src/search.rs"), "{inside}");
-    assert!(
-        inside.contains("AGENTS  #2 Returned · Search part 2"),
-        "{inside}"
-    );
-    assert_eq!(inside.matches("Esc").count(), 1, "{inside}");
-    assert!(inside.contains("Esc back to agents"), "{inside}");
-    assert!(!inside.contains("Filter agents") && !inside.contains("Esc interrupt"));
-    key(&mut app, 27);
-    assert!(app.state.agents_panel.as_ref().unwrap().inside.is_none());
-    assert!(!app.state.activity.as_ref().unwrap().stopping);
-    let list = text(&view::composer_frame(&app.state, "fixture/model", "fixture").live);
-    assert_eq!(list.matches("Esc").count(), 1, "{list}");
-    assert!(
-        list.contains("Esc close") && list.contains("Enter open"),
-        "{list}"
-    );
-    key(&mut app, 27);
-    assert!(app.state.agents_panel.is_none());
-    assert!(!app.state.activity.as_ref().unwrap().stopping);
-    let main = text(&view::composer_frame(&app.state, "fixture/model", "fixture").live);
-    assert!(main.contains("Esc interrupt"), "{main}");
-    assert_eq!(app.state.editor, draft);
-    let created = receipt(vec![record(1, "running")]);
-    assert!(app.show_collaboration(created.clone()));
-    assert!(!app.show_collaboration(created));
-    assert_eq!(
-        app.state
-            .items
-            .iter()
-            .filter(|item| matches!(item, Item::Tool { name, .. } if name == "collaboration"))
-            .count(),
-        1
-    );
-}
-
-#[test]
-fn returned_report_does_not_become_reviewed_when_opened() {
-    let mut state = State {
-        width: 80,
-        height: 24,
-        ..State::default()
-    };
-    state.collaboration = vec![record(1, "returned")];
-    state.agents_panel = Some(Panel {
-        inside: Some("a1".into()),
-        ..Panel::default()
-    });
-    let rows = text(&view::frame(&state, "fixture/model", "fixture").live);
-    assert!(rows.contains("Reported files: 1"), "{rows}");
-    assert!(rows.contains("Recorded edits: 1"), "{rows}");
-    assert!(rows.contains("src/search.rs  +3 −1"), "{rows}");
-    assert!(rows.contains("Executed checks: 1"), "{rows}");
-    assert!(rows.contains("pending review by main agent"), "{rows}");
-    assert_eq!(
-        state.collaboration[0].get("reviewed"),
+        app.state.collaboration[1].get("reviewed"),
         Some(&Value::Bool(false))
     );
+    press(&mut app, 27);
+    let panel = app.state.agents_panel.as_ref().unwrap();
+    assert!(panel.expanded.is_none());
+    assert_eq!(panel.filter.text, "agent 2");
+    press(&mut app, 27);
+    assert!(app.state.agents_panel.is_none());
+    assert_eq!(app.state.editor, draft);
+    assert!(fixture.finish().is_empty());
 }
 
 #[test]
-fn footer_keeps_context_and_critical_counts_in_its_existing_row() {
-    let mut state = State {
-        width: 100,
-        height: 24,
-        ..State::default()
-    };
-    state.context = Some(crate::context::Status {
-        tokens: Some(34_000),
-        capacity: Some(100_000),
-        auto_compact: 80,
-        pending: None,
-    });
-    state.collaboration = vec![
-        record(1, "running"),
-        record(2, "returned"),
-        record(3, "unknown"),
-    ];
-    let wide = view::composer_frame(&state, "provider/model", "fixture");
-    let row = wide.live.last().unwrap().plain();
-    assert!(
-        row.contains("AGENTS")
-            && row.contains("1 running")
-            && row.contains("1 for main agent review")
-            && row.contains("1 unknown")
-    );
-    assert!(row.contains("34%") && row.contains("/agents"), "{row}");
-    state.width = 40;
-    let narrow = view::composer_frame(&state, "provider/model", "fixture");
-    let row = narrow.live.last().unwrap().plain();
-    assert!(row.contains("AGENTS") && row.contains("34%"));
-    assert!(!row.contains("provider/model"));
-    assert_eq!(wide.live.len(), narrow.live.len());
-}
-
-#[test]
-fn inspected_identity_stays_fixed_when_live_state_changes_the_filter() {
-    let mut records = vec![record(1, "running"), record(2, "running")];
-    let mut panel = Panel::default();
-    panel.filter.insert("running");
-    panel.inside = Some("a1".into());
-    assert_eq!(
-        value(panel.current(&records).unwrap(), "title"),
-        "Search part 1"
-    );
-    set(&mut records[0], "state", Value::string("returned"));
-    assert_eq!(panel.filtered(&records), vec![1]);
-    assert_eq!(
-        value(panel.current(&records).unwrap(), "title"),
-        "Search part 1"
-    );
-}
-
-#[test]
-fn closed_inspected_agent_returns_to_the_open_list() {
-    let mut records = vec![record(1, "returned"), record(2, "running")];
+fn expanded_report_tracks_identity_until_closed() {
     let mut panel = Panel {
-        inside: Some("a1".into()),
-        selected: 1,
-        ..Panel::default()
+        expanded: Some("a1".into()),
+        ..Default::default()
     };
-    records.remove(0);
+    let mut records = vec![record(2, "running"), record(1, "returned")];
     panel.reconcile(&records);
-    assert!(panel.inside.is_none());
-    assert_eq!(panel.selected, 0);
-    assert_eq!(value(panel.current(&records).unwrap(), "id"), "a2");
-    let mut state = State {
-        width: 80,
-        height: 24,
-        collaboration: records,
-        agents_panel: Some(panel),
-        ..State::default()
-    };
-    state.editor.insert("unsent main instruction");
-    let shown = text(&view::composer_frame(&state, "fixture/model", "fixture").live);
-    assert!(shown.contains("Search part 2"), "{shown}");
-    assert!(!shown.contains("Search part 1"), "{shown}");
-    assert_eq!(state.editor.text, "unsent main instruction");
-}
-
-#[test]
-fn inside_follows_new_rows_until_the_reader_pauses() {
-    let mut agent = record(1, "running");
-    let tools = (0..30)
-        .map(|index| {
-            Value::object([
-                ("name", Value::string(format!("tool-{index:02}"))),
-                ("state", Value::string("done")),
-                ("text", Value::string("checked")),
-                ("result", Value::object([])),
-            ])
-        })
-        .collect();
-    set(&mut agent, "tools", Value::Array(tools));
-    sync_log(&mut agent);
-    let mut state = State {
-        width: 80,
-        height: 24,
-        collaboration: vec![agent],
-        ..State::default()
-    };
-    state.agents_panel = Some(Panel {
-        inside: Some("a1".into()),
-        ..Panel::default()
-    });
-    let following = text(&view::frame(&state, "fixture/model", "fixture").live);
-    assert!(following.contains("TOOL-29") && !following.contains("Alt+End"));
-    state.agents_panel.as_mut().unwrap().follow = false;
-    let paused = text(&view::frame(&state, "fixture/model", "fixture").live);
-    assert!(paused.contains("Alt+End back to bottom"), "{paused}");
-    assert!(paused.contains("TOOL-00") && !paused.contains("TOOL-29"));
+    assert_eq!(panel.selected, 1);
+    set(&mut records[1], "closed", Value::Bool(true));
+    panel.reconcile(&records);
+    assert!(panel.expanded.is_none());
+    assert_eq!(panel.filtered(&records), [0]);
 }
 
 #[test]
@@ -412,7 +203,7 @@ fn reviewed_open_records_remain_inspectable_without_a_pending_footer() {
     state.agents_panel = Some(Panel::default());
     let panel = text(&view::composer_frame(&state, "fixture/model", "fixture").live);
     assert!(
-        panel.contains("AGENTS  #1") && panel.contains("reviewed"),
+        panel.contains("AGENT 1") && panel.contains("reviewed"),
         "{panel}"
     );
 }
@@ -428,9 +219,6 @@ mod chapter_tests;
 
 #[path = "placement_tests.rs"]
 mod placement_tests;
-
-#[path = "inside_tests.rs"]
-mod inside_tests;
 
 #[path = "check_tests.rs"]
 mod check_tests;

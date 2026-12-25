@@ -3,11 +3,10 @@ use crate::attachments::Prompt;
 use crate::inbox::Inbox;
 use std::collections::VecDeque;
 
+/// Bounded session record of accepted prompts. Not a source of composer input.
 #[derive(Default)]
 pub struct History {
     prompts: VecDeque<Prompt>,
-    position: Option<usize>,
-    saved: Option<Editor>,
 }
 
 impl History {
@@ -19,7 +18,6 @@ impl History {
         let count = prompts.iter().filter(|prompt| is_prompt(prompt)).count();
         self.prompts
             .truncate(self.prompts.len().saturating_sub(count));
-        self.position = None;
     }
 
     pub fn restore(&mut self, prompts: Vec<Prompt>) {
@@ -32,12 +30,6 @@ impl History {
             .into_iter()
             .rev()
             .collect();
-        self.position = None;
-        self.saved = None;
-    }
-
-    pub fn draft<'a>(&'a self, editor: &'a Editor) -> &'a Editor {
-        self.saved.as_ref().unwrap_or(editor)
     }
 
     pub fn record(&mut self, prompt: impl Into<Prompt>) {
@@ -48,73 +40,6 @@ impl History {
         self.prompts.push_back(prompt);
         if self.prompts.len() > 50 {
             self.prompts.pop_front();
-            if let Some(position) = &mut self.position {
-                // Positions are one-based; zero keeps an evicted recall just
-                // before the oldest remaining entry during automatic sends.
-                *position = position.saturating_sub(1);
-            }
-        }
-    }
-
-    pub fn edited(&mut self) {
-        // A recalled prompt may now differ from history. Keep the original
-        // composer parked until navigation returns to it or it is submitted.
-        self.position = None;
-    }
-
-    pub fn submitted(&mut self, editor: &mut Editor) {
-        self.position = None;
-        if let Some(saved) = self.saved.take() {
-            *editor = saved;
-        } else {
-            editor.take();
-        }
-    }
-
-    pub fn is_browsing(&self) -> bool {
-        self.saved.is_some()
-    }
-
-    pub fn has_edited_recall(&self) -> bool {
-        self.saved.is_some() && self.position.is_none()
-    }
-
-    pub fn cancel(&mut self, editor: &mut Editor) -> bool {
-        self.position = None;
-        if let Some(saved) = self.saved.take() {
-            *editor = saved;
-            true
-        } else {
-            false
-        }
-    }
-
-    pub fn navigate(&mut self, editor: &mut Editor, older: bool) {
-        if self.prompts.is_empty() {
-            return;
-        }
-        if older {
-            let index = match self.position {
-                Some(0 | 1) => return,
-                Some(index) => index - 1,
-                None => {
-                    if self.saved.is_none() {
-                        self.saved = Some(editor.clone());
-                    }
-                    self.prompts.len()
-                }
-            };
-            editor.set(self.prompts[index - 1].clone());
-            self.position = Some(index);
-        } else if let Some(index) = self.position {
-            if index < self.prompts.len() {
-                editor.set(self.prompts[index].clone());
-                self.position = Some(index + 1);
-            } else {
-                self.cancel(editor);
-            }
-        } else {
-            self.cancel(editor);
         }
     }
 }
@@ -134,6 +59,9 @@ pub const PENDING: &str = "A draft is already pending · ↑ in an empty compose
 pub struct Queue {
     inbox: Inbox,
     pub paused: Option<Editor>,
+    // The inbox owns acceptance and carries expanded prompts. This editor is
+    // only a presentation for its one pending entry, never a source of input.
+    folded: Option<Editor>,
 }
 
 impl Queue {
@@ -163,10 +91,13 @@ impl Queue {
             return Some((paused.display(), true));
         }
         self.inbox.with(|entries| {
-            entries
-                .prompts()
-                .next()
-                .map(|prompt| (prompt.display(), false))
+            entries.prompts().next().map(|prompt| {
+                let text = self
+                    .folded
+                    .as_ref()
+                    .map_or_else(|| prompt.display(), Editor::display);
+                (text, false)
+            })
         })
     }
 
@@ -175,23 +106,41 @@ impl Queue {
             return Err(PENDING.into());
         }
         let prompt = prompt.into();
-        self.inbox.with(|entries| entries.push(prompt)).map(drop)
+        self.inbox.with(|entries| entries.push(prompt))?;
+        self.folded = None;
+        Ok(())
     }
 
-    /// The queued draft, for dispatch while the agent is idle.
-    pub fn pop_front(&mut self) -> Option<Prompt> {
-        self.inbox.with(|entries| entries.pop_front())
+    pub fn push_draft(&mut self, prompt: Prompt, editor: &mut Editor) -> Result<(), String> {
+        self.push(prompt)?;
+        self.folded = take_folded(editor);
+        Ok(())
+    }
+
+    /// Transfer the editor as well as the prompt for recovery of a new turn.
+    pub fn pop_front(&mut self) -> Option<(Prompt, Option<Editor>)> {
+        let folded = self.folded.take();
+        let prompt = self.inbox.with(|entries| entries.pop_front())?;
+        Some((prompt, folded))
     }
 
     /// Takes the pending draft back; `None` once the agent has accepted it.
     pub fn take(&mut self) -> Option<Editor> {
         self.paused.take().or_else(|| {
-            self.pop_front().map(|prompt| {
-                let mut editor = Editor::default();
-                editor.set(prompt);
-                editor
-            })
+            let prompt = self.inbox.with(|entries| entries.pop_front())?;
+            Some(self.restore(prompt))
         })
+    }
+
+    fn restore(&mut self, prompt: Prompt) -> Editor {
+        if let Some(editor) = self.folded.take()
+            && editor.prompt() == prompt
+        {
+            return editor;
+        }
+        let mut editor = Editor::default();
+        editor.set(prompt);
+        editor
     }
 
     /// Joins `draft` to the paused draft, after any text it already holds;
@@ -201,11 +150,7 @@ impl Queue {
             return;
         }
         self.paused = Some(match self.paused.take() {
-            Some(paused) => {
-                let mut editor = Editor::default();
-                editor.set(paused.prompt().join(draft.prompt()));
-                editor
-            }
+            Some(paused) => paused.join(draft),
             None => draft,
         });
     }
@@ -213,8 +158,7 @@ impl Queue {
     /// Pauses a queued draft that has not joined the turn.
     pub fn pause(&mut self) {
         for prompt in self.inbox.with(|entries| entries.drain()) {
-            let mut editor = Editor::default();
-            editor.set(prompt);
+            let editor = self.restore(prompt);
             self.park(editor);
         }
     }
@@ -225,6 +169,7 @@ impl Queue {
             entries.drain();
             entries.unacknowledged();
         });
+        self.folded = None;
         self.paused = paused;
     }
 
@@ -247,12 +192,17 @@ impl Queue {
     }
 }
 
+/// Clear the sent draft. Only folded pastes need editor state beyond the
+/// expanded prompt that goes to the agent.
+pub(super) fn take_folded(editor: &mut Editor) -> Option<Editor> {
+    let sent = std::mem::take(editor);
+    sent.folded().then_some(sent)
+}
+
 pub fn draft(editor: &Editor) -> crate::sessions::Draft {
-    crate::sessions::Draft {
-        text: editor.text.clone(),
-        cursor: editor.cursor,
-        attachments: editor.attachments.clone(),
-    }
+    let mut draft = crate::sessions::Draft::from_prompt(editor.prompt());
+    draft.cursor = editor.expanded_cursor(editor.cursor);
+    draft
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@ use super::{
     feedback::{DRAFT_PAUSED, Ending},
     keys::Decoder,
     terminal::Input,
+    view::Interaction,
 };
 use crate::{attachments::Prompt, backend::FailureReason, events::Event};
 use std::time::Instant;
@@ -75,7 +76,6 @@ impl App {
         dirty |= self.poll_imports();
         dirty |= self.poll_references();
         dirty |= self.finish_delete(false)?;
-        dirty |= self.sync_commands();
         for _ in 0..32 {
             let Some(event) = self.next_event() else {
                 break;
@@ -94,23 +94,16 @@ impl App {
             self.state.close_tools();
             let activity = self.state.activity.take();
             let cancelled = activity.as_ref().is_some_and(|activity| activity.stopping);
-            let served = agent.take_charge_summary();
+            let (usage, served) = agent.take_turn_summary();
             match result {
                 Ok(()) if !cancelled => {
                     self.state.backend_failure = None;
                     self.submission = None;
                     self.state.status = "Ready".into();
                     self.state.clear_progress();
-                    if let Some(activity) = activity {
-                        let facts = [
-                            Some(activity::duration(activity.elapsed())),
-                            activity::tools(activity.tools),
-                            activity::sent(activity.sent),
-                            activity::generated(activity.generated),
-                            served,
-                        ];
-                        self.state
-                            .notify(Feedback::ending(Ending::Done, joined(facts)));
+                    self.state.ending = None;
+                    if let (Some(activity), Some(usage)) = (activity, usage) {
+                        self.state.turn_summary(activity.elapsed(), usage);
                     }
                 }
                 result => {
@@ -172,15 +165,18 @@ impl App {
             dirty = true;
         }
         dirty |= self.poll_copy();
+        // Never replace the conversation or exit underneath a panel. Slash
+        // completion, unlike a separate sheet, still belongs to the draft.
         while self.idle()
-            && self.state.selector.is_none()
-            && self.state.information.is_none()
-            && self.state.quitting.is_none()
+            && matches!(
+                self.state.interaction(),
+                Interaction::Compose | Interaction::Completion
+            )
         {
-            let Some(prompt) = self.state.queue.pop_front() else {
+            let Some((prompt, folded)) = self.state.queue.pop_front() else {
                 break;
             };
-            self.exit_requested = self.dispatch(prompt)?;
+            self.exit_requested = self.dispatch_draft(prompt, folded)?;
             dirty = true;
             if self.exit_requested {
                 break;
@@ -197,6 +193,7 @@ impl App {
             dirty |= self.start_process_continuation();
         }
         // Settle the command sheet's origin after every async owner has refreshed.
+        dirty |= self.sync_commands();
         self.follow_commands(false);
         Ok(dirty)
     }
@@ -252,9 +249,6 @@ impl App {
                 name,
                 arguments,
             } if name == "agent" && super::agents::receipt_replaces_tool(&arguments) => {
-                if let Some(activity) = &mut self.state.activity {
-                    activity.tools += 1;
-                }
                 self.collaboration_receipt_calls.insert(id);
             }
             Event::ToolFinished {

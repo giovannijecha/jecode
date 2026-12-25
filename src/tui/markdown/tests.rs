@@ -111,9 +111,10 @@ fn formats_messages_and_code_without_changing_the_source() {
     let source = "# Result\n**Passed** with `cargo test`.\n```rust\n    let x = 1;\n```";
     let rows = render(source, 60);
     assert_eq!(rows[0].plain(), "Result");
-    assert_eq!(rows[1].plain(), "");
-    assert_eq!(rows[2].plain(), "Passed with cargo test.");
-    assert_eq!(rows[4].plain(), "     let x = 1;");
+    assert_eq!(rows[1].plain(), "Passed with cargo test.");
+    assert_eq!(rows[2].plain(), "");
+    assert_eq!(rows[3].plain(), "│ rust");
+    assert_eq!(rows[4].plain(), "│     let x = 1;");
     assert!(source.contains("**Passed**"));
     assert!(render("\x1b[2J text", 60)[0].plain().contains("[ESC]"));
 }
@@ -174,25 +175,23 @@ fn fences_require_matching_markers_and_never_format_the_code_as_markdown() {
     assert_eq!(
         plain,
         [
-            " unknown",
-            " ```",
-            " **literal**",
-            " ```` suffix",
+            "│ unknown",
+            "│ ```",
+            "│ **literal**",
+            "│ ```` suffix",
             "",
-            " json",
-            " {\"n\": 40}",
-            ""
+            "│ json",
+            "│ {\"n\": 40}"
         ]
     );
     assert!(
-        rows[2]
-            .spans
+        rows[2].spans[1..]
             .iter()
             .all(|span| span.style == crate::tui::theme::CODE_TEXT)
     );
     assert_eq!(
         render("```rust\nlet x = 1;", 80).last().unwrap().plain(),
-        " let x = 1;"
+        "│ let x = 1;"
     );
 }
 
@@ -207,13 +206,13 @@ fn quotes_and_narrow_code_preserve_visible_content_and_widths() {
         let line = "    let città = \"🙂\";";
         let code: String = rows
             .iter()
-            .filter(|row| row.background == Some(CODE_SURFACE))
+            .skip_while(|row| row.plain() != "│ rust")
             .skip(1)
             .take_while(|row| !row.plain().is_empty())
             .enumerate()
             .map(|(part, row)| {
                 let plain = row.plain();
-                let code = plain.strip_prefix(' ').unwrap();
+                let code = plain.strip_prefix("│ ").unwrap();
                 let code = if part == 0 { code } else { code.trim_start() };
                 let from: String = line.chars().skip(row.origin.unwrap().character).collect();
                 assert!(from.starts_with(code), "{code:?} at {columns}");
@@ -233,18 +232,18 @@ fn headings_tasks_and_inline_formatting_keep_their_visible_text() {
             "Title",
             "",
             "Subtitle",
-            "",
             "○ pending",
             "◉ done",
+            "",
             "│ old and docs (example.test)"
         ]
     );
-    // Levels: H1 accent, H2 strong, H3 and below body, all bold; an open task
+    // Levels: H1 and H2 strong, H3 and below body, all bold; an open task
     // is muted and a done task good.
-    assert_eq!(rows[4].spans[0].style, MUTED);
-    assert_eq!(rows[5].spans[0].style, crate::tui::theme::GOOD);
+    assert_eq!(rows[3].spans[0].style, MUTED);
+    assert_eq!(rows[4].spans[0].style, crate::tui::theme::GOOD);
     assert_eq!(rows[0].spans[0].style, STRONG.bold());
-    assert_eq!(rows[2].spans[0].style, ACCENT.bold());
+    assert_eq!(rows[2].spans[0].style, STRONG.bold());
     assert_eq!(render("### Small", 60)[0].spans[0].style, BODY.bold());
     assert_eq!(render("Top\n--", 60)[0].spans[0].style, STRONG.bold());
     assert_eq!(render("## Last", 60).len(), 1);
@@ -279,7 +278,9 @@ fn soft_breaks_join_paragraphs_and_hard_breaks_keep_rows() {
             "One two three four five  ",
             "six",
             "seven",
+            "",
             "• item more",
+            "",
             "Next"
         ]
     );
@@ -308,7 +309,7 @@ fn soft_breaks_join_paragraphs_and_hard_breaks_keep_rows() {
     assert_eq!(plain("A\n=\nB\ntitle\n---", 80), ["A", "", "B title"]);
     assert_eq!(
         plain("text\n| A | B |\n|---|---|", 80),
-        ["text", "┌────┬────┐", "│ A  │ B  │", "└────┴────┘"]
+        ["text", "", "┌────┬────┐", "│ A  │ B  │", "└────┴────┘"]
     );
 }
 
@@ -324,7 +325,7 @@ fn setext_heading_spans_the_whole_preceding_paragraph() {
     let rows = render("bar\nbar\n- i", 80);
     assert_eq!(
         rows.iter().map(Line::plain).collect::<Vec<_>>(),
-        ["bar bar", "• i"]
+        ["bar bar", "", "• i"]
     );
     assert_eq!(rows[0].spans[0].style, BODY);
     assert_eq!(
@@ -332,7 +333,7 @@ fn setext_heading_spans_the_whole_preceding_paragraph() {
             .iter()
             .map(Line::plain)
             .collect::<Vec<_>>(),
-        ["one two", "", "next"]
+        ["one two", "next"]
     );
 }
 
@@ -388,7 +389,11 @@ fn quotes_repeat_a_muted_bar_and_join_continuation_lines() {
         .collect();
     assert_eq!(paragraphs, ["│ one", "│ ", "│ - two", "", "after"]);
     assert_eq!(rows[0].spans[0].style, MUTED);
-    assert!(rows[0].spans.iter().all(|span| span.style == MUTED));
+    assert!(
+        rows[0].spans[1..]
+            .iter()
+            .all(|span| span.style == MUTED.italic())
+    );
     let wrapped: Vec<_> = render("> alpha beta gamma", 10)
         .iter()
         .map(Line::plain)
@@ -402,7 +407,7 @@ fn trailing_backslashes_are_literal_at_paragraph_and_block_boundaries() {
         ("foo\\\n\nbar", vec!["foo\\", "", "bar"]),
         ("C:\\\n\nnext", vec!["C:\\", "", "next"]),
         ("- item\\\n- next", vec!["• item\\", "• next"]),
-        ("foo\\\n# Head", vec!["foo\\", "Head"]),
+        ("foo\\\n# Head", vec!["foo\\", "", "Head"]),
         ("> foo\\\n>\n> next", vec!["│ foo\\", "│ ", "│ next"]),
         ("foo\\", vec!["foo\\"]),
         ("foo\\\nbar", vec!["foo", "bar"]),
@@ -472,7 +477,7 @@ fn empty_prose_and_blank_code_lines_match_source_rows() {
     let code = render("```rust\n\n```", 40);
     assert_eq!(
         code.iter().map(Line::plain).collect::<Vec<_>>(),
-        [" rust", "", ""]
+        ["│ rust", "│ "]
     );
-    assert!(code.iter().all(|row| row.background == Some(CODE_SURFACE)));
+    assert!(code.iter().all(|row| row.background.is_none()));
 }

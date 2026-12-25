@@ -30,35 +30,6 @@ fn with_settings(directory: &Directory, settings: Settings, services: Option<Ser
 }
 
 #[test]
-fn splash_facts_come_from_the_launch_project_and_personal_skill_catalog() {
-    let directory = Directory::new();
-    let home = Directory::new();
-    std::fs::write(directory.path().join("AGENTS.md"), "# Project\n").unwrap();
-    let skill = home.path().join("skills/review");
-    std::fs::create_dir_all(&skill).unwrap();
-    std::fs::write(
-        skill.join("SKILL.md"),
-        "---\nname: review\ndescription: Inspect a change.\n---\n\n# Review\n",
-    )
-    .unwrap();
-    let settings = Settings::unconfigured();
-    let store = Store::new(directory.path().join("config"));
-    let mut agent = Agent::with_backend(
-        unconfigured::client("openai", None, None, "No configured provider".into()),
-        Tools::new(directory.path()).unwrap(),
-    );
-    agent.enable_sessions(home.path()).unwrap();
-    let app = App::new(agent, SessionConfig { store, settings }, None);
-    assert_eq!(app.state.opening.skills, 1);
-    assert!(app.state.opening.agents);
-    let rows = view::opening::rows(&app.state, 100);
-    assert!(
-        rows.iter()
-            .any(|row| row.plain().contains("✓ 1 skill   ✓ AGENTS.md"))
-    );
-}
-
-#[test]
 fn missing_credentials_keep_settings_available_and_return_unsent_work() {
     let directory = Directory::new();
     let mut app = app(&directory, "saved-model", None);
@@ -81,9 +52,7 @@ fn missing_credentials_keep_settings_available_and_return_unsent_work() {
     );
     app.dispatch("/settings".into()).unwrap();
     assert!(app.state.selector.is_some());
-    app.open_credentials();
-    assert!(app.state.selector.is_some());
-    app.open_api_keys();
+    app.open_access();
     assert!(app.state.selector.is_some());
     app.config.settings.auto_compact = 70;
     app.config.store.save(&app.config.settings).unwrap();
@@ -200,7 +169,8 @@ fn first_key_is_saved_only_after_a_real_model_is_selected_and_activated() {
     ] {
         assert!(rows.contains(label), "{rows}");
     }
-    app.input(Decoded::Text("2".into())).unwrap();
+    press(&mut app, 40);
+    press(&mut app, 13);
     assert_eq!(app.modes.current(), crate::mode::Mode::Inspect);
     assert_eq!(app.modes.default_mode(), crate::mode::Mode::Full);
     let saved = app.config.store.load().unwrap().unwrap();
@@ -264,4 +234,70 @@ fn changing_effort_before_selecting_a_model_does_not_save_the_display_placeholde
             .text
             .contains("Choose a model")
     );
+}
+
+pub(super) fn press(app: &mut App, code: u16) {
+    assert!(
+        !app.input(Decoded::Key(terminal::Key {
+            code,
+            modifiers: 0,
+            character: 0
+        }))
+        .unwrap()
+    );
+}
+
+fn rendered(app: &App) -> String {
+    view::frame(&app.state, "", "folder")
+        .live
+        .iter()
+        .map(|line| line.plain())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn moving_the_setup_filter_caret_does_not_change_the_chosen_provider() {
+    let directory = Directory::new();
+    let mut app = with_settings(&directory, Settings::unconfigured(), None);
+    app.start_setup(Default::default());
+    app.input(Decoded::Text("api".into())).unwrap();
+    press(&mut app, 40);
+    let selected = app.state.selector.as_ref().unwrap().chosen().unwrap();
+    press(&mut app, 37);
+    let menu = app.state.selector.as_ref().unwrap();
+    assert_eq!(menu.editor.cursor, 2);
+    assert_eq!(menu.chosen(), Some(selected));
+    press(&mut app, 8);
+    assert_eq!(app.state.selector.as_ref().unwrap().selected, 0);
+}
+
+#[test]
+fn first_run_backs_out_of_access_and_restarts_without_saving_or_exposing_a_key() {
+    let directory = Directory::new();
+    let mut app = with_settings(&directory, Settings::unconfigured(), None);
+    app.state.width = 44;
+    app.state.height = 12;
+    app.start_setup(Default::default());
+    assert!(rendered(&app).contains("1/5"));
+    app.input(Decoded::Text("router".into())).unwrap();
+    press(&mut app, 13);
+    assert!(rendered(&app).contains("2/5"));
+    app.input(Decoded::Paste("invalid fixture key".into()))
+        .unwrap();
+    assert!(!rendered(&app).contains("invalid fixture"));
+    press(&mut app, 13);
+    let frame = rendered(&app);
+    assert!(!frame.contains("invalid fixture"));
+    assert!(app.state.setup_error.is_some());
+    assert!(frame.contains("key"), "{frame}");
+    press(&mut app, 27);
+    assert_eq!(app.state.selector.as_ref().unwrap().editor.text, "router");
+    press(&mut app, 27);
+    assert!(rendered(&app).contains("Setup incomplete"));
+    app.input(Decoded::Text("ignored".into())).unwrap();
+    assert!(app.state.editor.text.is_empty());
+    press(&mut app, 13);
+    assert!(app.state.selector.as_ref().unwrap().editor.text.is_empty());
+    assert!(!app.config.store.path().exists());
 }

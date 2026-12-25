@@ -4,6 +4,7 @@ use crate::{backend::Model, effort::Effort, session::commands::match_text};
 mod commands;
 mod modes;
 mod providers;
+pub(super) use providers::access;
 mod references;
 mod sessions;
 mod settings;
@@ -13,7 +14,7 @@ pub enum Setting {
     Model,
     Effort,
     Mode,
-    /// Opens Auto-compact and Prompt cache, which live under it.
+    /// Opens Auto-compact and Cache retention, which live under it.
     Context,
     AutoCompact,
     PromptCache,
@@ -21,11 +22,6 @@ pub enum Setting {
     Providers,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProviderGroup {
-    ApiKeys,
-    Credentials,
-}
-#[derive(Clone, Copy)]
 pub enum Choice {
     Model(usize),
     Effort(Effort),
@@ -33,13 +29,8 @@ pub enum Choice {
     Session(usize),
     Copy(usize),
     Provider(&'static str),
-    ProviderGroup(ProviderGroup),
-    Credentials,
-    ApiKeys,
     Account(usize),
     AddAccount,
-    SignOut,
-    ManageUsage,
     ApiKey(&'static str),
     Mode(crate::mode::Mode),
     Retention(crate::backend::CacheRetention),
@@ -72,23 +63,11 @@ pub struct Hit {
 }
 
 pub enum Purpose {
-    ProviderGroups {
-        defaults: bool,
-    },
     Providers {
         defaults: bool,
-        group: ProviderGroup,
     },
-    ProviderSettings,
-    Credentials,
-    /// `delete` marks a saved key for removal until Enter confirms it.
-    ApiKeys {
-        delete: Option<usize>,
-    },
+    Access,
     Accounts,
-    Account {
-        confirm_sign_out: bool,
-    },
     Models {
         defaults: bool,
     },
@@ -153,6 +132,8 @@ pub struct Selector {
     pub selected: usize,
     pub editor: Editor,
     pub searchable: bool,
+    /// A filtered model list hidden by its provider or effort picker.
+    pub previous: Option<Box<Selector>>,
 }
 
 fn row(name: impl Into<String>, fact: impl Into<String>, choice: Choice) -> OptionRow {
@@ -165,28 +146,15 @@ fn row(name: impl Into<String>, fact: impl Into<String>, choice: Choice) -> Opti
     }
 }
 
-/// A listing name that only restates the id, `Anthropic: Claude Opus 5.5`
-/// beside `anthropic/claude-opus-5.5`, adds nothing to its row.
-fn restates(id: &str, name: &str) -> bool {
-    let key = |value: &str| {
-        value
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .map(|ch| ch.to_ascii_lowercase())
-            .collect::<String>()
-    };
-    let tail = key(id.rsplit('/').next().unwrap_or(id));
-    let short = name.split_once(": ").map_or(name, |(_, rest)| rest);
-    [name, short].into_iter().any(|name| key(name) == tail)
-}
-
 const SETTINGS: &str = "Settings";
 const CONTEXT: &str = "Context";
 
 impl Selector {
     pub(in crate::tui) fn new(title: &str, purpose: Purpose, options: Vec<OptionRow>) -> Self {
-        // Digits 1–9 pick up to nine options; above that, typing filters.
-        let searchable = options.len() > 9;
+        let searchable = !matches!(
+            purpose,
+            Purpose::Key(_) | Purpose::AutoCompact | Purpose::Loading
+        );
         let mut selector = Self {
             title: title.into(),
             context: String::new(),
@@ -198,6 +166,7 @@ impl Selector {
             selected: 0,
             editor: Editor::default(),
             searchable,
+            previous: None,
         };
         selector.refresh();
         selector
@@ -235,17 +204,13 @@ impl Selector {
             .iter()
             .enumerate()
             .map(|(index, model)| OptionRow {
-                badge: (model.id == current).then_some(Badge::Current),
+                badge: (model.id == current).then_some(if defaults {
+                    Badge::Default
+                } else {
+                    Badge::Current
+                }),
                 search: model.name.clone(),
-                ..row(
-                    model.id.clone(),
-                    if restates(&model.id, &model.name) {
-                        String::new()
-                    } else {
-                        model.name.clone()
-                    },
-                    Choice::Model(index),
-                )
+                ..row(model.id.clone(), "", Choice::Model(index))
             })
             .collect();
         let mut menu = Self::new(
@@ -254,9 +219,10 @@ impl Selector {
             options,
         )
         .under_settings(defaults);
-        if !defaults {
-            "this conversation".clone_into(&mut menu.context);
-        }
+        menu.selected = models
+            .iter()
+            .position(|model| model.id == current)
+            .unwrap_or(0);
         menu
     }
     pub fn efforts(model: Model, defaults: bool, current: Effort) -> Self {
@@ -264,7 +230,11 @@ impl Selector {
             .efforts
             .iter()
             .map(|effort| OptionRow {
-                badge: (*effort == current).then_some(Badge::Current),
+                badge: (*effort == current).then_some(if defaults {
+                    Badge::Default
+                } else {
+                    Badge::Current
+                }),
                 ..row(effort.name(), "", Choice::Effort(*effort))
             })
             .collect();
@@ -303,6 +273,19 @@ impl Selector {
         self.cancel_delete();
         if matches!(self.purpose, Purpose::Files(_)) {
             self.refresh_files(false);
+            return;
+        }
+        if matches!(self.purpose, Purpose::Commands { .. }) {
+            let query = format!("/{}", self.editor.text.trim_start_matches('/'));
+            self.filtered = crate::session::commands::suggestions(&query)
+                .into_iter()
+                .map(|matched| Hit {
+                    index: matched.index,
+                    name: matched.positions,
+                    fact: vec![],
+                })
+                .collect();
+            self.selected = self.first_selectable();
             return;
         }
         let mut filtered: Vec<_> = self
@@ -348,15 +331,11 @@ impl Selector {
                 }
             })
             .collect();
-        // Exact identities outrank mentions in another conversation or a
-        // longer command (e.g. /mode before /model).
+        // An exact identity outranks mentions in another conversation.
         filtered.sort_by_key(|(score, hit)| {
             let name = &self.options[hit.index].name;
             let query = &self.editor.text;
             let exact = match &self.purpose {
-                Purpose::Commands { .. } => name
-                    .trim_start_matches('/')
-                    .eq_ignore_ascii_case(query.trim_start_matches('/')),
                 Purpose::Sessions { details, .. } => details[hit.index].exact(query, name),
                 _ => false,
             };
@@ -389,30 +368,20 @@ impl Selector {
     }
     pub fn delete_target(&self) -> Option<usize> {
         match &self.purpose {
-            Purpose::Sessions { delete, .. } | Purpose::ApiKeys { delete } => *delete,
+            Purpose::Sessions { delete, .. } => *delete,
             _ => None,
         }
     }
     pub fn cancel_delete(&mut self) -> bool {
         match &mut self.purpose {
-            Purpose::Sessions { delete, .. } | Purpose::ApiKeys { delete } => {
-                delete.take().is_some()
-            }
+            Purpose::Sessions { delete, .. } => delete.take().is_some(),
             _ => false,
         }
     }
     pub fn toggle_delete(&mut self) {
         let index = self.filtered.get(self.selected).map(|hit| hit.index);
-        match &mut self.purpose {
-            Purpose::Sessions { delete, .. } => {
-                *delete = if *delete == index { None } else { index };
-            }
-            // Only a saved key, which its row's badge shows, can be removed.
-            Purpose::ApiKeys { delete } => {
-                let saved = index.filter(|index| self.options[*index].badge.is_some());
-                *delete = if *delete == saved { None } else { saved };
-            }
-            _ => {}
+        if let Purpose::Sessions { delete, .. } = &mut self.purpose {
+            *delete = if *delete == index { None } else { index };
         }
     }
 }

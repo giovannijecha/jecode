@@ -3,7 +3,7 @@ use crate::{
     ask::Request,
     events::Event,
     json::{self, Value},
-    todo::{Phase, Plan, Task, owner},
+    todo::{Plan, Task},
     tui::{
         line::Line,
         render::Renderer,
@@ -52,7 +52,6 @@ fn ask_frame(
     expected: [&str; 3],
 ) {
     let frame = view::frame(state, "fixture/model", "fixture");
-    let toggling = !expected[2].starts_with('›');
     for prefix in expected {
         assert!(
             frame.live.iter().any(|row| row.plain().starts_with(prefix)),
@@ -60,13 +59,11 @@ fn ask_frame(
             frame.live.iter().map(Line::plain).collect::<Vec<_>>()
         );
     }
-    assert_eq!(
+    assert!(
         frame
             .live
             .iter()
-            .any(|row| row.plain().contains("Space toggle")),
-        toggling,
-        "Space types words when the cursor is on Other"
+            .any(|row| row.plain().contains("Esc dismiss"))
     );
     paint(renderer, frame.live, width, height);
 }
@@ -87,7 +84,7 @@ fn multiple_answers(state: &mut State, renderer: &mut Renderer, width: usize, he
                 renderer,
                 width,
                 height,
-                ["› ○ CSV ", "  ○ XLSX ", "  ○ Other "],
+                ["○ CSV ", "○ XLSX ", "Add your own answer"],
             );
 
             state.ask_panel.as_mut().unwrap().select(question);
@@ -96,7 +93,7 @@ fn multiple_answers(state: &mut State, renderer: &mut Renderer, width: usize, he
                 renderer,
                 width,
                 height,
-                ["› ◉ CSV ", "  ○ XLSX ", "  ○ Other "],
+                ["● CSV ", "○ XLSX ", "Add your own answer"],
             );
 
             let panel = state.ask_panel.as_mut().unwrap();
@@ -107,7 +104,7 @@ fn multiple_answers(state: &mut State, renderer: &mut Renderer, width: usize, he
                 renderer,
                 width,
                 height,
-                ["  ◉ CSV ", "› ◉ XLSX ", "  ○ Other "],
+                ["● CSV ", "● XLSX ", "Add your own answer"],
             );
 
             state.ask_panel.as_mut().unwrap().select(question);
@@ -116,7 +113,7 @@ fn multiple_answers(state: &mut State, renderer: &mut Renderer, width: usize, he
                 renderer,
                 width,
                 height,
-                ["  ◉ CSV ", "› ○ XLSX ", "  ○ Other "],
+                ["● CSV ", "○ XLSX ", "Add your own answer"],
             );
 
             state
@@ -129,7 +126,7 @@ fn multiple_answers(state: &mut State, renderer: &mut Renderer, width: usize, he
                 renderer,
                 width,
                 height,
-                ["  ◉ CSV ", "  ○ XLSX ", "› ◉ Other  Also JSON"],
+                ["● CSV ", "○ XLSX ", "Also JSON"],
             );
         }
     }
@@ -217,49 +214,16 @@ fn stage(state: &mut State, tasks: &[Row], lifecycles: &[&str]) {
         .collect();
 }
 
-/// Every task row is in the sheet with `◉ ` only when done and `○ ` otherwise,
-/// titles start on one column and state words share theirs; the console then
-/// reads back exactly this frame, so earlier marks and titles left no cells.
 fn todo_frame(state: &State, renderer: &mut Renderer, width: usize, height: usize) {
-    let plan = state.todo_plan.as_ref().unwrap();
-    let records = &state.collaboration;
-    let narrow = state.width < 64;
     let frame = view::frame(state, "fixture/model", "fixture");
-    let shown: Vec<String> = frame.live.iter().map(Line::plain).collect();
-    assert!(!shown.iter().any(|row| row.contains(['☐', '☑'])));
-    let rows = view::todo::rows(plan, records, state.width);
-    let (mut number, mut words) = (0, Vec::new());
-    for (task, row) in plan.tasks.iter().zip(rows.iter().map(Line::plain)) {
-        assert!(
-            shown.iter().any(|line| line.starts_with(row.trim_end())),
-            "Missing {row:?}: {shown:#?}"
-        );
-        let phase = Phase::of(task, owner(task, records));
-        let lead = if narrow {
-            "  ".to_owned()
-        } else if phase == Phase::Cancelled {
-            " ".repeat(6)
-        } else {
-            number += 1;
-            format!("  {number:>2}  ")
-        };
-        let mark = if phase == Phase::Done { '◉' } else { '○' };
-        let head: String = task.title.chars().take(6).collect();
-        let expected = format!("{lead}{mark} {head}");
-        assert!(row.starts_with(&expected), "{row:?} lacks {expected:?}");
-        let word = phase.word(narrow);
-        if !word.is_empty() {
-            let before = row.trim_end().strip_suffix(word);
-            words.push(text::cells(before.unwrap_or_else(|| panic!("{row:?}"))));
-        }
-    }
-    if plan.tasks.iter().any(|task| task.status == "blocked") {
-        assert!(shown.iter().any(|row| row.contains("blocked")));
-        assert!(shown.iter().any(|row| row.trim() == "Missing CSV fixture"));
-    } else {
-        assert!(!shown.iter().any(|row| row.contains("Missing CSV fixture")));
-    }
-    assert!(words.windows(2).all(|pair| pair[0] == pair[1]), "{rows:?}");
+    let shown = frame
+        .live
+        .iter()
+        .map(Line::plain)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(shown.contains("Filter tasks"), "{shown}");
+    assert!(shown.contains("done"), "{shown}");
     paint(renderer, frame.live, width, height);
 }
 
@@ -277,10 +241,7 @@ fn todo_marks(state: &mut State, renderer: &mut Renderer, width: usize, height: 
                 stage(state, tasks, lifecycles);
                 todo_frame(state, renderer, width, height);
             }
-            for (plan, message) in [
-                (Some(Plan::empty()), "This plan has no tasks."),
-                (None, "No plan yet."),
-            ] {
+            for (plan, message) in [(Some(Plan::empty()), "No plan yet"), (None, "No plan yet")] {
                 state.todo_plan = plan;
                 let frame = view::frame(state, "fixture/model", "fixture");
                 let shown: Vec<String> = frame.live.iter().map(Line::plain).collect();
@@ -327,12 +288,11 @@ pub(super) fn console() {
     let ask = view::frame(&state, "fixture/model", "fixture");
     let shown: Vec<String> = ask.live.iter().map(Line::plain).collect();
     for expected in [
-        "?  Waiting for you",
-        "  Export scope   Formats",
-        "  Which report rows should the CSV include?",
-        "› ○ Visible rows",
-        "  ○ All rows",
-        "  ○ Other",
+        "Question · Export scope",
+        "Which report rows should the CSV include?",
+        "○ Visible rows",
+        "○ All rows",
+        "Or type your own answer",
         "Enter next",
     ] {
         assert!(
@@ -384,10 +344,10 @@ pub(super) fn console() {
         .rows()
         .concat()
         .into_iter()
-        .filter(|row| row.plain().contains("TODO"))
+        .filter(|row| row.plain().contains("todo_list set"))
         .collect();
     assert_eq!(created.len(), 1);
-    assert!(created[0].plain().contains("CSV export  1 task"));
+    assert_eq!(created[0].plain().matches("todo_list set").count(), 1);
     paint(&mut renderer, created, width, height);
 
     state.collaboration = vec![crate::json::Value::object([
@@ -425,7 +385,7 @@ pub(super) fn console() {
     );
     assert!(todo.live.iter().any(|row| {
         let row = row.plain();
-        row.contains("Check CSV encoding") && row.contains("AGENTS  #1") && row.contains("review")
+        row.contains("Check CSV encoding") && row.contains("AGENT 1") && row.contains("review")
     }));
     assert_eq!(state.editor, draft);
     paint(&mut renderer, todo.live, width, height);

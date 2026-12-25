@@ -107,25 +107,13 @@ after the first one is closed.
 
 ## Watch in the TUI
 
-Collaboration events appear as rows in the conversation: `AGENTS` when
-collaborators are created, then `AGENTS` cards with a separate display number,
-such as `#1`, for sent and received assignments, returns, reviews, stops and
-closures. Plain Work chapter member rows keep the `AGENT N` identity. Failures
-show in red and uncertain outcomes in amber. Ctrl+O shows each event's full
-receipt, including instructions, recorded edits with line counts, report and
-review state. See [Tool activity](TOOL_ACTIVITY.md#collaborators).
+Use `/agents` to see open assignments and their states while work continues.
+Type to filter the list and move with Up/Down. Press Enter to read the result
+or the reason an assignment is waiting. The list doesn't show a collaborator's
+conversation or [tool trace](TOOL_ACTIVITY.md#collaborators).
 
-While collaborators work or need review, the footer shows an `AGENTS` badge with
-counts.
-
-`/agents` opens a list of open assignments with their state: running time,
-returned or failed work awaiting review, or an unknown outcome. Press Enter on
-one to read its conversation, drawn like the main one but read-only: its
-assignments, tool calls, messages and final report, with file edits shown as
-diffs. The view follows new output; scroll up to pause and press Alt+End to
-return to the bottom. Esc goes back to the list, then to your draft. While
-`/agents` is open, Esc does not stop the main turn. Opening a result does not
-mark it reviewed.
+Esc returns to the list, then to your draft, without stopping the main turn.
+Opening a result does not mark it reviewed. Only the main agent reviews it.
 
 In `--plain`, `/agents` prints the list and `/agents NUMBER` prints one record.
 Plain chat does not watch collaborators while waiting for your input, so a

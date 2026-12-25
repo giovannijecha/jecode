@@ -10,7 +10,7 @@ pub(super) fn action(
     values: Vec<(&'static str, Option<String>)>,
 ) -> Result<Action, Usage> {
     let flag = |long: &str| values.iter().any(|(name, _)| *name == long);
-    if command.prompt || command.name == "init" {
+    if command.prompt {
         return run(command, path, positionals, &values).map(Action::Run);
     }
     let (minimum, maximum) = command.operands;
@@ -106,15 +106,6 @@ fn run(
     };
     let flag = |long: &str| values.iter().any(|(name, _)| *name == long);
     let start = match command.name {
-        "init" => {
-            if !positionals.is_empty() {
-                return Err(Usage::new(
-                    "'jecode init' takes no prompt; it runs the /init task",
-                    path,
-                ));
-            }
-            Start::Init
-        }
         "resume" if flag("last") => Start::Resume(Resume::Last),
         "resume" if positionals.is_empty() => Start::Resume(Resume::Pick),
         "resume" => {

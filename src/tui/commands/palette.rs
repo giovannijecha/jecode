@@ -18,7 +18,11 @@ impl App {
     }
 
     pub(in crate::tui) fn run_command(&mut self, index: usize) -> Result<bool, String> {
-        self.state.selector = None;
+        self.command_filter = self
+            .state
+            .selector
+            .take()
+            .map(|menu| (menu.editor, menu.selected));
         self.from_commands = true;
         self.state.sent();
         self.dispatch(Prompt::plain(COMMANDS[index].name))
@@ -47,8 +51,17 @@ impl App {
             return;
         }
         self.from_commands = false;
+        let previous = self.command_filter.take();
         if escaped {
             self.open_commands();
+            if let (Some((filter, selected)), Some(menu)) = (previous, self.state.selector.as_mut())
+            {
+                menu.editor = filter;
+                menu.refresh();
+                if menu.selectable(selected) {
+                    menu.selected = selected;
+                }
+            }
         }
     }
 }

@@ -107,10 +107,9 @@ impl App {
                     self.state.ask_draft = None;
                     self.question_observer = self.agent.as_ref().unwrap().questions();
                     self.question_observer.set_available(true);
-                    self.state.reset_tool_details();
+                    self.state.finish_tool_turn();
                     self.state.items.clear();
                     self.reset_agents_observer();
-                    self.state.editor = self.state.history.draft(&self.state.editor).clone();
                     self.state.history = History::default();
                     self.edited();
                     self.state.information = None;
@@ -123,10 +122,6 @@ impl App {
                     self.renderer.reset((self.state.width, self.state.height));
                 }
                 self.saved_sessions.retain(|entry| entry.id != job.id);
-                // The startup space no longer offers the deleted conversation.
-                let sessions = std::mem::take(&mut self.saved_sessions);
-                self.offer_recent(&sessions);
-                self.saved_sessions = sessions;
                 let text = crate::session::delete::message(&job.label, &report, current);
                 self.agent.as_ref().unwrap().record_local_details(
                     &format!("/resume · delete {}", job.id),

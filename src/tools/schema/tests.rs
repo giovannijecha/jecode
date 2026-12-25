@@ -124,7 +124,7 @@ fn malformed_parallel_metadata_does_not_execute_a_write() {
 }
 
 #[test]
-fn work_and_description_are_optional_only_for_routine_tools() {
+fn tools_describe_their_contract_without_presentation_arguments() {
     for tool in definitions().as_array().unwrap() {
         let name = tool.get("name").and_then(Value::as_str).unwrap();
         let parameters = tool.get("parameters").unwrap();
@@ -141,29 +141,14 @@ fn work_and_description_are_optional_only_for_routine_tools() {
             Some(&Value::Bool(false)),
             "{name}"
         );
-        if matches!(
-            name,
-            "read" | "bash" | "process" | "web" | "browser" | "exec" | "list" | "search"
-        ) {
-            let work = properties.get("work").unwrap();
-            assert_eq!(work.get("type"), Some(&Value::string("string")), "{name}");
-            assert!(work.get("description").is_none(), "{name}");
-            let description = properties.get("description").unwrap();
-            assert_eq!(
-                description.get("type"),
-                Some(&Value::string("string")),
-                "{name}"
-            );
-            assert!(description.get("description").is_none(), "{name}");
-        } else if name == "agent" {
-            // Agent events join Work chapters by label; their rows describe themselves.
-            let work = properties.get("work").unwrap();
-            assert_eq!(work, &string());
-            assert!(properties.get("description").is_none());
-        } else {
-            assert!(properties.get("work").is_none(), "{name}");
-            assert!(properties.get("description").is_none(), "{name}");
-        }
+        assert!(
+            tool.get("description")
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.is_empty()),
+            "{name}"
+        );
+        assert!(properties.get("work").is_none(), "{name}");
+        assert!(properties.get("description").is_none(), "{name}");
     }
 }
 
@@ -413,7 +398,7 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
             Some(&Value::Bool(false))
         );
         let fields = parameters.get("properties").unwrap();
-        for field in ["path", "pattern", "work", "description"] {
+        for field in ["path", "pattern"] {
             assert_eq!(
                 fields.get(field).unwrap().get("type"),
                 Some(&Value::string("string")),

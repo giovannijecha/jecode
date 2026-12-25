@@ -50,6 +50,35 @@ fn png() -> Vec<u8> {
 const OFFLINE: &str = "http://127.0.0.1:1/chat/completions";
 
 #[test]
+fn folded_text_reaches_the_model_and_the_archive_without_a_display_label() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let fixture = HttpFixture::new(vec![(200, completion("Seen.", vec![]))]);
+    let mut app = app(&home, &project, &fixture.endpoint);
+    let body = "Unicode 🌍 $review @path\n".repeat(48);
+    app.input(Decoded::Text("Read: ".into())).unwrap();
+    app.input(Decoded::Paste(body.clone())).unwrap();
+    app.input(Decoded::Text("done".into())).unwrap();
+    assert_eq!(app.state.editor.display(), "Read: Paste · 48 linesdone");
+    key(&mut app, 13, 0);
+    settle(&mut app);
+    let sent = format!("Read: {body}done");
+    let requests = fixture.finish();
+    let messages = requests[0]
+        .body
+        .get("messages")
+        .and_then(Value::as_array)
+        .unwrap();
+    let contains = |message: &Value| message.get("content").and_then(Value::as_str) == Some(&sent);
+    assert!(messages.iter().any(contains));
+    assert!(app.archive.messages.lock().unwrap().iter().any(contains));
+    for (code, modifiers) in [(38, 0), (80, 4), (78, 4)] {
+        key(&mut app, code, modifiers);
+        assert!(app.state.editor.prompt().is_empty());
+    }
+}
+
+#[test]
 fn native_paste_overflow_keeps_the_draft_and_accepts_the_next_key() {
     let home = Directory::new();
     let directory = Directory::new();
@@ -261,10 +290,10 @@ fn dropped_attachment_only_messages_reach_the_provider_as_parts() {
         Some("[1# Image] ")
     );
     assert!(!stored.encode().contains("base64"));
-    // Recalling the prompt restores the attachment itself.
-    key(&mut app, 80, 4);
-    assert_eq!(app.state.editor.attachments.len(), 1);
-    assert_eq!(app.state.editor.display(), "[1# Image] ");
+    for code in [80, 78] {
+        key(&mut app, code, 4);
+        assert!(app.state.editor.prompt().is_empty());
+    }
 }
 
 #[test]

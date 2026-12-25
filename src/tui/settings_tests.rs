@@ -56,9 +56,8 @@ fn enter(app: &mut App) {
     .unwrap();
 }
 fn open_key(app: &mut App) {
-    app.input(Decoded::Text("6".into())).unwrap();
-    app.input(Decoded::Text("1".into())).unwrap();
-    app.input(Decoded::Text("1".into())).unwrap();
+    app.input(Decoded::Text("5".into())).unwrap();
+    enter(app);
 }
 fn wait(app: &mut App) {
     super::tests::wait_until(app, |app| app.job.is_none() && app.worker.is_none());
@@ -86,29 +85,88 @@ fn model_command_reports_when_no_provider_is_configured() {
 }
 
 #[test]
-fn account_menu_keeps_sign_out_confirmation_and_escape_returns_to_account() {
+fn account_rows_use_tab_and_sign_out_directly_without_repeating() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
     let mut app = app(&directory, &fixture);
     let home = app.config.store.path().parent().unwrap().to_path_buf();
-    crate::auth::openai::Store::fixture_account(home, "fixture-token").unwrap();
+    crate::auth::openai::Store::fixture_account(home.clone(), "fixture-other").unwrap();
+    crate::auth::anthropic::Store::fixture_account(home.clone(), "fixture-token").unwrap();
+    let shortcut = |app: &mut App, code, modifiers| {
+        app.input(Decoded::Key(terminal::Key {
+            code,
+            modifiers,
+            character: 0,
+        }))
+        .unwrap();
+    };
     app.dispatch("/settings".into()).unwrap();
-    for number in ["6", "2", "1", "1", "3"] {
-        app.input(Decoded::Text(number.into())).unwrap();
-    }
-    assert!(matches!(
-        app.state.selector.as_ref().unwrap().purpose,
-        selector::Purpose::Account {
-            confirm_sign_out: true
-        }
-    ));
-    app.close_selector();
-    assert!(matches!(
-        app.state.selector.as_ref().unwrap().purpose,
-        selector::Purpose::Account {
-            confirm_sign_out: false
-        }
-    ));
+    app.input(Decoded::Text("5".into())).unwrap();
+    app.input(Decoded::Text("claude".into())).unwrap();
+    enter(&mut app);
+    let frame = view::frame(&app.state, "fixture/model", "folder");
+    let live = frame
+        .live
+        .iter()
+        .map(line::Line::plain)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(live.contains("Tab usage") && live.contains("Ctrl+D sign out"));
+    assert!(!live.contains("fixture-token"));
+    shortcut(&mut app, 9, 0);
+    assert!(
+        app.state
+            .notice
+            .as_ref()
+            .unwrap()
+            .text
+            .contains("claude.ai/settings/usage")
+    );
+    assert!(app.job.is_none());
+    shortcut(&mut app, 68, 4);
+    assert!(app.auth_signing_out);
+    shortcut(&mut app, 68, 4);
+    wait(&mut app);
+    assert!(!app.auth_accounts[0].enabled);
+    assert!(
+        crate::auth::anthropic::Store::new(home.clone())
+            .active()
+            .unwrap()
+            .is_none()
+    );
+    shortcut(&mut app, 68, 4);
+    assert!(app.job.is_none());
+    assert!(
+        crate::auth::openai::Store::new(home)
+            .active()
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(app.archive.model, "fixture/model");
+    assert!(fixture.finish().is_empty());
+}
+
+#[test]
+fn account_activation_errors_leave_the_filtered_account_list_usable() {
+    let directory = Directory::new();
+    let fixture = HttpFixture::new(vec![]);
+    let mut app = app(&directory, &fixture);
+    let home = app.config.store.path().parent().unwrap().to_path_buf();
+    crate::auth::anthropic::Store::fixture_account(home, "fixture-token").unwrap();
+    app.open_accounts_for("anthropic");
+    app.input(Decoded::Text("fixture".into())).unwrap();
+    app.auth_accounts[0].id = "no-longer-saved".into();
+    enter(&mut app);
+    let menu = app.state.selector.as_ref().unwrap();
+    assert_eq!(menu.editor.text, "fixture");
+    assert_eq!(menu.chosen(), Some(selector::Choice::Account(0)));
+    let frame = view::frame(&app.state, "fixture/model", "folder");
+    assert!(
+        frame
+            .live
+            .iter()
+            .any(|line| line.plain().contains("not saved"))
+    );
     assert!(fixture.finish().is_empty());
 }
 
@@ -239,24 +297,13 @@ fn a_missing_tool_finish_event_is_reconciled_from_retained_protocol_results() {
     app.state.settle_tools(&agent.archive());
     app.state.close_tools();
     let rows = app.state.rows();
-    let tool = rows
+    let title = rows
         .iter()
-        .find(|block| {
-            block
-                .iter()
-                .any(|line| line.plain().contains("  READ   missing"))
-        })
+        .flatten()
+        .find(|line| line.plain().starts_with("↳ read missing"))
         .unwrap();
-    // Reconciled as finished: the badge shows the failure, not a running shimmer.
-    let title = tool
-        .iter()
-        .find(|line| line.plain().starts_with("  READ   missing"))
-        .unwrap();
-    assert_eq!(
-        title.spans[0].background,
-        Some(crate::tui::theme::BADGE_BAD)
-    );
-    assert!(tool.iter().any(|line| line.plain().contains("Not found")));
+    assert!(title.spans.iter().all(|span| span.background.is_none()));
+    assert!(title.plain().contains(" · error"));
     assert!(app.state.items.iter().any(|item| matches!(item,
         state::Item::Tool { result: Some(result), .. }
             if result.get("error").and_then(Value::as_str).is_some())));
@@ -284,7 +331,8 @@ fn settings_remains_open_for_multiple_default_changes_with_updated_values_and_fe
     wait(&mut app);
     app.input(Decoded::Text("model-3".into())).unwrap();
     enter(&mut app);
-    app.input(Decoded::Text("2".into())).unwrap();
+    app.input(Decoded::Text("high".into())).unwrap();
+    enter(&mut app);
     assert!(matches!(
         app.state.selector.as_ref().map(|menu| &menu.purpose),
         Some(selector::Purpose::Settings)
@@ -299,13 +347,13 @@ fn settings_remains_open_for_multiple_default_changes_with_updated_values_and_fe
             .text
             .contains("Default model:")
     );
-    app.input(Decoded::Text("2".into())).unwrap();
+    app.model_tab().unwrap();
     wait(&mut app);
-    app.input(Decoded::Text("1".into())).unwrap();
+    app.input(Decoded::Text("default".into())).unwrap();
+    enter(&mut app);
     let menu = app.state.selector.as_ref().unwrap();
     assert!(matches!(menu.purpose, selector::Purpose::Settings));
-    assert_eq!(menu.options[0].fact, "fixture/model-3");
-    assert_eq!(menu.options[1].fact, "default");
+    assert_eq!(menu.options[0].fact, "fixture/model-3 · default");
     assert!(
         app.state
             .notice
@@ -340,12 +388,11 @@ fn cancelling_settings_children_returns_to_settings_before_closing_the_manager()
         .unwrap();
     app.close_selector();
     app.close_selector();
-    app.close_selector();
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
         selector::Purpose::Settings
     ));
-    assert_eq!(app.state.selector.as_ref().unwrap().selected, 5);
+    assert_eq!(app.state.selector.as_ref().unwrap().selected, 4);
     let displayed = view::frame(&app.state, "fixture/model", "fixture")
         .live
         .iter()
@@ -382,7 +429,7 @@ fn catalog_errors_return_to_settings_but_standalone_model_selection_closes() {
     app.close_selector();
     app.dispatch("/model fixture/model-1".into()).unwrap();
     wait(&mut app);
-    app.input(Decoded::Text("1".into())).unwrap();
+    enter(&mut app);
     assert!(app.state.selector.is_none());
     assert_eq!(app.archive.model, "fixture/model-1");
     assert_eq!(fixture.finish().len(), 2);

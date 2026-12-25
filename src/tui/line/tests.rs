@@ -159,9 +159,9 @@ fn visible(painted: &str) -> String {
     result
 }
 
-fn code_rows(source: &str, width: usize, fold: Fold) -> Vec<String> {
+fn code_rows(source: &str, width: usize, markup: bool) -> Vec<String> {
     Line::new(source, BODY)
-        .code(width, fold)
+        .code(width, markup)
         .iter()
         .map(Line::plain)
         .collect()
@@ -171,7 +171,7 @@ fn code_rows(source: &str, width: usize, fold: Fold) -> Vec<String> {
 fn code_breaks_at_tokens_and_hangs_under_its_indentation() {
     let source = "    entries.forEach((entry) => observer.unobserve(entry.target), options);";
     assert_eq!(
-        code_rows(source, 32, Fold::default()),
+        code_rows(source, 32, false),
         [
             "    entries.forEach((entry) =>",
             "      observer.unobserve(",
@@ -180,7 +180,7 @@ fn code_breaks_at_tokens_and_hangs_under_its_indentation() {
     );
     // A row never opens with a separator or closer, even when it would fit.
     for width in 8..40 {
-        let rows = code_rows("call(alpha, beta);done(gamma)", width, Fold::default());
+        let rows = code_rows("call(alpha, beta);done(gamma)", width, false);
         assert!(
             rows.iter()
                 .skip(1)
@@ -191,11 +191,11 @@ fn code_breaks_at_tokens_and_hangs_under_its_indentation() {
     // Then `.` or `=` when nothing better fits, a character break only
     // inside a token longer than the row.
     assert_eq!(
-        code_rows("settings.values.first", 12, Fold::default()),
+        code_rows("settings.values.first", 12, false),
         ["settings", "  .values", "  .first"]
     );
     assert_eq!(
-        code_rows("abcdefghijklmnop xyz", 8, Fold::default()),
+        code_rows("abcdefghijklmnop xyz", 8, false),
         ["abcdefgh", "  ijklmn", "  op xyz"]
     );
 }
@@ -204,7 +204,7 @@ fn code_breaks_at_tokens_and_hangs_under_its_indentation() {
 fn code_hangs_keep_half_the_width_and_wide_glyphs_fit() {
     let source = format!("{}value = 東京東京東京", " ".repeat(10));
     for width in 4..24 {
-        let rows = Line::new(&source, BODY).code(width, Fold::default());
+        let rows = Line::new(&source, BODY).code(width, false);
         assert!(rows.iter().all(|row| text::cells(&row.plain()) <= width));
         for row in rows.iter().skip(1) {
             let hang = row.plain().chars().take_while(|&c| c == ' ').count();
@@ -212,61 +212,28 @@ fn code_hangs_keep_half_the_width_and_wide_glyphs_fit() {
         }
     }
     assert_eq!(
-        code_rows(&source, 20, Fold::default()),
+        code_rows(&source, 20, false),
         ["          value =", "          東京東京東", "          京"]
     );
 }
 
 #[test]
-fn markup_code_breaks_before_a_tag_and_cut_rows_end_with_an_ellipsis() {
+fn markup_code_breaks_before_a_tag() {
     let source = "<li>Item number one<b>bold words</b></li>";
-    let markup = Fold {
-        markup: true,
-        ..Fold::default()
-    };
     assert_eq!(
-        code_rows(source, 24, markup),
+        code_rows(source, 24, true),
         ["<li>Item number one", "  <b>bold words</b></li>"]
     );
     assert_eq!(
-        code_rows(source, 24, Fold::default()),
+        code_rows(source, 24, false),
         ["<li>Item number one<b>", "  bold words</b></li>"]
-    );
-    let cut = Fold {
-        rows: Some(1),
-        ..Fold::default()
-    };
-    assert_eq!(
-        code_rows("alpha beta gamma delta", 16, cut),
-        ["alpha beta…"]
-    );
-    let window = Fold {
-        rows: Some(2),
-        from: 6,
-        ..Fold::default()
-    };
-    assert_eq!(
-        code_rows("alpha beta gamma delta epsilon zeta", 14, window),
-        ["…beta gamma", "  delta epsil…"]
-    );
-    // The window hides the indentation, so its rows hang under the `…`.
-    let indented = Fold {
-        rows: Some(2),
-        from: 14,
-        ..Fold::default()
-    };
-    assert_eq!(
-        code_rows("        alpha beta gamma delta epsilon", 16, indented),
-        ["…beta gamma", "  delta epsilon"]
     );
 }
 
 #[test]
 fn code_rows_map_back_to_their_source_characters() {
     let source = "  let città = compute(first, second) + other.value;";
-    let rows = Line::new(source, BODY)
-        .at_source(7)
-        .code(14, Fold::default());
+    let rows = Line::new(source, BODY).at_source(7).code(14, false);
     let mut retained = String::new();
     for (part, row) in rows.iter().enumerate() {
         let origin = row.origin.unwrap();

@@ -2,92 +2,6 @@ use super::*;
 use crate::tools::processes::Window;
 
 #[test]
-fn mute_in_the_list_and_unmute_in_a_paused_log_leave_the_draft_and_anchor_alone() {
-    let directory = Directory::new();
-    let command = "seq 1 200 >&2; until [ -e never ]; do sleep 0.02; done";
-    let monitor = tool_call(
-        "watch",
-        "bash",
-        Value::object([
-            ("command", Value::string(command)),
-            ("wait_ms", Value::number(0)),
-            (
-                "notify",
-                Value::object([("prefix", Value::string("WATCH"))]),
-            ),
-        ]),
-    );
-    let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![monitor])),
-        (200, completion("Watching.", vec![])),
-    ]);
-    let mut app = app(&directory, &fixture);
-    submit(&mut app, "Watch.");
-    wait_until(&mut app, |app| app.worker.is_none());
-    let observer = app.process_observer.clone();
-    let id = observer.processes().unwrap()[0].id.clone();
-    wait_until(&mut app, |_| {
-        observer
-            .read(&id, 1, Window::Tail)
-            .is_ok_and(|page| page.text.ends_with("200\n"))
-    });
-    app.state.width = 44;
-    app.state.editor.insert("unsent draft");
-    let history = app.state.history.snapshot();
-    app.open_processes("");
-    assert!(frame(&app).join("\n").contains("m mute"));
-    app.input(Decoded::Paste("m".into())).unwrap();
-    assert_eq!(observer.processes().unwrap()[0].alerts, Some(true));
-    key(&mut app, 68, 4);
-    app.input(Decoded::Text("m".into())).unwrap();
-    assert_eq!(observer.processes().unwrap()[0].alerts, Some(true));
-    assert!(panel(&app).confirm_stop.is_some());
-    key(&mut app, ESC, 0);
-
-    let mut decoder = crate::tui::keys::Decoder::default();
-    for input in decoder.key(terminal::Key {
-        code: 77,
-        modifiers: 0,
-        character: b'm' as u16,
-    }) {
-        app.input(input).unwrap();
-    }
-    assert_eq!(observer.processes().unwrap()[0].alerts, Some(false));
-    assert!(frame(&app).join("\n").contains("m unmute"));
-    key(&mut app, 13, 0);
-    key(&mut app, 9, 0);
-    key(&mut app, 36, 0);
-    let page = view::process_log_rows(&app.state).1;
-    key(&mut app, 34, 0);
-    assert_eq!(stream(&app).offset, page);
-    let anchor = stream(&app).anchor;
-    assert!(anchor > 0);
-    for input in decoder.bytes(b"M") {
-        app.input(input).unwrap();
-    }
-    assert_eq!(observer.processes().unwrap()[0].alerts, Some(true));
-    assert_eq!(logs(&app).stream, 1);
-    assert!(!stream(&app).follow);
-    assert_eq!(stream(&app).anchor, anchor);
-    assert!(frame(&app).join("\n").contains("alerts on · paused"));
-    app.input(Decoded::Scroll(-1)).unwrap();
-    assert_eq!(stream(&app).offset, page - 1);
-    key(&mut app, ESC, 0);
-    assert_eq!(panel(&app).selected_monitor(), Some((id.as_str(), true)));
-    key(&mut app, 68, 4);
-    key(&mut app, 13, 0);
-    wait_until(&mut app, |app| {
-        app.refresh_processes(true);
-        !panel(app).selected_process().unwrap().active()
-    });
-    assert!(!frame(&app).join("\n").contains("m mute"));
-    key(&mut app, ESC, 0);
-    assert_eq!(app.state.editor.prompt().text, "unsent draft");
-    assert_eq!(app.state.history.snapshot(), history);
-    assert_eq!(fixture.finish().len(), 2);
-}
-
-#[test]
 fn the_list_keeps_recent_commands_and_an_open_final_log() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
@@ -134,16 +48,11 @@ fn the_list_keeps_recent_commands_and_an_open_final_log() {
     assert_eq!(logs(&app).id, id);
     assert!(stream(&app).text().ends_with("ready\nfinal\n"));
     assert!(frame(&app).iter().any(|line| line.trim() == "final"));
-    // The long command title takes the bottom rule first; with room the
-    // final status shows as its aside.
     app.state.width = 160;
-    let rule = frame(&app)
-        .into_iter()
-        .find(|line| line.starts_with("─ Processes"));
     assert!(
-        rule.is_some_and(
-            |rule| rule.contains("exited 7 · ") && rule.contains(&format!(" · {id} ─"))
-        )
+        frame(&app)
+            .iter()
+            .any(|row| row.contains("exited 7") && row.contains(&id))
     );
     app.state.width = 80;
     key(&mut app, ESC, 0);
@@ -165,7 +74,7 @@ fn the_list_keeps_recent_commands_and_an_open_final_log() {
                 .rows()
                 .iter()
                 .flatten()
-                .any(|row| row.plain() == "● It failed.")
+                .any(|row| row.plain() == "  It failed.")
     });
     assert_eq!(fixture.finish().len(), 3);
 }
@@ -187,7 +96,6 @@ fn stopping_from_a_paused_log_preserves_the_draft_and_the_active_turn() {
         })
     });
     let id = observer.processes().unwrap()[0].id.clone();
-    let history = app.state.history.snapshot();
     app.state.editor.insert("keep this draft");
     app.state.queue.push("keep this queued prompt").unwrap();
     app.state.queue.pause();
@@ -226,7 +134,6 @@ fn stopping_from_a_paused_log_preserves_the_draft_and_the_active_turn() {
     assert!(app.worker.is_some() && app.agent.is_none());
     assert!(!app.state.activity.as_ref().unwrap().stopping);
     assert_eq!(app.state.editor.prompt().text, "keep this draft");
-    assert_eq!(app.state.history.snapshot(), history);
     assert!(!app.state.queue.is_empty());
 
     create(&directory, "turn");
@@ -315,12 +222,14 @@ fn a_finished_confirmation_never_stops_the_next_process() {
                 .rows()
                 .iter()
                 .flatten()
-                .any(|row| row.plain() == "● The first ended.")
+                .any(|row| row.plain().trim() == "The first ended.")
     });
 
     // The explicit command uses the same local path, with no new model call.
     key(&mut app, ESC, 0);
     submit(&mut app, &format!("/process stop {second}"));
+    assert_eq!(panel(&app).confirm_stop.as_ref().unwrap().id, second);
+    key(&mut app, 13, 0);
     wait_until(&mut app, |app| {
         app.refresh_processes(true);
         panel(app).processes.iter().all(|p| !p.active())

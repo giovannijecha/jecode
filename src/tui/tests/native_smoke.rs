@@ -98,7 +98,7 @@ fn interactive_windows_smoke() {
                 vec![])),
             (200, completion(
                 &format!("# Fixture verified\n\nAll four tools returned captured results.\nOne fixture command intentionally exited with **code 7**.\n\n- Inspect the compact tool previews above.\n- Scroll the conversation with the wheel or Page Up/Down.\n- Browse prompt history with Up/Down.\n\n```rust\nfn fixture() {{\n    let max_requests = 40;\n    println!(\"verified\"); // display fixture\n}}\n```\n\n{}",
-                    "This later paragraph keeps the original tool cards in the conversation history.\n\n".repeat(30)),
+                    "This later paragraph keeps the original Trace receipts in the conversation history.\n\n".repeat(30)),
                 vec![])),
         ],
         Duration::from_secs(180),
@@ -188,7 +188,7 @@ fn work_tools_windows_smoke() {
             (
                 200,
                 completion(
-                    "Answer recorded. Inspect /todo and the expanded receipts, then quit with Ctrl+Q.",
+                    "Answer recorded. Inspect /todo and the Trace receipts, then quit with Ctrl+Q.",
                     vec![],
                 ),
             ),

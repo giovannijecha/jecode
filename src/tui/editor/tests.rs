@@ -129,8 +129,7 @@ fn assert_fresh_layout(editor: &Editor, width: usize) {
     let labels = editor
         .attachments
         .iter()
-        .enumerate()
-        .map(|(index, attachment)| attachment.chip(index + 1))
+        .map(|attachment| attachment.chip())
         .collect::<Vec<_>>();
     let expected = Layout::new(&editor.text, editor.cursor, width, &labels, &editor.chips());
     let actual = editor.layout(width, true);

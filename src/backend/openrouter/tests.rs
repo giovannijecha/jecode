@@ -69,8 +69,8 @@ fn native_http_sends_json_and_bearer_auth() {
             .get("function")
             .and_then(|function| function.get("parameters"))
             .and_then(|parameters| parameters.get("properties"))
-            .and_then(|properties| properties.get("work"))
-            .and_then(|work| work.get("type"))
+            .and_then(|properties| properties.get("path"))
+            .and_then(|path| path.get("type"))
             .and_then(Value::as_str),
         Some("string")
     );

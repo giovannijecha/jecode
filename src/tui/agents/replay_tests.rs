@@ -123,7 +123,6 @@ fn resumed_agent_events_join_the_chapter_of_the_call_that_caused_them() {
         ("role", Value::string("user")),
         ("content", Value::string("Split the search work")),
     ]));
-    let work = ("work", Value::string("Split the work"));
     let calls = [
         (
             "create-1",
@@ -137,13 +136,12 @@ fn resumed_agent_events_join_the_chapter_of_the_call_that_caused_them() {
                         ("instructions", Value::string("Implement search")),
                     ])]),
                 ),
-                work.clone(),
             ]),
         ),
         (
             "read-1",
             "read",
-            Value::object([("path", Value::string("src/search.rs")), work]),
+            Value::object([("path", Value::string("src/search.rs"))]),
         ),
     ];
     for (id, name, arguments) in calls {
@@ -159,7 +157,7 @@ fn resumed_agent_events_join_the_chapter_of_the_call_that_caused_them() {
         ]));
         if name == "agent" {
             // A returned record, so resuming adds no unknown outcome.
-            let mut created = labelled(receipt(vec![record(1, "returned")]), "Split the work");
+            let mut created = agent_receipt(receipt(vec![record(1, "returned")]));
             set(&mut created, "after_message", Value::number(messages.len()));
             events.push(created);
         }
@@ -179,9 +177,8 @@ fn resumed_agent_events_join_the_chapter_of_the_call_that_caused_them() {
     resumed.state.width = 100;
     let rows = text(&resumed.state.rows().concat());
     assert!(
-        rows.contains("  WORK   Split the work") && rows.contains("2 calls"),
+        rows.contains("collaboration Agents created") && rows.contains("read src/search.rs"),
         "{rows}"
     );
-    assert!(rows.contains("1 file read · 1 agent created"), "{rows}");
-    assert!(rows.contains("AGENTS 1 task assigned"), "{rows}");
+    assert_eq!(rows.matches('↳').count(), 1, "{rows}");
 }

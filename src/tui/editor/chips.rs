@@ -51,7 +51,7 @@ impl Editor {
         // keeps every chip, the text goes in as typed.
         let lead = !boundary(self.text[..at].chars().next_back());
         let trail = !boundary(self.text[at..].chars().next());
-        let (before, after) = [("", ""), (" ", ""), ("", " "), (" ", " ")]
+        let (mut before, mut after) = [("", ""), (" ", ""), ("", " "), (" ", " ")]
             .into_iter()
             .filter(|(before, after)| (before.is_empty() || lead) && (after.is_empty() || trail))
             .find(|(before, after)| {
@@ -66,6 +66,30 @@ impl Editor {
                 }
             })
             .unwrap_or_default();
+        // Fold only after checking the same reference boundaries as normal
+        // insertion. Keep potential slash commands visible even after edits.
+        if !typed
+            && super::paste::fold(&text)
+            && !self.text.trim_start().starts_with('/')
+            && !text.trim_start().starts_with('/')
+        {
+            return self.paste(format!("{before}{text}{after}"));
+        }
+        // A visible reference beside a folded paste must still be a separate
+        // token when sent. Include a bare sigil that will open the selector.
+        let left = self.joins_left(at);
+        let right = self.joins_right(at);
+        if (left || right) && !self.text.starts_with('/') {
+            let opening =
+                typed && syntax::Sigil::of(&text).is_some() && syntax::opens(&self.text, at);
+            let tokens = syntax::chips(&text);
+            if left && (opening || tokens.first().is_some_and(|chip| chip.start == 0)) {
+                before = " ";
+            }
+            if right && (opening || tokens.last().is_some_and(|chip| chip.end == text.len())) {
+                after = " ";
+            }
+        }
         if !self.put(&format!("{before}{text}{after}")) {
             return false;
         }
@@ -119,7 +143,10 @@ impl Editor {
                     let shift = if chip.start >= end { removed } else { 0 };
                     chip.start - shift..chip.end - shift
                 });
-            if !survive(&trial, remaining) {
+            if self.joins_left(start) && chips.iter().any(|chip| chip.start == end)
+                || self.joins_right(end) && chips.iter().any(|chip| chip.end == start)
+                || !survive(&trial, remaining)
+            {
                 self.cursor = if backward { start } else { end };
                 return;
             }

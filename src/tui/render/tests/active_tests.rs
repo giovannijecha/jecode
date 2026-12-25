@@ -114,6 +114,7 @@ fn a_rebuild_keeps_the_page_live_and_tool_events_cannot_restart_it() {
     geometry(&mut screen, &mut state, &mut display, 72, 30, start);
     let now = start + Duration::from_millis(80);
     state.begin_tool_turn();
+    state.activity = Some(crate::tui::activity::Activity::new());
     state.event(Event::Streaming {
         text: "LIVE-STREAM-ONE is under way".into(),
     });
@@ -137,9 +138,20 @@ fn a_rebuild_keeps_the_page_live_and_tool_events_cannot_restart_it() {
             arguments: Value::object([("path", Value::string(format!("src/{id}.rs")))]),
         });
         step(&mut display, &mut screen, &state, now);
-        assert!(screen.visible().contains(&format!("src/{id}.rs")), "{id}");
+        // Only live status owns the running call, not the transcript.
+        let path = format!("{id}.rs");
+        let visible = screen.visible();
+        assert_eq!(visible.matches(&path).count(), 1, "{visible}");
         finish(&mut state, &id, 3);
         step(&mut display, &mut screen, &state, now);
+        let visible = screen.visible();
+        assert_eq!(visible.matches(&path).count(), 1, "{visible}");
+        assert!(
+            visible
+                .lines()
+                .any(|line| line.starts_with('↳') && line.contains(&path)),
+            "{visible}"
+        );
         frames += 2;
         if !display.needs_draw(&state, now) {
             break;

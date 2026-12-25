@@ -169,17 +169,14 @@ runs. For example: “Tell me when the running dev server prints ‘error’ or
 restarting it. A match is just a line of output, not proof of failure: even
 `0 errors` contains `error`. Use a more specific phrase to reduce noise.
 
-A `PROC` row shows the total matches and latest message. Ctrl+O expands the last
-five messages, collapsing consecutive repeats without losing their count.
+A [Trace row](TOOL_ACTIVITY.md) shows the update count.
 Matches are grouped for 500 ms from the first one. Consecutive batches from
 the same process update one row. The full saved streams stay available in
 `/process`. A normal exit or session switch saves the latest displayed group;
 a crash may lose up to 30 seconds of revisions after the first snapshot.
 
-In the process list or its log, press `m` to mute or unmute an existing filter.
-Muted messages do not replay, and changing the filter does not undo a mute.
-Ask the model to remove the filter entirely if you no longer want it. None
-of these actions stops the process or advances the model's output cursors.
+Ask the model to remove the filter if you no longer want alerts. This does not
+stop the process or advance the model's output cursors.
 
 These alerts do not wake the model. The usual root and completion notices
 are independent. Filters only live as long as their processes. Plain chat,
@@ -231,7 +228,6 @@ are sent to your model provider.
 
 ## What you see
 
-In the TUI, each call appears as a compact card: a badge with the tool name,
-its target and a one-line result. Related routine calls group into a Work
-chapter, file changes show a diff, and Ctrl+O expands everything from the latest
-turn. See [Tool activity](TOOL_ACTIVITY.md).
+In the TUI, a neutral `↳` Trace row summarizes consecutive calls between
+messages. Use `/process` to inspect command output and errors. See
+[Tool activity](TOOL_ACTIVITY.md).

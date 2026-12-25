@@ -4,7 +4,6 @@ use super::{
 };
 
 mod code;
-pub(in crate::tui) use code::{Code, Fold, Row};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Span {
@@ -118,18 +117,7 @@ impl Line {
         );
         self
     }
-    pub fn gutter(mut self, prefix: &str, style: Style) -> Self {
-        // A tree guide stays on the base, even beside shaded diffs.
-        self.spans.insert(
-            0,
-            Span {
-                text: prefix.into(),
-                style,
-                background: Some(BASE),
-            },
-        );
-        self
-    }
+    #[cfg(test)]
     pub fn on(mut self, background: Surface) -> Self {
         self.background = Some(background);
         self
@@ -281,11 +269,6 @@ impl Line {
 }
 
 impl Wrapped {
-    /// Change the width of the remaining rows without parsing the text again.
-    pub(in crate::tui) fn set_columns(&mut self, columns: usize) {
-        self.columns = columns.max(2);
-    }
-
     fn new(line: &Line, columns: usize, words: bool) -> Self {
         let styled = line.glyphs();
         let empty_pending =

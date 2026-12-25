@@ -7,7 +7,7 @@ fn styles_paint_attributes_before_colors() {
         STRONG.bold().italic().strike().to_string(),
         "1;3;9;38;2;239;240;243"
     );
-    assert_eq!(LINK.bold().to_string(), "1;4;38;2;199;175;255");
+    assert_eq!(LINK.bold().to_string(), "1;4;38;2;239;240;243");
     assert_eq!(BODY.italic().strike().to_string(), "3;9;38;2;209;210;214");
     assert_eq!(CURSOR.to_string(), "38;2;12;12;12;48;2;239;240;243");
     assert_eq!(BASE.to_string(), "49");
@@ -25,9 +25,7 @@ fn roles_paint_the_chosen_terminal_and_only_a_change_repaints() {
     assert_eq!(BODY.to_string(), "38;2;44;46;49");
     assert_eq!(CURSOR.to_string(), "38;2;255;255;255;48;2;25;27;29");
     assert_eq!(USER_SURFACE.to_string(), "48;2;230;232;236");
-    // Family surfaces read the same on either terminal; the base stays the terminal's.
-    assert_eq!(BADGE_EDIT.to_string(), "48;2;127;60;147");
-    assert_eq!(BADGE_TEXT.to_string(), "38;2;239;240;243");
+    assert_eq!(KEYWORD.to_string(), "38;2;36;91;146");
     assert_eq!(BASE.to_string(), "49");
     assert!(set_light(false));
     assert_eq!(BODY.to_string(), "38;2;209;210;214");
@@ -90,12 +88,6 @@ fn text_roles_hold_their_contrast_on_their_own_terminals() {
 #[test]
 fn every_label_holds_its_contrast_on_the_surfaces_it_uses() {
     for (foreground, surface) in [
-        (BADGE_TEXT, BADGE_READ),
-        (BADGE_TEXT, BADGE_EDIT),
-        (BADGE_TEXT, BADGE_SHELL),
-        (BADGE_TEXT, BADGE_COORD),
-        (BADGE_TEXT, BADGE_BAD),
-        (BADGE_TEXT, BADGE_WARN),
         (STRONG, BADGE_IDLE),
         (LIT, BADGE_IDLE),
         (STRONG, USER_SURFACE),
@@ -186,12 +178,6 @@ fn the_palette_keeps_text_legible_on_every_surface() {
         (BAD, DIFF_REMOVED_STRONG),
         (STRONG, SELECTED_SURFACE),
         (LIT, BADGE_IDLE),
-        (BADGE_TEXT, BADGE_READ),
-        (BADGE_TEXT, BADGE_EDIT),
-        (BADGE_TEXT, BADGE_SHELL),
-        (BADGE_TEXT, BADGE_COORD),
-        (BADGE_TEXT, BADGE_BAD),
-        (BADGE_TEXT, BADGE_WARN),
     ] {
         // The palette cannot hold the 24-bit floors exactly: 4 for text, and 3
         // for muted text on an added row.
@@ -222,7 +208,6 @@ fn the_palette_keeps_text_legible_on_every_surface() {
         mapped(ink(DIFF_ADDED_SURFACE).light),
         mapped(ink(DIFF_REMOVED_SURFACE).light)
     );
-    assert_ne!(mapped(ink(BADGE_BAD).dark), mapped(ink(BADGE_SHELL).dark));
 }
 
 #[test]

@@ -13,8 +13,8 @@ display only: the original text is what Jecode saves, exports and copies with
 | `` `code` `` | Inline code on a code background. |
 | `[label](https://example.com/page)` | The underlined label followed by the host in parentheses, `(example.com)`. Relative links stay whole. Links are not clickable. |
 | `-`, `*`, `+` and numbered lists | Bullets or numbers with hanging indents. `[ ]` and `[x]` show as `○` and `◉`; the message keeps its brackets. |
-| `>` quotes | Muted text behind a `│` guide. |
-| Fenced code blocks (three or more backticks or tildes) | A code card with the language name and syntax highlighting. |
+| `>` quotes | Muted italic text behind a `│` guide. |
+| Fenced code blocks (three or more backticks or tildes) | A vertical guide, the language name and syntax highlighting. |
 | `---`, `***`, `___` | A horizontal rule. |
 | Tables | A boxed table. |
 
@@ -30,7 +30,7 @@ JavaScript and TypeScript, JSON, shell, CSS, SCSS and LESS, Python, YAML, TOML
 and INI, Go, C, C++, C#, Java, Kotlin, Swift, PowerShell, SQL, Perl, Ruby, Lua,
 PHP, batch files, Markdown and XML, HTML and SVG. The fence's language label or a
 file extension chooses the language; others stay plain. Highlighting is for
-reading, not validation. The same highlighting applies to code in tool cards.
+reading, not validation.
 
 In a `diff` or `patch` fence, leading `+` and `-` signs use the addition and
 removal colors. File headers (`+++ path` and `--- path`) stay neutral, even

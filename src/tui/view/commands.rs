@@ -1,6 +1,6 @@
 //! The commands, in their two forms. `/` completion: the draft is the filter, and the
 //! composer stays. `Ctrl+G`: a sheet with its own filter, and the draft waits above it.
-//! A bare list shows every command under its group; typing filters and drops the groups.
+//! Both routes render the same rows; only completion can queue a busy command.
 
 use super::{
     menus::highlighted,
@@ -10,18 +10,12 @@ use crate::{
     session::commands::COMMANDS,
     tui::{
         line::Line,
-        selector::{Choice, Selector},
+        selector::Selector,
         state::State,
         text,
         theme::{DIM, MUTED, STRONG},
     },
 };
-
-/// One list row: a group heading or a match by its position.
-enum Item {
-    Group(&'static str),
-    Command(usize),
-}
 
 pub(super) fn sheet(state: &State, columns: usize) -> Sheet<'_> {
     let width = panel::text_width(columns);
@@ -54,7 +48,9 @@ fn aside(state: &State) -> String {
 /// The command named by a draft that already carries arguments.
 fn typed(state: &State) -> Option<&'static crate::session::commands::Command> {
     let name = state.editor.text.split_whitespace().next()?;
-    COMMANDS.iter().find(|command| command.name == name)
+    COMMANDS
+        .iter()
+        .find(|command| command.name.eq_ignore_ascii_case(name))
 }
 
 fn ending(state: &State, width: usize) -> Vec<Line> {
@@ -93,157 +89,100 @@ fn body(state: &State, columns: usize, room: usize) -> Vec<(Line, Part)> {
             .into_iter()
             .collect();
     }
-    if menu.matches.is_empty() {
-        let line = Line::new("No matching command", MUTED);
-        return vec![(panel::indent(line, columns), Part::Keep)];
-    }
-    let mut items = Vec::new();
-    let mut selected = 0;
-    for (position, matched) in menu.matches.iter().enumerate() {
-        let group = COMMANDS[matched.index].group();
-        let previous = position
-            .checked_sub(1)
-            .map(|before| COMMANDS[menu.matches[before].index].group());
-        if state.editor.text == "/" && previous != Some(group) {
-            items.push(Item::Group(group));
-        }
-        if position == menu.selected {
-            selected = items.len();
-        }
-        items.push(Item::Command(position));
-    }
-    let names = names(columns, |command| command.tui_usage);
-    listed(&items, Some(selected), room, columns, |position, on| {
-        row(state, position, on, names, columns)
-    })
+    listed(
+        menu.matches.len(),
+        Some(menu.selected),
+        room,
+        columns,
+        |position| {
+            let hit = &menu.matches[position];
+            (hit.index, &hit.positions, false)
+        },
+    )
 }
 
-/// The sheet's rows. What waits for the running work stays listed in `dim`, and says so.
 pub(super) fn palette(menu: &Selector, columns: usize, room: usize) -> Vec<(Line, Part)> {
-    if menu.filtered.is_empty() {
-        let line = Line::new("No matching command", MUTED);
-        return vec![(panel::indent(line, columns), Part::Keep)];
-    }
-    let grouped = menu.editor.text.is_empty();
-    let mut items = Vec::new();
-    let mut selected = 0;
-    let mut previous = None;
-    for (position, hit) in menu.filtered.iter().enumerate() {
-        if let Choice::Command(index) = menu.options[hit.index].choice {
-            let group = COMMANDS[index].group();
-            if grouped && previous != Some(group) {
-                items.push(Item::Group(group));
-            }
-            previous = Some(group);
-        }
-        if position == menu.selected {
-            selected = items.len();
-        }
-        items.push(Item::Command(position));
-    }
-    let names = names(columns, |command| command.name);
-    let selected = menu.selectable(menu.selected).then_some(selected);
-    listed(&items, selected, room, columns, |position, on| {
-        palette_row(menu, position, on, names, columns)
+    let selected = menu.selectable(menu.selected).then_some(menu.selected);
+    listed(menu.filtered.len(), selected, room, columns, |position| {
+        let hit = &menu.filtered[position];
+        (hit.index, &hit.name, !menu.selectable(position))
     })
 }
 
-/// The fact column: the widest name plus two, at most 3/5 of the text width.
-fn names(columns: usize, name: fn(&crate::session::commands::Command) -> &'static str) -> usize {
-    let widest = COMMANDS
-        .iter()
-        .map(|command| text::cells(name(command)))
-        .max()
-        .unwrap_or(0);
-    (widest + 2).min(panel::text_width(columns) * 3 / 5)
-}
-
-/// The rows in view around the focus. Overflowing, the window never ends on a heading
-/// with nothing under it.
-fn listed(
-    items: &[Item],
+fn listed<'a>(
+    total: usize,
     selected: Option<usize>,
     room: usize,
     columns: usize,
-    row: impl Fn(usize, bool) -> Line,
+    item: impl Fn(usize) -> (usize, &'a [usize], bool),
 ) -> Vec<(Line, Part)> {
-    let total = items.len();
+    if total == 0 {
+        return vec![(
+            panel::indent(Line::new("No matching command", MUTED), columns),
+            Part::Keep,
+        )];
+    }
     let focus = selected.unwrap_or(0);
     let start = panel::start(focus, total, room);
-    let shown = items
+    let names = COMMANDS
         .iter()
-        .enumerate()
-        .skip(start)
+        .map(|command| text::cells(command.name))
+        .max()
+        .unwrap_or(0)
+        + 2;
+    let end = columns.saturating_sub(2);
+    let shown = (start..total)
         .take(room)
-        .map(|(index, item)| {
-            let on = selected == Some(index);
-            let content = match item {
-                Item::Group(_) if index + 1 == start + room && total > room => Line::default(),
-                Item::Group(group) => Line::new(&format!("  {group}"), DIM),
-                Item::Command(position) => row(*position, on),
+        .map(|position| {
+            let on = selected == Some(position);
+            let (index, matched, later) = item(position);
+            let command = &COMMANDS[index];
+            let mut line = Line::default();
+            let style = if later {
+                DIM
+            } else if on {
+                STRONG.bold()
+            } else {
+                STRONG
             };
-            panel::choice(content, on, columns)
+            highlighted(
+                &mut line,
+                command.name,
+                if later || on {
+                    &[]
+                } else {
+                    matched.strip_prefix(&[0]).unwrap_or(matched)
+                },
+                style,
+            );
+            if end > names {
+                line = panel::fit(line, names, None);
+                let description = if later {
+                    "after this turn"
+                } else {
+                    command.description
+                };
+                line.push(
+                    &text::ellipsize(description, end - names),
+                    if later { DIM } else { MUTED },
+                );
+            }
+            panel::choice(line, on, columns)
         })
         .collect();
     panel::window(shown, start, total, room, columns)
         .into_iter()
         .enumerate()
         .map(|(offset, line)| {
-            let index = start + offset;
-            let part = if selected == Some(index) || selected.is_none() && index == focus {
-                Part::Keep
-            } else {
-                Part::Row(index.abs_diff(focus))
-            };
-            (line, part)
+            let distance = (start + offset).abs_diff(focus);
+            (
+                line,
+                if distance == 0 {
+                    Part::Keep
+                } else {
+                    Part::Row(distance)
+                },
+            )
         })
         .collect()
-}
-
-/// The command with its arguments, its description in the fact column and
-/// the one shortcut a command has.
-fn row(state: &State, position: usize, on: bool, names: usize, columns: usize) -> Line {
-    let matched = &state.suggestions.matches[position];
-    let command = &COMMANDS[matched.index];
-    let end = columns.saturating_sub(2);
-    let mut line = panel::marker(on, false);
-    highlighted(&mut line, command.name, &matched.positions, STRONG);
-    let arguments = command.tui_usage.strip_prefix(command.name).unwrap_or("");
-    line.push(arguments, MUTED);
-    if end >= 2 + names + 6 {
-        line = panel::fit(line, 2 + names, None);
-        line.push(
-            &text::ellipsize(command.description(true), end - 2 - names),
-            MUTED,
-        );
-    }
-    panel::spread(line, Line::default(), end, None)
-}
-
-fn palette_row(menu: &Selector, position: usize, on: bool, names: usize, columns: usize) -> Line {
-    let hit = &menu.filtered[position];
-    let Choice::Command(index) = menu.options[hit.index].choice else {
-        return Line::default();
-    };
-    let command = &COMMANDS[index];
-    let later = !menu.selectable(position);
-    let end = columns.saturating_sub(2);
-    let mut line = panel::marker(on, false);
-    let matched = if later { &[][..] } else { &hit.name };
-    highlighted(
-        &mut line,
-        command.name,
-        matched,
-        if later { DIM } else { STRONG },
-    );
-    let (fact, style) = if later {
-        ("after this turn", DIM)
-    } else {
-        (command.description(true), MUTED)
-    };
-    if end >= 2 + names + 6 {
-        line = panel::fit(line, 2 + names, None);
-        line.push(&text::ellipsize(fact, end - 2 - names), style);
-    }
-    panel::spread(line, Line::default(), end, None)
 }

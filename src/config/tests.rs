@@ -34,6 +34,24 @@ fn only_the_top_level_mode_selects_access_and_loading_never_rewrites_the_file() 
 }
 
 #[test]
+fn first_run_preserves_defaults_saved_elsewhere_during_setup_or_activation() {
+    let directory = Directory::new();
+    let store = Store::new(directory.path().to_path_buf());
+    let first = settings("fixture/first");
+    let result = store.initialize(&first, || {
+        store.save(&settings("fixture/other")).unwrap();
+        Err("Activation failed".into())
+    });
+    assert!(result.unwrap_err().contains("Activation failed"));
+    assert!(
+        store
+            .initialize(&first, || panic!("already configured"))
+            .is_err()
+    );
+    assert_eq!(store.load().unwrap().unwrap().model, "fixture/other");
+}
+
+#[test]
 fn stores_user_configuration_and_preserves_future_fields() {
     let directory = Directory::new();
     let store = Store::new(directory.path().join(".jecode"));

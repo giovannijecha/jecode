@@ -278,6 +278,36 @@ fn up_in_an_empty_composer_takes_the_draft_back_and_enter_queues_it_again() {
 }
 
 #[test]
+fn up_withdraws_a_folded_paste_only_before_acceptance() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let (release, gate) = mpsc::channel();
+    let fixture = HttpFixture::streaming(vec![
+        gated(gate),
+        Response::Json(200, completion("Done.", vec![])),
+    ]);
+    let mut app = app(&home, &directory, &fixture);
+    start(&mut app, "active");
+    let text = "line 🦀\n".repeat(48);
+    app.input(Decoded::Paste(text.clone())).unwrap();
+    key(&mut app, 13, 0);
+    assert_eq!(
+        app.state.queue.pending(),
+        Some(("Paste · 48 lines".into(), false))
+    );
+    assert_eq!(app.state.queue.messages()[0].text, text);
+    key(&mut app, 38, 0);
+    assert_eq!(app.state.editor.display(), "Paste · 48 lines");
+    assert_eq!(app.state.editor.prompt().text, text);
+    key(&mut app, 13, 0);
+    release.send(()).unwrap();
+    wait_until(&mut app, |app| app.worker.is_none());
+    key(&mut app, 38, 0);
+    assert!(app.state.editor.text.is_empty());
+    assert_eq!(fixture.finish().len(), 2);
+}
+
+#[test]
 fn up_after_the_agent_accepted_the_draft_changes_nothing() {
     let home = Directory::new();
     let directory = Directory::new();
@@ -302,7 +332,7 @@ fn up_after_the_agent_accepted_the_draft_changes_nothing() {
 }
 
 #[test]
-fn recovery_keeps_queued_input_before_a_newer_edited_history_recall() {
+fn recovery_keeps_queued_input_separate_from_a_newer_draft() {
     let home = Directory::new();
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
@@ -314,11 +344,11 @@ fn recovery_keeps_queued_input_before_a_newer_edited_history_recall() {
         .prepare_turn("first request")
         .unwrap();
     current.state.history.record("earlier prompt");
-    current.state.editor.insert("unsent draft");
+    current.state.editor.insert("uns draft");
     current.state.editor.cursor = 3;
     current.state.queue.push("queued first").unwrap();
     key(&mut current, 80, 4);
-    current.input(Decoded::Text(" revised".into())).unwrap();
+    current.input(Decoded::Text("ent".into())).unwrap();
     current.persist_input(true);
     let id = current.persistence.as_ref().unwrap().id();
     drop(current);
@@ -326,10 +356,10 @@ fn recovery_keeps_queued_input_before_a_newer_edited_history_recall() {
     let mut resumed = app(&home, &directory, &fixture);
     resumed.resume_session(&id);
     assert_eq!(resumed.state.editor.text, "unsent draft");
-    assert_eq!(resumed.state.editor.cursor, 3);
+    assert_eq!(resumed.state.editor.cursor, 6);
     assert_eq!(
         resumed.state.queue.pending(),
-        Some(("queued first\n\nearlier prompt revised".into(), true))
+        Some(("queued first".into(), true))
     );
     resumed.poll().unwrap();
     assert!(resumed.worker.is_none());
@@ -374,7 +404,7 @@ fn stopping_with_text_in_the_composer_keeps_the_draft_paused() {
             .live
             .iter()
             .map(|line| line.plain())
-            .find(|row| row.starts_with("■ "))
+            .find(|row| row.contains("Stopped"))
             .unwrap()
     };
     start(&mut app, "active");
@@ -391,11 +421,7 @@ fn stopping_with_text_in_the_composer_keeps_the_draft_paused() {
             .as_ref()
             .is_some_and(|ending| ending.text.contains("draft paused"))
     );
-    assert!(
-        outcome(&app).ends_with(" · draft paused"),
-        "{}",
-        outcome(&app)
-    );
+    assert!(outcome(&app).contains("draft paused"), "{}", outcome(&app));
     app.capture_input();
     let input = app.persistence.as_ref().unwrap().snapshot().input;
     assert_eq!(input.paused.unwrap().text, "queued");

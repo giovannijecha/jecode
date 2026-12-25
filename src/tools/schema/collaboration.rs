@@ -81,7 +81,6 @@ pub(super) fn definition() -> Value {
                 "context",
                 string("update: relevant facts and source references."),
             ),
-            ("work", super::string()),
             (
                 "timeout_ms",
                 Value::object([

@@ -192,12 +192,6 @@ pub(super) fn marker(on: bool, deleting: bool) -> Line {
     )
 }
 
-/// A selectable row shares one marker and an optional trailing chip. The
-/// caller supplies the body, including any fact column, without its marker.
-pub(super) fn option(body: Line, chip: Line, on: bool, deleting: bool, width: usize) -> Line {
-    spread(marker(on, deleting).append(body), chip, width, None)
-}
-
 /// One key hint. Scrolling keys show only when content overflows; optional
 /// keys leave first when the row is too narrow.
 #[derive(Clone, Copy)]
@@ -251,6 +245,7 @@ fn caps(keys: &[Key], first: Style) -> Line {
 
 /// One row of keys; movement and secondary keys leave before the action
 /// and exit controls when it is too narrow.
+#[cfg(test)]
 pub(super) fn row(keys: &[Key], width: usize) -> Line {
     let mut shown = keys.to_vec();
     trim_keys(&mut shown, width, true);
@@ -370,7 +365,6 @@ pub(super) enum Part {
     Chrome,
     Header,
     Draft,
-    Space,
 }
 
 impl Part {
@@ -382,7 +376,6 @@ impl Part {
             Self::Chrome => 1 << 20,
             Self::Header => 2 << 20,
             Self::Draft => 3 << 20,
-            Self::Space => 4 << 20,
         }
     }
 }

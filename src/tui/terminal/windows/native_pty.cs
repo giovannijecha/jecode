@@ -230,7 +230,7 @@ public sealed partial class JecodeTestPty : IDisposable {
     }
 
     void Latency() {
-        WaitFast("Ask anything");
+        WaitFast("Write a message");
         string phase = "idle";
         double[] burst = new double[100], key = new double[100];
         for (int index = 0; index < burst.Length; index++) {
@@ -249,7 +249,7 @@ public sealed partial class JecodeTestPty : IDisposable {
             key[index] = (seen - sent) * 1000000.0 / System.Diagnostics.Stopwatch.Frequency;
             int clear = Mark();
             Send("\x15");
-            WaitFast("Ask anything", clear);
+            WaitFast("Write a message", clear);
         }
         PrintLatency(phase, "BURST4", burst);
         PrintLatency(phase, "KEY", key);
@@ -282,12 +282,7 @@ public sealed partial class JecodeTestPty : IDisposable {
                 pty.Wait("NATIVE_STARTUP_RESTORED"); pty.Finish(true);
             } else if (scenario == "startup-setup-fresh") {
                 pty.Wait("Providers:"); pty.Send("1\r");
-                pty.Wait("Default mode for new conversations:");
-                pty.Wait("1. Inspect"); pty.Wait("2. Full");
-                pty.Wait("Choose a mode (1 or 2; /cancel leaves unchanged):");
-                int retry = pty.Mark(); pty.Send("\r");
-                pty.Wait("Choose a mode (1 or 2; /cancel leaves unchanged):", retry);
-                pty.Send("1\r"); pty.Wait("OpenRouter API key (hidden):");
+                pty.Wait("OpenRouter API key (hidden):");
                 pty.Send("/cancel\r"); pty.Wait("NATIVE_STARTUP_RESTORED"); pty.Finish(true);
             } else if (scenario == "startup-setup-empty") {
                 pty.Wait("Providers:"); pty.Send("1\r");
@@ -296,18 +291,23 @@ public sealed partial class JecodeTestPty : IDisposable {
                 pty.Wait("NATIVE_STARTUP_RESTORED"); pty.Finish(true);
             } else if (scenario == "startup-splash") {
                 pty.Splash();
+            } else if (scenario == "startup-fresh" || scenario == "startup-unconfigured-prompt") {
+                pty.Wait("1/5");
+                pty.Send("\r"); pty.Wait("2/5");
+                pty.Send("invalid fixture key\r");
+                Thread.Sleep(150);
+                pty.EnsureNoText("invalid fixture", 0);
+                int back = pty.Mark(); pty.Send("\x1b"); pty.Wait("1/5", back);
+                pty.Send("\x1b"); pty.Wait("Setup incomplete");
+                int again = pty.Mark(); pty.Send("\r"); pty.Wait("1/5", again);
+                pty.Send("\x11"); pty.Wait("NATIVE_STARTUP_RESTORED");
+                pty.EnsureNoText("jecode resume ", 0);
+                pty.EnsureNoText("jecode closed", 0);
+                pty.Finish(true);
             } else if (scenario.StartsWith("startup-")) {
-                pty.Wait("Ask anything");
+                pty.Wait("Write a message");
                 pty.Wait(scenario.StartsWith("startup-fallback") ? "Default provider unavailable" : "No configured provider");
                 pty.EnsureVt("JECODE_WARNING_FOREGROUND", "warning foreground");
-                if (scenario == "startup-unconfigured-prompt") {
-                    int typed = pty.Mark(); pty.Send("Keep my task");
-                    pty.Wait("Keep my task", typed);
-                    int request = pty.Mark(); pty.Send("\r");
-                    pty.Wait("No configured provider", request);
-                    int cleared = pty.Mark(); pty.Send("\x15");
-                    pty.Wait("Ask anything", cleared);
-                }
                 // A menu can repaint after only the first fragment. End flushes
                 // buffered console text before Enter without changing the draft.
                 int next = pty.Mark(); pty.Send("/");
@@ -335,7 +335,7 @@ public sealed partial class JecodeTestPty : IDisposable {
             } else if (scenario == "latency-idle") {
                 pty.Latency();
             } else if (scenario == "active-long-history") {
-                pty.Wait("Ask anything");
+                pty.Wait("Write a message");
                 pty.Send("inspect long history"); Thread.Sleep(150); pty.Send("\r");
                 pty.Wait("NATIVE_STREAM_HEAD");
                 int typed = pty.Mark(); pty.Send("kept draft");
@@ -348,39 +348,8 @@ public sealed partial class JecodeTestPty : IDisposable {
                 pty.Send("\x11");
                 pty.Wait("NATIVE_ACTIVE_HISTORY_RESTORED");
                 pty.Finish(true);
-            } else if (scenario == "direct-input") {
-                pty.Wait("Ask anything");
-                pty.Send("start terminal"); Thread.Sleep(150); pty.Send("\r");
-                pty.Wait("Native terminal started.");
-                pty.Wait("  PROC   1 running");
-                pty.Send("/process"); Thread.Sleep(150); pty.Send("\r");
-                pty.Wait("1 running");
-                pty.Send("\r");
-                pty.Wait("i input");
-                int started = pty.Mark(); pty.Send("i");
-                pty.Wait("Ctrl+] back", started);
-                pty.Wait("NATIVE_PASSWORD_READY");
-                pty.Send("NATIVE_SECRET_42\uD83D\uDE42\r");
-                pty.Wait("NATIVE_PTY_DONE", started);
-                pty.EnsureNoText("NATIVE_SECRET_42", started);
-                pty.EnsureNoText("[ESC]", started);
-                int detached = pty.Mark(); pty.Send("\x1d");
-                pty.Wait("i input", detached);
-                // Match the new input-mode frame, not an earlier queued repaint.
-                int reattached = pty.Mark(); pty.Send("i");
-                pty.Wait("Ctrl+] back", reattached);
-                pty.Wait("NATIVE_SECOND_READY");
-                pty.Send("finish\r");
-                pty.Wait("NATIVE_PTY_END", detached);
-                pty.Wait("exited 0", detached);
-                pty.EnsureNoText("[ESC]", detached);
-                pty.Send("\x1b"); Thread.Sleep(150); pty.Send("\x1b"); Thread.Sleep(150);
-                // The process ended by itself, so the idle conversation continued.
-                pty.Wait("Native terminal finished.", detached);
-                pty.Send("kept draft"); pty.Wait("kept draft");
-                pty.Send("\x11");
-                pty.Wait("NATIVE_DIRECT_INPUT_RESTORED");
-                pty.Finish(true);
+            } else if (scenario == "direct-input" || scenario == "stop-terminal") {
+                pty.TerminalProcess(directory, scenario == "stop-terminal");
             } else if (scenario == "background-light") {
                 pty.WaitRaw("JECODE_LIGHT_BODY");
                 pty.Wait("NATIVE_LIGHT_FRAME");
@@ -388,7 +357,7 @@ public sealed partial class JecodeTestPty : IDisposable {
                 pty.Wait("NATIVE_BACKGROUND_RESTORED");
                 pty.Finish(true);
             } else if (scenario == "background-native") {
-                pty.WaitFast("Ask anything");
+                pty.WaitFast("Write a message");
                 int reported = pty.Mark();
                 pty.WaitRaw("JECODE_LIGHT_PLACEHOLDER", reported);
                 pty.Send("\x11");
@@ -422,41 +391,31 @@ public sealed partial class JecodeTestPty : IDisposable {
             } else if (scenario == "interactive") {
                 // Each renderer phase completes before the TUI startup wait begins.
                 pty.Wait("NATIVE_FULL_WIDTH_VERIFIED");
-                pty.Wait("NATIVE_CARDS_VERIFIED");
+                pty.Wait("NATIVE_TRACE_VERIFIED");
                 pty.Wait("NATIVE_ACTIVITY_VERIFIED");
                 pty.Wait("NATIVE_AGENTS_VERIFIED");
                 pty.Wait("NATIVE_WORK_TOOLS_VERIFIED");
-                pty.Wait("Ask anything");
+                pty.Wait("Write a message");
                 pty.Send("native prompt α🙂"); Thread.Sleep(150); pty.Send("\r");
                 pty.Wait("Native row 099");
-                pty.Wait("Done");
-                int chapter = pty.Mark(); pty.Send("\x1b[1;3H");
-                pty.Wait("  READ   drop me.txt", chapter);
-                pty.Wait("1 line", chapter);
+                pty.WaitPlain(text => System.Text.RegularExpressions.Regex.IsMatch(
+                    text, @"Native row 099\s+\d+\.\ds"), "turn duration", 0);
+                int trace = pty.Mark(); pty.Send("\x1b[1;3H");
+                pty.Wait("↳ read drop me.txt", trace);
+                pty.Wait("write native-tool.txt", trace);
+                pty.EnsureNoText("native detail", trace);
                 pty.Send("\x1b[1;3F");
-                int expanded = pty.Mark(); pty.Send("\x0f");
-                pty.Wait("Tool details expanded", expanded);
-                pty.Send("after expansion");
-                pty.Wait("after expansion", expanded);
-                pty.EnsureNoText("native detail", expanded);
-                int clearExpanded = pty.Mark(); pty.Send("\x15");
-                pty.Wait("Ask anything", clearExpanded);
-                int collapsed = pty.Mark(); pty.Send("\x0f");
-                pty.Wait("Tool details collapsed", collapsed);
-                pty.Send("after collapse");
-                pty.Wait("after collapse", collapsed);
-                int clearCollapsed = pty.Mark(); pty.Send("\x15");
-                pty.Wait("Ask anything", clearCollapsed);
                 // Effort starts on the current choice. Keep the focus as the sheet shrinks.
                 pty.Send("/effort"); Thread.Sleep(150);
                 int effort = pty.Mark(); pty.Send("\r");
                 pty.Wait("Effort · fixture/model", effort);
-                pty.Wait(">_ Done", effort);
-                pty.Wait("› default", effort);
+                // ConPTY emits bold for the focused option, not its visible neighbors.
+                pty.WaitRaw("\x1b[1mdefault", effort);
                 pty.Wait("current", effort);
-                int moved = pty.Mark(); pty.Send("\x1b[B"); pty.Wait("› low", moved);
-                int narrow = pty.Mark(); pty.Resize(40, 12); pty.Send("\x1b[B"); pty.Wait("› medium", narrow);
-                int shortened = pty.Mark(); pty.Resize(44, 6); pty.Send("\x1b[B"); pty.Wait("› high", shortened);
+                pty.EnsureNoText(">_ Done", effort);
+                int moved = pty.Mark(); pty.Send("\x1b[B"); pty.WaitRaw("\x1b[1mlow", moved);
+                int narrow = pty.Mark(); pty.Resize(40, 12); pty.Send("\x1b[B"); pty.WaitRaw("\x1b[1mmedium", narrow);
+                int shortened = pty.Mark(); pty.Resize(44, 6); pty.Send("\x1b[B"); pty.WaitRaw("\x1b[1mhigh", shortened);
                 // Esc closes quietly; the draft below only reaches an open composer.
                 pty.Send("\x1b"); Thread.Sleep(150);
                 pty.Resize(80, 24);
@@ -464,30 +423,32 @@ public sealed partial class JecodeTestPty : IDisposable {
                 // Windows Terminal delivers a file drop as a paste of its quoted path.
                 pty.Send("\x1b[200~\"" + System.IO.Path.Combine(directory, "drop me.txt") + "\"\x1b[201~");
                 pty.Wait("Attached 1 item");
-                pty.Send("\x1b[<64;10;5M"); pty.Wait("Alt+End back to bottom");
+                pty.Wait("kept draft β🙂 drop me.txt ", effort);
+                pty.Send("\x1b[<64;10;5M"); pty.Wait("Alt+End latest");
                 pty.Send("\x1b[1;3F"); Thread.Sleep(150);
-                pty.Send("\x10"); pty.Wait("Prompt history");
-                pty.Send("\x0e"); Thread.Sleep(150);
-                pty.Send("\x1b[6~"); Thread.Sleep(100);
-                pty.Send("\x1b[5~"); Thread.Sleep(100);
+                int page = pty.Mark(); pty.Send("\x1b[5~");
+                pty.Wait("Alt+End latest", page);
+                int latest = pty.Mark(); pty.Send("\x1b[6~");
+                pty.Wait("Native row 099", latest);
                 int draftKept = pty.Mark();
                 pty.Send("\x1b[A"); Thread.Sleep(100); pty.Send("\x1b[B");
                 pty.Resize(40, 12); pty.Resize(5, 2); pty.Resize(80, 24);
                 pty.Wait("kept draft", draftKept);
                 pty.Send("\x11");
-                pty.Wait("jecode closed · 1 prompt · 2 tools");
-                pty.Wait("   jecode resume ");
+                pty.WaitPlain(text => System.Text.RegularExpressions.Regex.IsMatch(
+                    text, @"(?m)^jecode resume [A-Z0-9]{6}\r?$"), "unindented resume command", draftKept);
+                pty.EnsureNoText("jecode closed", draftKept);
                 pty.Wait("NATIVE_RESTORED");
                 pty.Finish(true);
             } else if (scenario == "input-recovery") {
                 pty.Wait("NATIVE_INPUT_RECOVERY_RESTORED");
                 pty.Finish(true);
             } else if (scenario == "delete-current") {
-                pty.Wait("Ask anything");
+                pty.Wait("Write a message");
                 pty.Send("/resume"); Thread.Sleep(150); pty.Send("\r");
                 pty.Wait("No saved conversations");
                 int initiallyEmpty = pty.Mark(); pty.Send("\x1b");
-                pty.Wait("Ask anything", initiallyEmpty);
+                pty.Wait("Write a message", initiallyEmpty);
                 pty.Send("native delete request"); Thread.Sleep(150); pty.Send("\r");
                 pty.Wait("Native completed.");
                 int openSaved = pty.Mark(); pty.Send("/resume"); Thread.Sleep(150); pty.Send("\r");
@@ -497,10 +458,11 @@ public sealed partial class JecodeTestPty : IDisposable {
                 int deleted = pty.Mark(); pty.Send("\r");
                 pty.Wait("No saved conversations", deleted);
                 int afterDelete = pty.Mark(); pty.Send("\x1b");
-                pty.Wait("Ask anything", afterDelete);
-                int noTools = pty.Mark(); pty.Send("\x0f");
-                pty.Send("still in composer");
-                pty.Wait("still in composer", noTools);
+                pty.Wait("Write a message", afterDelete);
+                int kept = pty.Mark(); pty.Send("still in");
+                pty.Wait("still in", kept);
+                pty.Send("\x03"); pty.Send(" composer");
+                pty.Wait("still in composer", kept);
                 pty.Send("\x11");
                 pty.Wait("NATIVE_DELETE_RESTORED");
                 pty.Finish(true);

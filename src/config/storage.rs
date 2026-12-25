@@ -79,9 +79,38 @@ impl Store {
     }
 
     pub fn save(&self, settings: &Settings) -> Result<(), String> {
+        self.save_settings(settings, false).map(drop)
+    }
+
+    /// First run has no previous settings to restore. Only activate a profile
+    /// after saving, and never roll back a file edited during activation.
+    pub fn initialize(
+        &self,
+        settings: &Settings,
+        activate: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let saved = self.save_settings(settings, true)?;
+        if let Err(error) = activate() {
+            let mut current = Vec::new();
+            let read = File::open(&self.path)
+                .and_then(|file| file.take(CONFIG_LIMIT as u64 + 1).read_to_end(&mut current));
+            if read.is_err() || current != saved.as_bytes() {
+                return Err(format!(
+                    "{error} · Could not verify new configuration for rollback"
+                ));
+            }
+            fs::remove_file(&self.path).map_err(|restore| {
+                format!("{error} · Could not remove new configuration: {restore}")
+            })?;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn save_settings(&self, settings: &Settings, initial: bool) -> Result<String, String> {
         if !settings.has_model() {
             return Err(
-                "Choose a default model in Settings > Default model before saving configuration"
+                "Choose a default model in Settings > Model & effort before saving configuration"
                     .into(),
             );
         }
@@ -92,6 +121,9 @@ impl Store {
         super::validate_model(&settings.model)?;
         crate::context::auto_compact_percent(settings.auto_compact.into())?;
         let existing = self.document()?;
+        if initial && existing.is_some() {
+            return Err("Configuration changed during setup · Restart Jecode".into());
+        }
         // A malformed existing file is never replaced by setup or a model change.
         if let Some(document) = &existing {
             Settings::parse(document).map_err(|error| self.invalid(&error))?;
@@ -167,7 +199,8 @@ impl Store {
             return Err(self.invalid("Configuration exceeds 64 KiB"));
         }
         self.atomic_save(encoded.as_bytes())
-            .map_err(|error| format!("Could not save {}: {error}", self.path.display()))
+            .map_err(|error| format!("Save failed: {error} · {}", self.path.display()))?;
+        Ok(encoded)
     }
 
     /// Removes one provider's saved API key; everything else is kept as written.
@@ -199,7 +232,7 @@ impl Store {
             return Err(self.invalid("Configuration exceeds 64 KiB"));
         }
         self.atomic_save(encoded.as_bytes())
-            .map_err(|error| format!("Could not save {}: {error}", self.path.display()))?;
+            .map_err(|error| format!("Save failed: {error} · {}", self.path.display()))?;
         Ok(true)
     }
 

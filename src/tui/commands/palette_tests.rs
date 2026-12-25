@@ -85,21 +85,10 @@ fn the_key_opens_a_sheet_over_the_draft_and_esc_returns_it_untouched() {
     key(&mut app, CTRL_G, CTRL);
     assert!(commands_open(&app));
     let rows = live(&app.state);
-    let at = |needle: &str| rows.iter().position(|row| row.contains(needle));
-    let (kept, title, field) = (
-        at("draft kept").unwrap(),
-        at("─ Commands").unwrap(),
-        at("  Filter").unwrap(),
-    );
-    assert!(rows[kept].starts_with(&format!("› {DRAFT}")), "{rows:#?}");
-    // The kept draft, the status row, the title and the field, in that order.
-    assert_eq!((title, field), (kept + 2, kept + 3), "{rows:#?}");
-    assert!(rows[title].contains(&format!("{} commands", COMMANDS.len())));
-    // The composer is gone and the field holds the only caret.
-    assert_eq!(rows.iter().filter(|row| row.starts_with("› ")).count(), 2);
+    assert!(rows.iter().all(|row| !row.contains(DRAFT)));
+    assert!(rows.iter().any(|row| row.contains("Commands")));
     let frame = view::frame(&app.state, "fixture/model", "fixture");
-    assert_eq!(frame.cursor.map(|(row, _)| row), Some(field));
-
+    assert!(frame.cursor.is_some());
     key(&mut app, ESC, 0);
     assert!(app.state.selector.is_none());
     assert_eq!(app.state.editor, before);
@@ -107,7 +96,7 @@ fn the_key_opens_a_sheet_over_the_draft_and_esc_returns_it_untouched() {
 }
 
 #[test]
-fn the_list_shares_its_groups_and_order_with_the_slash_menu_until_a_filter_drops_them() {
+fn the_palette_and_slash_share_one_continuous_list_and_filter_order() {
     let menu = Selector::commands(|_| false);
     assert_eq!(menu.options.len(), COMMANDS.len());
     let slash: Vec<_> = crate::session::commands::suggestions("/")
@@ -127,22 +116,17 @@ fn the_list_shares_its_groups_and_order_with_the_slash_menu_until_a_filter_drops
     assert!(
         live(&app.state)
             .iter()
-            .any(|row| row.starts_with("  Conversation"))
+            .any(|row| row.starts_with("/new") && row.contains("Start a new conversation"))
     );
     text(&mut app, "mod");
     let rows = live(&app.state);
     assert!(
         rows.iter()
-            .any(|row| row.contains(&format!("2 of {} commands", COMMANDS.len()))),
-        "{rows:#?}"
+            .any(|row| row.starts_with("/model") && row.contains("Choose"))
     );
     assert!(
-        rows.iter().any(|row| row.starts_with("  Filter  mod")),
-        "{rows:#?}"
-    );
-    assert!(
-        !rows.iter().any(|row| row.starts_with("  Model")),
-        "{rows:#?}"
+        rows.iter()
+            .any(|row| row.starts_with("/mode ") && row.contains("Inspect"))
     );
     assert_eq!(app.state.editor.text, DRAFT);
     text(&mut app, "zzz");
@@ -172,14 +156,7 @@ fn todo_from_commands_keeps_the_draft_attachment_and_caret() {
     key(&mut app, ENTER, 0);
     assert!(app.state.todo_panel.is_some());
     let frame = view::composer_frame(&app.state, "fixture/model", "project");
-    assert!(frame.cursor.is_none());
-    assert!(
-        frame
-            .live
-            .iter()
-            .any(|row| row.plain().contains("draft kept"))
-    );
-    text(&mut app, "1");
+    assert!(frame.live.iter().all(|row| !row.plain().contains(DRAFT)));
     key(&mut app, ESC, 0);
     assert!(commands_open(&app));
     key(&mut app, ESC, 0);
@@ -200,15 +177,12 @@ fn a_menu_opens_over_the_draft_esc_goes_back_one_level_and_a_choice_goes_home() 
         Purpose::Settings
     ));
     assert_eq!(app.state.editor, before);
-    assert!(
-        live(&app.state)
-            .iter()
-            .any(|row| row.contains("draft kept"))
-    );
+    assert!(live(&app.state).iter().all(|row| !row.contains(DRAFT)));
 
     // One level back, then the composer.
     key(&mut app, ESC, 0);
     assert!(commands_open(&app), "{:#?}", live(&app.state));
+    assert_eq!(app.state.selector.as_ref().unwrap().editor.text, "settings");
     key(&mut app, ESC, 0);
     assert!(app.state.selector.is_none());
     assert_eq!(app.state.editor, before);
@@ -221,7 +195,7 @@ fn a_menu_opens_over_the_draft_esc_goes_back_one_level_and_a_choice_goes_home() 
         app.state.selector.as_ref().unwrap().purpose,
         Purpose::Mode { .. }
     ));
-    text(&mut app, "1");
+    key(&mut app, ENTER, 0);
     assert!(app.state.selector.is_none(), "{:#?}", live(&app.state));
     assert_eq!(app.state.editor, before);
     key(&mut app, ESC, 0);
@@ -236,13 +210,13 @@ fn a_settings_choice_returns_to_its_row_and_the_theme_applies_at_once() {
     key(&mut app, CTRL_G, CTRL);
     text(&mut app, "settings");
     key(&mut app, ENTER, 0);
-    // Theme is the fifth row and Light the third.
-    text(&mut app, "5");
+    text(&mut app, "4");
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
         Purpose::Theme
     ));
-    text(&mut app, "3");
+    text(&mut app, "light");
+    key(&mut app, ENTER, 0);
     let menu = app.state.selector.as_ref().unwrap();
     assert!(matches!(menu.purpose, Purpose::Settings));
     assert_eq!(menu.options[menu.selected].name, "Theme");
@@ -342,11 +316,11 @@ fn during_a_turn_what_can_run_runs_and_the_rest_says_when() {
         assert!(!waits(name, true, true), "{name}");
         assert!(!waits(name, true, false), "{name}");
     }
-    for name in ["/model", "/settings", "/effort", "/help", "/skills"] {
+    for name in ["/model", "/settings", "/effort"] {
         assert!(!waits(name, true, true), "{name}");
         assert!(waits(name, true, false), "{name}");
     }
-    for name in ["/new", "/resume", "/export", "/init", "/exit"] {
+    for name in ["/new", "/resume", "/export", "/exit"] {
         assert!(waits(name, true, true), "{name}");
         assert!(!waits(name, false, false), "{name}");
     }
@@ -367,12 +341,12 @@ fn during_a_turn_what_can_run_runs_and_the_rest_says_when() {
         Choice::Command(index) => COMMANDS[index].name,
         _ => "",
     });
-    assert_eq!(first, Some("/copy"));
+    assert_eq!(first, Some("/model"));
 }
 
 #[test]
 fn the_focus_steps_over_what_waits_and_stays_put_at_the_ends() {
-    let mut menu = Selector::commands(|name| name != "/copy" && name != "/help");
+    let mut menu = Selector::commands(|name| name != "/copy" && name != "/exit");
     let name = |menu: &Selector| match menu.chosen() {
         Some(Choice::Command(index)) => COMMANDS[index].name,
         _ => "",
@@ -381,15 +355,15 @@ fn the_focus_steps_over_what_waits_and_stays_put_at_the_ends() {
     menu.move_selection(true);
     assert_eq!(name(&menu), "/copy");
     menu.move_selection(false);
-    assert_eq!(name(&menu), "/help");
+    assert_eq!(name(&menu), "/exit");
     menu.move_selection(false);
-    assert_eq!(name(&menu), "/help");
+    assert_eq!(name(&menu), "/exit");
     // A turn that ends frees the rows; one that starts moves the focus off them.
     assert!(menu.hold_commands(|_| false));
-    assert_eq!(name(&menu), "/help");
-    assert!(menu.hold_commands(|name| name == "/help"));
-    assert_ne!(name(&menu), "/help");
-    assert!(!menu.hold_commands(|name| name == "/help"));
+    assert_eq!(name(&menu), "/exit");
+    assert!(menu.hold_commands(|name| name == "/exit"));
+    assert_ne!(name(&menu), "/exit");
+    assert!(!menu.hold_commands(|name| name == "/exit"));
     // With nothing to run, Enter has nothing to choose.
     menu.hold_commands(|_| true);
     assert!(menu.chosen().is_none());
@@ -446,7 +420,7 @@ fn a_filter_with_only_waiting_commands_has_no_selected_row_or_run_key() {
         .iter()
         .find(|row| row.plain().contains("/new"))
         .unwrap();
-    assert!(row.plain().contains("› /new"));
+    assert!(row.plain().starts_with("/new"));
     assert!(
         row.spans
             .iter()
@@ -461,7 +435,7 @@ fn a_filter_with_only_waiting_commands_has_no_selected_row_or_run_key() {
 }
 
 #[test]
-fn the_kept_draft_names_its_attachments() {
+fn the_palette_keeps_attachments_out_of_the_filter() {
     let (home, project) = (Directory::new(), Directory::new());
     let mut app = app(&home, &project);
     app.state.width = 80;
@@ -476,8 +450,9 @@ fn the_kept_draft_names_its_attachments() {
     ));
     key(&mut app, CTRL_G, CTRL);
     let rows = live(&app.state);
-    let kept = rows.iter().find(|row| row.contains("draft kept")).unwrap();
-    assert!(kept.starts_with("› see [1# Image]"), "{kept}");
+    assert!(rows.iter().all(|row| !row.contains("shot.png")));
+    key(&mut app, ESC, 0);
+    assert_eq!(app.state.editor.prompt().attachments.len(), 1);
 }
 
 #[test]
@@ -485,11 +460,11 @@ fn work_closing_what_the_sheet_opened_leaves_esc_to_the_composer() {
     let (home, project) = (Directory::new(), Directory::new());
     let mut app = drafted(&home, &project);
     key(&mut app, CTRL_G, CTRL);
-    text(&mut app, "help");
+    text(&mut app, "todo");
     key(&mut app, ENTER, 0);
-    assert!(app.state.information.is_some() && app.from_commands);
+    assert!(app.state.todo_panel.is_some() && app.from_commands);
     // A panel also closes without a key: a question the turn withdrew, a failed load.
-    app.state.information = None;
+    app.state.todo_panel = None;
     app.poll().unwrap();
     key(&mut app, ESC, 0);
     assert!(app.state.selector.is_none());
@@ -516,25 +491,13 @@ fn a_question_arriving_over_what_the_sheet_opened_ends_the_way_back() {
     key(&mut app, ENTER, 0);
     assert!(app.state.selector.is_some() && app.from_commands);
     let request = question();
-    app.make_room_for_ask();
-    app.state.ask_panel = Some(Panel::new(&request, None));
-    app.state.question = Some(request);
+    assert!(app.question_observer.begin(request).unwrap());
+    app.refresh_question();
+    assert!(app.state.ask_panel.is_some());
+    assert!(!app.from_commands);
     key(&mut app, ESC, 0);
-    assert!(app.state.ask_panel.is_none() && app.state.question.is_some());
+    assert!(app.state.ask_panel.is_none());
     assert!(app.state.selector.is_none());
-}
-
-#[test]
-fn a_waiting_question_opened_from_the_sheet_goes_back_to_it() {
-    let (home, project) = (Directory::new(), Directory::new());
-    let mut app = drafted(&home, &project);
-    app.state.question = Some(question());
-    key(&mut app, CTRL_G, CTRL);
-    text(&mut app, "/ask");
-    key(&mut app, ENTER, 0);
-    assert!(app.state.ask_panel.is_some() && app.from_commands);
-    key(&mut app, ESC, 0);
-    assert!(commands_open(&app));
 }
 
 #[test]

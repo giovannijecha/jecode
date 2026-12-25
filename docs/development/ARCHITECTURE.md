@@ -96,7 +96,7 @@ model's results in source order.
 `execute_calls` combines the success returned by each wave without reading
 back history. Skipped calls get a native `not_executed` receipt without a
 started checkpoint. No dependency state crosses a model response. Archived
-sequence receipts still supply cards, changes, plan and skill history.
+sequence receipts still supply Trace rows, changes, plan and skill history.
 
 `conversation/outcome.rs` distinguishes confirmed operation success from a
 provider error. A poll can successfully report a failed process. An unfinished
@@ -119,7 +119,7 @@ The TUI worker keeps only the latest streaming snapshot, so transient indicators
 never block on a full queue. Significant events use a bounded ordered queue with
 cancellation-aware backpressure.
 
-### File changes and Work chapters
+### File changes and Trace rows
 
 `write` and `edit` capture a contextual change at execution time.
 `file_change/` owns text alignment and serializable hunks, independently of the
@@ -129,11 +129,10 @@ estimates, and the model-facing result is unchanged. Capture is bounded: an
 unavailable diff never rejects a valid write or edit. Local `turn_start` events
 keep execution-turn grouping across queued follow-ups and resume.
 
-The optional `work` argument stays in each tool call's canonical arguments and
-is replayed through every provider's native function-call shape.
-`tui/state/rows.rs` forms a Work chapter from two or more contiguous eligible
-calls with the same normalized label and execution turn (`Presentation.turn_id`).
-`tui/cards/chapter.rs` derives the chapter's facts and status from its members.
+The transcript groups adjacent operations in call order. The first item owns
+the Trace row. Its bounded summary uses recorded targets and outcomes, with
+priority for a nonzero exit. Presentation does not require the model to supply
+labels or captions. The underlying calls remain separate for replay and export.
 See [Tool activity](../usage/TOOL_ACTIVITY.md) for the user-visible result.
 
 ### Context and compaction
@@ -274,7 +273,7 @@ them; a portion summary reads that section from any state leaving the window.
 `save_session` records outcomes no request has carried yet, and the TUI saves each one
 as it appears; both deduplicate by event type and process ID.
 Each receipt records whether it appeared inside a turn, so restoring an idle
-completion keeps it outside the preceding Work chapter even when the agent saved
+completion keeps it outside the preceding turn even when the agent saved
 it before the interface observed it.
 `Agent::continue_processes` resumes an idle conversation; only the interface decides
 when, through `can_continue_processes` and its own record of an explicit stop. The

@@ -1,12 +1,7 @@
-//! Collaboration events in the transcript. Each is a finished tool row named
-//! `collaboration` whose result is the event, so it joins Work chapters and
-//! opens with Ctrl+O like any other call.
+//! Collaboration receipts keep their own event and position in the Trace.
 
 use super::{Item, State};
-use crate::{
-    json::Value,
-    tui::cards::{self, Presentation},
-};
+use crate::{json::Value, tui::cards::Presentation};
 
 fn label(event: &Value) -> String {
     match event.get("number").and_then(Value::as_usize) {
@@ -21,12 +16,7 @@ pub(in crate::tui) fn outside_turn(event: &Value) -> bool {
 }
 
 impl State {
-    /// Places an agent event from what it records. Inside a turn it joins
-    /// the chapter of the agent call that produced it, otherwise the one it
-    /// follows; an event that happened outside a turn is a lone row, with
-    /// its own Ctrl+O turn when none is open. It never splits streaming
-    /// prose: it lands before the stream, where a resumed conversation also
-    /// places it.
+    /// Insert before streaming prose, as replay does.
     pub fn collaboration_event(&mut self, event: Value) {
         let streaming = matches!(self.items.last(), Some(Item::Streaming { .. }));
         let inside = self.tool_details.active;
@@ -34,34 +24,8 @@ impl State {
             self.close_tools();
             self.begin_tool_turn();
         }
-        let joins = inside && !outside_turn(&event);
         let at = self.items.len() - usize::from(streaming);
         let turn_id = self.tool_details.turn_id;
-        let previous = || {
-            at.checked_sub(1)
-                .and_then(|index| self.items[index].tool())
-                .filter(|tool| {
-                    tool.presentation.turn_id == turn_id && cards::chapter_groupable(tool)
-                })
-                .map(|tool| {
-                    tool.arguments
-                        .get("work")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned()
-                })
-        };
-        let work = joins
-            .then(|| {
-                event
-                    .get("work")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-                    .or_else(previous)
-            })
-            .flatten();
-        let lone = work.is_none();
-        // An open branch stays open so the chapter can keep growing.
         let open = inside && !streaming;
         if open && let Some(last) = self.open_branch() {
             *last = Some(false);
@@ -72,11 +36,7 @@ impl State {
                 event.get("sequence").and_then(Value::as_usize).unwrap_or(0)
             ),
             name: "collaboration".into(),
-            arguments: Value::object([
-                ("label", Value::string(label(&event))),
-                ("work", Value::string(work.unwrap_or_default())),
-                ("lone", Value::Bool(lone)),
-            ]),
+            arguments: Value::object([("label", Value::string(label(&event)))]),
             summary: String::new(),
             result: Some(event),
             change: None,
@@ -89,8 +49,8 @@ impl State {
         self.items.insert(at, item);
         self.changed();
         self.output_changed();
-        self.cache_chapter(at);
-        self.update_chapters(&[at]);
+        self.index_tool(at);
+        self.completed_tool(at);
         if !inside {
             self.finish_tool_turn();
         }

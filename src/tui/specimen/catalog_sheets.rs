@@ -4,7 +4,7 @@ use crate::{
     copy::Target,
     effort::Effort,
     sessions::Summary,
-    tui::{information::Information, selector::Selector, state::State, theme, view},
+    tui::{selector::Selector, state::State, theme, view},
 };
 
 const MODEL: &str = "deepseek/deepseek-v4";
@@ -25,15 +25,9 @@ fn selector(columns: usize, menu: Selector) -> State {
     state
 }
 
-fn information(columns: usize, info: Information) -> State {
-    let mut state = base(columns);
-    state.information = Some(info);
-    state
-}
-
-fn scenes(columns: usize) -> Vec<(&'static str, State)> {
+pub(super) fn scenes(columns: usize) -> Vec<(&'static str, State)> {
     let mut loading = Selector::loading("Model", "Loading model catalog…", false);
-    loading.context = "this conversation".into();
+    loading.context = "OpenRouter · API key".into();
     let model = Model {
         id: MODEL.into(),
         name: MODEL.into(),
@@ -94,44 +88,6 @@ fn scenes(columns: usize) -> Vec<(&'static str, State)> {
                     Default::default(),
                     Default::default(),
                 ),
-            ),
-        ),
-        (
-            "skillsInfo",
-            information(
-                columns,
-                Information::new(
-                    "Skills".into(),
-                    vec![
-                        (
-                            "code-review".into(),
-                            "Review changes for actionable defects".into(),
-                        ),
-                        ("debugging".into(), "Investigate an observed failure".into()),
-                        ("Skipped".into(), "broken skill metadata".into()),
-                    ],
-                )
-                .aside("2 available skills · 1 skipped"),
-            ),
-        ),
-        (
-            "tmpInfo",
-            information(
-                columns,
-                Information::new(
-                    "Temporary files".into(),
-                    vec![
-                        ("Path".into(), r"C:\Projects\example\.jecode\tmp".into()),
-                        ("Files".into(), "3".into()),
-                        ("Directories".into(), "1".into()),
-                        ("Size".into(), "1280 bytes".into()),
-                        (
-                            "Retention".into(),
-                            "Kept until /tmp clean, including after resume".into(),
-                        ),
-                    ],
-                )
-                .context("this session"),
             ),
         ),
         (

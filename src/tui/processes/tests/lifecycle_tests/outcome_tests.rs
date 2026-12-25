@@ -45,8 +45,23 @@ fn a_resumed_question_leaves_the_process_panel_on_its_own_conversation() {
     fixture.finish();
 }
 
+fn assert_completed_turns(app: &App) {
+    assert!(matches!(
+        app.state.items.last(),
+        Some(Item::TurnSummary { .. })
+    ));
+    assert_eq!(
+        app.state
+            .items
+            .iter()
+            .filter(|item| matches!(item, Item::TurnSummary { .. }))
+            .count(),
+        2
+    );
+}
+
 #[test]
-fn a_failed_process_keeps_its_result_without_hiding_the_turn_status() {
+fn a_failed_process_keeps_its_result_without_hiding_the_turn_summary() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
         (
@@ -69,7 +84,7 @@ fn a_failed_process_keeps_its_result_without_hiding_the_turn_status() {
     create(&directory, "go");
     wait_until(&mut app, |app| completion_rows(app) == 1);
     let transcript = rows(&app);
-    assert!(transcript.contains("Exit 3"), "{transcript}");
+    assert!(transcript.contains(" · exit 3"), "{transcript}");
     assert!(
         app.state.notice.is_none(),
         "completion must not create a notice"
@@ -77,8 +92,7 @@ fn a_failed_process_keeps_its_result_without_hiding_the_turn_status() {
     wait_until(&mut app, |app| {
         app.worker.is_none() && rows(app).contains("It failed.")
     });
-    let status = frame(&app).join("\n");
-    assert!(status.contains("Done"), "{status}");
+    assert_completed_turns(&app);
     let requests = fixture.finish();
     assert_eq!(requests.len(), 3);
     assert!(delivered(&requests[2].body));
@@ -102,8 +116,7 @@ fn a_successful_process_keeps_the_turn_ending_visible() {
         "completion must not create a notice"
     );
     wait_until(&mut app, |app| app.worker.is_none());
-    let status = frame(&app).join("\n");
-    assert!(status.contains("Done"), "{status}");
+    assert_completed_turns(&app);
     let requests = fixture.finish();
     assert!(delivered(&requests[2].body));
 }

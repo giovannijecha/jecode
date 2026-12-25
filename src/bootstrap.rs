@@ -26,13 +26,13 @@ pub fn configure() -> Result<(), String> {
     Ok(())
 }
 
-/// Opens the TUI or plain chat. A prompt argument, piped stdin, `init` or
+/// Opens the TUI or plain chat. A prompt argument, piped stdin or
 /// `--json` instead run a single headless turn.
 pub fn run(run: Run) -> Result<(), Failure> {
     let store = Store::discover()?;
     let stdin_terminal = io::stdin().is_terminal();
-    let single = run.prompt.is_some() || !stdin_terminal || run.start == Start::Init || run.json;
-    if run.json && run.prompt.is_none() && stdin_terminal && run.start != Start::Init {
+    let single = run.prompt.is_some() || !stdin_terminal || run.json;
+    if run.json && run.prompt.is_none() && stdin_terminal {
         return Err(usage(
             "--json needs a PROMPT or piped stdin: it prints one run as JSON Lines",
         ));
@@ -89,11 +89,7 @@ pub fn run(run: Run) -> Result<(), Failure> {
         } else {
             Some(input::read(&mut io::stdin().lock())?)
         };
-        let prompt = match run.start {
-            Start::Init => Some(crate::session::commands::INIT_PROMPT.to_owned()),
-            _ => run.prompt.clone(),
-        };
-        input::compose(prompt, data)?
+        input::compose(run.prompt.clone(), data)?
     } else {
         String::new()
     };
@@ -126,7 +122,7 @@ pub fn run(run: Run) -> Result<(), Failure> {
             &directory,
         )?)),
         Start::Resume(Resume::Id(id)) => Some(Some(id.clone())),
-        Start::New | Start::Init => None,
+        Start::New => None,
     };
     // A resumed conversation keeps its own selection; run options apply to it
     // after it opens. A new one starts from them.
@@ -139,6 +135,9 @@ pub fn run(run: Run) -> Result<(), Failure> {
     // unavailable default provider only matters for a new conversation.
     let (client, notice) =
         startup::client(&store, &settings, &new_selection, tui || resume.is_some())?;
+    // A resumed session brings its own provider. Do not mask its recovery
+    // notice with a warning about the unrelated default connection.
+    let notice = notice.filter(|_| resume.is_none());
     let process_resume = if single {
         ProcessResume::None
     } else if tui {

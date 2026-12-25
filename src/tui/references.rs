@@ -76,7 +76,10 @@ impl App {
                     let notes = if warnings.is_empty() {
                         Vec::new()
                     } else {
-                        vec![format!("{} skipped · /skills shows why", warnings.len())]
+                        vec![format!(
+                            "{} skipped · jecode skills shows why",
+                            warnings.len()
+                        )]
                     };
                     Selector::skills(origin, &skills, notes)
                 }
@@ -199,7 +202,6 @@ impl App {
         self.typed = Some(std::time::Instant::now());
         self.state.feedback_input(true);
         self.edited();
-        self.state.history.edited();
     }
 
     /// Takes what a file walk delivered. A walk from another conversation is stale, so

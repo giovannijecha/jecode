@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn finished_terminal_keeps_clean_log_and_leaves_direct_input() {
+fn finished_terminal_keeps_clean_log() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
     let mut app = app(&directory, &fixture);
@@ -32,7 +32,6 @@ fn finished_terminal_keeps_clean_log_and_leaves_direct_input() {
         stream: 0,
         views: [output, Stream::default()],
         interactive: true,
-        input_mode: true,
     });
     app.state.processes = Some(panel);
     let finished = Process {
@@ -42,7 +41,6 @@ fn finished_terminal_keeps_clean_log_and_leaves_direct_input() {
     };
     assert!(app.state.processes.as_mut().unwrap().update(vec![finished]));
     let logs = app.state.processes.as_ref().unwrap().logs.as_ref().unwrap();
-    assert!(!logs.input_mode);
     assert!(logs.interactive);
     let rendered = frame(&app).join("\n");
     assert!(rendered.contains("DONEo"), "{rendered}");
@@ -86,11 +84,7 @@ fn selection_follows_process_identity_and_the_draft_survives() {
     app.state.editor.insert("unsent draft");
     app.open_processes("");
     assert!(panel(&app).processes.is_empty());
-    assert!(
-        frame(&app)
-            .iter()
-            .any(|line| line.contains("No processes yet"))
-    );
+    assert!(frame(&app).iter().any(|line| line.contains("No processes")));
     key(&mut app, 13, 0);
     key(&mut app, 40, 0);
     assert!(panel(&app).logs.is_none());
@@ -179,11 +173,10 @@ fn finished_error_and_narrow_states_render_within_the_panel() {
         stream: 0,
         views: [output, Stream::default()],
         interactive: false,
-        input_mode: false,
     });
     let details = frame(&app).join("\n");
     assert!(
-        details.contains("outcome unknown · ") && details.contains(" · process-unknown"),
+        details.contains("outcome unknown · ") && details.contains("process-unknown · Output"),
         "{details}"
     );
     assert!(details.contains("could not be confirmed"), "{details}");
@@ -191,7 +184,7 @@ fn finished_error_and_narrow_states_render_within_the_panel() {
     let panel = app.state.processes.as_mut().unwrap();
     let logs = panel.logs.as_mut().unwrap();
     logs.stream = 1;
-    assert!(frame(&app).iter().any(|line| line.contains("No output")));
+    assert!(frame(&app).iter().any(|line| line.contains("No errors")));
 
     let panel = app.state.processes.as_mut().unwrap();
     panel.selected = 0;
@@ -209,7 +202,6 @@ fn finished_error_and_narrow_states_render_within_the_panel() {
         stream: 0,
         views: [output, Stream::default()],
         interactive: false,
-        input_mode: false,
     });
     for (width, height) in [(24, 12), (12, 8), (80, 30)] {
         app.state.width = width;
@@ -233,7 +225,6 @@ fn finished_error_and_narrow_states_render_within_the_panel() {
                 stream: 1,
                 views: Default::default(),
                 interactive: false,
-                input_mode: false,
             });
         }
     }

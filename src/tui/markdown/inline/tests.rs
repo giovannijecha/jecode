@@ -74,7 +74,10 @@ fn links_show_their_host_and_style_labels() {
         ("docs/SETUP.md", "docs/SETUP.md"),
         ("mailto:team@example.test", "mailto:team@example.test"),
     ] {
-        assert_eq!(host(destination), shown);
+        assert_eq!(
+            render(&format!("[link]({destination})"), BODY).plain(),
+            format!("link ({shown})")
+        );
     }
     assert_eq!(
         render("![logo](image.png) [broken]( ) [open](url", BODY).plain(),

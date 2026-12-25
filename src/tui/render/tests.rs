@@ -78,17 +78,14 @@ fn fullscreen_hides_and_restores_the_shell_and_keeps_the_composer_at_the_bottom(
     state.editor.insert("next");
     let edit = update(&mut renderer, &mut screen, &mut state);
     assert!(!edit.contains("readable"));
-    assert!(screen.visible().contains("› next"));
-    assert_eq!((screen.x, screen.y), (6, state.height - 3));
+    assert!(screen.visible().lines().any(|row| row.starts_with("next")));
+    assert_eq!((screen.x, screen.y), (4, state.height - 3));
     screen.feed(crate::tui::terminal::LEAVE);
     assert_eq!(screen.visible(), shell);
     assert_eq!((screen.x, screen.y), position);
-    screen.feed(concat!(
-        "\x1b[35m>_\x1b[0m \x1b[1mjecode\x1b[0m \x1b[2mclosed · 1 prompt\x1b[0m\r\n",
-        "   jecode resume K7M2AX\r\n"
-    ));
+    screen.feed("jecode resume K7M2AX\r\n");
     assert!(!screen.visible().contains("A readable answer."));
-    assert!(screen.visible().contains(">_ jecode closed · 1 prompt"));
+    assert!(screen.visible().contains("jecode resume K7M2AX"));
 }
 
 #[test]
@@ -114,7 +111,7 @@ fn streaming_finalization_updates_the_same_visible_message_and_cursor() {
 }
 
 #[test]
-fn out_of_order_tool_results_remain_in_source_order_and_never_duplicate_cards() {
+fn out_of_order_tool_results_remain_in_source_order_and_share_one_trace() {
     let mut state = State::default();
     state.begin_tool_turn();
     start(&mut state, "first");
@@ -123,14 +120,13 @@ fn out_of_order_tool_results_remain_in_source_order_and_never_duplicate_cards() 
     finish(&mut state, "first", "first output");
     state.close_tools();
     state.finish_tool_turn();
-    state.toggle_tools();
     let mut screen = Screen::new(state.width, state.height);
     let mut renderer = Renderer::new();
     update(&mut renderer, &mut screen, &mut state);
     let visible = screen.visible();
-    assert!(visible.find("first output").unwrap() < visible.find("second output").unwrap());
-    assert_eq!(visible.matches("first output").count(), 1);
-    assert_eq!(visible.matches("  BASH   second").count(), 1);
+    assert!(visible.find("bash first").unwrap() < visible.find("bash second").unwrap());
+    assert_eq!(visible.matches('↳').count(), 1);
+    assert!(!visible.contains("first output"));
     assert!(screen.history.is_empty());
 }
 

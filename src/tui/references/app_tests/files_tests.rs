@@ -86,9 +86,9 @@ fn the_root_lists_folders_first_without_hidden_or_ignored_entries() {
         "{rows:#?}"
     );
     assert!(rows.iter().any(|row| row.contains("5 items")), "{rows:#?}");
-    assert!(rows.iter().any(|row| row.contains("  Filter")));
+    assert!(rows.iter().any(|row| row.contains("Filter")));
     assert!(rows.iter().any(|row| row.contains("Enter open")));
-    assert!(rows.iter().any(|row| row.contains("draft kept")));
+    assert!(!rows.iter().any(|row| row.contains("see @")));
     assert_eq!(app.state.editor.text, "see @");
     focus(&mut app, "README.md");
     assert!(live(&app).iter().any(|row| row.contains("Enter insert")));
@@ -153,8 +153,8 @@ fn a_filter_searches_the_subtree_and_shows_folders_for_duplicate_names() {
         rows.iter().any(|row| row.contains("2 matches")),
         "{rows:#?}"
     );
-    assert!(rows.iter().any(|row| row.contains("› src/main.rs")));
-    assert!(rows.iter().any(|row| row.contains("  tools/main.rs")));
+    assert!(rows.iter().any(|row| row.starts_with("src/main.rs")));
+    assert!(rows.iter().any(|row| row.starts_with("tools/main.rs")));
     focus(&mut app, "tools/main.rs");
     key(&mut app, ENTER);
     assert!(app.state.selector.is_none());

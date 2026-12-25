@@ -56,8 +56,9 @@ fn control_c_never_exits_and_control_q_exits_with_or_without_a_draft() {
     assert!(!control(&mut app, 67));
     app.state.editor.insert("draft");
     assert!(!control(&mut app, 67));
-    assert!(app.state.editor.text.is_empty());
+    assert_eq!(app.state.editor.text, "draft");
     assert!(!control(&mut app, 67));
+    app.state.editor.take();
     assert!(control(&mut app, 81));
     app.state.editor.insert("saved draft");
     assert!(control(&mut app, 81));
@@ -78,7 +79,7 @@ fn control_c_closes_a_menu_without_exiting_or_clearing_the_draft() {
 }
 
 #[test]
-fn control_o_toggles_completed_tool_details_without_editing_the_draft() {
+fn control_o_does_not_change_the_transcript_or_draft() {
     let directory = Directory::new();
     let mut app = app(&directory);
     app.state.editor.insert("draft kept");
@@ -101,14 +102,9 @@ fn control_o_toggles_completed_tool_details_without_editing_the_draft() {
         )]),
     });
     app.state.finish_tool_turn();
-    for expanded in [true, false, true] {
-        assert!(!control(&mut app, 79));
-        let state::Item::Tool { presentation, .. } = app.state.items.last().unwrap() else {
-            panic!("tool is present");
-        };
-        assert_eq!(presentation.expanded, expanded);
-        assert_eq!(app.state.editor.text, "draft kept");
-    }
+    let rows = app.state.rows();
+    assert!(!control(&mut app, 79));
+    assert_eq!(rows, app.state.rows());
     assert!(!app.state.tool_details.active);
     assert_eq!(app.state.editor.text, "draft kept");
     app.state.editor.replace("Follow-up prompt".into());
@@ -125,5 +121,27 @@ fn control_o_toggles_completed_tool_details_without_editing_the_draft() {
     );
     assert!(app.worker.is_some());
     assert!(app.state.editor.text.is_empty());
-    assert!(!app.state.tool_details.expanded);
+}
+
+#[test]
+fn a_command_cannot_gain_an_invisible_argument_after_editing() {
+    let directory = Directory::new();
+    let mut app = app(&directory);
+    app.state.editor.compose("full\n\n\n\n\n\n\n\n", false);
+    assert!(app.state.editor.folded());
+    app.state.editor.cursor = 0;
+    app.state.editor.insert("/mode ");
+    let saved = app.state.editor.clone();
+    let mode = app.state.mode;
+    assert!(!app.submit().unwrap());
+    assert_eq!(app.state.mode, mode);
+    assert_eq!(app.state.editor, saved);
+    assert!(
+        app.state
+            .notice
+            .as_ref()
+            .unwrap()
+            .text
+            .contains("folded paste")
+    );
 }

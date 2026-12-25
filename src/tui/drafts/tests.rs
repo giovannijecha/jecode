@@ -87,98 +87,29 @@ fn reset_replaces_the_pending_draft() {
 }
 
 #[test]
-fn history_filters_commands_and_restores_original_after_recall_edits() {
+fn recorded_prompts_exclude_commands_and_stay_bounded() {
     let mut history = History::default();
     history.restore(vec![
         "legacy prompt".into(),
         "/help".into(),
         "  /resume".into(),
-        "last prompt".into(),
     ]);
     history.record(" /status");
-    assert_eq!(history.snapshot(), ["legacy prompt", "last prompt"]);
-
-    let mut editor = Editor::default();
-    editor.insert("unsent draft");
-    editor.cursor = 3;
-    history.navigate(&mut editor, true);
-    assert!(history.is_browsing());
-    assert!(!history.has_edited_recall());
-    assert_eq!(editor.text, "last prompt");
-    editor.replace("edited recalled prompt".into());
-    history.edited();
-    assert!(history.has_edited_recall());
-    history.navigate(&mut editor, false);
-    assert_eq!(editor.text, "unsent draft");
-    assert_eq!(editor.cursor, 3);
-    assert!(!history.is_browsing());
-
-    history.navigate(&mut editor, true);
-    editor.replace("sent recalled prompt".into());
-    history.edited();
-    history.record(&editor.text);
-    history.submitted(&mut editor);
-    assert_eq!(editor.text, "unsent draft");
-    assert_eq!(editor.cursor, 3);
-    assert_eq!(history.snapshot().last().unwrap(), "sent recalled prompt");
-    assert!(!history.is_browsing());
-}
-
-#[test]
-fn history_is_bounded_and_cancel_restores_caret() {
-    let mut history = History::default();
+    assert_eq!(history.snapshot(), ["legacy prompt"]);
     for i in 0..60 {
         history.record(i.to_string());
     }
-    assert_eq!(history.snapshot().len(), 50);
-    let mut editor = Editor::default();
-    editor.insert("unfinished");
-    editor.cursor = 3;
-    history.navigate(&mut editor, true);
-    for _ in 0..60 {
-        history.navigate(&mut editor, true);
-    }
-    assert_eq!(editor.text, "10");
-    assert!(history.cancel(&mut editor));
-    assert_eq!(editor.text, "unfinished");
-    assert_eq!(editor.cursor, 3);
+    let saved = history.snapshot();
+    assert_eq!(saved.len(), 50);
+    assert_eq!(saved[0], "10");
 }
 
 #[test]
-fn repeated_dispatched_prompts_remain_distinct_history_entries() {
+fn withdrawing_unanswered_input_preserves_earlier_identical_prompts() {
     let mut history = History::default();
     history.record("same");
     history.record("same");
     assert_eq!(history.snapshot(), ["same", "same"]);
-}
-
-#[test]
-fn automatic_sends_preserve_history_navigation_without_creating_an_edited_recall() {
-    let mut history = History::default();
-    for i in 0..50 {
-        history.record(i.to_string());
-    }
-    let mut editor = Editor::default();
-    editor.replace("main draft".into());
-    editor.cursor = 3;
-    history.navigate(&mut editor, true);
-    history.record("automatic prompt");
-    assert_eq!(editor.text, "49");
-    assert!(!history.has_edited_recall());
-    history.navigate(&mut editor, false);
-    assert_eq!(editor.text, "automatic prompt");
-    history.navigate(&mut editor, false);
-    assert_eq!(editor.text, "main draft");
-    assert_eq!(editor.cursor, 3);
-
-    for _ in 0..50 {
-        history.navigate(&mut editor, true);
-    }
-    assert_eq!(editor.text, "1");
-    history.record("another automatic prompt");
-    assert!(!history.has_edited_recall());
-    history.navigate(&mut editor, true);
-    assert_eq!(editor.text, "1");
-    history.navigate(&mut editor, false);
-    assert_eq!(editor.text, "2");
+    history.withdraw(&["same".into()]);
+    assert_eq!(history.snapshot(), ["same"]);
 }

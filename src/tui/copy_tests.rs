@@ -76,7 +76,7 @@ fn copy_selector_preserves_the_payload_draft_and_conversation() {
 }
 
 #[test]
-fn turn_status_survives_local_commands_and_copy_feedback() {
+fn turn_summary_survives_local_commands_and_copy_feedback() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![(
         200,
@@ -85,12 +85,20 @@ fn turn_status_survives_local_commands_and_copy_feedback() {
     let mut app = app(&directory, &fixture);
     app.state.width = 80;
     app.state.height = 32;
-    let status =
-        |app: &App| view::composer_frame(&app.state, "fixture/model", "fixture").live[0].plain();
+    let status = |app: &App| {
+        app.state
+            .rows()
+            .iter()
+            .flatten()
+            .map(line::Line::plain)
+            .rfind(|text| !text.is_empty())
+            .unwrap()
+    };
     app.dispatch("First request".into()).unwrap();
+    app.state.activity = Some(activity::Activity::with_elapsed(Duration::from_secs(12)));
     tests::finish(&mut app);
     let done = status(&app);
-    assert!(done.starts_with(">_ Done  "), "{done}");
+    assert_eq!(done, "  12.0s");
 
     app.input(Decoded::Text("/settings".into())).unwrap();
     key(&mut app, 13, 0);
@@ -110,7 +118,13 @@ fn turn_status_survives_local_commands_and_copy_feedback() {
     let before_copy = Instant::now();
     key(&mut app, 13, 0);
     tests::wait_until(&mut app, |app| app.copy_job.is_none());
-    assert!(status(&app).starts_with("✓  Copied"));
+    assert_eq!(status(&app), done, "while copy feedback is visible");
+    assert!(
+        view::composer_frame(&app.state, "fixture/model", "fixture")
+            .live
+            .iter()
+            .any(|line| line.plain().contains("Copied"))
+    );
     assert!(
         !app.state
             .expire_feedback(before_copy + Duration::from_secs(4))
@@ -362,17 +376,16 @@ fn clipboard_failure_is_visible_masked_and_keeps_the_session_warning() {
 }
 
 #[test]
-fn copied_code_blocks_keep_their_source_when_the_card_wraps_at_tokens() {
+fn copied_code_blocks_keep_their_source_when_the_display_wraps() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
     let mut app = app(&directory, &fixture);
     let code = "    const targets = document.querySelectorAll('.intro > p, .stats > div, footer');";
     let text = format!("Intro\n```js\n{code}\n```\n");
     source(&mut app, &text);
-    // The card hangs continuation rows under the indentation.
+    // A wrapped code block still copies its exact source, not display rows.
     let rows = crate::tui::markdown::render(&text, 30);
-    assert!(rows.len() > 6);
-    assert!(rows[4].plain().starts_with("       "));
+    assert!(rows.len() > text.lines().count());
     app.dispatch("/copy".into()).unwrap();
     key(&mut app, 40, 0);
     key(&mut app, 13, 0);

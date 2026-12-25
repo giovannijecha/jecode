@@ -7,6 +7,7 @@ use crate::events::{Event, EventSink};
 use crate::export::{Archive, Messages};
 use crate::json::Value;
 use crate::tools::Tools;
+pub(crate) use backend::TurnUsage;
 pub(crate) use processes::Resume as ProcessResume;
 pub use retraction::TurnInput;
 use std::sync::{Arc, Mutex, atomic::AtomicU8};
@@ -31,7 +32,7 @@ pub struct Agent {
     skills: crate::skills::Library,
     used_skills: std::collections::BTreeSet<String>,
     inbox: crate::inbox::Inbox,
-    charges: Mutex<crate::backend::Charges>,
+    accounting: Mutex<backend::Accounting>,
     collaboration: crate::collaboration::Observer,
     questions: crate::ask::Observer,
     modes: crate::mode::Modes,
@@ -102,7 +103,7 @@ impl Agent {
             skills: crate::skills::Library::default(),
             used_skills: std::collections::BTreeSet::new(),
             inbox: crate::inbox::Inbox::default(),
-            charges: Mutex::default(),
+            accounting: Mutex::default(),
             collaboration,
             questions: crate::ask::Observer::default(),
             modes: crate::mode::Modes::default(),
@@ -159,7 +160,7 @@ impl Agent {
     }
 
     fn clear_with_system(&mut self, system: Value) {
-        *self.charges.lock().unwrap() = crate::backend::Charges::default();
+        *self.accounting.get_mut().unwrap() = backend::Accounting::default();
         self.project_instructions.clear();
         self.instruction_scope.reset();
         self.used_skills.clear();
@@ -265,7 +266,7 @@ impl Agent {
     fn drive_requests(&mut self, events: &mut impl EventSink) -> Result<(), String> {
         // Reading model limits may wait on the network. Run it here on the
         // execution worker, not while the TUI prepares the submitted prompt.
-        *self.charges.lock().unwrap() = crate::backend::Charges::default();
+        *self.accounting.get_mut().unwrap() = backend::Accounting::default();
         let limits = self.model_limits(events)?;
         self.emit_context(events)?;
         loop {

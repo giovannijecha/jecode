@@ -5,10 +5,10 @@ mod table;
 pub(super) use stream::Stream;
 
 use super::{
-    line::{Fold, Line},
+    line::Line,
     syntax::Highlighter,
     text,
-    theme::{ACCENT, BODY, CODE_SURFACE, CODE_TEXT, FAINT, GOOD, MUTED, STRONG, Style},
+    theme::{BODY, FAINT, GOOD, MUTED, STRONG, Style},
 };
 use std::borrow::Cow;
 
@@ -17,6 +17,46 @@ struct Fence {
     marker: u8,
     count: usize,
     highlighter: Highlighter,
+}
+
+// Source blanks delimit blocks but do not prescribe their display margins.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Block {
+    #[default]
+    Start,
+    Heading,
+    Paragraph,
+    Intro,
+    SeparatedIntro,
+    List,
+    Quote,
+    Other,
+}
+
+impl Block {
+    fn blank(&mut self) {
+        // A heading or colon introduction stays with its content across blanks.
+        *self = match *self {
+            Self::Start | Self::Heading => *self,
+            Self::Intro | Self::SeparatedIntro => Self::SeparatedIntro,
+            _ => Self::Other,
+        };
+    }
+
+    fn begin(&mut self, next: Self, output: &mut Vec<Line>) {
+        use Block::*;
+        let joined = match (*self, next) {
+            (Start, _) | (Intro | SeparatedIntro, List) | (List, List) | (Quote, Quote) => true,
+            (Heading, _) => next != Heading,
+            // Hard line breaks and bounded chunks of one paragraph.
+            (Paragraph | Intro, Paragraph | Intro) => true,
+            _ => false,
+        };
+        if !joined {
+            output.push(Line::default());
+        }
+        *self = next;
+    }
 }
 
 // An owned display subset. Original messages stay in the conversation/archive.
@@ -33,6 +73,7 @@ pub(super) struct Rows {
     columns: usize,
     fenced: Option<Fence>,
     table: Option<table::Table>,
+    previous: Block,
     empty_pending: bool,
 }
 
@@ -51,6 +92,7 @@ impl Rows {
             columns: columns.max(2),
             fenced: None,
             table: None,
+            previous: Block::Start,
             empty_pending,
         }
     }
@@ -82,6 +124,14 @@ impl Iterator for Rows {
         self.position = end + 1;
         let columns = self.columns;
         let mut output = Vec::new();
+        let inner = if columns >= 4 { columns - 2 } else { columns };
+        let rail = |row: Line| {
+            if columns >= 4 {
+                row.indent("│ ", FAINT)
+            } else {
+                row
+            }
+        };
         if let Some(fence) = &mut self.fenced {
             let trimmed = source.trim_start();
             let count = trimmed
@@ -89,32 +139,31 @@ impl Iterator for Rows {
                 .take_while(|&byte| byte == fence.marker)
                 .count();
             if count >= fence.count && trimmed[count..].trim().is_empty() {
-                output.push(Line::default().on(CODE_SURFACE).at_source(origin));
                 self.fenced = None;
             } else {
-                let fold = Fold {
-                    markup: fence.highlighter.markup(),
-                    ..Fold::default()
+                let code = fence.highlighter.line(source).at_source(origin);
+                let rows = if fence.highlighter.shell() {
+                    code.wrap(inner, true)
+                } else {
+                    code.code(inner, fence.highlighter.markup())
                 };
-                output.extend(
-                    fence
-                        .highlighter
-                        .line(source)
-                        .at_source(origin)
-                        .code(padded(columns), fold)
-                        .into_iter()
-                        .map(|row| pad(row, columns)),
-                );
+                output.extend(rows.into_iter().map(rail));
             }
             return Some(output);
         }
+        let trimmed = source.trim_start();
+        if trimmed.is_empty() {
+            self.previous.blank();
+            return Some(output);
+        }
         if let Some((marker, count, label)) = opening_fence(source) {
-            output.push(pad(
-                Line::new(&text::ellipsize(label, padded(columns)), MUTED)
-                    .on(CODE_SURFACE)
-                    .at_source(origin),
-                columns,
-            ));
+            self.previous.begin(Block::Other, &mut output);
+            let language = label.split_whitespace().next().unwrap_or_default();
+            if !language.is_empty() {
+                output.push(rail(
+                    Line::new(&text::ellipsize(language, inner), MUTED).at_source(origin),
+                ));
+            }
             self.fenced = Some(Fence {
                 marker,
                 count,
@@ -125,35 +174,37 @@ impl Iterator for Rows {
         if let Some((delimiter, body)) = table::source_line(&self.value, self.position)
             && let Some(table) = table::Table::new(source, delimiter, body, columns, origin)
         {
+            self.previous.begin(Block::Other, &mut output);
             self.table = Some(table);
-            return Some(Vec::new());
+            return Some(output);
         }
-        let trimmed = source.trim_start();
         let indentation = &source[..source.len() - trimmed.len()];
         let level = trimmed.bytes().take_while(|&byte| byte == b'#').count();
         if horizontal_rule(trimmed) {
+            self.previous.begin(Block::Other, &mut output);
             output.push(Line::new(&"─".repeat(columns), FAINT).at_source(origin));
         } else if (1..=6).contains(&level) && trimmed.as_bytes().get(level) == Some(&b' ') {
             let body = heading_body(&trimmed[level + 1..]);
-            output.extend(heading(
-                body,
-                level,
-                origin,
-                columns,
-                &self.value,
-                self.position,
-            ));
+            self.previous.begin(Block::Heading, &mut output);
+            output.extend(heading(body, level, origin, columns));
         } else if let Some(quote) = quoted(trimmed) {
+            self.previous.begin(Block::Quote, &mut output);
             let quote = joined(&self.value, quote, &mut self.position, columns, true, false);
             output.extend(prefixed(
                 &quote,
                 (&format!("{indentation}│ "), MUTED),
                 columns,
                 true,
-                MUTED,
+                MUTED.italic(),
                 origin,
             ));
         } else if let Some((marker, body)) = list_item(trimmed) {
+            self.previous.begin(Block::List, &mut output);
+            let marker = if marker == "• " && !indentation.is_empty() {
+                "· "
+            } else {
+                marker
+            };
             let (marker, body) = task_item(marker, body);
             let body = joined(&self.value, body, &mut self.position, columns, false, false);
             output.extend(prefixed(
@@ -168,20 +219,15 @@ impl Iterator for Rows {
                 origin,
             ));
         } else {
-            let source = if trimmed.is_empty() {
-                Cow::Borrowed(source)
-            } else {
-                joined(
-                    &self.value,
-                    source,
-                    &mut self.position,
-                    columns,
-                    false,
-                    true,
-                )
-            };
-            if !trimmed.is_empty()
-                && let Some((underline, next)) = table::source_line(&self.value, self.position)
+            let source = joined(
+                &self.value,
+                source,
+                &mut self.position,
+                columns,
+                false,
+                true,
+            );
+            if let Some((underline, next)) = table::source_line(&self.value, self.position)
                 && setext(underline)
             {
                 self.position = next;
@@ -190,48 +236,37 @@ impl Iterator for Rows {
                 } else {
                     2
                 };
-                output.extend(heading(
-                    source.trim_start(),
-                    level,
-                    origin,
-                    columns,
-                    &self.value,
-                    next,
-                ));
+                self.previous.begin(Block::Heading, &mut output);
+                output.extend(heading(source.trim_start(), level, origin, columns));
             } else {
-                output.extend(
-                    inline::render(&source, BODY)
-                        .at_source(origin)
-                        .wrap(columns, true),
+                let line = inline::render(&source, BODY);
+                let intro = line
+                    .spans
+                    .iter()
+                    .rev()
+                    .map(|span| span.text.trim_end())
+                    .find(|text| !text.is_empty())
+                    .is_some_and(|text| text.ends_with(':'));
+                self.previous.begin(
+                    if intro {
+                        Block::Intro
+                    } else {
+                        Block::Paragraph
+                    },
+                    &mut output,
                 );
+                output.extend(line.at_source(origin).into_wrapped(columns, true));
             }
         }
         Some(output)
     }
 }
 
-// A heading is bold in its level's colour and keeps one neutral row before
-// the text it introduces.
-fn heading(
-    body: &str,
-    level: usize,
-    origin: usize,
-    columns: usize,
-    value: &str,
-    next: usize,
-) -> Vec<Line> {
-    let colour = match level {
-        1 => ACCENT,
-        2 => STRONG,
-        _ => BODY,
-    };
-    let mut rows = inline::heading(body, colour)
+fn heading(body: &str, level: usize, origin: usize, columns: usize) -> Vec<Line> {
+    let colour = if level <= 2 { STRONG } else { BODY };
+    inline::heading(body, colour)
         .at_source(origin)
-        .wrap(columns, true);
-    if table::source_line(value, next).is_some_and(|(line, _)| !line.trim().is_empty()) {
-        rows.push(Line::default());
-    }
-    rows
+        .wrap(columns, true)
 }
 
 // CommonMark soft breaks: plain lines continuing a paragraph, list item or
@@ -309,19 +344,6 @@ fn quote_continuation(value: &str, position: usize) -> Option<(&str, usize)> {
     let (line, next) = table::source_line(value, position)?;
     let inner = quoted(line.trim_start())?.trim_start();
     (!inner.is_empty() && !table::block_start(inner)).then_some((inner, next))
-}
-
-// Keep padding only when the inner width can hold a two-cell glyph.
-fn padded(columns: usize) -> usize {
-    if columns < 4 { columns } else { columns - 2 }
-}
-
-fn pad(row: Line, columns: usize) -> Line {
-    if row.spans.is_empty() || columns < 4 {
-        row
-    } else {
-        row.indent(" ", CODE_TEXT)
-    }
 }
 
 fn quoted(value: &str) -> Option<&str> {

@@ -1,5 +1,12 @@
 mod wide;
 
+/// The host and optional port only. Strip userinfo before shortening a label.
+pub(super) fn url_host(url: &str) -> Option<&str> {
+    let (_, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    authority.rsplit('@').next()
+}
+
 // Terminal cell widths: common combining marks take none, East Asian wide
 // characters and default-presentation emoji such as ✅ take two, and text
 // symbols such as ✓ take one. The original message remains untouched in the

@@ -41,90 +41,27 @@ impl App {
                     self.facts().effort
                 };
                 self.show_efforts(model, *defaults, current);
+                let efforts = self.state.selector.as_mut().unwrap();
+                efforts.parent = Some("Model");
+                efforts.previous = Some(Box::new(menu));
             }
-            (Choice::ProviderGroup(group), Purpose::ProviderGroups { defaults }) => {
-                self.open_model_provider_group(*defaults, group);
+            (Choice::Provider(id), Purpose::Providers { defaults }) => {
+                self.load_provider_models(id, *defaults)
             }
-            (Choice::Provider(id), Purpose::Providers { defaults, group }) => {
-                self.provider_parent = Some((*defaults, *group));
-                let home = self
-                    .config
-                    .store
-                    .path()
-                    .parent()
-                    .expect("configuration directory");
-                let configured = self.config.settings.services(home, id);
-                let facts = self.facts();
-                let services = if !facts.needs_configuration
-                    && facts.backend_id == id
-                    && configured
-                        .as_ref()
-                        .ok()
-                        .and_then(|service| service.account())
-                        == facts.services.account()
-                {
-                    Ok(facts.services.clone())
-                } else {
-                    configured
-                };
-                drop(facts);
-                match services {
-                    Ok(services) => self.load_catalog_for(
-                        CatalogPurpose::Models {
-                            defaults: *defaults,
-                            id: None,
-                        },
-                        services,
-                    ),
-                    Err(error) => self.finish_setting(Kind::Error, &error, vec![]),
-                }
-            }
-            (Choice::Credentials, Purpose::ProviderSettings) => self.open_credentials(),
-            (Choice::ApiKeys, Purpose::ProviderSettings) => self.open_api_keys(),
-            (Choice::Provider(provider @ ("openai" | "anthropic")), Purpose::Credentials) => {
+            (Choice::Provider(provider @ ("openai" | "anthropic")), Purpose::Access) => {
                 self.open_accounts_for(provider)
             }
-            (
-                Choice::ApiKey(id),
-                Purpose::ApiKeys {
-                    delete: Some(marked),
-                },
-            ) if matches!(
-                menu.options.get(*marked).map(|option| option.choice),
-                Some(Choice::ApiKey(saved)) if saved == id
-            ) =>
-            {
-                self.remove_key(id)
+            (Choice::ApiKey(id), Purpose::Access) => self.state.selector = Some(Selector::key(id)),
+            (Choice::Account(index), Purpose::Accounts) => {
+                self.state.selector = Some(menu);
+                self.activate_account(index);
             }
-            (Choice::ApiKey(id), Purpose::ApiKeys { .. }) => {
-                self.state.selector = Some(Selector::key(id))
-            }
-            (Choice::Account(index), Purpose::Accounts) => self.open_account(index),
-            (Choice::Account(_), Purpose::Account { .. }) => self.activate_account(),
             (Choice::AddAccount, Purpose::Accounts) => self.start_sign_in(None),
-            (
-                Choice::SignOut,
-                Purpose::Account {
-                    confirm_sign_out: false,
-                },
-            ) => {
-                self.state.selector = Some(menu);
-                self.confirm_sign_out();
-            }
-            (
-                Choice::SignOut,
-                Purpose::Account {
-                    confirm_sign_out: true,
-                },
-            ) => self.start_sign_out(),
-            (Choice::ManageUsage, Purpose::Account { .. }) => {
-                self.state.selector = Some(menu);
-                self.manage_usage();
-            }
             (Choice::Effort(effort), Purpose::Efforts { model, defaults }) => {
                 self.apply_selection(model.id.clone(), effort, *defaults)
             }
             (Choice::Setting(setting), Purpose::Settings | Purpose::Context) => {
+                self.settings_filters.push(menu.editor);
                 self.settings_parent = Some(setting);
                 match setting {
                     Setting::Model => self.open_model_providers(true),
@@ -149,9 +86,7 @@ impl App {
                     Setting::Theme => {
                         self.state.selector = Some(Selector::theme(self.config.settings.theme))
                     }
-                    Setting::Providers => {
-                        self.state.selector = Some(Selector::providers_settings())
-                    }
+                    Setting::Providers => self.open_access(),
                 }
             }
             (Choice::Retention(retention), Purpose::PromptCache) => {
@@ -196,7 +131,6 @@ impl App {
         change: bool,
     ) {
         // A finished setting ends any provider-scoped model selection.
-        self.provider_parent = None;
         self.catalog_services = None;
         if self.settings_parent.is_some() && self.pending_command.is_none() {
             self.local_start("/settings");
@@ -218,13 +152,21 @@ impl App {
             } else {
                 self.settings_menu()
             };
-            menu.selected = menu.setting_index(parent);
+            if let Some(filter) = self.settings_filters.pop() {
+                menu.editor = filter;
+                menu.refresh();
+            }
+            let index = menu.setting_index(parent);
+            menu.selected = menu
+                .filtered
+                .iter()
+                .position(|hit| hit.index == index)
+                .unwrap_or(0);
             self.state.selector = Some(menu);
         }
     }
 
     pub(super) fn cancel_setting(&mut self) {
-        self.provider_parent = None;
         self.catalog_services = None;
         self.local_finish_quiet(
             Kind::Warning,
@@ -256,7 +198,6 @@ impl App {
         self.state.selector = None;
         self.auth_model_switch = false;
         let selected = self.catalog_services.take();
-        self.provider_parent = None;
         if defaults {
             let first_setup = initial_mode.is_some();
             let mut settings = self.config.settings.clone();
@@ -430,6 +371,9 @@ impl App {
                         self.open_accounts();
                         self.warn(&error);
                     }
+                    CatalogPurpose::Models { defaults, id: None } => {
+                        self.model_catalog_failed(defaults, &error)
+                    }
                     _ => self.finish_setting(Kind::Error, &error, vec![]),
                 },
                 Ok(models) => {
@@ -443,7 +387,7 @@ impl App {
                                     self.open_accounts();
                                     self.warn("No models available");
                                 } else {
-                                    self.finish_setting(Kind::Error, "No models available", vec![]);
+                                    self.model_catalog_failed(defaults, "No models available");
                                 }
                             } else {
                                 self.state.selector = Some(self.models_menu(defaults));
@@ -456,7 +400,7 @@ impl App {
                             if let Some(model) =
                                 self.catalog.iter().find(|model| model.id == id).cloned()
                             {
-                                self.show_efforts(model, defaults, Effort::Default);
+                                self.show_efforts(model, defaults, self.facts().effort);
                             } else {
                                 self.apply_selection(id, Effort::Default, defaults);
                             }
@@ -522,9 +466,6 @@ impl App {
     fn show_efforts(&mut self, model: backend::Model, defaults: bool, current: Effort) {
         let unknown = model.efforts == [Effort::Default];
         let mut menu = Selector::efforts(model, defaults, current);
-        if self.provider_parent.is_some() {
-            menu.parent = Some("Model");
-        }
         if unknown
             && self
                 .catalog_services

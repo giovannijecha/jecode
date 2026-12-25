@@ -4,12 +4,11 @@ use super::{Item, Kind};
 use crate::{
     attachments::MARKER,
     tui::{
-        cards,
         line::Line,
         prose,
         references::syntax,
         text,
-        theme::{ACCENT, BAD, BADGE_IDLE, BODY, LIT, STRONG, USER_SURFACE},
+        theme::{BAD, BADGE_IDLE, BODY, LIT, STRONG, USER_SURFACE},
     },
 };
 
@@ -19,7 +18,7 @@ impl State {
         let columns = self.width.max(2);
         let mut rows = Rows::default();
         (0..self.items.len())
-            .map(|index| rows.render_at(&self.items, index, columns, false))
+            .map(|index| rows.render_at(&self.items, index, columns))
             .collect()
     }
 }
@@ -29,128 +28,26 @@ pub(in crate::tui) struct Rows {
     pub previous: bool,
 }
 
-impl Item {
-    pub(in crate::tui) fn tool(&self) -> Option<cards::Tool<'_>> {
-        match self {
-            Item::Tool {
-                name,
-                arguments,
-                summary,
-                result,
-                change,
-                presentation,
-                ..
-            } => Some(cards::Tool {
-                name,
-                arguments,
-                summary,
-                result: result.as_ref(),
-                change: change.as_deref(),
-                presentation,
-            }),
-            _ => None,
-        }
-    }
-
-    pub(in crate::tui) fn groupable(&self) -> bool {
-        self.tool()
-            .is_some_and(|tool| cards::chapter_groupable(&tool))
-    }
-}
-
-fn same_chapter(left: &Item, right: &Item) -> bool {
-    let (Some(left), Some(right)) = (left.tool(), right.tool()) else {
-        return false;
-    };
-    cards::chapter_groupable(&left)
-        && cards::chapter_groupable(&right)
-        && left.presentation.turn_id == right.presentation.turn_id
-        && cards::chapter_label(&left) == cards::chapter_label(&right)
-}
-
-/// Only runs of two or more routine calls become chapters.
-pub(in crate::tui) fn in_chapter(items: &[Item], index: usize) -> bool {
-    index > 0 && same_chapter(&items[index - 1], &items[index])
-        || items
-            .get(index + 1)
-            .is_some_and(|next| same_chapter(&items[index], next))
-}
-
-/// Item positions stay stable in both views. Only the first member draws the
-/// chapter heading; expanded calls retain their own viewport blocks.
-pub(in crate::tui) fn chapter_start(items: &[Item], index: usize) -> usize {
-    let Some(item) = items.get(index) else {
-        return index;
-    };
-    if !item.groupable() {
-        return index;
-    }
-    if let Some(start) = item.tool().and_then(|tool| tool.presentation.chapter_start) {
-        return start;
-    }
-    let mut start = index;
-    while start > 0 && same_chapter(&items[start - 1], item) {
-        start -= 1;
-        if let Some(cached) = items[start]
-            .tool()
-            .and_then(|tool| tool.presentation.chapter_start)
-        {
-            return cached;
-        }
-    }
-    start
-}
-
-pub(in crate::tui) fn tool_card(
-    items: &[Item],
-    index: usize,
-    columns: usize,
-    keycap: bool,
-) -> Option<cards::Card> {
-    let tool = items[index].tool()?;
-    if !in_chapter(items, index) {
-        return Some(cards::card(tool, columns, keycap));
-    }
-    let first = index == 0 || !same_chapter(&items[index - 1], &items[index]);
-    if tool.presentation.expanded {
-        return Some(cards::card(tool, columns, keycap && first));
-    }
-    if !first {
-        return None;
-    }
-    let calls: Vec<_> = items[index..]
-        .iter()
-        .take_while(|item| same_chapter(&items[index], item))
-        .filter_map(Item::tool)
-        .collect();
-    Some(cards::chapter_header(&calls, columns, keycap))
-}
-
-/// The sent request: `› ` on one band of the full-row user surface, the text hanging
-/// at column 2 and attachment labels and references drawn as chips.
+/// Highlight only the sent text, keeping attachment and reference surfaces distinct.
 fn request(value: &str, columns: usize) -> Vec<Line> {
-    let width = columns.saturating_sub(4);
     let Chips {
         line,
         positions,
         source,
         ..
-    } = chips(&text::clean(value), width);
-    let mut line = line.at_source(0);
-    line.background = Some(USER_SURFACE);
-    line.wrap(width, true)
-        .into_iter()
-        .enumerate()
-        .map(|(index, mut line)| {
+    } = chips(&text::clean(value), columns);
+    line.at_source(0)
+        .into_wrapped(columns, true)
+        .map(|mut line| {
             if let Some(origin) = &mut line.origin {
                 origin.character = source.original(positions.original(origin.character));
             }
-            line.indent(if index == 0 { "› " } else { "  " }, ACCENT.bold())
+            line
         })
         .collect()
 }
 
-/// `[1# Image]` and `[2# File: wake.log]` become ` 1 Image ` and ` 2 wake.log `, and
+/// `[1# Image]` and `[2# File: wake.log]` become ` Image ` and ` wake.log `, and
 /// the references the composer draws become ` $review ` and ` @AGENTS.md `, in LIT
 /// on the quiet badge surface. Inner spaces never break; a reference wider than
 /// `columns` is shortened on screen only, and chips that touch keep one plain cell
@@ -180,7 +77,10 @@ fn chips(value: &str, columns: usize) -> Chips {
         positions.advance(length, length);
         source.push(MARKER);
         let name = label.strip_prefix("File: ").unwrap_or(label);
-        labels.push(format!(" {} {name} ", &tail[..digits]));
+        labels.push(format!(
+            " {} ",
+            text::ellipsize(name, columns.saturating_sub(2))
+        ));
         let end = digits + 2 + label.len() + 1;
         positions.advance(1, rest[start..start + 1 + end].chars().count());
         rest = &tail[end..];
@@ -225,7 +125,7 @@ struct Chips {
 
 impl Chips {
     fn text(&mut self, value: &str) {
-        self.line.push(value, STRONG);
+        self.line.push_on(value, STRONG, USER_SURFACE);
         let length = value.chars().count();
         self.positions.advance(length, length);
         self.touching &= value.is_empty();
@@ -275,16 +175,9 @@ impl Positions {
 impl Rows {
     #[cfg(test)]
     pub fn render(&mut self, item: &Item, columns: usize) -> Vec<Line> {
-        self.render_at(std::slice::from_ref(item), 0, columns, false)
+        self.render_at(std::slice::from_ref(item), 0, columns)
     }
-    /// `items[index]`, with `keycap` naming Ctrl+O on its hidden lines.
-    pub fn render_at(
-        &mut self,
-        items: &[Item],
-        index: usize,
-        columns: usize,
-        keycap: bool,
-    ) -> Vec<Line> {
+    pub fn render_at(&mut self, items: &[Item], index: usize, columns: usize) -> Vec<Line> {
         let item = &items[index];
         if !item.is_visible() {
             return Vec::new();
@@ -309,20 +202,20 @@ impl Rows {
                 .enumerate()
                 .map(|(index, line)| line.indent(if index == 0 { "✕ " } else { "  " }, BAD.bold()))
                 .collect(),
-            Item::Local { .. } | Item::Text { .. } => Vec::new(),
-            Item::Tool { .. } => {
-                tool_card(items, index, columns, keycap).map_or_else(Vec::new, |card| card.rows)
+            Item::TurnSummary { elapsed, usage } => {
+                vec![crate::tui::activity::summary(*elapsed, *usage, columns)]
             }
+            Item::Local { .. } | Item::Text { .. } => Vec::new(),
+            Item::Tool {
+                name,
+                arguments,
+                result: Some(result),
+                ..
+            } if name == "ask_user" => crate::tui::ask::transcript(arguments, result, columns),
+            Item::Tool { presentation, .. } => presentation.trace.rows(items, columns),
         };
         let mut lines = lines;
-        let joined = index > 0
-            && same_chapter(&items[index - 1], item)
-            && item.tool().is_some_and(|tool| !tool.presentation.expanded);
-        if joined {
-            self.previous |= !lines.is_empty();
-        } else {
-            self.finish(&mut lines);
-        }
+        self.finish(&mut lines);
         lines
     }
     pub fn finish(&mut self, lines: &mut Vec<Line>) {

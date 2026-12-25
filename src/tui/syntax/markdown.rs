@@ -1,8 +1,8 @@
-use super::{CODE_STRING, CODE_SURFACE, CODE_TEXT, Line, STRONG};
+use super::{CODE_STRING, CODE_TEXT, Line, STRONG};
 
 /// Headings in bold, `inline code` as a string, the rest plain prose.
 pub(super) fn line(value: &str) -> Line {
-    let mut line = Line::default().on(CODE_SURFACE);
+    let mut line = Line::default();
     let marks = value.trim_start_matches(' ');
     let level = marks.bytes().take_while(|&byte| byte == b'#').count();
     if value.len() - marks.len() <= 3

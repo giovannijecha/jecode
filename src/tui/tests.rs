@@ -176,19 +176,20 @@ fn worker_results_previews_export_and_local_commands_use_the_same_conversation()
             .rows()
             .iter()
             .flatten()
-            .any(|row| row.plain() == "● Finished, with exit 7.")
+            .any(|row| row.plain() == "  Finished, with exit 7.")
     );
     let rows = app.state.rows();
+    let trace = rows
+        .iter()
+        .flatten()
+        .find(|row| row.plain().starts_with('↳'))
+        .unwrap()
+        .plain();
     assert!(
-        rows.iter()
-            .flatten()
-            .any(|row| row.plain().contains("problem"))
+        trace.contains("bash cat fixture.txt") && trace.contains("exit 7"),
+        "{trace}"
     );
-    assert!(
-        rows.iter()
-            .flatten()
-            .any(|row| row.plain().contains("[redacted]"))
-    );
+    assert!(app.state.items.iter().any(|item| matches!(item, state::Item::Tool { result: Some(result), .. } if result.encode().contains("[redacted]"))));
     assert!(
         !rows
             .iter()
@@ -251,55 +252,28 @@ fn one_tool_per_model_request_keeps_each_read_and_the_next_turn_preserves_it() {
     finish(&mut app);
     assert_eq!(app.state.status, "Ready");
     let settled = app.state.rows();
-    let headers = settled
+    let trace = settled
         .iter()
         .flatten()
         .map(line::Line::plain)
-        .filter(|row| row.starts_with("  WORK   Activity"))
+        .filter(|row| row.starts_with('↳'))
         .collect::<Vec<_>>();
-    // Pages of one file share a chapter, drawn at the first read.
-    assert_eq!(headers.len(), 1);
-    assert!(headers[0].contains("3 calls"));
-    assert!(
-        settled[1]
+    assert_eq!(trace.len(), 1);
+    assert!(trace[0].contains("read fixture.txt") && trace[0].contains("+1"));
+    assert_eq!(
+        app.state
+            .items
             .iter()
-            .any(|row| row.plain().contains("│ 1 file read"))
+            .filter(|item| matches!(
+                item,
+                state::Item::Tool {
+                    result: Some(_),
+                    ..
+                }
+            ))
+            .count(),
+        3
     );
-    assert!(
-        !settled
-            .iter()
-            .flatten()
-            .any(|row| row.plain().contains("More lines available"))
-    );
-    assert!(
-        settled[1]
-            .iter()
-            .any(|row| row.plain().contains("READ fixture.txt")),
-        "{:?}",
-        settled
-            .iter()
-            .map(|rows| rows.iter().map(line::Line::plain).collect::<Vec<_>>())
-            .collect::<Vec<_>>()
-    );
-    app.input(Decoded::Key(terminal::Key {
-        code: 79,
-        modifiers: 4,
-        character: 15,
-    }))
-    .unwrap();
-    let expanded = app.state.rows();
-    assert!(
-        expanded[2]
-            .iter()
-            .any(|row| row.plain().contains("1 line · from line 2 · more from 3"))
-    );
-    app.input(Decoded::Key(terminal::Key {
-        code: 79,
-        modifiers: 4,
-        character: 15,
-    }))
-    .unwrap();
-    assert_eq!(app.state.rows(), settled);
     for (index, word) in ["first", "second", "third"].into_iter().enumerate() {
         let file_line = format!("{}: {word}", index + 1);
         assert!(
@@ -311,11 +285,11 @@ fn one_tool_per_model_request_keeps_each_read_and_the_next_turn_preserves_it() {
     }
     assert_eq!(
         view::frame(&app.state, "fixture", "folder").history.len(),
-        5
+        settled.len()
     );
     submit(&mut app, "Another request.");
     finish(&mut app);
-    assert_eq!(app.state.rows()[..5], settled);
+    assert_eq!(app.state.rows()[..settled.len()], settled);
     assert_eq!(fixture.finish().len(), 5);
 }
 
@@ -390,13 +364,13 @@ fn cancellation_keeps_matching_results_stops_pending_writes_and_allows_another_t
             .rows()
             .iter()
             .flatten()
-            .any(|row| row.plain() == "● Recovered.")
+            .any(|row| row.plain() == "  Recovered.")
     );
     assert_eq!(fixture.finish().len(), 2);
 }
 
 #[test]
-fn unused_expansion_and_native_scroll_keys_preserve_the_draft_and_conversation() {
+fn unused_shortcut_and_native_scroll_keys_preserve_the_draft_and_conversation() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
     let mut app = app(&directory, &fixture);

@@ -28,10 +28,10 @@ Task guides in `usage/`:
 | Guide | Covers |
 | --- | --- |
 | [Inspect and Full](usage/MODES.md) | Choose a mode, set the default and check what the model can do. |
-| [Project instructions](usage/PROJECT_INSTRUCTIONS.md) | `AGENTS.md` files and `/init`. |
+| [Project instructions](usage/PROJECT_INSTRUCTIONS.md) | Where to put `AGENTS.md` files and when they apply. |
 | [Personal skills](usage/SKILLS.md) | Reusable procedures in `~/.jecode/skills`. |
 | [Tools](usage/TOOLS.md) | Files, search, commands, processes, web and browser. |
-| [Tool activity](usage/TOOL_ACTIVITY.md) | Reading tool cards, Work chapters, diffs and Ctrl+O. |
+| [Tool activity](usage/TOOL_ACTIVITY.md) | Reading Trace rows and finding process output. |
 | [Saved conversations](usage/SESSIONS.md) | Resuming, recovering and deleting conversations. |
 | [Attachments](usage/ATTACHMENTS.md) | Files and clipboard images. |
 | [Collaborating agents](usage/COLLABORATION.md) | Parallel assignments in the same project, reports and review. |

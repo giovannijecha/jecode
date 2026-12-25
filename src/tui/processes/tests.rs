@@ -133,7 +133,6 @@ fn the_panel_opens_and_follows_output_while_the_worker_owns_the_agent() {
     let fixture = running_turn();
     let mut app = app(&directory, &fixture);
     submit(&mut app, "Start the fixture.");
-    let history = app.state.history.snapshot();
     let observer = app.process_observer.clone();
     // Both the launched process and the foreground call holding the turn.
     wait_until(&mut app, |_| {
@@ -160,15 +159,14 @@ fn the_panel_opens_and_follows_output_while_the_worker_owns_the_agent() {
     submit(&mut app, "/process");
     assert_eq!(app.state.queue.is_empty(), queued);
     assert!(app.state.editor.prompt().text.is_empty());
-    assert_eq!(app.state.history.snapshot(), history);
     assert_eq!(panel(&app).processes.len(), 2);
     assert_eq!(panel(&app).processes[0].label(), "running");
     assert!(panel(&app).processes[1].awaited);
     assert!(frame(&app).iter().any(|line| line.contains("seq 1 30000")));
 
-    // Typing is ignored rather than reaching the hidden composer.
-    app.input(Decoded::Text("ignored".into())).unwrap();
-    app.input(Decoded::Paste("ignored".into())).unwrap();
+    // Both typed and pasted input filter the list without touching the draft.
+    app.input(Decoded::Text("se".into())).unwrap();
+    app.input(Decoded::Paste("q 1".into())).unwrap();
     assert!(app.state.editor.prompt().text.is_empty());
 
     key(&mut app, 13, 0);
@@ -220,7 +218,7 @@ fn the_panel_opens_and_follows_output_while_the_worker_owns_the_agent() {
             .rows()
             .iter()
             .flatten()
-            .any(|row| row.plain() == "● Done.")
+            .any(|row| row.plain() == "  Done.")
     );
     assert_eq!(fixture.finish().len(), 2);
 
@@ -333,7 +331,7 @@ fn scrolling_loads_bounded_older_and_newer_pages() {
                 .rows()
                 .iter()
                 .flatten()
-                .any(|row| row.plain() == "● Ended.")
+                .any(|row| row.plain() == "  Ended.")
     });
     let id = app.process_observer.processes().unwrap()[0].id.clone();
     submit(&mut app, &format!("/process {id}"));

@@ -2,14 +2,7 @@ use super::{Terminal, probe};
 use crate::{
     context::Status,
     json::Value,
-    tui::{
-        line::Line,
-        render::Renderer,
-        state::State,
-        text,
-        theme::{BADGE_IDLE, LIT, METER_FILL},
-        view::Frame,
-    },
+    tui::{line::Line, render::Renderer, state::State, text, view::Frame},
 };
 use std::io::{self, Write};
 
@@ -92,25 +85,6 @@ fn paint(rows: Vec<Line>, width: usize, height: usize) {
 pub(super) fn console() {
     let terminal = Terminal::open().unwrap();
     let (width, height) = terminal.size;
-    let arguments = Value::object([
-        ("action", Value::string("wait")),
-        ("id", Value::string("a3")),
-        ("display_number", Value::number(1)),
-    ]);
-    let presentation = crate::tui::cards::Presentation::default();
-    let card = crate::tui::cards::render(
-        crate::tui::cards::Tool {
-            name: "agent",
-            arguments: &arguments,
-            summary: "running",
-            result: None,
-            change: None,
-            presentation: &presentation,
-        },
-        width,
-    );
-    assert!(card[0].plain().contains("wait AGENT 1"));
-    paint(card, width, height);
     let mut state = State {
         width,
         height,
@@ -136,25 +110,6 @@ pub(super) fn console() {
         ("records", Value::Array(vec![record()])),
     ]);
     state.collaboration_event(receipt);
-    assert_eq!(state.toggle_tools(), Some((true, 1)));
-    let expanded = crate::tui::view::frame(&state, "fixture/model", "fixture");
-    let footer = expanded.live.last().unwrap();
-    assert!(
-        footer.plain().contains("AGENTS") && footer.plain().contains("1 for main agent review")
-    );
-    assert!(footer.plain().contains("34%"));
-    assert!(footer.spans.iter().any(|span| span.text == " AGENTS "
-        && span.style == LIT
-        && span.background == Some(BADGE_IDLE)));
-    assert!(footer.spans.iter().any(|span| span.style == METER_FILL));
-    assert_eq!(expanded.live.len(), height);
-    assert!(
-        expanded
-            .live
-            .iter()
-            .any(|row| row.plain().contains("AGENT 1"))
-    );
-    paint(expanded.live, width, height);
     state.agents_panel = Some(crate::tui::agents::Panel::default());
     let list = crate::tui::view::frame(&state, "fixture/model", "fixture");
     let shown = list
@@ -163,9 +118,9 @@ pub(super) fn console() {
         .map(Line::plain)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(shown.contains("Agents · 1 open") && shown.contains("returned · main review"));
+    assert!(shown.contains("1 open") && shown.contains("returned · main review"));
     paint(list.live, width, height);
-    state.agents_panel.as_mut().unwrap().inside = Some("a3".into());
+    state.agents_panel.as_mut().unwrap().expanded = Some("a3".into());
     let inside = crate::tui::view::frame(&state, "fixture/model", "fixture");
     let shown = inside
         .live
@@ -173,20 +128,10 @@ pub(super) fn console() {
         .map(Line::plain)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(shown.contains("Preserve ordering for empty queries"));
-    assert!(shown.contains("AGENTS  #1 Returned · Inspect the search view"));
-    assert!(shown.contains("Reported files: 1"));
-    assert!(shown.contains("Recorded edits: 1"));
-    assert!(shown.contains("Executed checks: 1"));
-    assert!(
-        inside
-            .live
-            .last()
-            .unwrap()
-            .plain()
-            .contains("Esc back to agents")
-    );
-    assert!(!shown.contains("fixture/model") && !shown.contains("34%"));
+    assert!(!shown.contains("Preserve ordering for empty queries"));
+    assert!(shown.contains("Inspect the search view"));
+    assert!(!shown.contains("Executed checks"));
+    assert!(shown.contains("34%"));
     assert_eq!(inside.live.len(), height);
     assert_eq!(state.editor, draft);
     paint(inside.live, width, height);

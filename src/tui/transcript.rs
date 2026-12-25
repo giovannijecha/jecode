@@ -3,76 +3,16 @@ use std::ops::Range;
 use super::{
     line::Line,
     prose,
-    state::{
-        Item, Kind, State,
-        rows::{self, Rows},
-    },
+    state::{Item, Kind, State, rows::Rows},
 };
 
-enum Source<'a> {
-    Header,
-    Item(&'a Item),
-}
-
-fn source(state: &State, index: usize) -> Source<'_> {
-    if index == 0 {
-        Source::Header
-    } else {
-        Source::Item(&state.items[index - 1])
-    }
-}
-
-fn render(
-    state: &State,
-    block: usize,
-    context: &mut Rows,
-    columns: usize,
-    keycap: Option<usize>,
-) -> Vec<Line> {
+fn render(state: &State, block: usize, context: &mut Rows, columns: usize) -> Vec<Line> {
     let Some(index) = block.checked_sub(1) else {
         *context = Rows::default();
-        return super::view::opening::rows(state, columns);
+        // Block zero anchors the viewport; item indices start at block one.
+        return Vec::new();
     };
-    context.render_at(&state.items, index, columns, keycap == Some(index))
-}
-
-// The latest WORK footer names expand; without a chapter, the last card with
-// hidden content does. The first tool card names collapse for the whole turn.
-type KeycapKey = (u64, u64, Option<(usize, usize)>, bool, bool, usize);
-
-fn keycap_key(state: &State, columns: usize) -> KeycapKey {
-    let details = &state.tool_details;
-    (
-        state.generation,
-        state.tool_revision,
-        details.turn.as_ref().map(|turn| (turn.start, turn.end)),
-        details.active,
-        details.expanded,
-        columns,
-    )
-}
-
-fn keycap(state: &State, columns: usize) -> Option<usize> {
-    if !state.tool_details_available() {
-        return None;
-    }
-    if state.tool_details.expanded {
-        // Expanded, the turn's first card names the way back: `collapse`.
-        return state
-            .tool_details
-            .turn
-            .clone()?
-            .find(|&index| state.items[index].is_visible() && state.items[index].tool().is_some());
-    }
-    let turn = state.tool_details.turn.clone()?;
-    if let Some(index) = turn.clone().rev().find(|&index| {
-        rows::in_chapter(&state.items, index) && rows::chapter_start(&state.items, index) == index
-    }) {
-        return Some(index);
-    }
-    turn.rev().find(|&index| {
-        rows::tool_card(&state.items, index, columns, false).is_some_and(|card| card.hidden)
-    })
+    context.render_at(&state.items, index, columns)
 }
 
 // Settled blocks are laid out in bounded passes. Mutable blocks are rebuilt
@@ -95,10 +35,6 @@ pub(super) struct Layout {
     pending_start: usize,
     pending_revision: Option<u64>,
     pending_stream: Option<PendingStream>,
-    /// The motion frame running cards were last drawn at.
-    pending_frame: Option<usize>,
-    keycap: Option<usize>,
-    keycap_key: Option<KeycapKey>,
 }
 
 /// What one layout pass may still draw.
@@ -147,7 +83,7 @@ impl Layout {
         }
         if self.tools != state.tool_revision {
             // Several reads can finish in one event batch. Preserve the
-            // settled prefix and draw again only the changed cards.
+            // settled prefix and draw again only the changed traces.
             let items = state
                 .tool_details
                 .changed_since(state.tool_revision.wrapping_sub(self.tools))
@@ -167,12 +103,6 @@ impl Layout {
             self.pending_revision = None;
             self.tools = state.tool_revision;
         }
-        // The header follows the model and effort, and the startup space
-        // leaves with the first prompt.
-        if let Some(header) = self.blocks.first_mut() {
-            *header = super::view::opening::rows(state, columns);
-        }
-        self.refresh_keycap(state);
         let end = state.settled_len() + 1;
         let mut budget = Budget {
             rows: 256,
@@ -264,12 +194,12 @@ impl Layout {
             self.partial = None;
         }
         if self.partial.is_none()
-            && let Source::Item(item) = source(state, block)
-            && item.is_visible()
+            && let Some(index) = block.checked_sub(1)
+            && state.items[index].is_visible()
             && let Item::Text {
                 kind: Kind::Assistant,
                 text,
-            } = item
+            } = &state.items[index]
         {
             self.partial = Some(Partial {
                 block,
@@ -289,7 +219,7 @@ impl Layout {
             }
             None
         } else {
-            let lines = render(state, block, context, self.columns, self.keycap);
+            let lines = render(state, block, context, self.columns);
             *rows_left = rows_left.saturating_sub(lines.len().max(1));
             Some(lines)
         }
@@ -299,36 +229,6 @@ impl Layout {
         self.blocks.len() == state.settled_len() + 1
             && self.stale.is_none()
             && self.tools == state.tool_revision
-            && self.keycap_key == Some(keycap_key(state, self.columns))
-    }
-
-    // Both the card that loses the keycap and the one that gains it are drawn again.
-    fn refresh_keycap(&mut self, state: &State) {
-        let key = keycap_key(state, self.columns);
-        if self.keycap_key == Some(key) {
-            return;
-        }
-        self.keycap_key = Some(key);
-        let keycap = keycap(state, self.columns);
-        if keycap == self.keycap {
-            return;
-        }
-        let block = self
-            .keycap
-            .into_iter()
-            .chain(keycap)
-            .min()
-            .map_or(0, |index| index + 1);
-        let last = self
-            .keycap
-            .into_iter()
-            .chain(keycap)
-            .max()
-            .map_or(0, |index| index + 2);
-        self.keycap = keycap;
-        self.forget_stream(&(block.saturating_sub(1)..last.saturating_sub(1)));
-        self.invalidate(block..last);
-        self.pending_revision = None;
     }
 
     /// Marks built blocks to render again; blocks not built yet follow the
@@ -372,7 +272,6 @@ impl Layout {
     }
 
     pub fn prepare_pending(&mut self, state: &State, max_rows: usize) {
-        self.refresh_keycap(state);
         let start = self.pending_from(state);
         if start > self.pending_start && start - self.pending_start <= self.pending.len() {
             // Items now built as blocks leave the front of the tail; a stream
@@ -386,12 +285,6 @@ impl Layout {
             self.pending_start = start;
         }
         let changed = self.pending_revision != Some(state.revision) || self.pending_start != start;
-        // Running cards animate and count time; draw them again once a frame.
-        let frame = super::motion::frame();
-        let running = self.pending_frame != Some(frame)
-            && state.items[start..]
-                .iter()
-                .any(|item| matches!(item, Item::Tool { result: None, .. }));
         // The newest prose belongs to the live tail. Older settled answers
         // still waiting for a block are built by `prepare` with its row budget.
         let live_prose = state.items[start..].iter().rposition(|item| {
@@ -405,8 +298,7 @@ impl Layout {
                         }
                 )
         });
-        if changed || running {
-            self.pending_frame = Some(frame);
+        if changed {
             let reuse =
                 self.pending_start == start && self.pending.len() == state.items.len() - start;
             if !reuse {
@@ -469,12 +361,7 @@ impl Layout {
                     {
                         self.pending_stream = None;
                     }
-                    let lines = context.render_at(
-                        &state.items,
-                        start + index,
-                        self.columns,
-                        self.keycap == Some(start + index),
-                    );
+                    let lines = context.render_at(&state.items, start + index, self.columns);
                     if index < self.pending.len() {
                         self.pending[index] = lines;
                     } else {
@@ -521,8 +408,6 @@ impl Layout {
     }
 }
 
-#[cfg(test)]
-mod expansion_tests;
 #[cfg(test)]
 mod markdown_tests;
 #[cfg(test)]

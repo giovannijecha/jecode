@@ -1,42 +1,32 @@
 # Questions and plans
 
-Use `/ask` to return to a question in the terminal interface and `/todo` to
-follow the agent's plan.
+Answer the agent's questions in the conversation. Use `/todo` to follow its plan.
 
 ## Answer questions
 
-When the agent asks, the questions replace the composer under a
-`Waiting for you` marker, and an open menu or panel closes so they show at once.
-One request holds one or more questions, answered one at a time and sent
-together; answered titles other than the current one show `◉`, and when their
-titles do not fit the step row, earlier ones give way to
-`…` so the current one stays in view. A question can offer any number of
-options, single or multiple choice, and then ends with **Other**, where you type your own answer; a question without
-options takes typed text only. Nothing is preselected; an option marked as
-recommended is only a suggestion.
+In the TUI, questions replace the composer and close any open menu or panel.
+Answer one question at a time. Jecode sends the answers together only when
+every question has an answer. You can type your own answer instead of choosing
+an option. For multiple choice, you can combine text with your picks.
 
-Both single and multiple choice show `○` for an unselected option and `◉` for
-a selected one. The `›` marker and highlighted row show only the cursor.
+The highlight shows focus. A filled circle (`●`) marks a selection and `○` an
+unselected option. Nothing is preselected, even if marked `recommended`.
 
 | Key | Action |
 | --- | --- |
 | Up/Down | Move between options without choosing. |
-| `1`–`N` | Choose an option directly when nothing is focused; the last number focuses **Other**. Digits reach the first nine rows; Up/Down reach the rest. |
 | Space | Select the highlighted option; for multiple choice, toggle it. |
-| Typing | Fill **Other**; Ctrl+J adds a line. |
+| Typing | Enter your own answer; Ctrl+J adds a line. |
 | Enter | Choose the highlighted option for single choice, or keep the toggled set for multiple choice; then move on, or send all answers on the last question. |
 | Tab, Shift+Tab, Left/Right | Switch questions (Left/Right only outside typed text). |
-| Esc | Return to the main conversation, leaving the questions pending. `/ask` reopens them. |
-| Ctrl+D | Dismiss the questions; the agent learns that you gave no answer. |
-| Ctrl+C | Stop the turn. |
+| Esc or Ctrl+C | Dismiss the whole request and return to your draft. The agent learns that you dismissed it, not that you agreed. No partial answers are sent. |
 
 If the questions arrive while you are typing a draft, nothing is focused and
 Enter does nothing; your keys keep editing the draft until you pause or press
 an arrow key or Tab. Answers in progress and your draft keep separate text.
-While the main agent waits, collaborators and background processes keep
-working, and `/agents` and `/todo` remain available.
+Collaborators and background processes keep working while you answer.
 
-After you answer, the conversation shows one `ASK USER` row with your answers.
+After you send, each answer appears under its question in the conversation.
 Pending questions and answers in progress survive `/resume`; tool calls the
 agent had planned after the question are recorded as not executed rather than
 replayed.
@@ -87,24 +77,19 @@ and any text you typed.
 
 ## Plans
 
-The plan belongs to the model; to change it, ask in the conversation. When the
-model creates a plan, the conversation shows one `TODO` row with its title and
-task count. Later updates add no rows.
-
-`/todo` opens the current plan in place of the composer and updates live. It
-shows the title, a progress bar, `N of M done` and each task's number, owner and
-state. Cancelled tasks don't count toward the total. If the bar would be too
-wide, only the count appears. A task shows `◉` once done and `○` otherwise.
-Arrow keys scroll; Esc closes. Opening the plan makes no model request.
+The plan belongs to the model; to change it, ask in the conversation.
+`/todo` shows only the current plan and updates live without making a model
+request. The count shows completed tasks out of all non-cancelled tasks.
+Type to filter, move with Up/Down and press Enter to show or hide a task's
+note. Esc closes an open note first, then the plan.
 In `--plain`, `/todo` prints the plan instead.
 
 `waiting` means the agent expects a result, for example from a test run in
 progress. `blocked` means work cannot proceed without a change, for example
-because a test file is missing. `/todo` shows the task's note only when the
-task is blocked.
+because a test file is missing. Selecting a blocked task shows its note
+automatically.
 
-A task can name the collaborator working on it, shown as an `AGENTS` badge
-followed by its display number, such as `#3`, outside the colored block.
+A task can name the collaborator working on it.
 For a pending or in-progress task, a collaborator's return shows as
 `awaiting review` (or `failed`). Only the main agent marks the task done after
 review. Collaborators keep their own plans.

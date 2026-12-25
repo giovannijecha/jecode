@@ -19,16 +19,18 @@ pub(super) struct Input {
 pub(super) fn input(
     state: &State,
     columns: usize,
-    marker: Style,
     foreground: Style,
     limit: usize,
     focused: bool,
 ) -> Input {
     input_editor(
         &state.editor,
-        "Ask anything…",
+        if state.activity.is_some() {
+            "Queue a message"
+        } else {
+            "Write a message"
+        },
         columns,
-        marker,
         foreground,
         limit.clamp(1, window(state)),
         focused,
@@ -39,7 +41,6 @@ pub(super) fn input_editor(
     editor: &Editor,
     placeholder: &str,
     columns: usize,
-    marker: Style,
     foreground: Style,
     limit: usize,
     focused: bool,
@@ -64,7 +65,7 @@ pub(super) fn input_editor(
             position: String::new(),
         };
     }
-    let layout = editor.layout(columns.saturating_sub(3), true);
+    let layout = editor.layout(columns.saturating_sub(1), true);
     let total = layout.rows.len();
     let limit = limit.max(1);
     let start = layout
@@ -76,13 +77,9 @@ pub(super) fn input_editor(
     let mut lines = Vec::new();
     let mut cursor = (0, 0);
     for index in start..end {
-        let mut line = if index == start {
-            Line::new("› ", marker.bold())
-        } else {
-            Line::new("  ", marker)
-        };
+        let mut line = Line::default();
         if editor.text.is_empty() {
-            line.push(&text::ellipsize(placeholder, columns - 3), DIM);
+            line.push(&text::ellipsize(placeholder, columns - 1), DIM);
         } else {
             let row = &layout.rows[index];
             let mut at = 0;
@@ -94,7 +91,7 @@ pub(super) fn input_editor(
             line.push(&row.text[at..], foreground);
         }
         if index == layout.cursor.0 {
-            let column = layout.cursor.1 + 2;
+            let column = layout.cursor.1;
             line = caret(line, column);
             cursor = (lines.len(), column);
         }

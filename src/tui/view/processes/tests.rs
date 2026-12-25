@@ -34,78 +34,30 @@ fn logs(stream: usize) -> Logs {
         stream,
         views: Default::default(),
         interactive: false,
-        input_mode: false,
     }
 }
 
 #[test]
-fn alerts_share_the_time_and_tab_rows_without_replacing_status_or_controls() {
+fn manual_controls_are_limited_to_streams_and_confirmed_stop() {
     let mut running = process("running");
     running.alerts = Some(true);
     running.awaited = true;
-    running.command = "watch changes ".repeat(12);
-    running.id = "process-1793119373364-13804-6".into();
-    let mut panel = Panel::new(vec![running.clone()]);
-    for width in [44, 72, 80, 120] {
-        let text = plain(&panel, width, 24);
-        for part in [
-            "› running  watch",
-            "alerts on · ",
-            "b background",
-            "m mute",
-            "Ctrl+D stop",
-        ] {
-            assert!(text.contains(part), "{text}");
-        }
-        if width >= 80 {
-            assert!(text.contains(&running.id), "{text}");
-        }
-    }
-    panel.confirm_stop = Some(running.clone());
-    assert!(!plain(&panel, 80, 24).contains("m mute"));
-    panel.confirm_stop = None;
-    running.alerts = Some(false);
+    let mut panel = Panel::new(vec![running]);
+    let shown = plain(&panel, 80, 24);
+    assert!(
+        shown.contains("Enter output") && shown.contains("Ctrl+D stop"),
+        "{shown}"
+    );
+    assert!(!shown.contains("background") && !shown.contains("mute"));
     panel.logs = Some(Logs {
-        id: running.id.clone(),
-        process: Some(running),
+        interactive: true,
         ..logs(0)
     });
-    for width in [24, 40, 44, 80] {
-        let text = plain(&panel, width, 24);
-        assert!(text.contains("m unmute"), "{text}");
-        if width >= 44 {
-            assert!(text.contains("muted · following"), "{text}");
-        }
-        if width >= 40 {
-            assert!(text.contains("Output   Errors"), "{text}");
-        }
-        assert!(
-            render(&panel, width, 24)
-                .iter()
-                .all(|line| panel::cells(line) <= width)
-        );
-    }
-}
-
-#[test]
-fn a_filter_alone_does_not_enable_controls_on_stale_or_interactive_logs() {
-    let mut panel = Panel::new(vec![process("running")]);
-    assert!(panel.selected_monitor().is_none());
-    for status in ["exited", "stopping", "running"] {
-        let mut target = process(status);
-        target.alerts = Some(true);
-        panel.logs = Some(Logs {
-            interactive: status == "running",
-            process: Some(target),
-            ..logs(0)
-        });
-        assert!(panel.selected_monitor().is_none());
-        let text = plain(&panel, 80, 24);
-        assert!(
-            !text.contains("alerts on") && !text.contains("m mute"),
-            "{text}"
-        );
-    }
+    let shown = plain(&panel, 44, 12);
+    assert!(
+        shown.contains("Tab errors") && !shown.contains("i input"),
+        "{shown}"
+    );
 }
 
 #[test]
@@ -130,7 +82,7 @@ fn a_legacy_app_keeps_manual_stop_without_background_or_input_controls() {
     );
     panel.confirm_stop = Some(legacy);
     let confirm = plain(&panel, 44, 24);
-    assert!(confirm.contains("Stop this process?"), "{confirm}");
+    assert!(confirm.contains("Stop persistent-1-2-3"), "{confirm}");
 }
 
 #[test]
@@ -148,7 +100,7 @@ fn a_root_exit_keeps_the_running_descendants_visible() {
         }),
     });
     let mut panel = Panel::new(vec![running.clone()]);
-    assert!(plain(&panel, 24, 24).contains("› root exited 7"));
+    assert!(plain(&panel, 24, 24).contains("root exited 7"));
     panel.logs = Some(output);
     for width in [44, 80, 100] {
         let text = plain(&panel, width, 24);
@@ -160,7 +112,7 @@ fn a_root_exit_keeps_the_running_descendants_visible() {
             text.contains("child.exe") && text.contains("java.exe"),
             "{text}"
         );
-        assert!(text.contains("m unmute"), "{text}");
+        assert!(!text.contains("m unmute"), "{text}");
         assert!(!text.contains("exited 0"), "{text}");
         assert!(
             render(&panel, width, 24)
@@ -244,9 +196,9 @@ fn long_output_commands_leave_room_for_the_exit_status() {
     process.exit_code = Some(0);
     panel.logs = Some(output);
     let text = plain(&panel, 80, 12);
-    assert!(text.contains("Processes › powershell"), "{text}");
+    assert!(text.contains("powershell.exe"), "{text}");
     assert!(
-        text.contains(" · process-1793119373364-13804-6") && text.contains("exited 0"),
+        text.contains("process-1793119373364-13804-6") && text.contains("exited 0"),
         "{text}"
     );
 }
@@ -265,98 +217,30 @@ fn the_outcome_outranks_the_process_id_on_a_short_rule() {
     panel.logs = Some(output);
     let ordinary = plain(&panel, 80, 12);
     assert!(ordinary.contains("exited 1 · 2m 14s"), "{ordinary}");
-    assert!(!ordinary.contains("process-1793"), "{ordinary}");
+    assert!(ordinary.contains("process-1793"), "{ordinary}");
     let wide = plain(&panel, 120, 12);
-    assert!(wide.contains("exited 1 · 2m 14s · process-1793"), "{wide}");
-}
-
-#[test]
-fn one_row_stop_confirmation_keeps_its_question_visible() {
-    let mut panel = Panel::new(vec![process("running")]);
-    panel.confirm_stop = Some(process("running"));
-    assert!(plain(&panel, 40, 1).contains("Stop this process?"));
-}
-
-#[test]
-fn list_is_a_standard_menu_with_status_command_id_and_empty_message() {
-    let active = plain(&Panel::new(vec![process("running")]), 80, 10);
-    assert!(active.contains("Processes · this conversation"));
-    assert!(active.contains("1 running"), "{active}");
-    assert!(active.contains("› running  printf catalog"), "{active}");
-    assert!(active.contains("process-1"), "{active}");
-    assert!(active.contains(" Ctrl+D stop"), "{active}");
-    let empty = plain(&Panel::new(vec![]), 80, 8);
-    assert!(empty.contains("No processes yet"));
-    assert!(empty.contains(" Esc close"));
-}
-
-#[test]
-fn stop_confirmation_replaces_the_key_row_and_marks_the_target() {
-    let mut panel = Panel::new(vec![process("running")]);
-    panel.confirm_stop = Some(process("running"));
-    let rows = render(&panel, 80, 10);
-    let text = plain(&panel, 80, 10);
-    assert!(text.contains("Stop this process?"), "{text}");
-    assert!(text.contains(" Enter stop"));
-    assert!(text.contains(" Esc cancel"));
-    assert!(!text.contains("Ctrl+D"));
-    let target = rows
-        .iter()
-        .find(|row| row.plain().contains("printf catalog"))
-        .unwrap();
     assert!(
-        target
-            .spans
-            .iter()
-            .any(|span| span.text.contains("printf catalog") && span.style == BAD)
+        wide.contains("exited 1 · 2m 14s") && wide.contains("process-1793"),
+        "{wide}"
     );
-    panel.logs = Some(logs(0));
-    assert!(plain(&panel, 80, 10).contains("Stop this process?"));
-    panel.confirm_stop = Some(process("exited"));
-    let finished = plain(&panel, 80, 10);
-    assert!(finished.contains("Already finished"));
-    assert!(finished.contains(" Enter back"));
 }
 
 #[test]
-fn output_has_breadcrumb_status_stream_tabs_and_follow_mode() {
-    let mut panel = Panel::new(vec![process("running")]);
+fn stop_confirmation_marks_the_target_even_when_resized() {
+    let target = process("running");
+    let mut panel = Panel::new(vec![target.clone()]);
     panel.logs = Some(logs(1));
-    let view = plain(&panel, 80, 12);
-    assert!(view.contains("Processes › printf catalog"), "{view}");
-    assert!(view.contains("running · "), "{view}");
-    assert!(view.contains(" · process-1"), "{view}");
-    assert!(view.contains("Output   Errors"), "{view}");
-    assert!(view.contains("following"));
-    assert!(view.contains("No output yet"));
-    assert!(view.contains("Tab Output"));
-    assert!(view.contains(" Esc back"));
-    let rows = render(&panel, 80, 12);
-    let underline = rows.iter().find(|row| row.plain().contains('━')).unwrap();
-    // The active section's underline sits under "Errors".
-    let start = underline.plain().chars().position(|c| c == '━').unwrap();
-    let names = rows
-        .iter()
-        .find(|row| row.plain().contains("Output   Errors"))
-        .unwrap()
-        .plain();
-    assert_eq!(names.chars().position(|c| c == 'E'), Some(start));
-}
-
-#[test]
-fn interactive_output_shows_input_entry_and_explicit_exit_keys() {
-    let mut panel = Panel::new(vec![process("running")]);
-    let mut log = logs(0);
-    log.interactive = true;
-    panel.logs = Some(log);
-    let browsing = plain(&panel, 80, 14);
-    assert!(browsing.contains("i input"), "{browsing}");
-
-    panel.logs.as_mut().unwrap().input_mode = true;
-    let typing = plain(&panel, 80, 14);
-    assert!(typing.contains("Ctrl+] back"), "{typing}");
-    assert!(typing.contains("Ctrl+C interrupt"), "{typing}");
-    assert!(!typing.contains("Tab Errors"), "{typing}");
+    panel.confirm_stop = Some(target);
+    for (width, height) in [(44, 12), (100, 29)] {
+        let shown = plain(&panel, width, height);
+        assert!(
+            shown.contains("Stop process-1")
+                && shown.contains("Enter stop")
+                && shown.contains("Esc cancel"),
+            "{shown}"
+        );
+        assert!(!shown.contains("Ctrl+D"));
+    }
 }
 
 #[test]

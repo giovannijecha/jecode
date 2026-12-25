@@ -146,9 +146,8 @@ impl Agent {
             },
         );
         let mut final_context_error = None;
-        match &result {
+        let charges = match &result {
             Ok(completion) => {
-                self.record_charges(completion);
                 // Backends without streaming usage still report their final measurement.
                 if let Some(usage) = completion.usage {
                     has_usage = true;
@@ -162,12 +161,18 @@ impl Agent {
                         final_context_error = self.emit_context(emit).err();
                     }
                 }
+                completion.charges.as_ref()
             }
-            Err(error) => {
-                if let Some(charges) = &error.charges {
-                    self.charges.lock().unwrap().include(charges);
-                }
-            }
+            Err(error) => error.charges.as_deref(),
+        };
+        // Count each merged snapshot once, including maintenance and billed
+        // retries. A stream that already produced model output was served even
+        // if it broke before usage arrived. Don't count pre-generation rejections.
+        if result.is_ok() || has_usage || charges.is_some() || timing.first_update.is_some() {
+            self.accounting
+                .lock()
+                .unwrap()
+                .include(reported_usage, charges);
         }
         self.record_request_timing(
             purpose.label(),

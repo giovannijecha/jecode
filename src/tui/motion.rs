@@ -3,7 +3,7 @@
 use super::{
     line::Line,
     text,
-    theme::{ACCENT, DIM, LIT, S_BASE, S0, S1, S2, Style},
+    theme::{ACCENT, LIT, S_BASE, S0, S1, S2, Style},
 };
 use std::time::Duration;
 
@@ -82,12 +82,6 @@ pub fn shimmer(label: &str, frame: usize, bold: bool) -> Line {
     )
 }
 
-/// The same band across a running badge's name. It rests on `DIM`, because `S_BASE` is
-/// drawn for the terminal's background and would fall to about 2:1 on that surface.
-pub fn shimmer_on_badge(label: &str, frame: usize) -> Line {
-    band(label, frame, DIM.bold(), true)
-}
-
 fn band(label: &str, frame: usize, base: Style, bold: bool) -> Line {
     let cells = text::cells(label);
     let centre = (frame % (cells + 8)) as isize - 4;
@@ -118,7 +112,7 @@ mod tests {
         assert_eq!(frames[4..8], ["> ", "> ", "> ", "> "]);
         assert_eq!(frames[8], ">_");
         assert_eq!(caret(0, None).spans[0].style, ACCENT.bold());
-        assert_eq!(caret(0, None).spans[1].style, LIT.bold());
+        assert_eq!(caret(0, None).spans.last().unwrap().style, LIT.bold());
         let warning = caret(0, Some(crate::tui::theme::WARNING));
         assert!(
             warning

@@ -11,8 +11,8 @@ or on an error that needs you. Work runs only while Jecode is open.
 Temporary network failures, dropped streams, rate limits and temporary provider
 errors retry the current request until it succeeds or you stop it. The delay
 between attempts grows from 2 to 64 seconds and honors a longer `Retry-After`
-from the provider; there is no attempt limit. The TUI status row shows the
-countdown, attempt number and reason, and you can keep typing or stop the turn.
+from the provider; there is no attempt limit. The TUI shows a retry countdown
+in the conversation. You can keep typing or stop the turn.
 
 - A request that receives no data for 120 seconds is retried. Connecting has a
   10-second deadline; on Linux it bounds each address attempt.
@@ -32,12 +32,13 @@ retrying.
 ## Context and compaction
 
 The TUI footer compares the latest provider-reported input and output to the
-usable input budget for the next request. The gauge fills toward **Auto-compact
-at** (default 80% of that budget). A leading `~` means the figure is Jecode's
+usable input budget for the next request. The percentage turns amber within
+three points of **Auto-compact at** (default 80% of that budget).
+A leading `~` means the figure is Jecode's
 estimate of the next request, shown when it differs from the last provider
 reading by at least one percentage point. `?` means usage or the budget is
 unknown. The figure includes cached input. It is not your plan's usage or
-remaining quota. The `↑` and `↓` counts in the status row are the turn's input
+remaining quota. The `↑` and `↓` counts after a completed turn are its input
 tokens sent and generated output, not context.
 
 Until the request reaches that threshold, Jecode only adds to it: earlier

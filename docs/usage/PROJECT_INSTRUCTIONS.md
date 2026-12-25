@@ -14,16 +14,9 @@ format, so one file can serve all of them.
 - Write code, comments and documentation in English.
 ```
 
-## Create one with /init
-
-Writing the file requires [Full](MODES.md#full). In the TUI or `--plain`, check
-`/mode` before running `/init`; from a terminal, run `jecode init --mode full`.
-The current model inspects the project and
-creates or updates the `AGENTS.md` in the launch directory, keeping useful
-existing content and adding only conventions and commands it can verify. It is a
-normal agent turn and cannot change the mode. If a turn is running, `/init`
-waits until it ends. The new instructions apply from the next turn. `jecode init`
-runs the same task once and exits.
+Save the file in the directory its rules cover. To have the agent write or
+update it for you, use [Full](MODES.md#full) and ask it to check the project's
+conventions and commands first. The new rules apply from the next turn.
 
 ## Which files apply
 

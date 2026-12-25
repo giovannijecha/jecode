@@ -316,6 +316,7 @@ impl Observer {
     }
 
     /// The local UI can mute or resume an existing filter, never edit it.
+    #[cfg(test)]
     pub fn toggle_alerts(&self, id: &str) -> Result<bool, String> {
         let scope = self.scope.upgrade().ok_or(ENDED)?;
         let entry = scope
@@ -331,6 +332,7 @@ impl Observer {
 
     /// Returns control from any call waiting for this process, leaving the
     /// process running; nothing restarts and no output is consumed.
+    #[cfg(test)]
     pub fn move_to_background(&self, id: &str) -> Result<Process, String> {
         let scope = self.scope.upgrade().ok_or(ENDED)?;
         let entry = scope

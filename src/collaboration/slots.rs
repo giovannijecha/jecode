@@ -85,7 +85,7 @@ impl Observer {
         let mut cancelled = Vec::new();
         let mut state = self.0.state.lock().unwrap();
         while let Some((id, child)) = take_next(&mut state, &mut cancelled) {
-            let observer = Self(Arc::clone(&self.0), None);
+            let observer = Self(Arc::clone(&self.0), false);
             let thread_id = id.clone();
             // A worker goes on to run later queued turns, so its name is generic.
             let start = thread::Builder::new()

@@ -18,9 +18,9 @@ fn quoted_references_cannot_capture_attachment_markers() {
     };
     editor.attach(second);
 
-    assert_eq!(shown(&editor, 80), [" 1 Image ", " 2 report.log "]);
+    assert_eq!(shown(&editor, 80), [" Image ", " report.log "]);
     assert!(references(&editor.text).is_empty());
     press(&mut editor, BACKSPACE, 0);
     assert_eq!(editor.attachments, [image()]);
-    assert_eq!(shown(&editor, 80), [" 1 Image "]);
+    assert_eq!(shown(&editor, 80), [" Image "]);
 }

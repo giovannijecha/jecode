@@ -124,7 +124,6 @@ fn invalid_usage_exits_2_with_stderr_only_before_any_side_effect() {
         vec!["--provider", "openrouter", "--routing", "auto", "task"],
         vec!["--provider", "openai", "--routing=auto", "task"],
         vec!["resume", "--last", "--routing=deepinfra/fp8"],
-        vec!["init", "--routing", "auto"],
         vec!["settings", "get", "routing", "--json"],
         vec!["settings", "set", "routing", "auto"],
         vec!["models", "endpoints", "fixture/model", "--json"],
@@ -161,11 +160,7 @@ fn invalid_usage_exits_2_with_stderr_only_before_any_side_effect() {
 #[test]
 fn mode_is_a_saved_default_and_permissions_is_no_longer_a_setting() {
     let home = Home::new();
-    for arguments in [
-        vec!["--help"],
-        vec!["init", "--help"],
-        vec!["resume", "--help"],
-    ] {
+    for arguments in [vec!["--help"], vec!["resume", "--help"]] {
         let help = text(&home.run(&arguments, "").stdout);
         assert!(help.contains("--mode inspect|full"), "{help}");
         assert!(!help.contains("--permissions"));
@@ -205,7 +200,7 @@ fn retired_commands_exit_without_waiting_for_stdin() {
     use std::time::{Duration, Instant};
 
     let home = Home::new();
-    for name in ["lsp", "mcp"] {
+    for name in ["lsp", "mcp", "init"] {
         let mut child = home.spawn(&[name]);
         // wait_with_output normally closes stdin, masking an accidental read.
         let _open = child.stdin.take().unwrap();

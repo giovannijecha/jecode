@@ -114,7 +114,7 @@ fn image() -> Attachment {
 }
 
 #[test]
-fn dollar_opens_a_filterable_skill_sheet_over_the_kept_draft() {
+fn dollar_opens_a_filterable_skill_sheet_and_hides_the_draft() {
     let (home, project) = (Directory::new(), Directory::new());
     skill(&home, "review", "Inspect a change for defects");
     skill(&home, "release", "Prepare a release");
@@ -126,13 +126,10 @@ fn dollar_opens_a_filterable_skill_sheet_over_the_kept_draft() {
 
     let rows = live(&app);
     let at = |needle: &str| rows.iter().position(|row| row.contains(needle));
-    let (kept, title, field) = (
-        at("draft kept").expect("the kept draft"),
-        at("─ Skills").expect("the title"),
-        at("  Filter").expect("the filter"),
-    );
-    assert!(rows[kept].starts_with("› please $"), "{rows:#?}");
-    assert_eq!((title, field), (kept + 2, kept + 3), "{rows:#?}");
+    let title = at("Skills").expect("the title");
+    let field = at("Filter").expect("the filter");
+    assert!(at("please $").is_none());
+    assert!(title < field);
     assert!(rows[title].contains("2 skills"), "{rows:#?}");
     assert!(
         rows.iter()
@@ -162,6 +159,32 @@ fn dollar_opens_a_filterable_skill_sheet_over_the_kept_draft() {
     assert_eq!(listed(&app), ["review"]);
     assert!(live(&app).iter().any(|row| row.contains("1 of 2 skills")));
     nothing_sent(&app);
+}
+
+#[test]
+fn chosen_skill_stays_a_reference_after_a_folded_paste() {
+    let (home, project) = (Directory::new(), Directory::new());
+    skill(&home, "review", "Inspect a change");
+    for suffix in ["", "\n"] {
+        let mut app = app(&home, &project);
+        let body = format!("{}last{suffix}", "line\n".repeat(8));
+        app.input(Decoded::Paste(body.clone())).unwrap();
+        typed(&mut app, "$");
+        assert!(skills_open(&app));
+        key(&mut app, ENTER);
+        let prompt = app.state.editor.prompt();
+        let gap = if suffix.is_empty() { " " } else { "" };
+        assert_eq!(prompt.text, format!("{body}{gap}$review "));
+        assert!(app.state.editor.folded());
+        assert_eq!(syntax::tokens(&prompt.text)[0].value, "review");
+        if suffix.is_empty() {
+            key(&mut app, 37);
+            key(&mut app, 37);
+            key(&mut app, BACKSPACE);
+            assert_eq!(app.state.editor.prompt(), prompt);
+        }
+        nothing_sent(&app);
+    }
 }
 
 #[test]
@@ -287,7 +310,7 @@ fn empty_malformed_and_refreshed_catalogs_are_explained() {
             .any(|row| row.contains("No skills in ~/.jecode/skills"))
     );
     assert!(
-        rows.iter().any(|row| row.trim() == "Esc cancel"),
+        rows.iter().any(|row| row.contains("Esc cancel")),
         "{rows:#?}"
     );
     key(&mut app, ENTER);
@@ -304,7 +327,7 @@ fn empty_malformed_and_refreshed_catalogs_are_explained() {
     assert!(rows.iter().any(|row| row.contains("No valid skills")));
     assert!(
         rows.iter()
-            .any(|row| row.contains("1 skipped · /skills shows why"))
+            .any(|row| row.contains("1 skipped · jecode skills shows why"))
     );
     key(&mut app, ESC);
 

@@ -55,7 +55,7 @@ fn missing_result_does_not_mark_a_check_failed() {
 }
 
 #[test]
-fn failed_check_marks_agent_list_receipt_and_footer() {
+fn failed_check_marks_only_the_agent_list() {
     let agent = command_record(Value::object([("exit_code", Value::number(1))]), "exit 1");
     let mut state = State {
         width: 100,
@@ -64,12 +64,12 @@ fn failed_check_marks_agent_list_receipt_and_footer() {
         ..State::default()
     };
     let footer = text(&view::composer_frame(&state, "fixture/model", "fixture").live);
-    assert!(footer.contains("1 failed check"), "{footer}");
+    assert!(!footer.contains("1 failed check"), "{footer}");
     state.agents_panel = Some(Panel::default());
     let list = text(&view::composer_frame(&state, "fixture/model", "fixture").live);
     assert!(list.contains("failed check · main review"), "{list}");
     state.agents_panel = None;
     state.collaboration_event(event(1, "returned", 1, vec![agent]));
     let receipt = all(&state);
-    assert!(receipt.contains("check failed · exit 1"), "{receipt}");
+    assert!(!receipt.contains("check failed · exit 1"), "{receipt}");
 }

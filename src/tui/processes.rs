@@ -2,7 +2,7 @@
 //! controls. The registry stays in the core; this
 //! module keeps only what the panel shows and its own read positions.
 
-use super::{App, terminal::Key};
+use super::{App, editor::Editor, terminal::Key};
 use crate::tools::processes::{Observer, Page, Process, Window};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -12,6 +12,7 @@ pub(super) const STREAMS: [&str; 2] = ["Output", "Errors"];
 
 pub(super) struct Panel {
     pub processes: Vec<Process>,
+    pub filter: Editor,
     pub selected: usize,
     pub logs: Option<Logs>,
     pub confirm_stop: Option<Process>,
@@ -26,7 +27,6 @@ pub(super) struct Logs {
     pub stream: usize,
     pub views: [Stream; 2],
     pub interactive: bool,
-    pub input_mode: bool,
 }
 
 /// A contiguous, bounded window of one saved stream.
@@ -40,17 +40,11 @@ pub(super) struct Stream {
     pub error: Option<String>,
 }
 
-/// Only a live, monitored command has notifications to control.
-pub(super) fn alerts(process: &Process) -> Option<bool> {
-    process
-        .alerts
-        .filter(|_| process.status == "running" && !process.legacy())
-}
-
 impl Panel {
     pub fn new(processes: Vec<Process>) -> Self {
         Self {
             processes,
+            filter: Editor::default(),
             selected: 0,
             logs: None,
             confirm_stop: None,
@@ -69,10 +63,6 @@ impl Panel {
                 .cloned();
             changed |= logs.process != current;
             logs.process = current;
-            if !logs.process.as_ref().is_some_and(Process::active) && logs.input_mode {
-                logs.input_mode = false;
-                changed = true;
-            }
         }
         if let Some(confirm) = &self.confirm_stop {
             // Legacy records can disappear or change between refreshes. Never
@@ -83,32 +73,39 @@ impl Panel {
             changed |= current != Some(confirm);
             self.confirm_stop = current.cloned();
         }
-        let selected = self.processes.get(self.selected).map(|p| p.id.clone());
-        self.selected = selected
-            .and_then(|id| processes.iter().position(|process| process.id == id))
-            .unwrap_or(self.selected)
-            .min(processes.len().saturating_sub(1));
+        let selected = self.selected_process().map(|p| p.id.clone());
         changed |= self.processes != processes;
         self.processes = processes;
+        let filtered = self.filtered();
+        self.selected = selected
+            .and_then(|id| filtered.iter().position(|p| p.id == id))
+            .unwrap_or(self.selected)
+            .min(filtered.len().saturating_sub(1));
         changed
     }
 
-    pub fn selected_monitor(&self) -> Option<(&str, bool)> {
-        if self
-            .logs
-            .as_ref()
-            .is_some_and(|logs| logs.interactive || logs.input_mode)
-        {
-            return None;
-        }
-        let process = self.selected_process()?;
-        Some((&process.id, alerts(process)?))
+    pub fn filtered(&self) -> Vec<&Process> {
+        let query = self.filter.text.trim().to_lowercase();
+        self.processes
+            .iter()
+            .filter(|p| {
+                query.is_empty()
+                    || [&p.id, &p.command, &p.label()]
+                        .iter()
+                        .any(|s| s.to_lowercase().contains(&query))
+            })
+            .collect()
+    }
+
+    fn reset_filter(&mut self) {
+        self.selected = 0;
+        self.logs = None;
     }
 
     pub fn selected_process(&self) -> Option<&Process> {
         match &self.logs {
             Some(logs) => logs.process.as_ref(),
-            None => self.processes.get(self.selected),
+            None => self.filtered().get(self.selected).copied(),
         }
     }
 }
@@ -121,29 +118,26 @@ impl App {
         self.state.suggestions.dismiss();
         self.state.processes = Some(Panel::new(vec![]));
         self.refresh_processes(true);
-        if self.state.processes.is_none() {
+        let Some(panel) = self.state.processes.as_mut() else {
             return;
-        }
-        if let Some(id) = crate::session::commands::process_stop_id(id) {
-            self.stop_process(id, None);
-            return;
-        }
+        };
         if id.is_empty() {
             return;
         }
-        let process = self
-            .process_observer
-            .processes()
-            .and_then(|processes| processes.into_iter().find(|process| process.id == id));
-        match process {
-            Some(process) => {
-                let panel = self.state.processes.as_mut().unwrap();
-                if let Some(index) = panel.processes.iter().position(|process| process.id == id) {
-                    panel.selected = index;
-                }
-                self.open_process_logs(process);
-            }
-            None => self.warn(&format!("No process {id} in this conversation")),
+        let stop = crate::session::commands::process_stop_id(id);
+        let id = stop.unwrap_or(id);
+        let Some(index) = panel.processes.iter().position(|p| p.id == id) else {
+            self.warn(&format!("No process {id} in this conversation"));
+            return;
+        };
+        panel.selected = index;
+        if stop.is_some() {
+            panel.confirm_stop = panel
+                .selected_process()
+                .filter(|p| p.status == "running")
+                .cloned();
+        } else {
+            self.open_logs();
         }
     }
 
@@ -199,16 +193,6 @@ impl App {
             }
             dirty |= follow(&self.process_observer, logs);
         }
-        if let Some((id, size)) = self.direct_resize_target()
-            && self.process_observer.terminal_size(&id) != Some(size)
-        {
-            if let Err(error) = self.process_observer.resize_direct(&id, size) {
-                self.leave_direct_input(&error);
-                dirty = true;
-            } else {
-                dirty = true;
-            }
-        }
         dirty
     }
 
@@ -217,7 +201,7 @@ impl App {
             .state
             .processes
             .as_ref()
-            .and_then(|panel| panel.processes.get(panel.selected))
+            .and_then(Panel::selected_process)
             .cloned()
         {
             self.open_process_logs(process);
@@ -232,18 +216,22 @@ impl App {
             stream: 0,
             views: Default::default(),
             interactive: false,
-            input_mode: false,
         };
         logs.interactive = self.process_observer.terminal_size(&logs.id).is_some();
         follow(&self.process_observer, &mut logs);
         self.state.processes.as_mut().unwrap().logs = Some(logs);
     }
 
-    pub(super) fn process_key(&mut self, key: Key) -> Result<bool, String> {
-        if self.direct_input_active() {
-            self.direct_key(key);
-            return Ok(false);
+    pub(super) fn process_text(&mut self, text: &str) {
+        if let Some(panel) = &mut self.state.processes
+            && panel.confirm_stop.is_none()
+            && panel.filter.insert(&text.replace('\n', " "))
+        {
+            panel.reset_filter();
         }
+    }
+
+    pub(super) fn process_key(&mut self, key: Key) -> Result<bool, String> {
         if self.process_control(key) {
             return Ok(false);
         }
@@ -259,15 +247,19 @@ impl App {
         if key.ctrl() || key.alt() {
             return Ok(false);
         }
-        let page = if panel.logs.is_some() {
-            super::view::process_log_rows(&self.state).1
-        } else {
-            super::view::process_capacity(&self.state)
+        if matches!(key.code, 8 | 37 | 39 | 46) {
+            if panel.filter.key(key) && matches!(key.code, 8 | 46) {
+                panel.reset_filter();
+            }
+            return Ok(false);
         }
-        .max(1);
-        let panel = self.state.processes.as_mut().unwrap();
+        if key.code == 13 && !key.shift() && panel.logs.take().is_some() {
+            return Ok(false);
+        }
         if panel.logs.is_none() {
-            let last = panel.processes.len().saturating_sub(1);
+            let page = super::view::process_capacity(&self.state).max(1);
+            let panel = self.state.processes.as_mut().unwrap();
+            let last = panel.filtered().len().saturating_sub(1);
             panel.selected = match key.code {
                 38 => panel.selected.saturating_sub(1),
                 40 => (panel.selected + 1).min(last),
@@ -285,8 +277,11 @@ impl App {
         match key.code {
             38 => self.scroll_logs(-1),
             40 => self.scroll_logs(1),
-            33 => self.scroll_logs(-(page as isize)),
-            34 => self.scroll_logs(page as isize),
+            33 | 34 => {
+                let page = super::view::process_log_rows(&self.state);
+                let delta = if key.code == 33 { -1 } else { 1 } * page as isize;
+                self.scroll_log_window(delta, page);
+            }
             36 => self.logs_start(),
             35 => {
                 let logs = panel.logs.as_mut().unwrap();
@@ -316,7 +311,7 @@ impl App {
         } else if amount < 0 {
             panel.selected = panel.selected.saturating_sub(amount.unsigned_abs().into());
         } else {
-            let last = panel.processes.len().saturating_sub(1);
+            let last = panel.filtered().len().saturating_sub(1);
             panel.selected = (panel.selected + amount as usize).min(last);
         }
     }
@@ -324,8 +319,11 @@ impl App {
     /// Scrolls by `delta` rows, loading older or newer saved output at the
     /// window edges. Reaching the latest output resumes following.
     fn scroll_logs(&mut self, delta: isize) {
+        self.scroll_log_window(delta, super::view::process_log_rows(&self.state));
+    }
+
+    fn scroll_log_window(&mut self, delta: isize, capacity: usize) {
         let observer = &self.process_observer;
-        let (_, capacity) = super::view::process_log_rows(&self.state);
         let width = super::view::process_width(&self.state);
         let Some(logs) = self.state.processes.as_mut().and_then(|p| p.logs.as_mut()) else {
             return;
@@ -455,7 +453,6 @@ fn follow(observer: &Observer, logs: &mut Logs) -> bool {
 }
 
 mod control;
-mod input;
 mod lifecycle;
 mod stream;
 #[cfg(test)]

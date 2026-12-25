@@ -196,23 +196,9 @@ pub(super) fn tool(
     ])
 }
 
-pub(crate) fn routine(
-    name: &str,
-    description: &str,
-    mut properties: Value,
-    required: &[&str],
-) -> Value {
-    let Value::Object(fields) = &mut properties else {
-        unreachable!()
-    };
-    fields.insert("work".into(), string());
-    fields.insert("description".into(), string());
-    tool(name, description, properties, required)
-}
-
 fn base_definitions(browser: bool) -> Vec<Value> {
     vec![
-        routine(
+        tool(
             "read",
             concat!(
                 "Read one UTF-8 file or reference by path. ",
@@ -283,7 +269,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
             ]),
             &[],
         ),
-        routine(
+        tool(
             "bash",
             concat!(
                 "Run Jecode's built-in command language in the project directory on any host. No persistent shell state; stdin closed. Installed programs receive literal argv. ",
@@ -327,13 +313,13 @@ fn base_definitions(browser: bool) -> Vec<Value> {
             ]),
             &["command"],
         ),
-        routine(
+        tool(
             "process",
             concat!(
                 "Manage conversation processes. For bash, exec and process, output_limit_bytes defaults to 16 KiB per stream (max 256 KiB); full logs stay saved. list: IDs, status, elapsed time, commands and output refs. poll waits up to wait_ms (default 0) for the next unread window; root exit also ends the wait. ",
                 "output_mode:tail skips to newest unread bytes and reports skipped bytes. Poll until drained or read saved refs with byte_offset. exit_code only after exit. ",
                 "wait_cancelled or moved_to_background ends the wait, not execution. stop terminates the tree; poll if stopping. ",
-                "watch with notify adds or replaces a live filter; unwatch removes it. Only the user can unmute. ",
+                "watch with notify adds or replaces a live filter; unwatch removes it. ",
                 "TTY: write text or one key, resize cols/rows, interrupt for Ctrl+C. Text segments are confirmed in order by the control pipe, not the command. Unconfirmed input may arrive; later bytes are withheld, no retries. Inspect before resending.",
             ),
             Value::object([
@@ -411,7 +397,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
         ),
         web::web(browser),
         web::browser(),
-        routine(
+        tool(
             "exec",
             concat!(
                 "Run one executable with literal args, no shell. Bare names use PATH including shims. cwd relative to project (default); executable paths with directories relative to cwd. ",

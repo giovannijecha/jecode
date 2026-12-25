@@ -13,17 +13,6 @@ fn draft() -> State {
     state
 }
 
-/// Completion keeps the composer, so the panel's title and count sit on the bottom
-/// rule, below the caret's row.
-fn title(frame: &Frame) -> String {
-    let (row, _) = frame.cursor.unwrap();
-    let rule = frame.live[row + 1].plain();
-    assert!(rule.starts_with("─ "), "{rule}");
-    rule
-}
-
-/// A sheet replaces the composer: its title and count sit on the rule above the field
-/// that holds the caret.
 fn sheet_title(frame: &Frame) -> String {
     let (row, _) = frame.cursor.unwrap();
     frame.live[..row]
@@ -47,10 +36,10 @@ fn composer_position_tracks_the_caret_and_wrapping_without_changing_the_draft() 
     ] {
         state.editor.cursor = cursor;
         let frame = composer_frame(&state, "model", "directory");
-        assert!(frame.live[1].plain().contains(range));
-        assert_eq!(frame.live[2].plain().trim_end(), format!("› {first}"));
+        assert!(frame.live[0].plain().contains(range));
+        assert_eq!(frame.live[1].plain().trim_end(), first);
         let (row, column) = frame.cursor.unwrap();
-        assert!((2..=6).contains(&row));
+        assert!((1..=5).contains(&row));
         assert!(column < state.width);
         assert!(
             frame.live[row]
@@ -61,11 +50,11 @@ fn composer_position_tracks_the_caret_and_wrapping_without_changing_the_draft() 
     }
     state.editor.replace("x".repeat(14));
     state.width = 10;
-    // Status, two rules, three wrapped rows with the caret's own, and the footer.
-    assert_eq!(composer_frame(&state, "model", "dir").live.len(), 7);
+    // Two rules, two wrapped rows and two footer rows.
+    assert_eq!(composer_frame(&state, "model", "dir").live.len(), 6);
     state.width = 80;
     let wide = composer_frame(&state, "model", "dir");
-    assert_eq!(wide.live[1].plain(), "─".repeat(80));
+    assert_eq!(wide.live[0].plain(), "─".repeat(80));
     assert_eq!(state.editor.text, "x".repeat(14));
 }
 
@@ -74,15 +63,15 @@ fn short_composers_keep_a_continuous_window_and_an_accurate_range() {
     let mut state = draft();
     state.height = 6;
     let frame = composer_frame(&state, "model", "directory");
-    // The status row keeps its place, so two draft rows remain.
     assert_eq!(frame.live.len(), 6);
-    assert!(frame.live[1].plain().contains("6–7 / 7"));
-    assert_eq!(frame.live[2].plain(), "› six");
-    assert_eq!(frame.live[3].plain(), "  seven ");
+    assert!(frame.live[0].plain().contains("5–7 / 7"));
+    assert_eq!(frame.live[1].plain(), "five");
+    assert_eq!(frame.live[2].plain(), "six");
+    assert_eq!(frame.live[3].plain(), "seven ");
 }
 
 #[test]
-fn selector_counts_and_scrollbar_follow_navigation_filtering_and_empty_results() {
+fn selector_counts_and_focus_follow_navigation_filtering_and_empty_results() {
     let models: Vec<_> = (0..12)
         .map(|index| Model {
             id: format!("fixture/model-{index}"),
@@ -100,21 +89,14 @@ fn selector_counts_and_scrollbar_follow_navigation_filtering_and_empty_results()
         state.selector.as_mut().unwrap().selected = selected;
         let frame = composer_frame(&state, "model", "directory");
         assert!(sheet_title(&frame).contains("12 models"));
-        let focus = format!("› fixture/model-{selected} ");
+        let focus = format!("fixture/model-{selected} ");
         assert!(
             frame
                 .live
                 .iter()
                 .any(|row| super::focused(row) && row.plain().contains(&focus))
         );
-        // A scrollbar replaces the position range.
-        assert!(frame.live.iter().any(|row| row.plain().ends_with('┃')));
-        assert!(
-            !frame
-                .live
-                .iter()
-                .any(|row| row.plain().contains("earlier") || row.plain().contains(" / 12"))
-        );
+        assert_eq!(frame.live.iter().filter(|line| focused(line)).count(), 1);
     }
     let menu = state.selector.as_mut().unwrap();
     menu.editor.insert("model-10");
@@ -141,75 +123,40 @@ fn selector_counts_and_scrollbar_follow_navigation_filtering_and_empty_results()
 }
 
 #[test]
-fn the_pending_draft_row_fits_short_heights_and_narrow_widths() {
-    let mut state = State {
-        height: 6,
-        ..State::default()
-    };
-    state.queue.push("queued request").unwrap();
-    let frame = composer_frame(&state, "model", "directory");
-    assert_eq!(frame.live.len(), 6);
-    assert!(frame.live[0].plain().starts_with("› queued request"));
-    assert!(frame.live[0].plain().ends_with("queued"));
-    for width in [12, 20] {
-        state.width = width;
-        let narrow = composer_frame(&state, "model", "directory");
-        assert!(narrow.live[0].plain().starts_with("› queued"));
-        assert!(text::cells(&narrow.live[0].plain()) <= width);
+fn narrow_queued_input_keeps_the_caret_and_original_message() {
+    let mut s = State::default();
+    s.queue.push("queued request").unwrap();
+    for width in [4, 12, 24, 44, 80] {
+        s.width = width;
+        for height in [2, 6, 12] {
+            s.height = height;
+            let f = composer_frame(&s, "model", "directory");
+            assert!(f.cursor.is_some());
+            assert!(f.live.len() <= height);
+            assert!(f.live.iter().all(|l| text::cells(&l.plain()) <= width));
+            assert_eq!(s.queue.pending().unwrap().0, "queued request");
+        }
     }
-    assert_eq!(state.queue.messages(), ["queued request"]);
 }
-
 #[test]
-fn command_panels_group_a_bare_slash_and_keep_a_multiline_caret() {
-    let mut state = State::default();
-    state.editor.insert("/");
-    state.suggestions.refresh(&state.editor.text);
-    let commands = composer_frame(&state, "model", "directory");
-    let count = format!("{} commands", crate::session::commands::COMMANDS.len());
-    assert!(title(&commands).contains(&count));
-    // A bare slash lists commands under their groups.
+fn completion_uses_one_continuous_list_above_the_actual_draft() {
+    let mut s = State::default();
+    s.editor.insert("/");
+    s.suggestions.refresh("/");
+    let f = composer_frame(&s, "model", "directory");
+    let (r, c) = f.cursor.unwrap();
+    assert_eq!(c, 1);
+    assert!(f.live[r].plain().starts_with('/'));
+    assert!(sheet_title(&f).contains("Commands"));
     assert!(
-        commands
-            .live
+        f.live[..r]
             .iter()
-            .any(|row| row.plain().trim_start().starts_with("Conversation "))
+            .any(|l| focused(l) && l.plain().starts_with('/'))
     );
-    assert!(commands.live.iter().any(|row| row.plain().ends_with('┃')));
-    state.editor.replace(
-        "/tmp clean
-one
-two
-three
-four
-five
-six"
-        .into(),
-    );
-    state.suggestions.refresh(&state.editor.text);
-    let multiline = composer_frame(&state, "model", "directory");
-    let (row, _) = multiline.cursor.unwrap();
-    // The caret stays on the draft's last row in the composer.
-    assert_eq!(multiline.live[row].plain().trim_end(), "  six");
-    assert!(
-        multiline.live[row]
-            .spans
-            .iter()
-            .any(|span| span.style == CURSOR)
-    );
-    assert!(multiline.live[row - 6].plain().starts_with("› /tmp clean"));
-    assert!(title(&multiline).starts_with("─ Commands"));
-    // The typed command keeps its description below the composer.
-    let description = multiline
-        .live
-        .iter()
-        .position(|line| line.plain().contains("temporary"))
-        .unwrap();
-    assert_eq!(description, row + 2);
+    assert!(f.live[..r].iter().all(|l| !l.plain().starts_with('›')));
 }
-
 #[test]
-fn single_counts_read_singular_and_narrow_rows_keep_their_marker_before_a_chip() {
+fn single_counts_read_singular_and_narrow_rows_keep_the_model_before_a_chip() {
     let models = vec![Model {
         id: "fixture/only".into(),
         name: "Only".into(),
@@ -236,7 +183,11 @@ fn single_counts_read_singular_and_narrow_rows_keep_their_marker_before_a_chip()
     state.width = 8;
     let narrow = composer_frame(&state, "model", "directory");
     let focused = narrow.live.iter().find(|line| focused(line)).unwrap();
-    assert!(focused.plain().starts_with("› fix"), "{}", focused.plain());
+    assert!(
+        focused.plain().ends_with("only  ") || focused.plain().trim_end().ends_with("only"),
+        "{}",
+        focused.plain()
+    );
     assert!(!focused.plain().contains("current"));
 }
 
@@ -248,7 +199,7 @@ fn the_placeholder_shortens_with_an_ellipsis_inside_the_input_width() {
     };
     let frame = composer_frame(&state, "model", "directory");
     let (row, _) = frame.cursor.unwrap();
-    assert_eq!(frame.live[row].plain(), "› Ask anyt…");
+    assert_eq!(frame.live[row].plain(), "Write a me…");
     assert!(
         frame
             .live

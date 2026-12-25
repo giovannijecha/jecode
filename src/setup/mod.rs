@@ -39,6 +39,9 @@ pub fn configure(
     ui: &mut impl Prompter,
 ) -> Result<Option<Settings>, String> {
     loop {
+        if current.is_none_or(|settings| !settings.has_model()) {
+            ui.message("1/5 · Setup · Provider")?;
+        }
         let backend_id = choose_provider(ui)?;
         let Some(backend_id) = backend_id else {
             return cancelled(ui);
@@ -86,13 +89,12 @@ fn choose_provider(ui: &mut impl Prompter) -> Result<Option<&'static str>, Strin
     }
 }
 
-// Choose before collecting a key or starting an account sign-in, which can
-// itself store credentials. Reconfiguration keeps the saved default.
+// Reconfiguration keeps the saved default.
 fn choose_mode(current: Option<&Settings>, ui: &mut impl Prompter) -> Result<Option<Mode>, String> {
     if let Some(settings) = current.filter(|settings| settings.has_model()) {
         return Ok(Some(settings.default_mode));
     }
-    ui.message("Default mode for new conversations:")?;
+    ui.message("5/5 · Default mode for new conversations:")?;
     for (index, mode) in Mode::ALL.iter().enumerate() {
         ui.message(&format!("{}. {} · {}", index + 1, mode.name(), mode.fact()))?;
     }
@@ -120,9 +122,10 @@ fn configure_with(
     backend_id: &str,
     make_services: impl Fn(&str, &str) -> Result<Services, String>,
 ) -> Result<Option<Settings>, String> {
-    let Some(mode) = choose_mode(current, ui)? else {
-        return cancelled(ui);
-    };
+    let initial = current.is_none_or(|settings| !settings.has_model());
+    if initial {
+        ui.message("2/5 · API key")?;
+    }
     let selected = backend::info(backend_id).unwrap();
     let name = selected.name;
     let key_name = selected.key_label();
@@ -168,7 +171,10 @@ fn configure_with(
     let current_model = current
         .filter(|settings| settings.backend_id == backend_id && settings.has_model())
         .map(|settings| settings.model.as_str());
-    let Some(model) = choose_model(&services, current_model, ui)? else {
+    let Some((model, effort)) = models::defaults(&services, current_model, initial, ui)? else {
+        return cancelled(ui);
+    };
+    let Some(mode) = choose_mode(current, ui)? else {
         return cancelled(ui);
     };
     let mut settings = match current {
@@ -178,14 +184,8 @@ fn configure_with(
     settings.select_backend(backend_id, api_key.clone())?;
     settings.model = model;
     settings.default_mode = mode;
-    if let Some(current) = current {
-        settings.auto_compact = current.auto_compact;
-        settings.cache_retention = current.cache_retention;
-        if current.backend_id == settings.backend_id && current.model == settings.model {
-            settings.effort = current.effort;
-        } else {
-            settings.effort = crate::effort::Effort::Default;
-        }
+    if current_model != Some(settings.model.as_str()) {
+        settings.effort = effort;
     }
     let redactor = Redactor::new(api_key);
     store

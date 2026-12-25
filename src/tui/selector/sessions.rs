@@ -2,17 +2,13 @@ use super::{Badge, Choice, OptionRow, Purpose, Selector, match_text, row};
 use crate::sessions::Summary;
 
 pub struct Detail {
-    pub created: u64,
-    pub backend: String,
-    pub prompts: usize,
-    pub preview: String,
     legacy_title: String,
     id: String,
 }
 
 impl Detail {
     pub(super) fn exact(&self, query: &str, label: &str) -> bool {
-        self.id == query
+        self.id.eq_ignore_ascii_case(query)
             || label
                 .trim_start_matches('#')
                 .eq_ignore_ascii_case(query.trim_start_matches('#'))
@@ -24,7 +20,7 @@ impl Detail {
         if query.is_empty() {
             return None;
         }
-        [&self.id, &self.legacy_title, &self.preview, &option.search]
+        [&self.id, &self.legacy_title, &option.search]
             .into_iter()
             .filter_map(|field| match_text(query, field))
             .min_by_key(|(score, _)| *score)
@@ -43,14 +39,23 @@ impl Selector {
                     Badge::Note(session.elapsed())
                 }),
                 search: format!(
-                    "{} · {} / {}",
+                    "{} · {} / {}{}",
                     session.age(),
                     session.backend,
-                    session.model
+                    session.model,
+                    if session.id == current {
+                        " · current"
+                    } else {
+                        ""
+                    }
                 ),
                 ..row(
                     session.label(),
-                    session.model.clone(),
+                    if session.preview.is_empty() {
+                        "New conversation".into()
+                    } else {
+                        session.preview.clone()
+                    },
                     Choice::Session(index),
                 )
             })
@@ -63,10 +68,6 @@ impl Selector {
                     .map(|session| Detail {
                         id: session.id.clone(),
                         legacy_title: session.title.clone(),
-                        backend: session.backend.clone(),
-                        created: session.created,
-                        prompts: session.prompts,
-                        preview: session.preview.clone(),
                     })
                     .collect(),
                 launch: None,

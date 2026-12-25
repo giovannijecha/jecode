@@ -6,8 +6,8 @@ as your operating-system user, even outside the project. Neither mode is offline
 
 ## Choose a mode
 
-Initial setup requires a choice. The TUI shows the current mode on the lower
-border of the composer. Only you can change it. If a task needs more access, the
+Initial setup requires a choice. The TUI shows the current mode in the footer.
+Only you can change it. If a task needs more access, the
 model cannot switch modes or obtain an exception.
 
 | Scope | How to choose |

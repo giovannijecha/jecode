@@ -24,7 +24,6 @@ enum Lifetime {
 /// How the last turn ended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Ending {
-    Done,
     Stopped,
     Failed,
 }
@@ -40,8 +39,6 @@ pub(super) struct Feedback {
     pub action: Option<(&'static str, &'static str)>,
     /// When paused progress resumes, counted down after the text.
     pub until: Option<Instant>,
-    /// The turn ending this notice reports, if any.
-    pub ending: Option<Ending>,
     lifetime: Lifetime,
 }
 
@@ -57,7 +54,6 @@ impl Feedback {
             change: false,
             action: None,
             until: None,
-            ending: None,
             lifetime: match kind {
                 Kind::Error => Lifetime::Send,
                 Kind::Warning => Lifetime::Action,
@@ -66,10 +62,9 @@ impl Feedback {
         }
     }
 
-    /// `Done`, `Stopped` or `Failed` with its facts, separate from notices.
+    /// `Stopped` or `Failed` with its facts, separate from notices.
     pub fn ending(ending: Ending, facts: impl Into<String>) -> Self {
         let (kind, subject) = match ending {
-            Ending::Done => (Kind::Notice, "Done"),
             Ending::Stopped => (Kind::Warning, "Stopped"),
             Ending::Failed => (Kind::Error, "Failed"),
         };
@@ -80,7 +75,6 @@ impl Feedback {
             format!("{subject} · {facts}")
         };
         Self {
-            ending: Some(ending),
             lifetime: Lifetime::Turn,
             ..Self::at(kind, text, Instant::now())
         }
@@ -173,6 +167,19 @@ impl State {
                 Lifetime::Action => true,
                 Lifetime::Send | Lifetime::Progress | Lifetime::Turn => false,
             }) {
+                *slot = None;
+            }
+        }
+    }
+
+    /// A receipt displaced by the reading indicator should not reappear
+    /// when the user jumps back to the bottom.
+    pub fn discard_brief(&mut self) {
+        for slot in [&mut self.notice, &mut self.copy_notice] {
+            if slot
+                .as_ref()
+                .is_some_and(|n| matches!(n.lifetime, Lifetime::Brief(_)))
+            {
                 *slot = None;
             }
         }

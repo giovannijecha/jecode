@@ -124,16 +124,16 @@ pub(super) fn keys(menu: &Selector, width: usize) -> Vec<Line> {
     panel::keys(&keys, width, true)
 }
 
-/// The marker, the path with its folder in `muted` and its name in `strong`, the match
+/// The path with its folder in `muted` and its name in `strong`, the match
 /// in bold accent, and a `link` note on the right.
 pub(super) fn file_row(menu: &Selector, hit: &Hit, on: bool, columns: usize) -> Line {
     let value = &menu.options[hit.index];
     let end = columns.saturating_sub(2);
     let right = Some(menus::badge(value.badge.as_ref()))
-        .filter(|right| end >= 2 + 4 + 2 + panel::cells(right))
+        .filter(|right| end >= 4 + 2 + panel::cells(right))
         .unwrap_or_default();
     let badge = panel::cells(&right);
-    let room = end.saturating_sub(2 + badge + if badge > 0 { 2 } else { 0 });
+    let room = end.saturating_sub(badge + if badge > 0 { 2 } else { 0 });
     let name = text::clean(&value.name);
     let shown = text::ellipsize_start(&name, room);
     // Characters the shortening dropped, replaced by its one `…`.
@@ -151,7 +151,9 @@ pub(super) fn file_row(menu: &Selector, hit: &Hit, on: bool, columns: usize) -> 
     for (index, character) in shown.chars().enumerate() {
         let source =
             (index > 0 || dropped == 0).then(|| index + dropped - usize::from(dropped > 0));
-        let style = if source.is_some_and(|source| hit.name.contains(&source)) {
+        let style = if on {
+            STRONG.bold()
+        } else if source.is_some_and(|source| hit.name.contains(&source)) {
             ACCENT.bold()
         } else if index < leaf {
             MUTED
@@ -160,5 +162,5 @@ pub(super) fn file_row(menu: &Selector, hit: &Hit, on: bool, columns: usize) -> 
         };
         line.push(&character.to_string(), style);
     }
-    panel::option(line, right, on, false, end)
+    panel::spread(line, right, end, None)
 }

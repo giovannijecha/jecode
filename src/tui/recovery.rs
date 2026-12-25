@@ -1,4 +1,4 @@
-use super::App;
+use super::{App, editor::Editor};
 use crate::{
     agent::{Agent, TurnInput},
     attachments::Prompt,
@@ -8,6 +8,7 @@ use crate::{
 pub(super) struct Submission {
     input: TurnInput,
     prompts: Vec<Prompt>,
+    pub(super) folded: Option<Editor>,
     items: Vec<usize>,
     committed: bool,
     streaming: bool,
@@ -18,6 +19,7 @@ impl Submission {
         Self {
             input,
             prompts: vec![],
+            folded: None,
             items: vec![],
             committed: false,
             streaming: false,
@@ -59,8 +61,18 @@ impl App {
         }
         self.park_composer_for_restore();
         self.state.history.withdraw(&submission.prompts);
-        let returned = submission.prompts.into_iter().reduce(Prompt::join);
-        self.state.editor.set(returned.unwrap());
+        let mut prompts = submission.prompts.into_iter();
+        let first = prompts.next().unwrap();
+        self.state.editor = submission.folded.unwrap_or_else(|| {
+            let mut editor = Editor::default();
+            editor.set(first);
+            editor
+        });
+        if let Some(rest) = prompts.reduce(Prompt::join) {
+            let mut more = Editor::default();
+            more.set(rest);
+            self.state.editor = self.take_composer().join(more);
+        }
         if let Some(index) = &mut self.pending_command {
             *index -= submission
                 .items
@@ -74,8 +86,8 @@ impl App {
             index += 1;
             keep
         });
-        self.state.reindex_chapters();
-        self.state.reset_tool_details();
+        self.state.reindex_traces();
+        self.state.finish_tool_turn();
         self.state.generation = self.state.generation.wrapping_add(1);
         self.state.changed();
         self.edited();
@@ -95,41 +107,30 @@ impl App {
     /// composer takes the paused draft back at once.
     pub(super) fn pause_draft(&mut self) {
         self.state.queue.pause();
-        if !self.state.history.is_browsing()
-            && self.state.editor.prompt().is_empty()
+        if self.state.editor.prompt().is_empty()
             && let Some(draft) = self.state.queue.paused.take()
         {
             self.state.editor = draft;
         }
     }
 
-    fn park_composer(&mut self) {
-        let draft = std::mem::take(&mut self.state.editor);
-        self.state.queue.park(draft);
-    }
-
-    /// The composer's draft, taken away from this conversation. An edited recall stays
-    /// behind as its paused draft, as when a request comes back.
-    pub(super) fn take_composer(&mut self) -> super::editor::Editor {
-        if self.state.history.has_edited_recall() {
-            self.park_composer();
-        }
-        self.state.history.cancel(&mut self.state.editor);
+    pub(super) fn take_composer(&mut self) -> Editor {
         std::mem::take(&mut self.state.editor)
     }
 
     fn park_composer_for_restore(&mut self) {
-        if self.state.history.has_edited_recall() {
-            self.park_composer();
-        }
-        self.state.history.cancel(&mut self.state.editor);
-        self.park_composer();
+        let draft = self.take_composer();
+        self.state.queue.park(draft);
     }
 
-    pub(super) fn restore_failed_start(&mut self, prompt: Prompt) {
+    pub(super) fn restore_failed_start(&mut self, prompt: Prompt, folded: Option<Editor>) {
         self.pause_draft();
         self.park_composer_for_restore();
-        self.state.editor.set(prompt);
+        if let Some(editor) = folded {
+            self.state.editor = editor;
+        } else {
+            self.state.editor.set(prompt);
+        }
         self.edited();
         self.capture_input();
     }
@@ -137,13 +138,14 @@ impl App {
 
 /// A draft that came along goes first, the conversation's own joins below it, and the
 /// caret stays where it was written.
-pub(super) fn carry_draft(editor: &mut super::editor::Editor, carried: super::editor::Editor) {
+pub(super) fn carry_draft(editor: &mut Editor, carried: Editor) {
     let saved = editor.prompt();
     if saved.is_empty() {
         *editor = carried;
     } else if !carried.prompt().is_empty() {
-        editor.set(carried.prompt().join(saved));
-        editor.cursor = carried.cursor;
+        let cursor = carried.cursor.min(carried.text.trim_end().len());
+        *editor = carried.join(std::mem::take(editor));
+        editor.cursor = cursor;
     }
 }
 

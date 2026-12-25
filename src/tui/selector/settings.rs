@@ -19,15 +19,14 @@ impl Selector {
             Purpose::Settings,
             vec![
                 setting(
-                    "Default model",
+                    "Model & effort",
                     if model.is_empty() {
                         "Not selected".into()
                     } else {
-                        model.into()
+                        format!("{model} · {}", effort.name())
                     },
                     Setting::Model,
                 ),
-                setting("Default effort", effort.name().into(), Setting::Effort),
                 setting("Default mode", mode.name().into(), Setting::Mode),
                 setting(
                     CONTEXT,
@@ -35,7 +34,7 @@ impl Selector {
                     Setting::Context,
                 ),
                 setting("Theme", theme.name().into(), Setting::Theme),
-                setting("Providers", String::new(), Setting::Providers),
+                setting("Providers", "Plans and API keys".into(), Setting::Providers),
             ],
         );
         "saved defaults".clone_into(&mut menu.context);
@@ -55,7 +54,7 @@ impl Selector {
                     Setting::AutoCompact,
                 ),
                 setting(
-                    "Prompt cache",
+                    "Cache retention",
                     cache_retention.name().into(),
                     Setting::PromptCache,
                 ),
@@ -77,7 +76,7 @@ impl Selector {
                 )
             })
             .collect();
-        let mut menu = Self::new("Prompt cache", Purpose::PromptCache, options).under_context();
+        let mut menu = Self::new("Cache retention", Purpose::PromptCache, options).under_context();
         menu.selected = CacheRetention::ALL
             .iter()
             .position(|retention| *retention == current)

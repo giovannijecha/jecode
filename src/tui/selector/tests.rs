@@ -21,31 +21,19 @@ fn settings_restore_focus_from_their_actual_rows() {
 }
 
 #[test]
-fn provider_settings_have_two_sections_and_account_choices_distinguish_active_from_available() {
-    let providers = Selector::providers_settings();
-    assert_eq!(
-        providers
-            .options
-            .iter()
-            .map(|row| row.name.as_str())
-            .collect::<Vec<_>>(),
-        ["API keys", "Credentials"]
+fn provider_settings_combine_keys_and_plans_with_account_counts() {
+    let keys = Selector::access_methods(
+        &[
+            ("openrouter", true),
+            ("openai-api", false),
+            ("anthropic-api", false),
+        ],
+        [Some(1), Some(0)],
     );
-    let credentials = Selector::credentials(false, true);
-    assert_eq!(credentials.options[0].name, "OpenAI");
-    assert!(credentials.options[0].badge.is_none());
-    assert_eq!(credentials.options[1].name, "Anthropic");
-    assert_eq!(
-        credentials.options[1].badge,
-        Some(Badge::Note("configured".into()))
-    );
-    let keys = Selector::api_keys(&[
-        ("openrouter", true),
-        ("openai-api", false),
-        ("anthropic-api", false),
-    ]);
+    assert_eq!(keys.options[3].fact, "ChatGPT plan · 1 account");
+    assert_eq!(keys.options[4].fact, "Claude plan · 0 accounts");
     assert_eq!(keys.options[0].name, "OpenRouter");
-    assert_eq!(keys.options.len(), 3);
+    assert_eq!(keys.options.len(), 5);
     assert!(matches!(
         keys.options[1].choice,
         Choice::ApiKey("openai-api")
@@ -82,23 +70,16 @@ fn provider_settings_have_two_sections_and_account_choices_distinguish_active_fr
     assert_eq!(menu.options[0].badge, None);
     assert_eq!(menu.options[1].badge, Some(Badge::Current));
     assert!(matches!(menu.options[2].choice, Choice::AddAccount));
-    let account = Selector::account("openai", &accounts[0], false);
-    assert!(
-        account
-            .options
-            .iter()
-            .any(|row| matches!(row.choice, Choice::SignOut))
-    );
-    assert!(
-        account
-            .options
-            .iter()
-            .any(|row| matches!(row.choice, Choice::ManageUsage))
-    );
-    let claude = Selector::account("anthropic", &accounts[0], false);
-    assert!(matches!(claude.options[0].choice, Choice::Account(0)));
-    assert!(matches!(claude.options[1].choice, Choice::ManageUsage));
-    assert!(matches!(claude.options[2].choice, Choice::SignOut));
+    for provider in ["openai", "anthropic"] {
+        let mut menu = Selector::accounts(provider, &accounts, Some("a"));
+        menu.editor.insert("two@example.test");
+        menu.refresh();
+        assert_eq!(menu.chosen(), Some(Choice::Account(1)));
+        assert_eq!(
+            menu.options[1].badge,
+            Some(Badge::Note("unavailable".into()))
+        );
+    }
 }
 
 #[test]
@@ -110,22 +91,11 @@ fn provider_choice_marks_conversation_and_saved_default_separately() {
             "http://127.0.0.1:1",
         )),
     ];
-    let menu = Selector::providers(
-        &services[..1],
-        false,
-        ProviderGroup::ApiKeys,
-        "openrouter",
-        "openai",
-    );
+    let menu = Selector::providers(&services, false, "openrouter", "openai");
     assert_eq!(menu.options[0].badge, Some(Badge::Current));
-    let groups = Selector::provider_groups(&services, false, "openrouter", "openai", None);
-    assert_eq!(groups.options[0].badge, Some(Badge::Current));
-    assert_eq!(groups.options[1].badge, Some(Badge::Default));
-    assert!(matches!(
-        groups.options[1].choice,
-        Choice::ProviderGroup(ProviderGroup::Credentials)
-    ));
-    let defaults = Selector::provider_groups(&services, true, "openrouter", "openai", None);
+    assert_eq!(menu.options[1].badge, Some(Badge::Default));
+    assert!(matches!(menu.options[1].choice, Choice::Provider("openai")));
+    let defaults = Selector::providers(&services, true, "openrouter", "openai");
     assert_eq!(defaults.selected, 1);
     assert_eq!(defaults.options[0].badge, Some(Badge::Current));
     assert_eq!(defaults.options[1].badge, Some(Badge::Default));
@@ -151,7 +121,7 @@ fn model_search_matches_friendly_names_and_keeps_selection_in_the_filtered_list(
     menu.editor.insert("Friendly Model 9");
     menu.refresh();
     assert_eq!(menu.filtered.len(), 1);
-    assert!(!menu.filtered[0].fact.is_empty());
+    assert!(menu.options.iter().all(|row| row.fact.is_empty()));
     assert!(matches!(menu.chosen(), Some(Choice::Model(9))));
     menu.editor.replace("no-such-model".into());
     menu.refresh();
@@ -197,7 +167,7 @@ fn search_matches_session_identity_and_history() {
     let mut menu = Selector::sessions(&sessions, "session-0");
     assert!(menu.searchable);
     assert_eq!(menu.options[8].name, "#K7M2A8");
-    assert_eq!(menu.options[8].fact, "provider/model");
+    assert_eq!(menu.options[8].fact, "Request 8");
     for query in ["session-8", "k7m2a8", "#K7M2A8", "request 8", "legacy 8"] {
         menu.editor.replace(query.into());
         menu.refresh();
@@ -214,19 +184,4 @@ fn search_matches_session_identity_and_history() {
         menu.refresh();
         assert_eq!(menu.filtered.len(), 10);
     }
-}
-
-#[test]
-fn model_rows_drop_a_listing_name_that_only_restates_the_id() {
-    assert!(restates(
-        "anthropic/claude-opus-5.5",
-        "Anthropic: Claude Opus 5.5"
-    ));
-    assert!(restates("openai/gpt-6", "OpenAI: GPT-6"));
-    assert!(restates("deepseek/deepseek-v4", "DeepSeek: V4"));
-    assert!(!restates(
-        "openai/gpt-6.1-sol",
-        "GPT-6.1 Sol (ChatGPT plan)"
-    ));
-    assert!(!restates("openrouter/auto", "Auto Router"));
 }

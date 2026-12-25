@@ -1,3 +1,6 @@
+mod guided;
+pub(super) use guided::Setup;
+
 use super::{App, selector::Purpose};
 use crate::cli::Selection;
 

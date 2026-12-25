@@ -42,7 +42,7 @@ fn request_replays_native_items_and_canonical_tool_output() {
                         ("name", Value::string("read")),
                         (
                             "arguments",
-                            Value::string(r#"{"path":"src/main.rs","work":"Inspect source"}"#),
+                            Value::string(r#"{"path":"src/main.rs","limit":20}"#),
                         ),
                     ]),
                 ]),
@@ -69,7 +69,7 @@ fn request_replays_native_items_and_canonical_tool_output() {
     );
     assert_eq!(
         input[2].get("arguments").and_then(Value::as_str),
-        Some(r#"{"path":"src/main.rs","work":"Inspect source"}"#)
+        Some(r#"{"path":"src/main.rs","limit":20}"#)
     );
     assert_eq!(
         input[3],
@@ -102,8 +102,8 @@ fn request_replays_native_items_and_canonical_tool_output() {
     assert_eq!(
         read.get("parameters")
             .and_then(|parameters| parameters.get("properties"))
-            .and_then(|properties| properties.get("work"))
-            .and_then(|work| work.get("type"))
+            .and_then(|properties| properties.get("path"))
+            .and_then(|path| path.get("type"))
             .and_then(Value::as_str),
         Some("string")
     );

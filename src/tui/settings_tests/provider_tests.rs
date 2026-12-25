@@ -4,23 +4,12 @@ use std::fs;
 mod model_groups;
 
 #[test]
-fn claude_account_menu_warns_before_sign_in_and_usage_links_are_provider_scoped() {
+fn claude_account_menu_has_no_caveat_and_usage_links_are_provider_scoped() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
     let mut app = app(&directory, &fixture);
     app.open_accounts_for("anthropic");
-    assert_eq!(
-        app.state.notice.as_ref().unwrap().text,
-        crate::tui::providers::CLAUDE_COMPATIBILITY_WARNING
-    );
-    for width in [44, 80] {
-        app.state.width = width;
-        let frame = view::frame(&app.state, "fixture/model", "directory");
-        assert!(frame.live.iter().any(|line| {
-            let text = line.plain();
-            text.contains("Claude login unapproved") && text.contains("Use API keys")
-        }));
-    }
+    assert!(app.state.notice.is_none());
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
         selector::Purpose::Accounts
@@ -61,7 +50,7 @@ fn api_keys_save_to_the_chosen_provider_without_switching_the_current_conversati
                 .credential_for(provider),
             Some(key.as_str())
         );
-        app.open_api_keys();
+        app.open_access();
         let row = app
             .state
             .selector
@@ -97,8 +86,7 @@ fn account_selection_ignores_an_unrelated_corrupt_active_account() {
         fs::write(other_directory.join("active.json"), "{broken").unwrap();
 
         app.open_accounts_for(provider);
-        app.open_account(0);
-        app.activate_account();
+        enter(&mut app);
 
         assert!(
             app.agent.as_ref().unwrap().has_backend(provider),
@@ -168,6 +156,33 @@ fn completed_sign_in_updates_its_origin_provider_even_after_menu_changes() {
 }
 
 #[test]
+fn denied_sign_in_keeps_the_active_account_and_displays_the_error() {
+    let directory = Directory::new();
+    let fixture = HttpFixture::new(vec![]);
+    let mut app = app(&directory, &fixture);
+    let home = app.config.store.path().parent().unwrap().to_path_buf();
+    crate::auth::anthropic::Store::fixture_account(home, "fixture-token").unwrap();
+    app.open_accounts_for("anthropic");
+    app.finish_sign_in("anthropic", Err("Sign-in denied".into()));
+    let menu = app.state.selector.as_ref().unwrap();
+    assert_eq!(menu.options[0].badge, Some(selector::Badge::Current));
+    let frame = view::frame(&app.state, "fixture/model", "folder");
+    assert!(
+        frame
+            .live
+            .iter()
+            .any(|line| line.plain().contains("Sign-in denied"))
+    );
+    assert!(
+        frame
+            .live
+            .iter()
+            .all(|line| !line.plain().contains("fixture-token"))
+    );
+    assert!(fixture.finish().is_empty());
+}
+
+#[test]
 fn deferred_account_refresh_keeps_the_provider_chosen_during_a_turn() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
@@ -175,10 +190,9 @@ fn deferred_account_refresh_keeps_the_provider_chosen_during_a_turn() {
     let home = app.config.store.path().parent().unwrap().to_path_buf();
     crate::auth::openai::Store::fixture_account(home, "fixture-openai-token").unwrap();
     app.open_accounts_for("openai");
-    app.open_account(0);
 
     let agent = app.hold();
-    app.activate_account();
+    enter(&mut app);
     app.auth_provider = "anthropic";
     app.agent = Some(agent);
     app.apply_deferred();
@@ -201,8 +215,7 @@ fn claude_account_selection_keeps_openrouter_conversation_and_default() {
     let menu = app.state.selector.as_ref().unwrap();
     assert!(matches!(menu.purpose, selector::Purpose::Accounts));
     assert!(menu.options[0].name.contains("Fixture"));
-    app.open_account(0);
-    app.activate_account();
+    enter(&mut app);
     assert_eq!(app.agent.as_ref().unwrap().backend_id(), "openrouter");
     assert_eq!(app.config.settings.backend_id, "openrouter");
     assert_eq!(app.archive.model, "fixture/model");
@@ -219,7 +232,7 @@ fn claude_account_selection_keeps_openrouter_conversation_and_default() {
 }
 
 #[test]
-fn two_configured_providers_choose_provider_then_model_and_effort_for_this_conversation() {
+fn two_configured_providers_open_active_catalog_before_effort_for_this_conversation() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![(
         200,
@@ -262,24 +275,12 @@ fn two_configured_providers_choose_provider_then_model_and_effort_for_this_conve
     );
     let mut app = App::new(agent, SessionConfig { store, settings }, None);
     app.dispatch("/model".into()).unwrap();
+    wait(&mut app);
+    app.model_tab().unwrap();
     let menu = app.state.selector.as_ref().unwrap();
     assert!(matches!(
         menu.purpose,
-        selector::Purpose::ProviderGroups { defaults: false }
-    ));
-    assert_eq!(menu.options[0].badge, Some(selector::Badge::Default));
-    assert_eq!(menu.options[1].badge, Some(selector::Badge::Current));
-    app.choose(selector::Choice::ProviderGroup(
-        selector::ProviderGroup::Credentials,
-    ))
-    .unwrap();
-    let menu = app.state.selector.as_ref().unwrap();
-    assert!(matches!(
-        menu.purpose,
-        selector::Purpose::Providers {
-            defaults: false,
-            group: selector::ProviderGroup::Credentials
-        }
+        selector::Purpose::Providers { defaults: false }
     ));
     let index = menu
         .options
@@ -287,10 +288,7 @@ fn two_configured_providers_choose_provider_then_model_and_effort_for_this_conve
         .position(|row| matches!(row.choice, selector::Choice::Provider("openai")))
         .unwrap();
     assert!(menu.options[index].fact.contains("fixture@example.test"));
-    app.choose(selector::Choice::Provider("openai")).unwrap();
-    assert!(index < 2);
-    assert!(app.job.is_some());
-    wait(&mut app);
+    app.close_selector();
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
         selector::Purpose::Models { defaults: false }
@@ -305,18 +303,14 @@ fn two_configured_providers_choose_provider_then_model_and_effort_for_this_conve
             .contains("fixture@example.test")
     );
     // The long context needs a wide terminal; narrower ones drop it first.
-    let rule = |app: &App| {
-        view::frame(&app.state, "fixture/original", "directory")
-            .live
-            .iter()
-            .map(|row| row.plain())
-            .find(|row| row.starts_with("─ Credentials › Model"))
+    assert!(
+        app.state
+            .selector
+            .as_ref()
             .unwrap()
-    };
-    assert!(!rule(&app).contains("fixture@example.test"));
-    app.state.width = 120;
-    assert!(rule(&app).contains("· fixture@example.test"));
-    app.state.width = 80;
+            .context
+            .contains("ChatGPT plan")
+    );
     enter(&mut app);
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
@@ -334,7 +328,8 @@ fn two_configured_providers_choose_provider_then_model_and_effort_for_this_conve
             .iter()
             .any(|row| matches!(row.choice, selector::Choice::Effort(Effort::Ultra)))
     );
-    app.input(Decoded::Text("4".into())).unwrap();
+    app.input(Decoded::Text("high".into())).unwrap();
+    enter(&mut app);
     assert_eq!(app.agent.as_ref().unwrap().backend_id(), "openai");
     assert_eq!(app.agent.as_ref().unwrap().effort(), Effort::High);
     assert_eq!(

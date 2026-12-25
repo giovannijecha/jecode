@@ -61,10 +61,7 @@ impl Agent {
             .get("action")
             .and_then(Value::as_str)
             .ok_or("action must be a string")?;
-        // Receipts from this call join its chapter, wherever they are shown.
-        let observer = self
-            .collaboration()
-            .calling(arguments.get("work").and_then(Value::as_str).unwrap_or(""));
+        let observer = self.collaboration().calling();
         let id = || {
             arguments
                 .get("id")

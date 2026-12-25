@@ -6,7 +6,6 @@ use crate::{
     mode::Mode,
     tui::{
         ask::Panel,
-        feedback::{Ending, Feedback},
         selector::Selector,
         state::{Kind, State},
         theme::{self, STRONG},
@@ -28,7 +27,7 @@ fn state(width: usize) -> State {
     state
 }
 
-fn ask(width: usize) -> State {
+pub(super) fn ask(width: usize) -> State {
     let mut state = state(width);
     state.editor.insert("Keep this unsent draft");
     let request = Request::parse(
@@ -93,7 +92,7 @@ fn many_questions(width: usize) -> State {
 }
 
 /// A 120-task plan in /todo.
-fn long_plan(width: usize) -> State {
+pub(super) fn long_plan(width: usize) -> State {
     let mut state = state(width);
     state.todo_plan = Some(crate::todo::Plan {
         title: "Session storage migration".into(),
@@ -129,10 +128,14 @@ fn models() -> State {
 #[ignore = "prints approved audit states for review using the Rust renderer"]
 fn alignment() {
     let mut done = state(80);
-    done.notify(Feedback::ending(
-        Ending::Done,
-        "1m 04s · 4 tools · ↑ 48.2k · ↓ 3.2k · 41k cached",
-    ));
+    done.turn_summary(
+        std::time::Duration::from_secs(64),
+        crate::agent::TurnUsage {
+            input: Some(48200),
+            output: Some(3200),
+            cached: Some(41000),
+        },
+    );
     let mut mode = state(80);
     mode.selector = Some(Selector::mode(Mode::Inspect, Mode::Inspect));
     let mut light = state(80);

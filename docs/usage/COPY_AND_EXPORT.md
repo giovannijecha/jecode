@@ -8,8 +8,8 @@ the conversation.
 
 Type `/copy` to choose from the latest completed answer: the whole response, one
 of its fenced code blocks or one of its quotes. It works while the agent is busy.
-Use Up/Down and Enter; short menus also accept number keys and long ones let you
-type to filter. Esc or Ctrl+C closes the menu without stopping work.
+Type to filter the list, move with Up/Down and press Enter to copy.
+Esc or Ctrl+C closes the menu without stopping work.
 
 - **Whole response** copies the original Markdown.
 - **Code** copies a block without its opening and closing fences, including code

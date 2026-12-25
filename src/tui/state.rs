@@ -23,25 +23,11 @@ pub enum Kind {
     Warning,
     Error,
 }
-/// Header facts and the conversations offered until the first prompt.
-#[derive(Default)]
-pub struct Opening {
-    /// Up to three other conversations in this folder, newest first.
-    pub recent: Vec<Recent>,
-    /// The launch has no selected model yet, independently of saved conversations.
-    pub needs_model: bool,
-    /// Available personal skills at launch.
-    pub skills: usize,
-    /// Whether the working directory has a root AGENTS.md.
-    pub agents: bool,
-}
-pub struct Recent {
-    pub label: String,
-    pub model: String,
-    pub prompts: usize,
-    pub age: String,
-}
 pub enum Item {
+    TurnSummary {
+        elapsed: std::time::Duration,
+        usage: crate::agent::TurnUsage,
+    },
     Streaming {
         text: String,
     },
@@ -111,6 +97,7 @@ pub struct State {
     pub backend_failure: Option<(FailureReason, String)>,
     pub information: Option<Information>,
     pub selector: Option<super::selector::Selector>,
+    pub setup_error: Option<String>,
     pub processes: Option<super::processes::Panel>,
     /// Processes still running after their launching call returned.
     pub background_processes: usize,
@@ -129,8 +116,6 @@ pub struct State {
     pub todo_calls: super::todo::Calls,
     /// The latest provider usage snapshot for the footer; None renders no indicator.
     pub context: Option<crate::context::Status>,
-    /// The recent conversations offered before the first prompt.
-    pub opening: Opening,
     /// The quit guard is open: the background processes by command and id.
     pub quitting: Option<Vec<(String, String)>>,
 }
@@ -160,6 +145,7 @@ impl Default for State {
             backend_failure: None,
             information: None,
             selector: None,
+            setup_error: None,
             processes: None,
             background_processes: 0,
             collaboration: Vec::new(),
@@ -173,7 +159,6 @@ impl Default for State {
             todo_panel: None,
             todo_calls: Default::default(),
             context: None,
-            opening: Opening::default(),
             quitting: None,
         }
     }
@@ -194,6 +179,11 @@ impl State {
             kind,
             text: text.into(),
         });
+    }
+    pub fn turn_summary(&mut self, elapsed: std::time::Duration, usage: crate::agent::TurnUsage) {
+        self.changed();
+        self.output_changed();
+        self.items.push(Item::TurnSummary { elapsed, usage });
     }
     /// A failed turn keeps its diagnostic as the turn's last transcript row.
     pub fn diagnostic(&mut self, text: &str) {
@@ -254,7 +244,6 @@ impl State {
                         | Item::Tool { last: None, .. }
                 )
             })
-            .map(|index| rows::chapter_start(&self.items, index))
             .unwrap_or(self.items.len())
     }
     pub fn finish_stream(&mut self) {
@@ -312,7 +301,9 @@ impl State {
         if !settled.is_empty() {
             self.output_changed();
         }
-        self.update_chapters(&settled);
+        for index in settled {
+            self.completed_tool(index);
+        }
     }
     pub fn changed(&mut self) {
         self.revision = self.revision.wrapping_add(1);
@@ -322,12 +313,6 @@ impl State {
     }
 }
 
-#[cfg(test)]
-mod chapter_height_tests;
-#[cfg(test)]
-mod chapter_review_tests;
-#[cfg(test)]
-mod chapter_tests;
 #[cfg(test)]
 mod tests;
 mod tools;

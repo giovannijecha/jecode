@@ -54,9 +54,6 @@ impl App {
             ),
         };
         let mut menu = Selector::loading(title, "Loading model catalog…", defaults);
-        if let Some((_, group)) = self.provider_parent {
-            menu.parent = Some(group.label());
-        }
         context.clone_into(&mut menu.context);
         self.state.selector = Some(menu);
         self.state.clear_notice();

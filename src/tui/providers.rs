@@ -2,15 +2,13 @@ use super::{
     App, Feedback, Kind,
     held::Deferred,
     jobs::Job,
-    selector::{Purpose, Selector},
+    selector::{Badge, Choice, Purpose, Selector},
 };
 use crate::auth::{AccountStore, Credential, SignInUpdate};
 use crate::backend::Services;
 use std::{path::PathBuf, sync::mpsc};
 
 mod models;
-
-pub(super) const CLAUDE_COMPATIBILITY_WARNING: &str = "Claude login unapproved · Use API keys";
 
 pub(super) fn usage_url(provider: &str) -> &'static str {
     if provider == "anthropic" {
@@ -89,21 +87,7 @@ impl App {
             .to_path_buf()
     }
 
-    pub(super) fn open_credentials(&mut self) {
-        let openai = self
-            .config
-            .settings
-            .services(&self.home(), "openai")
-            .is_ok();
-        let anthropic = self
-            .config
-            .settings
-            .services(&self.home(), "anthropic")
-            .is_ok();
-        self.state.selector = Some(Selector::credentials(openai, anthropic));
-    }
-
-    pub(super) fn open_api_keys(&mut self) {
+    pub(super) fn open_access(&mut self) {
         let configured = crate::backend::available()
             .iter()
             .filter(|provider| provider.uses_api_key())
@@ -117,7 +101,13 @@ impl App {
                 )
             })
             .collect::<Vec<_>>();
-        self.state.selector = Some(Selector::api_keys(&configured));
+        let counts = ["openai", "anthropic"].map(|provider| {
+            AccountStore::new(self.home(), provider)
+                .accounts()
+                .ok()
+                .map(|accounts| accounts.len())
+        });
+        self.state.selector = Some(Selector::access_methods(&configured, counts));
     }
 
     pub(super) fn open_accounts(&mut self) {
@@ -132,7 +122,6 @@ impl App {
         }) {
             Ok((accounts, active)) => {
                 self.auth_accounts = accounts;
-                self.auth_account_index = None;
                 self.state.selector = Some(Selector::accounts(
                     self.auth_provider,
                     &self.auth_accounts,
@@ -140,7 +129,7 @@ impl App {
                 ));
             }
             Err(error) => {
-                self.open_credentials();
+                self.open_access();
                 self.warn(&error);
             }
         }
@@ -149,35 +138,9 @@ impl App {
     pub(super) fn open_accounts_for(&mut self, provider: &'static str) {
         self.auth_provider = provider;
         self.open_accounts();
-        if provider == "anthropic" {
-            self.state.notify(Feedback::result(
-                Kind::Warning,
-                CLAUDE_COMPATIBILITY_WARNING,
-            ));
-        }
     }
 
-    pub(super) fn open_account(&mut self, index: usize) {
-        if let Some(account) = self.auth_accounts.get(index) {
-            let active = match AccountStore::new(self.home(), self.auth_provider)
-                .active()
-                .and_then(|session| session.map(|session| session.account()).transpose())
-            {
-                Ok(current) => current.is_some_and(|current| current.id == account.id),
-                Err(error) => {
-                    self.warn(&error);
-                    return;
-                }
-            };
-            self.auth_account_index = Some(index);
-            self.state.selector = Some(Selector::account(self.auth_provider, account, active));
-        }
-    }
-
-    pub(super) fn activate_account(&mut self) {
-        let Some(index) = self.auth_account_index else {
-            return;
-        };
+    pub(super) fn activate_account(&mut self, index: usize) {
         let Some(account) = self.auth_accounts.get(index).cloned() else {
             return;
         };
@@ -200,7 +163,17 @@ impl App {
                 let switch = facts.backend_id == self.auth_provider
                     && facts.services.account() != Some(account.identity);
                 drop(facts);
-                self.open_accounts();
+                // Keep the selected account and filter in place, including when
+                // activating a non-first row. Refresh just the active marker.
+                if let Some(menu) = &mut self.state.selector {
+                    for row in &mut menu.options {
+                        if row.choice == Choice::Account(index) {
+                            row.badge = Some(Badge::Current);
+                        } else if row.badge == Some(Badge::Current) {
+                            row.badge = None;
+                        }
+                    }
+                }
                 let provider_name = if self.auth_provider == "anthropic" {
                     "Anthropic"
                 } else {
@@ -242,18 +215,7 @@ impl App {
         }
     }
 
-    pub(super) fn confirm_sign_out(&mut self) {
-        if let Some(menu) = &mut self.state.selector {
-            menu.purpose = Purpose::Account {
-                confirm_sign_out: true,
-            };
-        }
-    }
-
-    pub(super) fn start_sign_out(&mut self) {
-        let Some(index) = self.auth_account_index else {
-            return;
-        };
+    pub(super) fn start_sign_out(&mut self, index: usize) {
         let Some(account) = self.auth_accounts.get(index) else {
             return;
         };
@@ -274,22 +236,20 @@ impl App {
             Ok(warning) => {
                 self.refresh_context();
                 let mut notice = "Signed out · saved credentials removed".to_string();
-                if let Some(warning) = warning {
+                let kind = if let Some(warning) = warning {
                     notice.push_str(&format!(" · {warning}"));
-                }
-                self.state.notify(Feedback::result(Kind::Notice, notice));
+                    Kind::Warning
+                } else {
+                    Kind::Notice
+                };
+                self.state
+                    .notify(Feedback::result(kind, self.archive.redactor.text(&notice)));
             }
             Err(error) => self.warn(&error),
         }
     }
 
     pub(super) fn start_sign_in(&mut self, existing: Option<String>) {
-        if self.auth_provider == "anthropic" {
-            self.state.notify(Feedback::result(
-                Kind::Warning,
-                CLAUDE_COMPATIBILITY_WARNING,
-            ));
-        }
         let (sender, receiver) = mpsc::channel();
         self.auth_updates = Some(receiver);
         self.auth_browser_url = None;
@@ -370,7 +330,7 @@ impl App {
                 let notice = if provider == "anthropic" {
                     "Connected Anthropic · Using your Claude plan"
                 } else {
-                    "Connected OpenAI · Using your ChatGPT plan · Manage usage in account details"
+                    "Connected OpenAI · Using your ChatGPT plan"
                 };
                 self.state.notify(Feedback::result(
                     Kind::Notice,
@@ -411,7 +371,12 @@ impl App {
 
     pub(super) fn manage_usage(&mut self) {
         let url = usage_url(self.auth_provider);
-        match crate::auth::open_browser(url) {
+        let opened = if cfg!(test) {
+            Ok(())
+        } else {
+            crate::auth::open_browser(url)
+        };
+        match opened {
             Ok(()) => self.state.notify(Feedback::result(
                 Kind::Notice,
                 format!("Manage usage · {url}"),
@@ -425,22 +390,9 @@ impl App {
             return false;
         };
         match &menu.purpose {
-            Purpose::Account {
-                confirm_sign_out: true,
-            } => {
-                if let Some(menu) = &mut self.state.selector {
-                    menu.purpose = Purpose::Account {
-                        confirm_sign_out: false,
-                    };
-                }
-            }
-            Purpose::Account { .. } => self.open_accounts(),
-            Purpose::Accounts => self.open_credentials(),
-            Purpose::Credentials | Purpose::ApiKeys { .. } => {
-                self.state.selector = Some(Selector::providers_settings())
-            }
-            Purpose::ProviderSettings => self.return_to_settings(),
-            Purpose::Key(_) => self.open_api_keys(),
+            Purpose::Accounts => self.open_access(),
+            Purpose::Access => self.return_to_settings(),
+            Purpose::Key(_) => self.open_access(),
             Purpose::Loading if self.auth_signing_out => return true,
             Purpose::Loading if self.auth_model_switch => {
                 drop(self.job.take());
@@ -451,12 +403,6 @@ impl App {
                 self.auth_model_switch = false;
                 self.open_accounts();
             }
-            Purpose::Efforts { .. } if self.auth_model_switch => {
-                self.state.selector = Some(self.models_menu(false));
-            }
-            Purpose::Providers { defaults, group } => {
-                self.return_to_provider_groups(*defaults, *group);
-            }
             Purpose::Loading if self.auth_updates.is_some() => {
                 self.auth_updates = None;
                 self.auth_browser_url = None;
@@ -464,22 +410,6 @@ impl App {
                 self.open_accounts();
                 self.state
                     .notify(Feedback::result(Kind::Warning, "Sign-in cancelled"));
-            }
-            Purpose::Loading if self.provider_parent.is_some() => {
-                drop(self.job.take());
-                let (defaults, group) = self.provider_parent.take().unwrap();
-                self.open_model_provider_group(defaults, group);
-            }
-            Purpose::ProviderGroups { .. } => {
-                self.state.selector = None;
-                self.cancel_setting();
-            }
-            Purpose::Efforts { defaults, .. } if self.provider_parent.is_some() => {
-                self.state.selector = Some(self.models_menu(*defaults));
-            }
-            Purpose::Models { .. } if self.provider_parent.is_some() => {
-                let (defaults, group) = self.provider_parent.take().unwrap();
-                self.open_model_provider_group(defaults, group);
             }
             _ => return false,
         }

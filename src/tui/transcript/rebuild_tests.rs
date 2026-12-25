@@ -1,6 +1,5 @@
 use super::*;
 use crate::{events::Event, json::Value};
-use std::time::{Duration, Instant};
 
 fn conversation(answer: &str) -> State {
     let mut state = State::default();
@@ -33,89 +32,24 @@ fn complete(layout: &mut Layout, state: &State) {
 }
 
 #[test]
-fn tool_toggles_and_next_turn_rebuild_long_prose_in_bounded_passes() {
-    let answer = format!(
-        "```rust\n/*\n{}*/\nlet value = 1;\n```",
-        "comment line\n".repeat(700)
-    );
-    let mut state = conversation(&answer);
-    let mut layout = Layout::default();
-    complete(&mut layout, &state);
-    let answer = layout.blocks.last().unwrap().clone();
-    for _ in 0..2 {
-        state.toggle_tools().unwrap();
-        layout.prepare(&state, 80, 64);
-        assert!(
-            !layout.ready(&state),
-            "long prose must yield between passes"
-        );
-        assert_eq!(layout.blocks.last().unwrap(), &answer);
-        complete(&mut layout, &state);
-        let mut fresh = Layout::default();
-        complete(&mut fresh, &state);
-        assert_eq!(layout.blocks, fresh.blocks);
-    }
-    state.toggle_tools().unwrap();
-    complete(&mut layout, &state);
-    state.begin_tool_turn();
-    layout.prepare(&state, 80, 64);
-    assert!(!layout.ready(&state));
-    complete(&mut layout, &state);
-    let mut fresh = Layout::default();
-    complete(&mut fresh, &state);
-    assert_eq!(layout.blocks, fresh.blocks);
-}
-
-#[test]
-fn a_tool_change_during_a_partial_rebuild_keeps_the_final_layout_exact() {
+fn a_trace_arriving_during_a_partial_rebuild_keeps_the_final_layout_exact() {
     let mut state = conversation(&"Paragraph with **emphasis**.\n\n".repeat(700));
     let mut layout = Layout::default();
-    complete(&mut layout, &state);
-    state.toggle_tools().unwrap();
     layout.prepare(&state, 80, 64);
+    assert!(!layout.ready(&state));
     state.begin_tool_turn();
+    state.process_receipt(Value::object([
+        ("command", Value::string("check")),
+        ("exit_code", Value::number(1)),
+    ]));
     complete(&mut layout, &state);
     let mut fresh = Layout::default();
     complete(&mut fresh, &state);
     assert_eq!(layout.blocks, fresh.blocks);
-}
-
-#[test]
-#[ignore = "synthetic release layout benchmark; no network, configuration or terminal writes"]
-fn long_answer_tool_toggle_measurement() {
-    let answer = "Text with **emphasis**.\n\n".repeat(30_000);
-    let mut state = conversation(&answer);
-    let mut layout = Layout::default();
-    complete(&mut layout, &state);
-    let expected = layout.blocks.last().unwrap().clone();
-    println!(
-        "META,80 columns; {} bytes; 3 warmups; 5 samples; microseconds",
-        answer.len()
+    assert!(
+        layout
+            .pending(&state)
+            .iter()
+            .any(|row| row.plain().contains("exit 1"))
     );
-    for sample in 0..8 {
-        state.toggle_tools().unwrap();
-        let started = Instant::now();
-        let mut longest = Duration::ZERO;
-        let mut passes = 0;
-        loop {
-            let tick = Instant::now();
-            layout.prepare(&state, 80, 64);
-            longest = longest.max(tick.elapsed());
-            passes += 1;
-            if layout.ready(&state) {
-                break;
-            }
-            assert!(passes < 1000);
-        }
-        let elapsed = started.elapsed();
-        assert_eq!(layout.blocks.last().unwrap(), &expected);
-        if sample >= 3 {
-            println!(
-                "RAW,{},{passes},{:.3},{:.3}",
-                sample - 3,
-                longest.as_secs_f64() * 1e6,
-                elapsed.as_secs_f64() * 1e6,
-            );
-        }
-    }
 }

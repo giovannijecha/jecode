@@ -39,30 +39,27 @@ fn native_linux_wt_session_leaves_title_alone() {
 #[ignore = "requires util-linux script to exercise an isolated native Linux PTY"]
 fn native_linux_tui_controls_and_terminal_lifetime() {
     let mut terminal = driver::Pty::new("interactive");
-    terminal.wait("Ask anything");
-    terminal.send(b"\x03/help\r");
-    let help = terminal.wait("Help");
-    terminal.wait_after("Commands", help);
+    terminal.wait("Write a message");
+    terminal.send(b"\x07");
+    terminal.wait("/settings");
     terminal.send(b"\x03/settings\r");
-    let settings = terminal.wait("Settings · saved defaults");
-    terminal.wait_after("Providers", settings);
-    terminal.send(b"6");
-    let providers = terminal.wait_after("Credentials", settings);
-    terminal.send(b"1");
-    let api_keys = terminal.wait_after("Providers › API keys", providers);
-    terminal.send(b"1");
-    let key = terminal.wait_after("Enter validate and save", api_keys);
+    terminal.wait("Settings · saved defaults");
+    terminal.wait("Plans and API keys");
+    terminal.send(b"5");
+    terminal.wait("Settings › Providers");
+    terminal.send(b"router\r");
+    terminal.wait("Providers › OpenRouter API key");
+    terminal.wait("Enter validate and save");
     terminal.send(b"\x03");
-    let api_keys = terminal.wait_after("Providers › API keys", key);
+    terminal.wait_screen("Settings › Providers", "Paste your key");
     terminal.send(b"\x03");
-    let providers = terminal.wait_after("Credentials", api_keys);
+    terminal.wait_screen("Settings · saved defaults", "Settings › Providers");
     terminal.send(b"\x03");
-    terminal.wait_after("Settings · saved defaults", providers);
-    terminal.send(b"\x03");
+    terminal.wait_screen("Write a message", "Settings");
     // The guardian reports each size; a report that never arrives leaves no repaint.
     // The opening keeps blinking, so only a clearing repaint proves one arrived.
     for (columns, rows) in [(40, 12), (5, 2), (80, 24)] {
-        let before = terminal.mark();
+        let before = terminal.raw().len();
         terminal.resize(columns, rows);
         terminal.wait_raw(b"\x1b[2J", before);
     }
@@ -73,31 +70,38 @@ fn native_linux_tui_controls_and_terminal_lifetime() {
     terminal.wait_file("command-started");
     terminal.send(b"queued follow-up\r\x1b[A edited\rkept draft\x03");
     terminal.wait("Stopped");
-    terminal.send(b"\x03second prompt\r");
+    terminal.send(b"\x03!");
+    terminal.wait("kept draft!");
+    terminal.send(b"\x15second prompt\r");
     let answer = terminal.wait("Native second answer");
-    terminal.wait_after("Done", answer);
+    terminal.wait_after("Write a message", answer);
     terminal.send(b"\x1b[<64;10;5M");
-    terminal.wait("back to bottom");
+    terminal.wait("Alt+End latest");
     terminal.send(b"\x1b[5~\x1b[6~");
     terminal.send("\x1b[200~unsent β🙂\nkept\x1b[201~".as_bytes());
     terminal.send(b"\x11");
     let resume = terminal.wait("PTY_PHASE_RESUME");
     terminal.wait_after("unsent β", resume);
-    terminal.send(b"\x03\x11");
+    terminal.send(b"\x03!");
+    terminal.wait_after("kept!", resume);
+    terminal.send(b"\x15\x7f\x15");
+    terminal.wait_after("Write a message", resume);
+    terminal.send(b"\x11");
     let manage = terminal.wait("PTY_PHASE_MANAGE");
     terminal.wait_after("Ctrl+D delete", manage);
     terminal.send(b"\x04");
     let armed = terminal.wait_after("Delete conversation and files, stop processes?", manage);
     terminal.send(b"\x03");
-    let cancelled = terminal.wait_after("Ctrl+D delete", armed);
+    terminal.wait_after("Ctrl+D delete", armed);
     terminal.send(b"\x04\r");
-    let deleted = terminal.wait_after("Deleted #", cancelled);
-    terminal.wait_after("Ctrl+D delete", deleted);
+    terminal.wait_screen("1 conversation", "Other saved conversation");
+    let deleted = terminal.mark();
     terminal.send(b"\r");
-    let resumed = terminal.wait_after("Native second answer", deleted);
-    terminal.send(b"/resume\r\x04\r");
-    let current = terminal.wait_after("Conversation deleted", resumed);
-    terminal.wait_after("No saved conversations", current);
+    terminal.wait_after("Native second answer", deleted);
+    terminal.send(b"/resume\r");
+    terminal.wait_screen("Ctrl+D delete", "Write a message");
+    terminal.send(b"\x04\r");
+    terminal.wait_screen("No saved conversations", "Ctrl+D delete");
     terminal.send(b"\x11");
     terminal.finish("PTY_VERIFIED");
 

@@ -75,7 +75,7 @@ fn direct_api_setup_checks_models_and_saves_the_selected_route_without_inference
         let fixture = HttpFixture::new(vec![(200, catalog.clone()), (200, catalog)]);
         let endpoint = fixture.endpoint.trim_end_matches("/chat/completions");
         let key = "isolated-api-setup-key";
-        let mut ui = Prompts::new(&["1", "fixture", "1"], &[key]);
+        let mut ui = Prompts::new(&["fixture", "1", "", "1"], &[key]);
         let saved = configure_with(&store, None, &mut ui, provider, |id, entered| {
             Ok(match id {
                 "openai-api" => Services::from_service(
@@ -240,7 +240,7 @@ fn guided_setup_validates_searches_saves_and_reopens_without_environment() {
     let store = Store::new(directory.path().join(".jecode"));
     let fixture = HttpFixture::new(vec![(200, key_response()), (200, catalog())]);
     let mut ui = Prompts::new(
-        &["", "workspace", "2", "fixture & tools", "9", "1"],
+        &["fixture & tools", "9", "1", "", "", "workspace", "2"],
         &["isolated-fixture-key"],
     );
     let saved = configure_with(&store, None, &mut ui, "openrouter", |_, key| {
@@ -351,7 +351,7 @@ fn catalog_failure_can_be_retried_and_cancelled_without_saving() {
         (200, catalog()),
     ]);
     let mut ui = Prompts::new(
-        &["full", "fixture", "fixture", "/cancel"],
+        &["fixture", "fixture", "/cancel"],
         &["isolated-fixture-key"],
     );
     assert!(
@@ -378,29 +378,22 @@ fn unconfigured_settings_are_not_a_saved_mode_choice() {
 }
 
 #[test]
-fn new_setup_explains_modes_and_can_cancel_before_credentials_for_every_provider() {
-    for (index, _) in backend::available().iter().enumerate() {
+fn new_setup_can_cancel_at_access_for_every_provider() {
+    for (index, provider) in backend::available().iter().enumerate() {
         let directory = Directory::new();
         let store = Store::new(directory.path().join("absent"));
-        let mut ui = Prompts::new(&[&(index + 1).to_string(), "/cancel"], &[]);
+        let mut ui = Prompts::new(&[&(index + 1).to_string(), "/cancel"], &["/cancel"]);
         assert!(configure(&store, None, &mut ui).unwrap().is_none());
-        assert!(ui.messages.contains("Default mode for new conversations:"));
-        assert!(
-            ui.messages
-                .contains(&format!("1. Inspect · {}", Mode::Inspect.fact()))
-        );
-        assert!(
-            ui.messages
-                .contains(&format!("2. Full · {}", Mode::Full.fact()))
-        );
-        assert!(
-            ui.messages
-                .contains("Choose a mode (1 or 2; /cancel leaves unchanged): ")
-        );
+        let access = if provider.uses_api_key() {
+            "API key"
+        } else {
+            "Sign in"
+        };
+        assert!(ui.messages.contains("1/5 · Setup · Provider"));
+        assert!(ui.messages.contains(&format!("2/5 · {access}")));
+        assert!(!ui.messages.contains("Default mode"));
         assert!(ui.messages.contains("Setup cancelled"));
-        assert!(!ui.messages.contains("Enter opens your browser"));
-        assert!(!ui.messages.contains("(hidden)"));
-        assert!(!store.path().parent().unwrap().exists());
+        assert!(!store.path().exists());
     }
 }
 

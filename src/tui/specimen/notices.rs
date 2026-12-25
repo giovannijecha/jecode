@@ -7,7 +7,7 @@ use crate::tui::{
     feedback::{Ending, Feedback},
     line::Line,
     selector::Selector,
-    state::{Kind, Recent, State},
+    state::{Kind, State},
     theme::{MUTED, STRONG},
     view,
 };
@@ -52,21 +52,11 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
         "Compacting context · anthropic/claude-sonnet-5.5 · original conversation kept",
     ));
 
-    let done = with(columns, Feedback::ending(Ending::Done, "48s · 6 tools"));
-
     let mut both = noticed(columns, Kind::Notice, "Exported conversation · notes.md");
     both.copy_notice = Some(Feedback::result(
         Kind::Notice,
         "Copied Response 3 to clipboard",
     ));
-
-    let mut startup = state(columns);
-    startup.opening.recent.push(Recent {
-        label: "#K7M2AX".into(),
-        model: "deepseek/deepseek-v4".into(),
-        prompts: 3,
-        age: "2h".into(),
-    });
 
     let mut turn = noticed(
         columns,
@@ -104,7 +94,6 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
             "Result",
             noticed(columns, Kind::Notice, "Exported conversation · notes.md"),
         ),
-        ("Done", done),
         (
             "Setting changed",
             with(
@@ -127,11 +116,11 @@ fn states(columns: usize) -> Vec<(&'static str, State)> {
                 .change(),
             ),
         ),
-        ("Startup · recent", startup),
+        ("Startup", state(columns)),
         ("Progress", progress),
         (
-            "Tool details confirmation",
-            noticed(columns, Kind::Notice, "Tool details expanded · 6 tools"),
+            "Copy confirmation",
+            noticed(columns, Kind::Notice, "Copied response"),
         ),
         ("Compacting", compacting),
         (
@@ -182,16 +171,7 @@ fn notices() {
         for (title, state) in states(columns) {
             rows.push((Line::new(title, MUTED), columns));
             rows.push((Line::default(), columns));
-            let lines = if state.opening.recent.is_empty() {
-                view::composer_frame(&state, MODEL, DIRECTORY).live
-            } else {
-                let frame = view::frame(&state, MODEL, DIRECTORY);
-                frame
-                    .header
-                    .into_iter()
-                    .chain(frame.live.into_iter().skip(frame.composer))
-                    .collect()
-            };
+            let lines = view::composer_frame(&state, MODEL, DIRECTORY).live;
             for line in lines {
                 rows.push((line, columns));
             }

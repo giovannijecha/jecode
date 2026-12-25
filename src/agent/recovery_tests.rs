@@ -1,5 +1,70 @@
 use super::*;
-use crate::test_support::{Directory, HttpFixture, completion, tool_call};
+use crate::test_support::{Directory, HttpFixture, Response, completion, tool_call};
+
+#[test]
+fn turn_usage_distinguishes_rejections_from_interrupted_generations() {
+    let directory = Directory::new();
+    let measured = || {
+        let Value::Object(mut fields) = completion("Answer", vec![]) else {
+            unreachable!()
+        };
+        let usage = crate::json::parse(
+            r#"{
+            "prompt_tokens":300, "completion_tokens":20,
+            "prompt_tokens_details":{"cached_tokens":60,"cache_write_tokens":90}
+        }"#,
+        )
+        .unwrap();
+        fields.insert("usage".into(), usage);
+        Response::Json(200, Value::Object(fields))
+    };
+    let interrupted = |usage: &str| {
+        Response::Stream(vec![(
+            std::time::Duration::ZERO,
+            [
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Partial\"},\"finish_reason\":null}]}\n\n",
+                usage,
+                "data: {\"error\":{\"code\":\"server_error\",\"message\":\"Temporary outage\"}}\n\n",
+            ].concat(),
+        )])
+    };
+    let fixture = HttpFixture::streaming(vec![
+        Response::Json(
+            429,
+            crate::json::parse(r#"{"error":{"message":"retry"}}"#).unwrap(),
+        ),
+        measured(),
+        interrupted(concat!(
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":2}}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"completion_tokens\":4,\"prompt_tokens_details\":{\"cached_tokens\":80}}}\n\n",
+        )),
+        measured(),
+        interrupted(""),
+        measured(),
+    ]);
+    let mut agent = Agent::new(
+        OpenRouter::fixture(fixture.endpoint.clone()),
+        Tools::new(directory.path()).unwrap(),
+    );
+    for (prompt, input, output, cached) in [
+        ("Rejected", Some(300), Some(20), Some(60)),
+        ("Merged", Some(400), Some(24), Some(140)),
+        ("Incomplete", None, None, None),
+    ] {
+        agent.run_turn(prompt, &mut |_| Ok(())).unwrap();
+        assert_eq!(
+            agent.take_turn_summary().0,
+            Some(TurnUsage {
+                input,
+                output,
+                cached
+            }),
+            "{prompt}"
+        );
+        assert_eq!(agent.take_turn_summary(), (None, None));
+    }
+    assert_eq!(fixture.finish().len(), 6);
+}
 
 #[test]
 fn rejected_key_keeps_cli_setup_hint_and_emits_a_clean_ui_diagnostic() {

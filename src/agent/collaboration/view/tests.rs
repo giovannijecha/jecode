@@ -3,7 +3,7 @@ use crate::json;
 
 fn tool(index: usize) -> Value {
     json::parse(&format!(
-        r#"{{"id":"call_{index}","name":"bash","state":"done","text":"exit 0","arguments":{{"command":"node --test test/{index}.mjs","work":"Checks"}},"result":{{"exit_code":0,"stdout":"{}"}}}}"#,
+        r#"{{"id":"call_{index}","name":"bash","state":"done","text":"exit 0","arguments":{{"command":"node --test test/{index}.mjs"}},"result":{{"exit_code":0,"stdout":"{}"}}}}"#,
         "x".repeat(4000)
     ))
     .unwrap()

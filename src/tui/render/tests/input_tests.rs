@@ -51,7 +51,7 @@ fn key(app: &mut App, code: u16, modifiers: u8) {
 }
 
 #[test]
-fn pages_and_wheel_scroll_the_conversation_while_control_keys_browse_prompts() {
+fn pages_and_wheel_scroll_without_recalling_submitted_prompts() {
     let directory = Directory::new();
     let mut app = app(&directory);
     let draft = app.state.editor.clone();
@@ -61,13 +61,13 @@ fn pages_and_wheel_scroll_the_conversation_while_control_keys_browse_prompts() {
     let latest = screen.visible();
     key(&mut app, 33, 0);
     paint(&mut app, &mut screen);
-    assert!(screen.visible().contains("back to bottom"));
+    assert!(screen.visible().contains("Alt+End"));
     assert_eq!(app.state.editor, draft);
     assert_eq!(app.state.history.snapshot(), history);
     key(&mut app, 38, 0);
     assert_eq!(app.state.editor, draft);
     key(&mut app, 80, 4);
-    assert_eq!(app.state.editor.text, "second prompt");
+    assert_eq!(app.state.editor, draft);
     key(&mut app, 78, 4);
     assert_eq!(app.state.editor, draft);
     key(&mut app, 34, 0);
@@ -76,7 +76,7 @@ fn pages_and_wheel_scroll_the_conversation_while_control_keys_browse_prompts() {
     let mut decoder = Decoder::default();
     app.terminal_event(Input::Scroll(-3), &mut decoder).unwrap();
     paint(&mut app, &mut screen);
-    assert!(screen.visible().contains("back to bottom"));
+    assert!(screen.visible().contains("Alt+End"));
     assert_eq!(app.state.editor, draft);
     assert_eq!(app.state.history.snapshot(), history);
     for event in decoder.bytes(b"\x1b[<65;10;5M") {
@@ -108,7 +108,7 @@ fn streaming_and_panels_keep_the_reading_position_and_new_resets_it() {
     assert_eq!(screen.rows[0], top);
     key(&mut app, 35, 1);
     paint(&mut app, &mut screen);
-    assert!(!screen.visible().contains("back to bottom"));
+    assert!(!screen.visible().contains("Alt+End"));
     assert!(screen.visible().contains("New streamed tail"));
     app.state.clear();
     app.state.message(Kind::Assistant, "New conversation");
@@ -152,29 +152,29 @@ fn alt_end_returns_to_bottom_without_stopping_work_and_panels_keep_escape_priori
     paint(&mut app, &mut screen);
     key(&mut app, 33, 0);
     paint(&mut app, &mut screen);
-    assert!(screen.visible().contains("Alt+End back to bottom"));
+    assert!(screen.visible().contains("Alt+End latest"));
     // Reading back leaves Esc to interrupt the turn.
     assert!(screen.visible().contains("Esc interrupt"));
     key(&mut app, 35, 1);
     paint(&mut app, &mut screen);
-    assert!(!screen.visible().contains("back to bottom"));
+    assert!(!screen.visible().contains("Alt+End"));
     assert!(!app.state.activity.as_ref().unwrap().stopping);
     assert_eq!(app.state.editor, draft);
     key(&mut app, 33, 0);
     paint(&mut app, &mut screen);
     app.open_settings();
     paint(&mut app, &mut screen);
-    assert!(screen.visible().contains("Alt+End back to bottom"));
+    assert!(!screen.visible().contains("Alt+End latest"));
     key(&mut app, 27, 0);
     paint(&mut app, &mut screen);
     assert!(app.state.selector.is_none());
-    assert!(screen.visible().contains("Alt+End back to bottom"));
+    assert!(screen.visible().contains("Alt+End latest"));
     assert!(!app.state.activity.as_ref().unwrap().stopping);
     app.open_settings();
     key(&mut app, 35, 1);
     paint(&mut app, &mut screen);
     assert!(app.state.selector.is_some());
-    assert!(!screen.visible().contains("back to bottom"));
+    assert!(!screen.visible().contains("Alt+End"));
     key(&mut app, 27, 0);
     key(&mut app, 67, 4);
     while app.worker.is_some() {

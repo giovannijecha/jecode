@@ -1,195 +1,49 @@
 use super::*;
-use crate::tui::{
-    activity::Activity,
-    theme::{LIT, S_BASE, S2},
-};
-
+use crate::tui::activity::Activity;
 fn shown(state: &State, columns: usize) -> Line {
     row(state, columns, true)
 }
-
 #[test]
-fn idle_is_an_empty_row() {
-    assert_eq!(shown(&State::default(), 80).plain(), "");
+fn results_do_not_replace_live_activity_and_errors_keep_their_action() {
+    let mut state = State {
+        activity: Some(Activity::new()),
+        ..State::default()
+    };
+    state.notify(Feedback::result(Kind::Error, "Sign-in expired").action("/settings", "Providers"));
+    state.notify_copy(Feedback::result(Kind::Notice, "Copied"));
+    for width in [44, 80, 120] {
+        let line = notice(&state, width).unwrap();
+        assert!(line.plain().contains("/settings Providers"));
+        assert!(line.spans.iter().any(|s| s.style == BAD));
+        assert!(text::cells(&line.plain()) <= width);
+        assert!(shown(&state, width).plain().contains("Esc"));
+    }
 }
-
 #[test]
-fn a_result_is_text_with_a_good_check_and_dim_facts() {
-    let mut state = State::default();
-    state.notify(Feedback::result(
-        Kind::Notice,
-        "Copied · 1.2 KiB · response",
-    ));
-    let line = shown(&state, 80);
-    assert_eq!(line.plain(), "✓  Copied  1.2 KiB · response");
-    assert_eq!(style_of(&line, "✓"), Some(GOOD.bold()));
-    assert_eq!(style_of(&line, "Copied"), Some(STRONG));
-    assert_eq!(style_of(&line, "1.2 KiB"), Some(DIM));
-    let lead: Vec<_> = line
-        .spans
-        .iter()
-        .take_while(|span| span.style != DIM)
-        .collect();
-    assert!(lead.iter().all(|span| span.background.is_none()));
+fn live_status_is_neutral_and_keeps_recovery_information() {
+    let mut state = State {
+        activity: Some(Activity::new()),
+        ..State::default()
+    };
+    state.event(crate::events::Event::Recovering {
+        attempt: 2,
+        delay: std::time::Duration::from_millis(3500),
+        error: "HTTP 429".into(),
+        reason: Some(crate::backend::FailureReason::RateLimited),
+    });
+    let line = shown(&state, 100);
+    assert!(line.plain().starts_with("Retrying"));
+    assert!(line.plain().contains("attempt 2"));
+    assert!(line.spans.iter().any(|s| s.style == WARNING));
 }
-
 #[test]
-fn a_change_reads_old_to_new_with_the_new_value_strong() {
-    let mut state = State::default();
-    state.notify(
-        Feedback::result(
-            Kind::Notice,
-            "Auto-compact: 80% → 55% · this and new conversations",
-        )
-        .change(),
-    );
-    let line = shown(&state, 80);
-    assert_eq!(
-        line.plain(),
-        "✓  Auto-compact  80% → 55% · this and new conversations"
-    );
-    assert_eq!(style_of(&line, "80% →"), Some(DIM));
-    assert_eq!(style_of(&line, "55%"), Some(STRONG));
-    // Without the change flag an arrow is ordinary text.
-    state.notify(Feedback::result(
-        Kind::Notice,
-        "Previous session: Move A → B",
-    ));
-    let line = shown(&state, 80);
-    assert_eq!(line.plain(), "✓  Previous session  Move A → B");
-    assert_eq!(style_of(&line, "Move A → B"), Some(DIM));
+fn changed_value_still_has_emphasis_without_a_success_icon() {
+    let mut s = State::default();
+    s.notify(Feedback::result(Kind::Notice, "Mode: Inspect → Full").change());
+    let line = notice(&s, 80).unwrap();
+    assert!(line.plain().contains("Inspect → Full"));
+    assert_eq!(style_of(&line, "Full"), Some(STRONG));
 }
-
-#[test]
-fn warnings_and_errors_keep_their_keycap_two_cells_from_the_edge() {
-    let mut state = State::default();
-    state.notify(
-        Feedback::result(Kind::Warning, "No model · choose one to start")
-            .action("/model", "choose"),
-    );
-    let line = shown(&state, 60);
-    assert!(line.plain().starts_with("▲  No model  choose one to start"));
-    assert!(line.plain().ends_with(" /model choose"), "{}", line.plain());
-    assert_eq!(text::cells(&line.plain()), 58);
-    assert_eq!(style_of(&line, "▲"), Some(WARNING.bold()));
-    let key = line
-        .spans
-        .iter()
-        .find(|span| span.text == "/model")
-        .unwrap();
-    assert_eq!((key.style, key.background), (STRONG.bold(), None));
-    // Narrow rows drop the facts first, then the keycap.
-    assert_eq!(
-        shown(&state, 34).plain(),
-        "▲  No model        /model choose"
-    );
-    assert_eq!(shown(&state, 20).plain(), "▲  No model");
-    state.notify(Feedback::result(
-        Kind::Error,
-        "Autosave failed: permission denied",
-    ));
-    let line = shown(&state, 80);
-    assert_eq!(line.plain(), "✕  Autosave failed  permission denied");
-    assert_eq!(style_of(&line, "✕"), Some(BAD.bold()));
-}
-
-#[test]
-fn a_lone_long_fact_shortens_instead_of_dropping() {
-    let mut state = State::default();
-    state.notify(Feedback::result(
-        Kind::Error,
-        "Copy failed: the clipboard service refused the request",
-    ));
-    let line = shown(&state, 40);
-    assert_eq!(text::cells(&line.plain()), 38);
-    assert!(line.plain().starts_with("✕  Copy failed  the clipboard"));
-    assert!(line.plain().ends_with('…'));
-}
-
-#[test]
-fn a_long_label_yields_room_so_the_cause_stays_readable() {
-    let mut state = State::default();
-    state.notify(Feedback::result(
-        Kind::Error,
-        "Could not save C:\\Users\\someone\\.jecode\\config.json: Configuration is read-only",
-    ));
-    let line = shown(&state, 80);
-    assert!(text::cells(&line.plain()) <= 78);
-    assert!(line.plain().starts_with("✕  Could not save C:"));
-    assert!(line.plain().ends_with("  Configuration is read-only"));
-    // A short label keeps its words; the fact shortens instead.
-    state.notify(Feedback::result(
-        Kind::Error,
-        "OpenRouter HTTP 401: Rejected the key. Check your key with jecode setup.",
-    ));
-    let rejected = shown(&state, 60).plain();
-    assert!(rejected.starts_with("✕  OpenRouter HTTP 401  Rejected"));
-    assert!(rejected.ends_with('…'));
-    // Neither side shrinks below half the row, so the label names the action.
-    state.notify(Feedback::result(
-        Kind::Error,
-        "Could not save C:\\Users\\someone\\.jecode\\config.json: Configuration is read-only",
-    ));
-    let narrow = shown(&state, 30).plain();
-    assert!(narrow.starts_with("✕  Could not sa"));
-    assert!(text::cells(&narrow) <= 28);
-    // A cut too small to let the fact fit keeps the label whole.
-    state.notify(Feedback::result(
-        Kind::Error,
-        "Default provider unavailable · OpenAI has no active ChatGPT account",
-    ));
-    let close = shown(&state, 57).plain();
-    assert!(close.starts_with("✕  Default provider unavailable  OpenAI"));
-    assert!(close.ends_with('…') && text::cells(&close) <= 55);
-}
-
-#[test]
-fn turn_endings_survive_submissions_and_notices_until_replaced_or_cleared() {
-    let mut state = State::default();
-    state.notify(Feedback::ending(Ending::Done, "1m 04s · 4 tools · ↓ 3.2k"));
-    let line = shown(&state, 80);
-    assert_eq!(line.plain(), ">_ Done  1m 04s · 4 tools · ↓ 3.2k");
-    assert_eq!(style_of(&line, ">_"), Some(GOOD.bold()));
-    assert!(
-        !state.expire_feedback(std::time::Instant::now() + std::time::Duration::from_secs(600))
-    );
-    state.feedback_input(true);
-    assert!(state.ending.is_some());
-    // A result covers the ending while it lasts.
-    state.notify(Feedback::result(Kind::Notice, "Copied"));
-    assert_eq!(shown(&state, 80).plain(), "✓  Copied");
-    state.notice = None;
-    assert!(shown(&state, 80).plain().contains("Done"));
-    state.sent();
-    assert_eq!(shown(&state, 80), line);
-
-    state.activity = Some(Activity::new());
-    assert!(shown(&state, 80).plain().contains("Esc interrupt"));
-    state.activity = None;
-    state.notify(Feedback::ending(
-        Ending::Stopped,
-        "6.0s · your next message continues from here",
-    ));
-    let line = shown(&state, 80);
-    assert_eq!(
-        line.plain(),
-        "■  Stopped  6.0s · your next message continues from here"
-    );
-    assert_eq!(style_of(&line, "■"), Some(WARNING));
-    state.notify(
-        Feedback::ending(Ending::Failed, "2.1s · prompt restored")
-            .action("/settings", "update key"),
-    );
-    let line = shown(&state, 80);
-    assert!(
-        line.plain()
-            .starts_with("✕  Failed  2.1s · prompt restored")
-    );
-    assert!(line.plain().ends_with(" /settings update key"));
-    state.clear();
-    assert_eq!(shown(&state, 80).plain(), "");
-}
-
 #[test]
 fn errors_wait_for_the_next_send_and_warnings_for_the_next_key() {
     let mut state = State::default();
@@ -204,39 +58,7 @@ fn errors_wait_for_the_next_send_and_warnings_for_the_next_key() {
 }
 
 #[test]
-fn the_working_label_shimmers_and_the_caret_blinks_with_the_shared_frame() {
-    let mut state = State {
-        activity: Some(Activity::new()),
-        ..State::default()
-    };
-    state.status = "Thinking…".into();
-    motion::set_frame(4);
-    let line = shown(&state, 80);
-    // Frame 4 puts the band's centre on the label's first cell and turns the caret off.
-    assert!(line.plain().starts_with(">  Thinking"), "{}", line.plain());
-    assert_eq!(style_of(&line, "T"), Some(S2));
-    assert_eq!(style_of(&line, "king"), Some(S_BASE));
-    motion::set_frame(0);
-    let line = shown(&state, 80);
-    assert!(line.plain().starts_with(">_ Thinking"));
-    assert_eq!(style_of(&line, "_"), Some(LIT.bold()));
-}
-
-#[test]
-fn progress_outside_a_turn_uses_the_caret_and_its_subject() {
-    let mut state = State::default();
-    state.notify(Feedback::progress(
-        Kind::Notice,
-        "Compacting conversation · 42 messages",
-    ));
-    assert_eq!(
-        shown(&state, 80).plain(),
-        ">_ Compacting conversation  42 messages"
-    );
-}
-
-#[test]
-fn tool_labels_prefer_the_description_then_a_verb_and_a_short_target() {
+fn tool_labels_ignore_presentation_metadata_and_use_a_verb_and_a_short_target() {
     let arguments = |pairs: &[(&str, &str)]| {
         Value::Object(
             pairs
@@ -248,11 +70,8 @@ fn tool_labels_prefer_the_description_then_a_verb_and_a_short_target() {
     for (name, pairs, label) in [
         (
             "bash",
-            vec![
-                ("command", "cargo test auth"),
-                ("description", "Running auth tests"),
-            ],
-            "Running auth tests",
+            vec![("command", "cargo test auth")],
+            "Running cargo test auth",
         ),
         (
             "bash",
@@ -282,14 +101,7 @@ fn tool_labels_prefer_the_description_then_a_verb_and_a_short_target() {
             vec![("query", "Cancellation")],
             "Searching Cancellation",
         ),
-        (
-            "search",
-            vec![
-                ("query", "needle"),
-                ("description", "Find cancellation handling"),
-            ],
-            "Find cancellation handling",
-        ),
+        ("search", vec![("query", "needle")], "Searching needle"),
         (
             "web",
             vec![("action", "fetch"), ("url", "https://docs.rs/serde?x=1")],
@@ -297,13 +109,29 @@ fn tool_labels_prefer_the_description_then_a_verb_and_a_short_target() {
         ),
         (
             "browser",
-            vec![("action", "open"), ("url", "http://localhost:3000/")],
+            vec![
+                ("action", "open"),
+                (
+                    "url",
+                    "http://user:fixture@localhost:3000/private?token=hidden",
+                ),
+            ],
             "Browsing localhost:3000",
         ),
         (
             "process",
             vec![("action", "poll"), ("process_id", "p3")],
             "Polling p3",
+        ),
+        (
+            "web",
+            vec![("url", "https://user:fixture@docs.example/#private")],
+            "Fetching docs.example",
+        ),
+        (
+            "browser",
+            vec![("url", "data:text/plain,private")],
+            "Browsing",
         ),
         ("process", vec![("action", "list")], "Listing processes"),
         ("custom", vec![], "Running custom"),
@@ -367,34 +195,14 @@ fn multiple_live_tools_show_a_count_until_only_one_remains() {
 }
 
 #[test]
-fn waiting_uses_the_status_row_geometry_without_a_warning() {
-    let label = "Waiting for you";
-    for width in [40, 80, 120] {
-        let row = waiting(label, width, None);
-        assert!(row.plain().starts_with(&format!("?  {label}")));
-        assert_eq!(style_of(&row, "?"), Some(crate::tui::theme::ACCENT.bold()));
-        assert!(text::cells(&row.plain()) <= width);
-    }
-}
-
-#[test]
-fn a_question_kept_for_later_has_an_answer_key_even_when_narrow() {
-    let arguments = crate::json::parse(
-        r#"{"questions":[{
-        "id":"q", "title":"Archive", "question":"Which archive?",
-        "options":[{"id":"all","label":"All"},{"id":"one","label":"Latest"}]
-    }]}"#,
-    )
-    .unwrap();
-    let state = State {
-        question: Some(crate::ask::Request::parse("call", &arguments).unwrap()),
-        ..State::default()
-    };
-    for width in [40, 44, 80, 120] {
-        let visible = row(&state, width, true).plain();
-        assert!(
-            visible.starts_with("?  Waiting for you") && visible.ends_with("/ask answer"),
-            "{visible}"
-        );
-    }
+fn a_copy_receipt_cannot_hide_a_blocking_recovery_action() {
+    let mut state = State::default();
+    state.notify(
+        Feedback::ending(crate::tui::feedback::Ending::Failed, "Invalid key")
+            .action("/settings", "update key"),
+    );
+    state.notify_copy(Feedback::result(Kind::Notice, "Copied"));
+    let actual = notice(&state, 44).unwrap();
+    assert!(actual.plain().contains("/settings update key"));
+    assert!(!actual.plain().contains("Copied"));
 }

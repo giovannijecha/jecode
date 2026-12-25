@@ -1,3 +1,4 @@
+use super::view::Interaction;
 use super::{
     App, Decoded, Feedback, Kind,
     selector::{Choice, Purpose},
@@ -6,6 +7,18 @@ use super::{
 
 impl App {
     pub(super) fn input(&mut self, decoded: Decoded) -> Result<bool, String> {
+        if self.setup.is_some() {
+            return Ok(self.setup_input(decoded));
+        }
+        // Terminals can repeat Ctrl+D without reporting key-up. Keep the
+        // guard across asynchronous sign-out and replacement selectors.
+        if matches!(&decoded, Decoded::Key(key) if key.ctrl() && key.code == 68) {
+            if self.provider_delete_held {
+                return Ok(false);
+            }
+        } else if !matches!(decoded, Decoded::Scroll(_) | Decoded::Error) {
+            self.provider_delete_held = false;
+        }
         let escaped = matches!(&decoded, Decoded::Key(key) if key.code == 27);
         let exit = self.route(decoded)?;
         self.follow_commands(escaped);
@@ -14,7 +27,7 @@ impl App {
 
     fn route(&mut self, decoded: Decoded) -> Result<bool, String> {
         // The quit question holds every key but reading the conversation.
-        if self.state.quitting.is_some() {
+        if self.state.interaction() == Interaction::Quit {
             match &decoded {
                 Decoded::Key(key) if key.alt() && !key.ctrl() && matches!(key.code, 35 | 36) => {}
                 Decoded::Scroll(_) => {}
@@ -25,47 +38,49 @@ impl App {
         // Only typed sigils open a selector; pasted `$` and `@` stay text.
         let pasted = matches!(decoded, Decoded::Paste(_));
         let decoded = match decoded {
-            // Terminals deliver a file drop as a paste of its paths.
-            // The process panel keeps typed and pasted text out of the hidden
-            // draft.
-            Decoded::Text(text) if self.state.processes.is_some() => {
-                self.process_text(&text, false);
+            Decoded::Text(text) | Decoded::Paste(text)
+                if self.state.interaction() == Interaction::Processes =>
+            {
+                self.process_text(&text);
                 return Ok(false);
             }
-            Decoded::Paste(text) if self.state.processes.is_some() => {
-                self.process_text(&text, true);
+            Decoded::Error if self.state.interaction() == Interaction::Processes => {
+                self.warn("Input exceeds 1 MiB · process filter unchanged");
                 return Ok(false);
             }
-            Decoded::Error if self.state.processes.is_some() => {
-                self.warn("Input exceeds 1 MiB · terminal input rejected");
-                return Ok(false);
-            }
-            Decoded::Text(text) | Decoded::Paste(text) if self.state.agents_panel.is_some() => {
+            Decoded::Text(text) | Decoded::Paste(text)
+                if self.state.interaction() == Interaction::Agents =>
+            {
                 self.agents_text(&text);
                 return Ok(false);
             }
-            Decoded::Text(text) if self.state.ask_panel.is_some() => {
+            Decoded::Text(text) if self.state.interaction() == Interaction::Question => {
                 self.ask_text(&text, false);
                 return Ok(false);
             }
-            Decoded::Paste(text) if self.state.ask_panel.is_some() => {
+            Decoded::Paste(text) if self.state.interaction() == Interaction::Question => {
                 self.ask_text(&text, true);
                 return Ok(false);
             }
-            // A read-only sheet has nothing to type into and leaves the hidden draft alone.
+            Decoded::Text(text) | Decoded::Paste(text)
+                if self.state.interaction() == Interaction::Todo =>
+            {
+                self.todo_text(&text);
+                return Ok(false);
+            }
             Decoded::Text(_) | Decoded::Paste(_)
-                if self.state.todo_panel.is_some() || self.state.information.is_some() =>
+                if self.state.interaction() == Interaction::Information =>
             {
                 return Ok(false);
             }
-            Decoded::Error if self.state.agents_panel.is_some() => {
+            Decoded::Error if self.state.interaction() == Interaction::Agents => {
                 self.warn("Input exceeds 1 MiB · agent filter unchanged");
                 return Ok(false);
             }
             Decoded::Error
-                if self.state.ask_panel.is_some()
-                    || self.state.todo_panel.is_some()
-                    || self.state.information.is_some() =>
+                if self.state.interaction() == Interaction::Question
+                    || self.state.interaction() == Interaction::Todo
+                    || self.state.interaction() == Interaction::Information =>
             {
                 self.warn("Input exceeds 1 MiB · panel input unchanged");
                 return Ok(false);
@@ -94,38 +109,27 @@ impl App {
                 return Ok(false);
             }
             Decoded::Text(text) | Decoded::Paste(text) => {
-                if self.deletion_job.is_some() && self.state.selector.is_some() {
+                if self.deletion_job.is_some() && self.state.interaction() == Interaction::Selector
+                {
                     return Ok(false);
                 }
                 self.state.feedback_input(true);
                 if let Some(selector) = &mut self.state.selector {
-                    if selector.cancel_delete() && !selector.searchable {
-                        return Ok(false);
-                    }
-                    // Short Resume lists keep 1–9 shortcuts. Typing a label (including
-                    // its #) or pasting an ID opens the same filter as a long list.
-                    if matches!(selector.purpose, Purpose::Sessions { .. })
-                        && !selector.options.is_empty()
-                        && (pasted || !matches!(text.as_bytes(), [b'1'..=b'9']))
+                    selector.cancel_delete();
+                    if !pasted
+                        && matches!(selector.purpose, Purpose::Settings)
+                        && selector.editor.text.is_empty()
+                        && let [digit @ b'1'..=b'5'] = text.as_bytes()
                     {
-                        selector.searchable = true;
-                    }
-                    if selector.accepts_text() {
+                        selector.selected = usize::from(*digit - b'1');
+                        if let Some(choice) = selector.chosen() {
+                            self.choose(choice)?;
+                        }
+                    } else if selector.accepts_text() {
                         if !selector.editor.insert(&text) {
                             self.warn("Input exceeds 1 MiB · insertion rejected");
                         } else {
                             self.state.selector.as_mut().unwrap().refresh();
-                        }
-                    } else if text.len() == 1
-                        && let Some(number) = text.chars().next().and_then(|ch| ch.to_digit(10))
-                    {
-                        let choice = selector
-                            .filtered
-                            .get(number.saturating_sub(1) as usize)
-                            .filter(|_| number > 0)
-                            .map(|hit| selector.options[hit.index].choice);
-                        if let Some(choice) = choice {
-                            self.choose(choice)?;
                         }
                     }
                 } else if pasted || !self.type_reference(&text) {
@@ -135,9 +139,6 @@ impl App {
             }
             Decoded::Key(key) => key,
         };
-        if self.direct_input_active() {
-            return self.process_key(key);
-        }
         self.state.feedback_input(false);
         if key.ctrl() && key.code == 81 {
             return Ok(self.quit());
@@ -145,16 +146,11 @@ impl App {
         if self.deletion_job.is_some() && (key.code == 27 || key.ctrl() && key.code == 67) {
             return Ok(false);
         }
-        // Never reinterpret host scrolling shortcuts as editing or prompt history.
+        // Never reinterpret host scrolling shortcuts as editing or draft withdrawal.
         if key.ctrl() && key.shift() && matches!(key.code, 33..=40) {
             return Ok(false);
         }
         if key.alt() && !key.ctrl() && matches!(key.code, 35 | 36) {
-            // Inside an agent its conversation is the one on screen.
-            if self.agents_inside() {
-                self.agents_key(key);
-                return Ok(false);
-            }
             self.renderer.scroll(if key.code == 36 {
                 super::viewport::Scroll::Start
             } else {
@@ -162,25 +158,22 @@ impl App {
             });
             return Ok(false);
         }
-        if self.inspect_key(key) {
-            return Ok(false);
-        }
-        if self.state.processes.is_some() {
+        if self.state.interaction() == Interaction::Processes {
             return self.process_key(key);
         }
-        if self.state.agents_panel.is_some() {
+        if self.state.interaction() == Interaction::Agents {
             self.agents_key(key);
             return Ok(false);
         }
-        if self.state.ask_panel.is_some() {
+        if self.state.interaction() == Interaction::Question {
             self.ask_key(key);
             return Ok(false);
         }
-        if self.state.todo_panel.is_some() {
+        if self.state.interaction() == Interaction::Todo {
             self.todo_key(key);
             return Ok(false);
         }
-        if self.state.information.is_some() {
+        if self.state.interaction() == Interaction::Information {
             if key.code == 27
                 || key.ctrl() && key.code == 67
                 || key.code == 13 && !key.ctrl() && !key.alt() && !key.shift()
@@ -194,32 +187,28 @@ impl App {
             return Ok(false);
         }
         if key.ctrl() && key.code == 67 {
-            if self.state.selector.is_some() {
+            if self.state.interaction() == Interaction::Selector {
                 self.close_selector();
-            } else if self.state.history.cancel(&mut self.state.editor) {
-                self.edited();
+            } else if self.state.interaction() == Interaction::Completion {
+                self.state.suggestions.dismiss();
             } else if self.worker.is_some() {
                 self.stop();
-            } else if !self.state.editor.text.is_empty() {
-                self.state.editor.take();
-                self.state.feedback_input(true);
-                self.edited();
+            } else {
+                self.state.feedback_input(false);
             }
             return Ok(false);
         }
         if key.code == 27 {
-            if self.state.selector.is_some() {
+            if self.state.interaction() == Interaction::Selector {
                 self.close_selector();
             } else if self.state.suggestions.panel {
                 self.state.suggestions.dismiss();
-            } else if self.state.history.cancel(&mut self.state.editor) {
-                self.edited();
             } else if self.worker.is_some() {
                 self.stop();
             }
             return Ok(false);
         }
-        if self.state.selector.is_some() {
+        if self.state.interaction() == Interaction::Selector {
             return self.selector_key(key);
         }
         // Reached only while the composer holds the keys: everything that owns them, such
@@ -276,13 +265,7 @@ impl App {
                 return self.submit();
             }
             112 if self.deletion_job.is_none() => self.help(),
-            80 | 78 if key.ctrl() => {
-                self.state
-                    .history
-                    .navigate(&mut self.state.editor, key.code == 80);
-                self.state.feedback_input(true);
-                self.edited();
-            }
+            80 | 78 if key.ctrl() => {}
             38 if !key.ctrl()
                 && !key.alt()
                 && self.state.editor.text.is_empty()
@@ -311,7 +294,6 @@ impl App {
         } else {
             self.typed = Some(std::time::Instant::now());
             self.edited();
-            self.state.history.edited();
         }
     }
 
@@ -325,7 +307,6 @@ impl App {
             self.typed = Some(std::time::Instant::now());
             self.state.feedback_input(true);
             self.edited();
-            self.state.history.edited();
         }
     }
 
@@ -333,15 +314,15 @@ impl App {
         if self.deletion_job.is_some() {
             return;
         }
-        if self.state.processes.is_some() {
+        if self.state.interaction() == Interaction::Processes {
             self.process_scroll(amount);
-        } else if self.state.agents_panel.is_some() {
+        } else if self.state.interaction() == Interaction::Agents {
             self.agents_scroll(amount);
-        } else if self.state.ask_panel.is_some() {
+        } else if self.state.interaction() == Interaction::Question {
             self.ask_scroll(amount);
-        } else if self.state.todo_panel.is_some() {
+        } else if self.state.interaction() == Interaction::Todo {
             self.todo_scroll(amount);
-        } else if self.state.information.is_some() {
+        } else if self.state.interaction() == Interaction::Information {
             for _ in 0..amount.unsigned_abs().min(30) {
                 super::view::scroll_information(&mut self.state, if amount < 0 { 38 } else { 40 });
             }
@@ -363,10 +344,34 @@ impl App {
             return Ok(false);
         }
         if key.code == 68 && key.ctrl() && !key.alt() && !key.shift() {
-            self.state.selector.as_mut().unwrap().toggle_delete();
+            let menu = self.state.selector.as_mut().unwrap();
+            match menu.purpose {
+                Purpose::Access => {
+                    self.provider_delete_held = true;
+                    if let Some(id) = menu.configured_key() {
+                        self.remove_key(id);
+                    }
+                }
+                Purpose::Accounts => {
+                    self.provider_delete_held = true;
+                    if let Some(Choice::Account(index)) = menu.chosen() {
+                        self.start_sign_out(index);
+                    }
+                }
+                Purpose::Sessions { .. } => menu.toggle_delete(),
+                _ => {}
+            }
             return Ok(false);
         }
-        if key.code == 9 && !key.ctrl() && !key.alt() && !key.shift() && self.deletion_details() {
+        if key.code == 9 && !key.ctrl() && !key.alt() && !key.shift() {
+            let menu = self.state.selector.as_ref().unwrap();
+            if matches!(menu.purpose, Purpose::Accounts)
+                && matches!(menu.chosen(), Some(Choice::Account(_)))
+            {
+                self.manage_usage();
+            } else if !self.deletion_details() {
+                self.model_tab()?;
+            }
             return Ok(false);
         }
         let menu = self.state.selector.as_mut().unwrap();
@@ -464,6 +469,15 @@ impl App {
         if self.copy_selector_open() {
             self.state.selector = None;
             self.copy_targets.clear();
+            return;
+        }
+        if let Some(previous) = self
+            .state
+            .selector
+            .as_mut()
+            .and_then(|menu| menu.previous.take())
+        {
+            self.state.selector = Some(*previous);
             return;
         }
         if self.close_provider_panel() {

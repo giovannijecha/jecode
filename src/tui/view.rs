@@ -46,14 +46,11 @@ pub(super) fn chrome(state: &State, model: &str, directory: &str) -> Chrome {
         state.width.max(1),
         chrome_height(state).min(state.height),
     );
-    Chrome { lines, cursor }
+    opening::with_error(state, Chrome { lines, cursor })
 }
 
 #[cfg(test)]
 pub fn frame(state: &State, model: &str, directory: &str) -> Frame {
-    if let Some(frame) = agents::inside(state) {
-        return frame;
-    }
     let mut history = state.rows();
     let end = state.settled_len();
     let pending = history.split_off(end);
@@ -61,14 +58,14 @@ pub fn frame(state: &State, model: &str, directory: &str) -> Frame {
         state,
         model,
         directory,
-        opening::rows(state, state.width.max(2))
-            .into_iter()
-            .chain(history.iter().flatten().cloned())
+        history
+            .iter()
+            .flatten()
+            .cloned()
             .chain(pending.into_iter().flatten())
             .collect(),
         state.height,
     );
-    frame.header = opening::rows(state, state.width.max(2));
     frame.history = history;
     frame
 }
@@ -130,20 +127,49 @@ pub(super) fn lower_with_chrome(mut live: Vec<Line>, height: usize, mut chrome: 
     }
 }
 
+/// Derived once from the active overlays: work may continue under a menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Interaction {
+    Compose,
+    Completion,
+    Selector,
+    Information,
+    Todo,
+    Question,
+    Agents,
+    Processes,
+    Quit,
+}
+impl State {
+    pub(super) fn interaction(&self) -> Interaction {
+        if self.quitting.is_some() {
+            Interaction::Quit
+        } else if self.processes.is_some() {
+            Interaction::Processes
+        } else if self.agents_panel.is_some() {
+            Interaction::Agents
+        } else if self.ask_panel.is_some() && self.question.is_some() {
+            Interaction::Question
+        } else if self.todo_panel.is_some() {
+            Interaction::Todo
+        } else if self.information.is_some() {
+            Interaction::Information
+        } else if self.selector.is_some() {
+            Interaction::Selector
+        } else if self.suggestions.panel {
+            Interaction::Completion
+        } else {
+            Interaction::Compose
+        }
+    }
+}
 pub(super) fn panel_open(state: &State) -> bool {
-    state.quitting.is_some()
-        || state.processes.is_some()
-        || state.agents_panel.is_some()
-        || state.ask_panel.is_some()
-        || state.todo_panel.is_some()
-        || state.selector.is_some()
-        || state.information.is_some()
-        || state.suggestions.panel
+    state.interaction() != Interaction::Compose
 }
 
 pub(super) fn chrome_height(state: &State) -> usize {
     if state.height >= 12 && panel_open(state) {
-        state.height * 2 / 3
+        (state.height * 2 / 3).max(12).min(state.height)
     } else {
         state.height
     }
@@ -156,7 +182,7 @@ pub(super) fn capacity(state: &State, model: &str, directory: &str) -> usize {
 
 /// The draft's wrapping width in the composer.
 pub(super) fn input_width(width: usize) -> usize {
-    width.saturating_sub(3).max(1)
+    width.saturating_sub(1).max(1)
 }
 
 /// Log text width of the open process stream.
@@ -182,50 +208,52 @@ pub(super) fn todo_dimensions(state: &State) -> (usize, usize) {
     composer::panel_dimensions(state)
 }
 
-/// Rows of the collaborator conversation open in `/agents`, and the rows shown.
-pub(super) fn agents_inside_rows(state: &State) -> (usize, usize) {
-    agents::inside_rows(state)
-}
-
-/// The frame inside a collaborator in `/agents`, which replaces the
-/// conversation column and its chrome.
-pub(super) fn agents_inside(state: &State) -> Option<Frame> {
-    agents::inside(state)
-}
-
-/// Total and visible rows of the open process stream.
-pub(super) fn process_log_rows(state: &State) -> (usize, usize) {
-    state.processes.as_ref().map_or((0, 0), |panel| {
-        processes::metrics(panel, state.width.max(1), composer::panel_room(state))
+/// Visible rows of the open process stream.
+pub(super) fn process_log_rows(state: &State) -> usize {
+    state.processes.as_ref().map_or(0, |panel| {
+        processes::capacity(panel, state.width.max(1), composer::panel_room(state))
     })
 }
 
-/// The gap row while reading back: `↓` at column 0, in ACCENT once output
-/// arrived after scrolling away, the rows below, and the way back as a
-/// key ending two cells from the edge; the key drops first.
-pub(super) fn reading_row(columns: usize, below: usize, fresh: bool) -> Line {
-    use super::theme::{ACCENT, DIM, LIT};
-    let mut line = Line::new("↓ ", if fresh { ACCENT } else { DIM }.bold());
-    line.push(
-        &format!("{below} row{} below", if below == 1 { "" } else { "s" }),
-        DIM,
-    );
-    if fresh {
-        line.push(" · ", DIM);
-        line.push("new output", LIT);
+/// Keep scroll position on the lower rule, never in the transcript. A
+/// warning on that rule gets the available gap instead of disappearing.
+pub(super) fn reading(frame: &mut Frame, state: &State, below: usize, fresh: bool) {
+    if panel_open(state) {
+        return;
     }
+    let Some((caret, _)) = frame.cursor else {
+        return;
+    };
+    let Some(index) = (caret + 1..frame.live.len()).rev().find(|&i| {
+        frame.live[i]
+            .spans
+            .first()
+            .is_some_and(|s| s.style == super::theme::HAIRLINE && s.text.starts_with('─'))
+    }) else {
+        return;
+    };
+    let columns = state.width;
+    let line = Line::new(
+        &format!("{below} below{}", if fresh { " · new" } else { "" }),
+        super::theme::MUTED,
+    );
     let mut key = panel::keycap("Alt+End");
-    key.push(" back to bottom", DIM);
-    let end = columns.saturating_sub(2);
-    let (left, right) = (
-        super::text::cells(&line.plain()),
-        super::text::cells(&key.plain()),
-    );
-    if left + 2 + right > end {
-        return line.shortened(end.max(1));
+    if columns >= 60 {
+        key.push(" latest", super::theme::DIM);
     }
-    line.push(&" ".repeat(end - left - right), DIM);
-    line.append(key)
+    if !state.queue.is_empty()
+        && frame.composer >= 2
+        && let Some(n) = status::notice(state, columns)
+        && status::priority(state).is_some_and(|n| {
+            matches!(
+                n.kind,
+                super::state::Kind::Error | super::state::Kind::Warning
+            )
+        })
+    {
+        frame.live[frame.composer - 1] = n;
+    }
+    frame.live[index] = composer::rule(columns, super::theme::HAIRLINE, &[line], &key);
 }
 
 pub(super) fn scroll_information(state: &mut State, code: u16) {

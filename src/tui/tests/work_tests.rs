@@ -94,7 +94,7 @@ fn ask_arriving_over_a_draft_requires_an_explicit_choice() {
         app.state.ask_panel.as_ref().unwrap().entry().row,
         usize::MAX
     );
-    assert!(dock(&app.state).contains("1–3 choose"));
+    assert!(dock(&app.state).contains("Esc dismiss"));
     app.input(Decoded::Key(key(13, 0))).unwrap();
     assert!(app.state.question.is_some());
     assert_eq!(app.state.editor, draft);
@@ -112,19 +112,7 @@ fn ask_arriving_over_a_draft_requires_an_explicit_choice() {
     assert!(app.question_observer.begin(request("second")).unwrap());
     app.refresh_question();
     app.input(Decoded::Text("2".into())).unwrap();
-    assert!(
-        app.state.question.is_none(),
-        "a typed number is an explicit choice"
-    );
-    assert_eq!(app.state.editor, draft);
-    app.question_observer.complete("second");
-    assert!(app.question_observer.begin(request("third")).unwrap());
-    app.refresh_question();
-    app.input(Decoded::Text("3".into())).unwrap();
-    assert_eq!(app.state.ask_panel.as_ref().unwrap().entry().row, 2);
-    app.input(Decoded::Key(key(13, 0))).unwrap();
-    assert!(app.state.question.is_some(), "Other needs typed words");
-    app.input(Decoded::Text("custom rows".into())).unwrap();
+    assert!(app.state.question.is_some(), "digits are text, not consent");
     app.input(Decoded::Key(key(13, 0))).unwrap();
     assert!(app.state.question.is_none());
     assert_eq!(app.state.editor, draft);
@@ -132,7 +120,7 @@ fn ask_arriving_over_a_draft_requires_an_explicit_choice() {
 }
 
 #[test]
-fn ask_waits_for_explicit_input_and_keeps_chat_draft_through_escape() {
+fn ask_waits_for_explicit_input_and_keeps_chat_draft_through_answers() {
     let directory = Directory::new();
     let home = Directory::new();
     let fixture = HttpFixture::new(vec![
@@ -170,8 +158,6 @@ fn ask_waits_for_explicit_input_and_keeps_chat_draft_through_escape() {
         entry.other && entry.row == 2,
         "typing fills and selects Other"
     );
-    app.input(Decoded::Key(key(27, 0))).unwrap();
-    assert!(app.state.ask_panel.is_none());
     assert_eq!(app.state.editor, chat);
     app.persist_input(true);
     let saved = app.persistence.as_ref().unwrap().snapshot().input;
@@ -180,14 +166,6 @@ fn ask_waits_for_explicit_input_and_keeps_chat_draft_through_escape() {
         "Keep the date filter\n "
     );
     assert_eq!(saved.draft.cursor, chat.cursor);
-    app.open_todo();
-    app.input(Decoded::Key(key(27, 0))).unwrap();
-    app.open_agents();
-    app.input(Decoded::Key(key(27, 0))).unwrap();
-    app.open_ask();
-    let panel = app.state.ask_panel.as_ref().unwrap();
-    assert_eq!(panel.entry().editor.text, "Keep the date filter\n ");
-
     // Arrows and the wheel move the cursor only; Space selects without sending.
     app.input(Decoded::Key(key(38, 0))).unwrap();
     app.input(Decoded::Scroll(3)).unwrap();
@@ -210,7 +188,7 @@ fn ask_waits_for_explicit_input_and_keeps_chat_draft_through_escape() {
     );
     let receipt = conversation(&app.state);
     assert!(
-        receipt.contains("ASK USER Export scope\n  └ Visible rows"),
+        receipt.contains("  Which rows should the CSV include?\n  Visible rows"),
         "{receipt}"
     );
     let id = app.persistence.as_ref().unwrap().id();
@@ -262,12 +240,7 @@ fn several_questions_are_answered_one_at_a_time_and_sent_together() {
     assert_eq!(app.state.ask_panel.as_ref().unwrap().step, 1);
     let block = dock(&app.state);
     assert!(
-        block.contains("◉ Export scope   Formats   Delivery"),
-        "{block}"
-    );
-    assert!(block.contains("2 of 3"), "{block}");
-    assert!(
-        block.contains("Space toggle   Enter next   ←→ questions   Esc back to chat"),
+        block.contains("2/3") && block.contains("Space toggle") && !block.contains("Delivery"),
         "{block}"
     );
     app.input(Decoded::Text(" ".into())).unwrap();
@@ -279,25 +252,9 @@ fn several_questions_are_answered_one_at_a_time_and_sent_together() {
     app.input(Decoded::Key(key(39, 0))).unwrap();
     app.input(Decoded::Key(key(13, 0))).unwrap();
     assert_eq!(app.state.ask_panel.as_ref().unwrap().step, 2);
-    let steps = |app: &App| {
-        dock(&app.state)
-            .lines()
-            .find(|row| row.contains("3 of 3"))
-            .map(str::to_owned)
-    };
-    let answered = steps(&app).unwrap();
-    assert!(
-        answered.contains("  ◉ Export scope   ◉ Formats   Delivery"),
-        "{answered}"
-    );
-    // Esc and /ask reopen the questions with the same answers and marks.
-    app.input(Decoded::Key(key(27, 0))).unwrap();
-    assert!(app.state.ask_panel.is_none());
-    app.open_ask();
-    assert_eq!(steps(&app), Some(answered));
     let block = dock(&app.state);
     assert!(
-        block.contains("› Type your answer") && block.contains("Enter send   Ctrl+J new line"),
+        block.contains("3/3") && block.contains("Enter send all"),
         "{block}"
     );
     app.input(Decoded::Key(key(13, 0))).unwrap();
@@ -316,33 +273,11 @@ fn several_questions_are_answered_one_at_a_time_and_sent_together() {
     let receipt = conversation(&app.state);
     assert!(
         receipt.contains(
-            "ASK USER 3 questions\n  │ Export scope  Visible rows\n  │ Formats  CSV, JSON\n  └ Delivery  Email the team lead"
+            "  Which rows should the CSV include?\n  Visible rows\n\n  Which formats?\n  CSV, JSON\n\n  Where should exports go?\n  Email the team lead"
         ),
         "{receipt}"
     );
     assert_eq!(fixture.finish().len(), 2);
-}
-
-#[test]
-fn ask_dismissal_is_distinct_from_escape_and_answer() {
-    let directory = Directory::new();
-    let fixture = HttpFixture::new(vec![]);
-    let mut app = app(&directory, &fixture);
-    let request = request("q");
-    app.state.question = Some(request.clone());
-    app.state.ask_panel = Some(super::super::ask::Panel::new(&request, None));
-    app.input(Decoded::Key(key(27, 0))).unwrap();
-    assert!(app.state.question.is_some());
-    assert!(app.state.ask_panel.is_none());
-    assert!(dock(&app.state).contains("/ask answer"));
-    app.open_ask();
-    let lines = dock(&app.state);
-    assert!(
-        lines.contains("Ctrl+D dismiss") && lines.contains("Esc back to chat"),
-        "{lines}"
-    );
-    assert!(lines.contains("Waiting for you") && !lines.contains("/ask answer"));
-    assert!(fixture.finish().is_empty());
 }
 
 #[test]
@@ -413,7 +348,6 @@ fn cancelled_question_card_says_no_answer_was_supplied() {
         result: Value::object([("outcome", Value::string("cancelled"))]),
     });
     let text = conversation(&state);
-    assert!(text.contains("ASK USER Export scope"), "{text}");
     assert!(text.contains("Question cancelled") && text.contains("no answer supplied"));
 }
 
@@ -439,10 +373,12 @@ fn explicit_dismissal_returns_no_answer_to_the_model() {
     let mut app = App::new(agent, config(&directory), None);
     submit(&mut app, "Export the report");
     wait_until(&mut app, |app| app.state.question.is_some());
+    app.state.editor.insert("unsent");
+    let draft = app.state.editor.clone();
+    app.input(Decoded::Text("partial".into())).unwrap();
     app.input(Decoded::Key(key(27, 0))).unwrap();
-    assert!(app.state.question.is_some());
-    app.open_ask();
-    app.input(Decoded::Key(key(68, 4))).unwrap();
+    assert_eq!(app.state.editor, draft);
+    assert!(app.state.ask_panel.is_none() && app.state.ask_draft.is_none());
     finish(&mut app);
     let result = ask_result(&app).unwrap();
     assert_eq!(

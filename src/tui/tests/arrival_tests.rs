@@ -61,7 +61,7 @@ fn a_question_arriving_mid_typing_answers_nothing_until_a_deliberate_key() {
     assert!(panel.entry().picked.is_empty() && !panel.entry().other);
     assert!(panel.entry().editor.text.is_empty());
 
-    // After a pause, a digit is a direct choice and sends a single choice.
+    // A digit is free text. Only a deliberate Enter submits it.
     app.state
         .ask_panel
         .as_mut()
@@ -76,6 +76,8 @@ fn a_question_arriving_mid_typing_answers_nothing_until_a_deliberate_key() {
         "Enter with no focus chooses nothing"
     );
     text(&mut app, "2");
+    assert!(app.state.question.is_some());
+    key(&mut app, 13);
     assert!(app.state.question.is_none());
     assert_eq!(app.state.editor.text, "fix bug 3");
 }

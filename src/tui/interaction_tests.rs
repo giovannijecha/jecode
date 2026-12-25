@@ -100,7 +100,8 @@ fn model_and_effort_commit_together_preserve_context_and_leave_defaults_unchange
         app.state.selector.as_ref().unwrap().purpose,
         selector::Purpose::Efforts { .. }
     ));
-    text(&mut app, "2");
+    text(&mut app, "high");
+    key(&mut app, 13, 0);
     assert_eq!(app.archive.model, "fixture/model-11");
     assert_eq!(app.state.effort, "high");
     assert_eq!(app.state.editor.text, "unsent draft");
@@ -173,7 +174,8 @@ fn cancel_and_failed_default_save_keep_the_active_pair_and_draft() {
     wait(&mut app);
     text(&mut app, "model-2");
     key(&mut app, 13, 0);
-    text(&mut app, "2");
+    text(&mut app, "high");
+    key(&mut app, 13, 0);
     assert_eq!(app.config.settings.model, "fixture/model");
     assert_eq!(app.archive.model, "fixture/model");
     assert!(matches!(
@@ -282,7 +284,7 @@ fn an_ordinary_message_joins_the_turn_and_a_local_command_waits_for_it() {
     });
     submit(&mut app, "/export");
     // A menu opens over the turn; other commands wait for it.
-    submit(&mut app, "/help");
+    key(&mut app, 112, 0);
     assert!(app.state.information.is_some());
     assert_eq!(app.state.queue.messages(), ["/export"]);
     assert!(app.state.editor.text.is_empty());
@@ -391,7 +393,8 @@ fn settings_saves_defaults_without_changing_the_current_footer_until_new() {
     wait(&mut app);
     text(&mut app, "model-3");
     key(&mut app, 13, 0);
-    text(&mut app, "2");
+    text(&mut app, "high");
+    key(&mut app, 13, 0);
     assert_eq!(app.archive.model, "fixture/model");
     assert_eq!(app.state.effort, "default");
     let settings = app.config.store.load().unwrap().unwrap();

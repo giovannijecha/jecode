@@ -70,12 +70,10 @@ fn nonzero_child_command_marks_failed_check() {
         collaboration: records,
         ..State::default()
     };
-    let footer = view::composer_frame(&state, "fixture/model", "fixture")
-        .live
-        .last()
-        .unwrap()
-        .plain();
-    assert!(footer.contains("1 failed check"), "{footer}");
+    assert_eq!(
+        status(&state.collaboration[0]),
+        "failed check · main review"
+    );
 }
 
 #[test]
@@ -222,93 +220,6 @@ fn explicit_main_stop_disables_automatic_collaborator_continuation() {
 }
 
 #[test]
-fn updates_and_calls_appear_inside_in_the_order_they_happened() {
-    let mut agent = record(1, "running");
-    set(
-        &mut agent,
-        "updates",
-        Value::Array(vec![
-            Value::string("Found the first issue"),
-            Value::string("Rechecked after the assignment changed"),
-        ]),
-    );
-    set(
-        &mut agent,
-        "tools",
-        Value::Array(vec![Value::object([
-            ("name", Value::string("bash")),
-            ("state", Value::string("failed")),
-            ("text", Value::string("cargo test failed")),
-            (
-                "arguments",
-                Value::object([("command", Value::string("cargo test"))]),
-            ),
-            (
-                "result",
-                Value::object([("error", Value::string("cargo test failed"))]),
-            ),
-        ])]),
-    );
-    let entry = |pairs: &[(&str, Value)]| {
-        Value::Object(
-            pairs
-                .iter()
-                .map(|(key, value)| ((*key).into(), value.clone()))
-                .collect(),
-        )
-    };
-    let kind = |kind: &str| ("kind", Value::string(kind));
-    let index = |index: usize| ("index", Value::number(index));
-    let assignment = |version: usize, text: &str| {
-        entry(&[
-            kind("assignment"),
-            ("version", Value::number(version)),
-            ("instructions", Value::string(text)),
-        ])
-    };
-    set(
-        &mut agent,
-        "log",
-        Value::Array(vec![
-            assignment(1, "Implement search"),
-            // A message that left the bounded updates is skipped.
-            entry(&[kind("message")]),
-            entry(&[kind("message"), index(0)]),
-            entry(&[kind("tool"), index(0)]),
-            assignment(2, "Preserve order"),
-            entry(&[kind("message"), index(1)]),
-        ]),
-    );
-    let mut state = State {
-        width: 80,
-        height: 40,
-        collaboration: vec![agent],
-        ..State::default()
-    };
-    state.agents_panel = Some(Panel {
-        inside: Some("a1".into()),
-        ..Panel::default()
-    });
-    let rows = view::frame(&state, "fixture/model", "fixture").live;
-    let all = text(&rows);
-    let order = [
-        "› Implement search",
-        "Found the first issue",
-        "cargo test failed",
-        "› Preserve order",
-        "Rechecked after the assignment changed",
-    ]
-    .map(|needle| {
-        all.find(needle)
-            .unwrap_or_else(|| panic!("{needle}: {all}"))
-    });
-    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{all}");
-    assert!(rows.iter().flat_map(|row| &row.spans).any(|span| {
-        span.text.contains("BASH") && span.background == Some(crate::tui::theme::BADGE_BAD)
-    }));
-}
-
-#[test]
 fn failed_review_is_visible_without_a_generic_agent_card() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
@@ -412,59 +323,18 @@ fn inspection_and_edit_history_keep_their_tool_cards() {
         cards[1].1.unwrap().get("source").and_then(Value::as_str),
         Some("recorded_tool_changes")
     );
-    let rendered = app
-        .state
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            Item::Tool {
-                name,
-                arguments,
-                summary,
-                result,
-                change,
-                presentation,
-                ..
-            } => Some(
-                crate::tui::cards::card(
-                    crate::tui::cards::Tool {
-                        name,
-                        arguments,
-                        summary,
-                        result: result.as_ref(),
-                        change: change.as_deref(),
-                        presentation,
-                    },
-                    80,
-                    false,
-                )
-                .rows,
-            ),
-            _ => None,
-        })
-        .flatten()
-        .map(|line| line.plain())
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(rendered.contains("AGENTS"));
-    assert!(rendered.contains("diff AGENT 1"));
-    assert!(rendered.contains("inspect AGENT 1"));
+    assert!(!all(&app.state).contains("Ctrl+O"));
 }
 
 #[test]
-fn footer_distinguishes_runtime_failure_from_failed_check() {
+fn list_distinguishes_runtime_failure_from_failed_check() {
     let mut state = State {
         width: 100,
         height: 24,
         collaboration: vec![record(1, "failed")],
         ..State::default()
     };
-    let runtime = view::composer_frame(&state, "fixture/model", "fixture")
-        .live
-        .last()
-        .unwrap()
-        .plain();
-    assert!(runtime.contains("1 failed") && !runtime.contains("failed check"));
+    assert_eq!(status(&state.collaboration[0]), "failed · main review");
     let mut check = record(1, "returned");
     if let Value::Object(fields) = &mut check {
         fields.insert(
@@ -481,10 +351,8 @@ fn footer_distinguishes_runtime_failure_from_failed_check() {
         );
     }
     state.collaboration = vec![check];
-    let result = view::composer_frame(&state, "fixture/model", "fixture")
-        .live
-        .last()
-        .unwrap()
-        .plain();
-    assert!(result.contains("1 failed check"));
+    assert_eq!(
+        status(&state.collaboration[0]),
+        "failed check · main review"
+    );
 }

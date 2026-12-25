@@ -1,6 +1,6 @@
 use crate::tui::{
     line::Line,
-    theme::{BODY, DIM, INLINE_CODE, INLINE_CODE_SURFACE, LINK, LINK_DESTINATION, STRONG, Style},
+    theme::{DIM, INLINE_CODE, INLINE_CODE_SURFACE, LINK, LINK_DESTINATION, MUTED, STRONG, Style},
 };
 
 const BOLD: u8 = 1;
@@ -91,7 +91,10 @@ impl Parser {
                 self.segment(label, base, flags | LINKED, depth + 1);
                 // The host only; the full address stays in the source /copy reads.
                 self.line.push(" (", LINK_DESTINATION);
-                self.line.push(host(destination), LINK_DESTINATION);
+                self.line.push(
+                    crate::tui::text::url_host(destination).unwrap_or(destination),
+                    LINK_DESTINATION,
+                );
                 self.line.push(")", LINK_DESTINATION);
                 position = start + destination_end + 1;
                 continue;
@@ -286,21 +289,23 @@ fn inside_word(before: Option<char>, after: Option<char>) -> bool {
     before.is_some_and(char::is_alphanumeric) && after.is_some_and(char::is_alphanumeric)
 }
 
-/// `https://docs.rs/crate/x` → `docs.rs`; a relative or bare target stays whole.
-fn host(destination: &str) -> &str {
-    let Some((_, rest)) = destination.split_once("://") else {
-        return destination;
-    };
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..end];
-    authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host)
-}
-
 fn style(base: Style, flags: u8, strong: Style) -> Style {
     if flags == 0 {
         return base;
+    }
+    // Quoted prose stays muted and italic even inside emphasis and links.
+    if base == MUTED.italic() {
+        let mut style = base;
+        if flags & BOLD != 0 {
+            style = style.bold();
+        }
+        if flags & LINKED != 0 {
+            style = style.underline();
+        }
+        if flags & DELETED != 0 {
+            style = style.strike();
+        }
+        return style;
     }
     // Links keep their colour; struck text recedes to DIM; bold text takes the
     // strong role; other marks inherit.
@@ -311,7 +316,7 @@ fn style(base: Style, flags: u8, strong: Style) -> Style {
     } else if flags & BOLD != 0 {
         strong
     } else {
-        BODY
+        base
     };
     if flags & BOLD != 0 {
         style = style.bold();
