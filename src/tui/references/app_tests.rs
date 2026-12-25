@@ -162,6 +162,32 @@ fn dollar_opens_a_filterable_skill_sheet_and_hides_the_draft() {
 }
 
 #[test]
+fn chosen_skill_stays_a_reference_after_a_folded_paste() {
+    let (home, project) = (Directory::new(), Directory::new());
+    skill(&home, "review", "Inspect a change");
+    for suffix in ["", "\n"] {
+        let mut app = app(&home, &project);
+        let body = format!("{}last{suffix}", "line\n".repeat(8));
+        app.input(Decoded::Paste(body.clone())).unwrap();
+        typed(&mut app, "$");
+        assert!(skills_open(&app));
+        key(&mut app, ENTER);
+        let prompt = app.state.editor.prompt();
+        let gap = if suffix.is_empty() { " " } else { "" };
+        assert_eq!(prompt.text, format!("{body}{gap}$review "));
+        assert!(app.state.editor.folded());
+        assert_eq!(syntax::tokens(&prompt.text)[0].value, "review");
+        if suffix.is_empty() {
+            key(&mut app, 37);
+            key(&mut app, 37);
+            key(&mut app, BACKSPACE);
+            assert_eq!(app.state.editor.prompt(), prompt);
+        }
+        nothing_sent(&app);
+    }
+}
+
+#[test]
 fn a_chosen_skill_replaces_the_sigil_mid_draft_and_keeps_attachments() {
     let (home, project) = (Directory::new(), Directory::new());
     skill(&home, "review", "Inspect a change");

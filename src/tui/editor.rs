@@ -278,7 +278,7 @@ impl Editor {
     fn previous(&self) -> usize {
         let anchor = self.local_anchor();
         let mut byte = anchor;
-        for glyph in text::glyphs(&self.text[anchor..]) {
+        for glyph in glyphs(&self.text[anchor..]) {
             let end = byte + glyph.text.len();
             if end >= self.cursor {
                 return byte;
@@ -290,7 +290,7 @@ impl Editor {
     fn next(&self) -> usize {
         let anchor = self.local_anchor();
         let mut byte = anchor;
-        for glyph in text::glyphs(&self.text[anchor..]) {
+        for glyph in glyphs(&self.text[anchor..]) {
             byte += glyph.text.len();
             if byte > self.cursor {
                 return byte;
@@ -348,14 +348,13 @@ impl Editor {
         while chars.peek().is_some_and(|(_, ch)| ch.is_whitespace()) {
             start = chars.next().unwrap().0;
         }
-        let Some((_, first)) = chars.peek() else {
+        let Some(&(_, first)) = chars.peek() else {
             return start;
         };
-        let class = word(*first);
-        while chars
-            .peek()
-            .is_some_and(|(_, ch)| !ch.is_whitespace() && word(*ch) == class)
-        {
+        if first == MARKER {
+            return start - MARKER.len_utf8();
+        }
+        while chars.peek().is_some_and(|(_, ch)| same_word(first, *ch)) {
             start = chars.next().unwrap().0;
         }
         start
@@ -368,14 +367,13 @@ impl Editor {
             let (offset, ch) = chars.next().unwrap();
             end = self.cursor + offset + ch.len_utf8();
         }
-        let Some((_, first)) = chars.peek() else {
+        let Some(&(_, first)) = chars.peek() else {
             return end;
         };
-        let class = word(*first);
-        while chars
-            .peek()
-            .is_some_and(|(_, ch)| !ch.is_whitespace() && word(*ch) == class)
-        {
+        if first == MARKER {
+            return end + MARKER.len_utf8();
+        }
+        while chars.peek().is_some_and(|(_, ch)| same_word(first, *ch)) {
             let (offset, ch) = chars.next().unwrap();
             end = self.cursor + offset + ch.len_utf8();
         }
@@ -389,8 +387,22 @@ fn input(text: &str) -> String {
     attachments::strip(&text.replace("\r\n", "\n").replace('\r', "\n"))
 }
 
-fn word(ch: char) -> bool {
-    ch.is_alphanumeric() || ch == '_'
+/// The marker stands alone, even before a combining mark. Layout and
+/// character editing must agree on the byte immediately after the block.
+fn glyphs(mut source: &str) -> impl Iterator<Item = text::Glyph<'_>> {
+    std::iter::from_fn(move || {
+        let mut glyph = text::glyphs(source).next()?;
+        if glyph.text.starts_with(MARKER) {
+            glyph.text = &source[..MARKER.len_utf8()];
+        }
+        source = &source[glyph.text.len()..];
+        Some(glyph)
+    })
+}
+
+fn same_word(first: char, ch: char) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    ch != MARKER && !ch.is_whitespace() && word(first) == word(ch)
 }
 
 fn regional(character: char) -> bool {

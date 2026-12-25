@@ -5,6 +5,7 @@ use super::{
     feedback::{DRAFT_PAUSED, Ending},
     keys::Decoder,
     terminal::Input,
+    view::Interaction,
 };
 use crate::{attachments::Prompt, backend::FailureReason, events::Event};
 use std::time::Instant;
@@ -75,7 +76,6 @@ impl App {
         dirty |= self.poll_imports();
         dirty |= self.poll_references();
         dirty |= self.finish_delete(false)?;
-        dirty |= self.sync_commands();
         for _ in 0..32 {
             let Some(event) = self.next_event() else {
                 break;
@@ -165,15 +165,18 @@ impl App {
             dirty = true;
         }
         dirty |= self.poll_copy();
+        // Never replace the conversation or exit underneath a panel. Slash
+        // completion, unlike a separate sheet, still belongs to the draft.
         while self.idle()
-            && self.state.selector.is_none()
-            && self.state.information.is_none()
-            && self.state.quitting.is_none()
+            && matches!(
+                self.state.interaction(),
+                Interaction::Compose | Interaction::Completion
+            )
         {
-            let Some(prompt) = self.state.queue.pop_front() else {
+            let Some((prompt, folded)) = self.state.queue.pop_front() else {
                 break;
             };
-            self.exit_requested = self.dispatch(prompt)?;
+            self.exit_requested = self.dispatch_draft(prompt, folded)?;
             dirty = true;
             if self.exit_requested {
                 break;
@@ -190,6 +193,7 @@ impl App {
             dirty |= self.start_process_continuation();
         }
         // Settle the command sheet's origin after every async owner has refreshed.
+        dirty |= self.sync_commands();
         self.follow_commands(false);
         Ok(dirty)
     }

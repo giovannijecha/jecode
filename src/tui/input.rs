@@ -262,7 +262,7 @@ impl App {
         match key.code {
             13 if !key.shift() && !key.alt() && !key.ctrl() => {
                 self.typed = None;
-                return self.submit_draft();
+                return self.submit();
             }
             112 if self.deletion_job.is_none() => self.help(),
             80 | 78 if key.ctrl() => {}

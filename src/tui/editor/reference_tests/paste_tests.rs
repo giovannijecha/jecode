@@ -24,6 +24,62 @@ fn large_paste_is_one_element_with_a_stable_label_and_the_original_payload() {
 }
 
 #[test]
+fn word_edits_stop_between_adjacent_blocks_and_attachments() {
+    let body = "日".repeat(1000);
+    let mut editor = draft(&body);
+    editor.attach(image());
+    assert!(editor.compose(&body, false));
+    press(&mut editor, LEFT, CTRL);
+    assert_eq!(editor.cursor, MARKER.len_utf8() * 2);
+    press(&mut editor, BACKSPACE, CTRL);
+    assert!(editor.attachments.is_empty());
+    assert_eq!(editor.prompt(), body.repeat(2));
+    press(&mut editor, DELETE, CTRL);
+    assert_eq!(editor.prompt(), body);
+}
+
+#[test]
+fn an_appended_combining_mark_does_not_swallow_the_block_on_backspace() {
+    let body = "X".repeat(1000);
+    let mut editor = draft(&body);
+    let block_end = editor.cursor;
+    typed(&mut editor, "\u{301}");
+    let layout = editor.layout(80, true);
+    assert!(
+        layout.rows[0]
+            .positions
+            .iter()
+            .any(|&(byte, _)| byte == block_end)
+    );
+    press(&mut editor, BACKSPACE, 0);
+    assert_eq!(editor.prompt(), body);
+    assert_eq!(editor.cursor, block_end);
+}
+
+#[test]
+fn visible_references_do_not_merge_with_the_hidden_edges_of_a_paste() {
+    let body = "X".repeat(1000);
+    let mut editor = draft(&body);
+    assert!(editor.compose("@file", false));
+    editor.cursor = 0;
+    assert!(editor.compose("$review", false));
+    assert_eq!(editor.prompt().text, format!("$review {body} @file"));
+    press(&mut editor, DELETE, 0);
+    assert_eq!(references(&editor.prompt().text), ["$review", "@file"]);
+    assert_eq!(editor.cursor, "$review ".len());
+}
+
+#[test]
+fn literal_sigil_pastes_beside_a_block_keep_their_exact_text() {
+    let body = "X".repeat(1000);
+    let mut editor = draft(&body);
+    assert!(editor.compose("$5.00 @file", false));
+    editor.cursor = 0;
+    assert!(editor.compose("@", false));
+    assert_eq!(editor.prompt().text, format!("@{body}$5.00 @file"));
+}
+
+#[test]
 fn mixed_markers_keep_file_order_and_paste_text_after_replacement() {
     let first = "first\n".repeat(8);
     let second = "🦀".repeat(1000);

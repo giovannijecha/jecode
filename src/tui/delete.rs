@@ -110,7 +110,6 @@ impl App {
                     self.state.finish_tool_turn();
                     self.state.items.clear();
                     self.reset_agents_observer();
-                    self.state.editor = self.state.history.draft(&self.state.editor).clone();
                     self.state.history = History::default();
                     self.edited();
                     self.state.information = None;

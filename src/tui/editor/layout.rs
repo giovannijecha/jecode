@@ -73,7 +73,7 @@ impl Layout {
         } else {
             source[..byte].chars().filter(|&ch| ch == MARKER).count()
         };
-        let mut glyphs = text::glyphs(&source[byte..]);
+        let mut glyphs = super::glyphs(&source[byte..]);
         loop {
             if let Some(chip) = chips.next_if(|chip| chip.start <= byte) {
                 let name = text::ellipsize(&text::clean(&source[chip.clone()]), columns - 2);
@@ -88,7 +88,7 @@ impl Layout {
                 cells += size;
                 byte = chip.end;
                 row.positions.push((byte, cells));
-                glyphs = text::glyphs(&source[byte..]);
+                glyphs = super::glyphs(&source[byte..]);
                 continue;
             }
             let Some(glyph) = glyphs.next() else {

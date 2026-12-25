@@ -133,7 +133,7 @@ fn a_command_cannot_gain_an_invisible_argument_after_editing() {
     app.state.editor.insert("/mode ");
     let saved = app.state.editor.clone();
     let mode = app.state.mode;
-    assert!(!app.submit_draft().unwrap());
+    assert!(!app.submit().unwrap());
     assert_eq!(app.state.mode, mode);
     assert_eq!(app.state.editor, saved);
     assert!(

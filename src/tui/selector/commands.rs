@@ -20,14 +20,18 @@ impl Selector {
     /// Marks what must wait for the running work, moving the focus off it. Returns
     /// whether anything changed.
     pub fn hold_commands(&mut self, waits: impl Fn(&str) -> bool) -> bool {
-        let held: Vec<bool> = self.options.iter().map(|row| waits(&row.name)).collect();
         let Purpose::Commands { later } = &mut self.purpose else {
             return false;
         };
-        if *later == held {
+        let mut changed = false;
+        for (held, row) in later.iter_mut().zip(&self.options) {
+            let next = waits(&row.name);
+            changed |= *held != next;
+            *held = next;
+        }
+        if !changed {
             return false;
         }
-        *later = held;
         if !self.selectable(self.selected) {
             self.selected = self.first_selectable();
         }

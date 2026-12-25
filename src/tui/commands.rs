@@ -38,43 +38,37 @@ impl App {
         {
             prompt = Prompt::plain(chosen);
         }
-        if prompt.attachments.is_empty()
-            && prompt.text.split_whitespace().next().is_some_and(immediate)
-        {
-            self.state.history.submitted(&mut self.state.editor);
-            self.edited();
-            self.run_immediate(&prompt.text);
-            self.capture_input();
-            return Ok(false);
-        }
-        if turn
-            && prompt.attachments.is_empty()
-            && prompt.text.split_whitespace().next().is_some_and(menu)
-        {
-            // A menu opens over the running turn; what it changes waits for it.
-            self.state.history.submitted(&mut self.state.editor);
-            self.edited();
-            self.capture_input();
-            return self.dispatch(prompt);
-        }
-        if self.busy() {
-            if let Err(error) = self.state.queue.push(prompt.clone()) {
+        let runs_now = prompt.attachments.is_empty()
+            && prompt
+                .text
+                .split_whitespace()
+                .next()
+                .is_some_and(|name| immediate(name) || turn && menu(name));
+        if self.busy() && !runs_now {
+            if let Err(error) = self.state.queue.push_draft(prompt, &mut self.state.editor) {
                 self.warn(&error);
                 return Ok(false);
             }
-            self.state.history.submitted(&mut self.state.editor);
             self.edited();
             // Saving the input records the message, which lets the agent accept it.
             self.capture_input();
             return Ok(false);
         }
-        self.state.history.submitted(&mut self.state.editor);
+        let folded = super::drafts::take_folded(&mut self.state.editor);
         self.edited();
         self.capture_input();
-        self.dispatch(prompt)
+        self.dispatch_draft(prompt, folded)
     }
 
     pub(super) fn dispatch(&mut self, prompt: Prompt) -> Result<bool, String> {
+        self.dispatch_draft(prompt, None)
+    }
+
+    pub(super) fn dispatch_draft(
+        &mut self,
+        prompt: Prompt,
+        folded: Option<super::editor::Editor>,
+    ) -> Result<bool, String> {
         let command = prompt.attachments.is_empty() && prompt.text.trim_start().starts_with('/');
         if command && self.run_immediate(&prompt.text) {
             return Ok(false);
@@ -87,7 +81,7 @@ impl App {
             let input = self.agent.as_ref().unwrap().input_checkpoint();
             if let Err(error) = self.agent.as_mut().unwrap().prepare_turn(&prompt) {
                 self.state.message(Kind::Error, &error);
-                self.restore_failed_start(prompt);
+                self.restore_failed_start(prompt, folded);
                 return Ok(false);
             }
             self.state.history.record(&prompt);
@@ -96,6 +90,7 @@ impl App {
             self.state.begin_tool_turn();
             self.renderer.scroll(super::viewport::Scroll::End);
             let mut submission = super::recovery::Submission::new(input);
+            submission.folded = folded;
             submission.accepted(prompt.clone(), self.state.items.len());
             self.submission = Some(submission);
             self.state

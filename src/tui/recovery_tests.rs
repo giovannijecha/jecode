@@ -72,6 +72,31 @@ fn failed_paste_returns_as_one_block_and_saves_the_full_text_and_caret() {
 }
 
 #[test]
+fn a_queued_paste_keeps_its_block_and_caret_if_the_next_turn_fails() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let fixture = HttpFixture::new(vec![(200, completion("Done.", vec![])), rejection()]);
+    let mut app = app(&home, &directory, &fixture);
+    app.dispatch("First".into()).unwrap();
+    // Queue after the first response, before poll reclaims the worker. The
+    // paste must start a new turn rather than join the previous one.
+    let start = Instant::now();
+    while !app.worker.as_ref().unwrap().finished() {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    app.input(Decoded::Paste("line\n".repeat(16))).unwrap();
+    app.input(Decoded::Text("after".into())).unwrap();
+    key(&mut app, 37);
+    let draft = app.state.editor.clone();
+    key(&mut app, 13);
+    assert!(app.state.queue.has_queued());
+    tests::finish(&mut app);
+    assert_eq!(app.state.editor, draft);
+    assert_eq!(fixture.finish().len(), 2);
+}
+
+#[test]
 fn failed_image_prompt_returns_to_composer_and_resumed_retry_sends_one_image() {
     let home = Directory::new();
     let directory = Directory::new();

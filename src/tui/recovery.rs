@@ -123,10 +123,14 @@ impl App {
         self.state.queue.park(draft);
     }
 
-    pub(super) fn restore_failed_start(&mut self, prompt: Prompt) {
+    pub(super) fn restore_failed_start(&mut self, prompt: Prompt, folded: Option<Editor>) {
         self.pause_draft();
         self.park_composer_for_restore();
-        self.state.editor.set(prompt);
+        if let Some(editor) = folded {
+            self.state.editor = editor;
+        } else {
+            self.state.editor.set(prompt);
+        }
         self.edited();
         self.capture_input();
     }

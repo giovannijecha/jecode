@@ -84,6 +84,31 @@ impl Editor {
         }
     }
 
+    // A real attachment separates words in the sent prompt. A folded paste
+    // only does so if the corresponding edge of its payload is whitespace.
+    fn paste_at(&self, byte: usize) -> Option<&str> {
+        let marker = self.markers(byte);
+        let index = self
+            .pastes
+            .binary_search_by_key(&marker, |p| p.marker)
+            .ok()?;
+        Some(&self.pastes[index].text)
+    }
+
+    pub(super) fn joins_left(&self, at: usize) -> bool {
+        self.text[..at].ends_with(MARKER)
+            && self
+                .paste_at(at - MARKER.len_utf8())
+                .is_some_and(|p| !p.ends_with(char::is_whitespace))
+    }
+
+    pub(super) fn joins_right(&self, at: usize) -> bool {
+        self.text[at..].starts_with(MARKER)
+            && self
+                .paste_at(at)
+                .is_some_and(|p| !p.starts_with(char::is_whitespace))
+    }
+
     pub(super) fn expanded_len(&self) -> usize {
         self.text.len() + self.pastes.iter().map(Paste::extra).sum::<usize>()
     }

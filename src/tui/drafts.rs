@@ -32,10 +32,6 @@ impl History {
             .collect();
     }
 
-    pub fn draft<'a>(&'a self, editor: &'a Editor) -> &'a Editor {
-        editor
-    }
-
     pub fn record(&mut self, prompt: impl Into<Prompt>) {
         let prompt = prompt.into();
         if !is_prompt(&prompt) {
@@ -45,10 +41,6 @@ impl History {
         if self.prompts.len() > 50 {
             self.prompts.pop_front();
         }
-    }
-
-    pub fn submitted(&mut self, editor: &mut Editor) {
-        *editor = Editor::default();
     }
 }
 
@@ -119,10 +111,17 @@ impl Queue {
         Ok(())
     }
 
-    /// The queued draft, for dispatch while the agent is idle.
-    pub fn pop_front(&mut self) -> Option<Prompt> {
-        self.folded = None;
-        self.inbox.with(|entries| entries.pop_front())
+    pub fn push_draft(&mut self, prompt: Prompt, editor: &mut Editor) -> Result<(), String> {
+        self.push(prompt)?;
+        self.folded = take_folded(editor);
+        Ok(())
+    }
+
+    /// Transfer the editor as well as the prompt for recovery of a new turn.
+    pub fn pop_front(&mut self) -> Option<(Prompt, Option<Editor>)> {
+        let folded = self.folded.take();
+        let prompt = self.inbox.with(|entries| entries.pop_front())?;
+        Some((prompt, folded))
     }
 
     /// Takes the pending draft back; `None` once the agent has accepted it.
@@ -193,31 +192,11 @@ impl Queue {
     }
 }
 
-impl super::App {
-    /// Keep a folded draft only for withdrawal or a failed start. Never
-    /// substitute it for the expanded prompt the agent receives.
-    pub(super) fn submit_draft(&mut self) -> Result<bool, String> {
-        if !self.state.editor.folded() {
-            return self.submit();
-        }
-        let busy = self.busy();
-        let editor = self.state.editor.clone();
-        let result = self.submit()?;
-        if !self.state.editor.text.is_empty() {
-            // Preparation may have returned the original text synchronously.
-            if !self.state.editor.folded() && self.state.editor.prompt() == editor.prompt() {
-                self.state.editor = editor;
-                self.edited();
-            }
-        } else if busy {
-            if self.state.queue.has_queued() {
-                self.state.queue.folded = Some(editor);
-            }
-        } else if let Some(submission) = &mut self.submission {
-            submission.folded = Some(editor);
-        }
-        Ok(result)
-    }
+/// Clear the sent draft. Only folded pastes need editor state beyond the
+/// expanded prompt that goes to the agent.
+pub(super) fn take_folded(editor: &mut Editor) -> Option<Editor> {
+    let sent = std::mem::take(editor);
+    sent.folded().then_some(sent)
 }
 
 pub fn draft(editor: &Editor) -> crate::sessions::Draft {
