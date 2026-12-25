@@ -80,6 +80,92 @@ fn live_status_owns_unfinished_calls_and_the_trace_keeps_nonzero_exits_in_neutra
 }
 
 #[test]
+fn trace_preserves_failed_outcomes_without_echoing_diagnostics() {
+    for (name, raw, expected) in [
+        (
+            "process",
+            r#"{"process_id":"p","status":"timed_out","root_process":{"exit_code":0}}"#,
+            "timed out",
+        ),
+        (
+            "process",
+            r#"{"process_id":"p","status":"timed_out","root_process":{"exit_code":7}}"#,
+            "timed out · root exit 7",
+        ),
+        ("web", r#"{"status":503,"body":"private"}"#, "error"),
+        ("search", r#"{"errors_count":1,"errors":[]}"#, "error"),
+        (
+            "process",
+            r#"{"process_id":"p","status":"stopped"}"#,
+            "stopped",
+        ),
+        (
+            "bash",
+            r#"{"cancelled":true,"exit_code":null,"root_process":{"exit_code":0}}"#,
+            "cancelled",
+        ),
+        (
+            "exec",
+            r#"{"outcome":"unknown","exit_code":0,"error":"private"}"#,
+            "outcome unknown",
+        ),
+        (
+            "write",
+            r#"{"outcome":"not_executed","error":"private"}"#,
+            "not run",
+        ),
+        (
+            "edit",
+            r#"{"files":[{"changed":true},{"error":"private"}]}"#,
+            "error",
+        ),
+    ] {
+        let mut state = State::default();
+        start(&mut state, "first", "read", "path", "before");
+        finish(&mut state, "first", "read", Value::object([]));
+        start(&mut state, "failure", name, "path", "target");
+        finish(
+            &mut state,
+            "failure",
+            name,
+            crate::json::parse(raw).unwrap(),
+        );
+        start(&mut state, "last", "read", "path", "after");
+        finish(&mut state, "last", "read", Value::object([]));
+        let line = state.rows().concat()[0].plain();
+        assert!(
+            line.contains(expected) && !line.contains("private"),
+            "{raw}: {line}"
+        );
+    }
+}
+
+#[test]
+fn nonzero_root_exit_survives_later_calls_and_narrow_widths() {
+    let mut state = State::default();
+    start(&mut state, "first", "read", "path", "before");
+    finish(&mut state, "first", "read", Value::object([]));
+    start(&mut state, "root", "bash", "command", "build");
+    finish(
+        &mut state,
+        "root",
+        "bash",
+        crate::json::parse(
+            r#"{"process_id":"p","status":"running","root_process":{"exit_code":123}}"#,
+        )
+        .unwrap(),
+    );
+    start(&mut state, "last", "read", "path", "after");
+    finish(&mut state, "last", "read", Value::object([]));
+    for width in [18, 30, 80] {
+        state.width = width;
+        let line = state.rows().concat()[0].plain();
+        assert!(line.contains("root exit 123"), "{line}");
+        assert!(text::cells(&line) <= width);
+    }
+}
+
+#[test]
 fn indices_survive_recovery_and_turn_boundaries_without_exposing_url_credentials() {
     let mut state = State::default();
     state.message(crate::tui::state::Kind::User, "withdrawn");

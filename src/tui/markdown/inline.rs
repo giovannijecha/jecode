@@ -91,7 +91,10 @@ impl Parser {
                 self.segment(label, base, flags | LINKED, depth + 1);
                 // The host only; the full address stays in the source /copy reads.
                 self.line.push(" (", LINK_DESTINATION);
-                self.line.push(host(destination), LINK_DESTINATION);
+                self.line.push(
+                    crate::tui::text::url_host(destination).unwrap_or(destination),
+                    LINK_DESTINATION,
+                );
                 self.line.push(")", LINK_DESTINATION);
                 position = start + destination_end + 1;
                 continue;
@@ -284,18 +287,6 @@ fn closing_allowed(value: &str, start: usize, marker: u8, width: usize) -> bool 
 
 fn inside_word(before: Option<char>, after: Option<char>) -> bool {
     before.is_some_and(char::is_alphanumeric) && after.is_some_and(char::is_alphanumeric)
-}
-
-/// `https://docs.rs/crate/x` → `docs.rs`; a relative or bare target stays whole.
-fn host(destination: &str) -> &str {
-    let Some((_, rest)) = destination.split_once("://") else {
-        return destination;
-    };
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..end];
-    authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host)
 }
 
 fn style(base: Style, flags: u8, strong: Style) -> Style {

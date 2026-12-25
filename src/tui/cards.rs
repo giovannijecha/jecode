@@ -13,32 +13,30 @@ pub struct Trace {
     count: usize,
     first: usize,
     last: usize,
-    nonzero: Option<usize>,
+    focus: (Priority, usize),
 }
 
 impl Trace {
-    pub fn record(&mut self, index: usize, nonzero: bool) {
+    pub fn record(&mut self, index: usize, priority: Priority) {
         if self.count == 0 || index < self.first {
             self.first = index;
         }
         self.last = self.last.max(index);
         self.count += 1;
-        if nonzero {
-            self.nonzero = self.nonzero.max(Some(index));
-        }
+        self.focus = self.focus.max((priority, index));
     }
 
     pub fn rows(&self, items: &[Item], columns: usize) -> Vec<Line> {
         if self.count == 0 {
             return Vec::new();
         }
-        let focus = self.nonzero.unwrap_or(self.last);
+        let focus = self.focus.1;
         let other = if focus == self.last {
             self.first
         } else {
             self.last
         };
-        let (label, facts) = receipt(&items[focus]);
+        let (label, outcome, time) = receipt(&items[focus]);
         let more = |shown| {
             if self.count > shown {
                 format!(" · +{}", self.count - shown)
@@ -47,34 +45,107 @@ impl Trace {
             }
         };
         if self.count > 1 {
-            let (second, tail) = receipt(&items[other]);
+            let (second, status, elapsed) = receipt(&items[other]);
             let pair = if other < focus {
-                format!("↳ {second}{tail} · {label}{facts}{}", more(2))
+                format!(
+                    "↳ {second}{status}{elapsed} · {label}{outcome}{time}{}",
+                    more(2)
+                )
             } else {
-                format!("↳ {label}{facts} · {second}{tail}{}", more(2))
+                format!(
+                    "↳ {label}{outcome}{time} · {second}{status}{elapsed}{}",
+                    more(2)
+                )
             };
             if text::cells(&pair) <= columns {
                 return vec![Line::new(&pair, DIM)];
             }
         }
-        let mut tail = format!("{facts}{}", more(1));
+        // Drop timing before hiding the count or cutting an exit code in half.
+        let count = more(1);
+        let mut tail = format!("{outcome}{time}{count}");
         if text::cells(&tail) + 10 > columns {
-            tail = facts;
+            tail = format!("{outcome}{count}");
+        }
+        if text::cells(&tail) + 6 > columns {
+            tail = outcome;
         }
         let room = columns.saturating_sub(2 + text::cells(&tail));
+        if room < 2 && !tail.is_empty() {
+            let status = tail.trim_start_matches(" · ");
+            if text::cells(status) + 2 <= columns {
+                return vec![Line::new(&format!("↳ {status}"), DIM)];
+            }
+            // No room for the whole status; never show a different exit code.
+            return vec![Line::new(&format!("↳ {label}"), DIM).shortened(columns)];
+        }
         let label = text::ellipsize(&label, room.max(1));
         vec![Line::new(&format!("↳ {label}{tail}"), DIM).shortened(columns)]
     }
 }
 
-pub fn exit(result: &Value) -> Option<i64> {
-    match result.get("exit_code")? {
-        Value::Number(value) => value.parse().ok(),
-        _ => None,
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Priority {
+    #[default]
+    Routine,
+    Problem,
+    Nonzero,
+}
+
+pub fn priority(name: &str, result: &Value) -> Priority {
+    if reported_exit(result).is_some_and(|(_, code)| code != 0) {
+        Priority::Nonzero
+    } else if problem(name, result).is_some() {
+        Priority::Problem
+    } else {
+        Priority::Routine
     }
 }
 
-fn receipt(item: &Item) -> (String, String) {
+fn reported_exit(result: &Value) -> Option<(&'static str, i64)> {
+    fn exit(result: &Value) -> Option<i64> {
+        match result.get("exit_code")? {
+            Value::Number(value) => value.parse().ok(),
+            _ => None,
+        }
+    }
+    exit(result)
+        .map(|code| ("exit", code))
+        .or_else(|| exit(result.get("root_process")?).map(|code| ("root exit", code)))
+}
+
+// A terminal outcome belongs to the whole process tree. An earlier root
+// exit (even zero) cannot turn a timeout, stop or delivery error into success.
+fn problem(name: &str, result: &Value) -> Option<&'static str> {
+    match result.get("outcome").and_then(Value::as_str) {
+        Some("denied" | "unavailable" | "not_executed") => return Some("not run"),
+        Some("unknown") => return Some("outcome unknown"),
+        _ => {}
+    }
+    let status = crate::events::process_status(result);
+    if status == Some("timed_out") || result.get("timed_out") == Some(&Value::Bool(true)) {
+        Some("timed out")
+    } else if status == Some("stopped") {
+        Some("stopped")
+    } else if status == Some("unknown") {
+        Some("outcome unknown")
+    } else if result.get("cancelled") == Some(&Value::Bool(true)) {
+        Some("cancelled")
+    } else if result.get("error").is_some()
+        || (name == "edit" && crate::conversation::outcome::is_error(name, result))
+        || (name == "web" && crate::web::http_error(result))
+        || (matches!(name, "list" | "search" | "web")
+            && result.get("errors_count").and_then(Value::as_usize) > Some(0))
+    {
+        Some("error")
+    } else if result.get("exit_code") == Some(&Value::Null) {
+        Some("exit unknown")
+    } else {
+        None
+    }
+}
+
+fn receipt(item: &Item) -> (String, String, String) {
     let Item::Tool {
         name,
         arguments,
@@ -86,32 +157,28 @@ fn receipt(item: &Item) -> (String, String) {
         unreachable!("only completed tools enter a trace")
     };
     let label = operation(name, arguments, result);
-    let mut facts = if let Some(code) = exit(result) {
-        format!(" · exit {code}")
-    } else if let Some(code) = result.get("root_process").and_then(exit) {
-        format!(" · root exit {code}")
-    } else if result.get("timed_out") == Some(&Value::Bool(true)) {
-        " · timed out".into()
-    } else if result.get("cancelled") == Some(&Value::Bool(true)) {
-        " · cancelled".into()
+    let code = reported_exit(result);
+    let facts = if let Some(issue) = problem(name, result) {
+        match code {
+            Some((kind, code)) if code != 0 => format!(" · {issue} · {kind} {code}"),
+            _ => format!(" · {issue}"),
+        }
+    } else if let Some((kind, code)) = code {
+        format!(" · {kind} {code}")
     } else if let Some(count) = result
         .get("count")
         .and_then(Value::as_usize)
         .filter(|_| result.get("type").and_then(Value::as_str) == Some("process_update"))
     {
         format!(" · {}", text::counted(count, "update"))
-    } else if result.get("exit_code") == Some(&Value::Null) {
-        " · exit unknown".into()
-    } else if result.get("error").and_then(Value::as_str).is_some() {
-        " · error".into()
     } else {
         String::new()
     };
-    if let Some(elapsed) = presentation.duration() {
-        facts.push_str(" · ");
-        facts.push_str(&activity::duration(elapsed));
-    }
-    (label, facts)
+    let time = presentation
+        .duration()
+        .map(|elapsed| format!(" · {}", activity::duration(elapsed)))
+        .unwrap_or_default();
+    (label, facts, time)
 }
 
 // Only use operational fields of the already-masked event. Never serialize
@@ -160,10 +227,8 @@ fn operation(name: &str, args: &Value, result: &Value) -> String {
         }
         "browser" | "web" => {
             push(field("action"));
-            let url = field("url");
-            if let Some((_, rest)) = url.split_once("://") {
-                let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-                push(authority.rsplit('@').next().unwrap_or_default());
+            if let Some(host) = text::url_host(field("url")) {
+                push(host);
             }
         }
         "process" => {

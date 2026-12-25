@@ -66,9 +66,9 @@ impl State {
             return Some(index);
         }
         let start = presentation.trace_start;
-        let nonzero = crate::tui::cards::exit(result).is_some_and(|code| code != 0);
+        let priority = crate::tui::cards::priority(name, result);
         if let Item::Tool { presentation, .. } = &mut self.items[start] {
-            presentation.trace.record(index, nonzero);
+            presentation.trace.record(index, priority);
         }
         Some(start)
     }

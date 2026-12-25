@@ -429,3 +429,70 @@ fn a_discarded_preview_does_not_count_as_visible_output() {
     submission.observe(&Event::RequestDiscarded);
     assert!(submission.has_output());
 }
+
+#[test]
+fn resume_rebuilds_the_failed_trace_without_replaying_live_times_or_usage() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let measured = |mut answer: Value, input: usize, cached: usize| {
+        let Value::Object(fields) = &mut answer else {
+            unreachable!()
+        };
+        fields.insert(
+            "usage".into(),
+            Value::object([
+                ("prompt_tokens", Value::number(input)),
+                ("completion_tokens", Value::number(5)),
+                (
+                    "prompt_tokens_details",
+                    Value::object([("cached_tokens", Value::number(cached))]),
+                ),
+            ]),
+        );
+        (200, answer)
+    };
+    let calls = vec![
+        tool_call("before", "list", Value::object([])),
+        tool_call(
+            "missing",
+            "read",
+            Value::object([("path", Value::string("missing.rs"))]),
+        ),
+        tool_call("after", "list", Value::object([])),
+    ];
+    let fixture = HttpFixture::new(vec![
+        measured(completion("", calls), 100, 0),
+        measured(completion("Not found.", vec![]), 300, 240),
+        measured(completion("Next.", vec![]), 200, 0),
+    ]);
+    let mut first = app(&home, &directory, &fixture);
+    first.dispatch("Check".into()).unwrap();
+    tests::finish(&mut first);
+    let visible = |app: &App| {
+        app.state
+            .rows()
+            .concat()
+            .iter()
+            .map(line::Line::plain)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let live = visible(&first);
+    assert!(live.contains("↳ read missing.rs · error"), "{live}");
+    assert!(live.ends_with("↑ 400 · ↓ 10 · 60% cache"), "{live}");
+    let id = first.persistence.as_ref().unwrap().id();
+    drop(first);
+    let mut resumed = app(&home, &directory, &fixture);
+    resumed.resume_session(&id);
+    let replay = visible(&resumed);
+    assert!(
+        replay.contains("↳ read missing.rs · error · list · +1"),
+        "{replay}"
+    );
+    assert!(!replay.contains("cache"));
+    resumed.dispatch("Continue".into()).unwrap();
+    tests::finish(&mut resumed);
+    let next = visible(&resumed);
+    assert!(next.ends_with("↑ 200 · ↓ 5 · 0% cache"), "{next}");
+    assert_eq!(fixture.finish().len(), 3);
+}

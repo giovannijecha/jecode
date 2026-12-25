@@ -223,10 +223,7 @@ pub(super) fn tool_label(name: &str, arguments: &Value) -> String {
                 .unwrap_or(path),
         )
     };
-    let host = |value: &str| {
-        let rest = value.split_once("://").map_or(value, |(_, rest)| rest);
-        short(rest.split(['/', '?', '#']).next().unwrap_or(rest))
-    };
+    let host = |value: &str| short(text::url_host(value).unwrap_or_default());
     let labelled = |verb: &str, target: String| {
         if target.is_empty() {
             verb.to_string()

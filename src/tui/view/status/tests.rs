@@ -109,13 +109,29 @@ fn tool_labels_ignore_presentation_metadata_and_use_a_verb_and_a_short_target() 
         ),
         (
             "browser",
-            vec![("action", "open"), ("url", "http://localhost:3000/")],
+            vec![
+                ("action", "open"),
+                (
+                    "url",
+                    "http://user:fixture@localhost:3000/private?token=hidden",
+                ),
+            ],
             "Browsing localhost:3000",
         ),
         (
             "process",
             vec![("action", "poll"), ("process_id", "p3")],
             "Polling p3",
+        ),
+        (
+            "web",
+            vec![("url", "https://user:fixture@docs.example/#private")],
+            "Fetching docs.example",
+        ),
+        (
+            "browser",
+            vec![("url", "data:text/plain,private")],
+            "Browsing",
         ),
         ("process", vec![("action", "list")], "Listing processes"),
         ("custom", vec![], "Running custom"),

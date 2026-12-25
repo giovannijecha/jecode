@@ -166,8 +166,9 @@ impl Agent {
             Err(error) => error.charges.as_deref(),
         };
         // Count each merged snapshot once, including maintenance and billed
-        // retries. A rejection with no usage or charge is not a served request.
-        if result.is_ok() || has_usage || charges.is_some() {
+        // retries. A stream that already produced model output was served even
+        // if it broke before usage arrived. Don't count pre-generation rejections.
+        if result.is_ok() || has_usage || charges.is_some() || timing.first_update.is_some() {
             self.accounting
                 .lock()
                 .unwrap()
