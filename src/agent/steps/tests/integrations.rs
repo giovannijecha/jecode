@@ -1,36 +1,6 @@
 use super::*;
 
 #[test]
-fn provider_marks_partial_edits_as_errors() {
-    let files = Value::object([(
-        "files",
-        Value::Array(vec![
-            Value::object([("path", Value::string("edited.txt"))]),
-            Value::object([("error", Value::string("replacement not found"))]),
-        ]),
-    )]);
-    assert!(result_failed("edit", &files));
-}
-
-#[test]
-fn moving_a_wait_to_the_background_does_not_hide_or_imply_failure() {
-    let steps = [ToolCall {
-        id: "chain_s1".into(),
-        name: "process".into(),
-        arguments: "{}".into(),
-    }];
-    for (status, error) in [("running", false), ("timed_out", true)] {
-        let result = Value::object([
-            ("status", Value::string(status)),
-            ("moved_to_background", Value::Bool(true)),
-        ]);
-        assert!(blocks_following_steps("process", &result));
-        let batch = combined(&steps, vec![("process".into(), result)]);
-        assert_eq!(result_failed("steps", &batch), error, "{status}");
-    }
-}
-
-#[test]
 fn json_text_arguments_keep_the_same_cards_after_resume() {
     let project = Directory::new();
     let home = Directory::new();
@@ -97,6 +67,34 @@ fn json_text_arguments_keep_the_same_cards_after_resume() {
     assert_eq!(
         restored, live,
         "resume must show the calls that actually ran"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_signaled_command_stops_the_sequence_before_a_write() {
+    let project = Directory::new();
+    let fixture = fixture(vec![
+        step(
+            "exec",
+            json::parse(r#"{"executable":"/bin/sh","args":["-c","kill -TERM $$"]}"#).unwrap(),
+        ),
+        write("after.txt", "never"),
+    ]);
+    let mut agent = agent(&project, &fixture);
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
+    agent.run_turn("Run the steps", &mut |_| Ok(())).unwrap();
+
+    let results = results(&agent);
+    let steps = entries(&results[0].1);
+    let command = steps[0].get("result").unwrap();
+    assert_eq!(command.get("exit_code"), Some(&Value::Null));
+    assert_eq!(command.get("cancelled"), Some(&Value::Bool(false)));
+    assert_eq!(command.get("timed_out"), Some(&Value::Bool(false)));
+    assert!(!project.path().join("after.txt").exists());
+    assert_eq!(
+        steps[1].get("outcome").and_then(Value::as_str),
+        Some("not_run")
     );
 }
 
@@ -193,7 +191,7 @@ fn a_screenshot_step_keeps_the_capture_without_promising_a_view() {
     ]);
     let result = step_result(&call.name, capture.clone());
     let batch = combined(&[call], vec![("browser".into(), result)]);
-    assert!(!result_failed("steps", &batch), "{batch:?}");
+    assert!(!outcome::is_error("steps", &batch), "{batch:?}");
     let shot = entries(&batch)[0].get("result").unwrap();
     assert_eq!(shot.get("screenshot_path"), capture.get("screenshot_path"));
     assert_eq!(shot.get("reference"), capture.get("reference"));
@@ -226,7 +224,7 @@ fn a_failed_screenshot_stops_dependent_steps() {
         .unwrap();
     let results = results(&agent);
     let batch = &results[0].1;
-    assert!(result_failed("steps", batch));
+    assert!(outcome::is_error("steps", batch));
     let steps = entries(batch);
     let failed = steps[0].get("result").unwrap();
     let error = failed.get("error").and_then(Value::as_str).unwrap();
@@ -254,7 +252,7 @@ fn a_screenshot_between_snapshots_can_be_read_after_cleanup_and_resume() {
     agent.run_turn("Capture the page", &mut |_| Ok(())).unwrap();
     let results = results(&agent);
     let batch = &results[0].1;
-    assert!(!result_failed("steps", batch), "{batch:?}");
+    assert!(!outcome::is_error("steps", batch), "{batch:?}");
     let [first, middle, last] = entries(batch) else {
         panic!("{batch:?}")
     };

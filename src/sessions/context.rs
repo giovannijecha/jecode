@@ -313,7 +313,13 @@ impl Document {
                     }
                     Some("assistant") => {
                         if let Some(Value::Array(values)) = message.get("tool_calls") {
-                            calls = values.clone();
+                            calls = values
+                                .iter()
+                                .map(|value| {
+                                    ToolCall::parse(value)
+                                        .expect("session tool calls were validated")
+                                })
+                                .collect();
                         }
                         break;
                     }
@@ -321,11 +327,8 @@ impl Document {
                 }
             }
             for call in calls {
-                let id = call.get("id").and_then(Value::as_str).unwrap();
-                if answered.contains(id) {
-                    continue;
-                }
-                if question.as_deref() == Some(id) {
+                let id = call.id.as_str();
+                if answered.contains(id) || question.as_deref() == Some(id) {
                     continue;
                 }
                 if let Some(receipt) = self
@@ -335,20 +338,13 @@ impl Document {
                     .find(|receipt| receipt.get("id").and_then(Value::as_str) == Some(id))
                 {
                     let result = receipt.get("result").unwrap();
-                    self.messages.push(Value::object([
-                        ("role", Value::string("tool")),
-                        ("tool_call_id", Value::string(id)),
-                        ("content", Value::string(result.encode())),
-                    ]));
+                    self.messages.push(call.result_message(result, None));
                     let after_message = Value::number(self.messages.len());
                     if let Some(Value::Object(timing)) = receipt.get("timing") {
                         let mut timing = timing.clone();
                         timing.insert("type".into(), Value::string("tool_timing"));
                         timing.insert("tool_call_id".into(), Value::string(id));
-                        timing.insert(
-                            "name".into(),
-                            Value::string(ToolCall::parse(&call).unwrap().name),
-                        );
+                        timing.insert("name".into(), Value::string(call.name));
                         timing.insert("after_message".into(), after_message.clone());
                         self.events.push(Value::Object(timing));
                     }
@@ -386,11 +382,7 @@ impl Document {
                     ("error", Value::string(error)),
                     ("outcome", Value::string(outcome)),
                 ]);
-                self.messages.push(Value::object([
-                    ("role", Value::string("tool")),
-                    ("tool_call_id", Value::string(id)),
-                    ("content", Value::string(result.encode())),
-                ]));
+                self.messages.push(call.result_message(&result, None));
             }
             if question.is_none() {
                 self.events.push(Value::object([

@@ -6,7 +6,7 @@
 
 use super::Agent;
 use crate::{
-    backend::ToolCall,
+    conversation::{ToolCall, outcome},
     events::EventSink,
     file_change::Change,
     json::{self, Value},
@@ -50,19 +50,20 @@ impl Agent {
             results: Vec::new(),
             changes: Vec::new(),
         });
-        let mut outcome = Ok(());
+        let mut execution = Ok(());
         for step in &steps {
             if self.cancellation.requested() {
-                outcome = Err("Operation cancelled".to_string());
+                execution = Err("Operation cancelled".to_string());
                 break;
             }
-            outcome = self.execute_one(step, &[], events);
-            let stopped = self
-                .chain
-                .as_ref()
-                .and_then(|chain| chain.results.last())
-                .is_some_and(|(tool, result)| blocks_following_steps(tool, result));
-            if outcome.is_err() || stopped {
+            execution = self.execute_one(step, &[], events);
+            if execution.is_err()
+                || self
+                    .chain
+                    .as_ref()
+                    .and_then(|chain| chain.results.last())
+                    .is_some_and(|(tool, result)| outcome::blocks_sequence(tool, result))
+            {
                 break;
             }
         }
@@ -74,7 +75,7 @@ impl Agent {
             self.record_tool_change(call, Some(step), change);
         }
         let saved = self.checkpoint(Stage::ToolFinished);
-        if let Err(error) = outcome.and(saved) {
+        if let Err(error) = execution.and(saved) {
             self.cancel_calls(remaining);
             return Err(error);
         }
@@ -153,69 +154,6 @@ impl Agent {
         }
         shown
     }
-}
-
-/// Stop on failure or when a wait ended without the needed outcome. A running
-/// receipt from an explicit `wait_ms` does not block later steps on its own.
-fn blocks_following_steps(tool: &str, result: &Value) -> bool {
-    step_failed(tool, result)
-        || result.get("yielded") == Some(&Value::Bool(true))
-        || result.get("moved_to_background") == Some(&Value::Bool(true))
-}
-
-/// A multi-file edit fails the step when any file fails.
-fn step_failed(tool: &str, result: &Value) -> bool {
-    tool_reported_failure(tool, result)
-        || result
-            .get("outcome")
-            .is_some_and(|outcome| outcome.as_str() != Some("completed"))
-        || result.get("timed_out") == Some(&Value::Bool(true))
-        || result.get("cancelled") == Some(&Value::Bool(true))
-        || (matches!(tool, "bash" | "exec" | "process")
-            && result.get("status").and_then(Value::as_str) == Some("timed_out"))
-        // Stopping is what a process step can ask for; a command did not.
-        || (matches!(tool, "bash" | "exec")
-            && result.get("status").and_then(Value::as_str) == Some("stopped"))
-        || matches!(result.get("exit_code"), Some(Value::Number(code)) if code != "0")
-}
-
-fn tool_reported_failure(tool: &str, result: &Value) -> bool {
-    result.get("error").is_some()
-        || (tool == "edit"
-            && result
-                .get("files")
-                .and_then(Value::as_array)
-                .is_some_and(|files| files.iter().any(|file| file.get("error").is_some())))
-}
-
-/// Whether a top-level tool result is marked as an error in history and on
-/// provider routes that serialize the flag.
-pub(super) fn result_failed(tool: &str, result: &Value) -> bool {
-    let command_failed = matches!(tool, "bash" | "exec")
-        && (matches!(result.get("exit_code"), Some(Value::Number(code)) if code != "0")
-            || result.get("timed_out") == Some(&Value::Bool(true))
-            || result.get("cancelled") == Some(&Value::Bool(true))
-            || matches!(
-                result.get("status").and_then(Value::as_str),
-                Some("timed_out" | "stopped")
-            ));
-    tool_reported_failure(tool, result)
-        || command_failed
-        || (tool == "steps" && contains_failure(result))
-}
-
-fn contains_failure(result: &Value) -> bool {
-    result
-        .get("steps")
-        .and_then(Value::as_array)
-        .is_some_and(|steps| {
-            steps.iter().any(|step| {
-                step.get("tool")
-                    .and_then(Value::as_str)
-                    .zip(step.get("result"))
-                    .is_some_and(|(tool, result)| step_failed(tool, result))
-            })
-        })
 }
 
 /// A screenshot still produced a file even though only a standalone tool

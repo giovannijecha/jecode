@@ -334,20 +334,7 @@ impl Agent {
             chain.results.push((call.name.clone(), result.clone()));
             return;
         }
-        let mut message = Value::object([
-            ("role", Value::string("tool")),
-            ("tool_call_id", Value::string(&call.id)),
-            (
-                "content",
-                Value::string(self.redactor.value(result).encode()),
-            ),
-        ]);
-        // Persist the flag with the result so signed request prefixes replay identically.
-        if steps::result_failed(&call.name, result)
-            && let Value::Object(fields) = &mut message
-        {
-            fields.insert("is_error".into(), Value::Bool(true));
-        }
+        let message = call.result_message(result, Some(&self.redactor));
         self.messages.lock().unwrap().push(message);
     }
 
