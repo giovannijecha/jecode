@@ -2,23 +2,19 @@
 
 [![CI](https://github.com/giovannijecha/jecode/actions/workflows/CI.yml/badge.svg)](https://github.com/giovannijecha/jecode/actions/workflows/CI.yml)
 
-Jecode is a coding agent for your terminal. You describe a task; the model you
-choose can inspect your project and, in Full mode, edit files and run commands.
-You can follow each step and control which tools are available.
+Jecode is a terminal coding agent for Windows x64 and Linux x64. Start it in a
+project and ask a model to trace a bug, explain a decision or implement a fix.
+Choose **Inspect** for analysis or **Full** to let it edit files and run commands
+as your operating-system user. Both modes send requests to a provider.
 
-It is a single native executable written in Rust, without third-party Rust
-crates. Connect an OpenRouter, OpenAI or Anthropic API key, or sign in with
-your ChatGPT account. A Claude subscription compatibility route is also
-available; read the [provider caveat](docs/usage/PROVIDERS.md#claude-account).
-
-![Jecode running in Windows Terminal, with its startup screen, composer and model status](docs/images/jecode-startup.png)
-
-*Jecode 0.11.2 in Windows Terminal with GPT-6.2 Sol selected.*
+The agent is one native Rust executable with no third-party Rust crates.
+The guides on this branch describe the source here. A published package may
+have a different interface; check [release notes](CHANGELOG.md) or
+[build from source](docs/usage/INSTALLATION.md#build-and-install-from-source).
 
 ## Install
 
-Jecode supports only Windows x64 and Linux x64. Install with Node.js 22 or
-later and npm. Check [Platform support](docs/usage/PLATFORMS.md)
+Install with Node.js 22 or later and npm. Check [Platform support](docs/usage/PLATFORMS.md)
 for verification status, minimum OS versions and Node.js support.
 
 **Linux**
@@ -42,60 +38,38 @@ removal, and [identifying which installation runs](docs/usage/INSTALLATION.md#ex
 
 ## First task
 
-1. Open a terminal in the project you want to work on and run `jecode`.
-   For an npm installation in PowerShell, run `jecode.cmd`.
-2. Choose a provider and paste its API key or sign in with ChatGPT or the
-   documented [Claude compatibility route](docs/usage/PROVIDERS.md).
-3. Choose a model, effort and default [mode](docs/usage/MODES.md). Choose **Inspect** to explore the project. **Full** lets the model
-   edit files and run commands as your OS user, even outside the project.
-4. Type a task such as *"Explain how this project starts"* and press Enter.
+1. Open a terminal in a project you can share with your provider. Run
+   `jecode`. For the npm launcher in PowerShell, use `jecode.cmd` in place
+   of `jecode` throughout this guide, including in the printed resume command.
+2. Follow setup. Use an OpenRouter, OpenAI or Anthropic API key, or sign in
+   with ChatGPT. Before using a Claude subscription, read the
+   [compatibility caveat](docs/usage/PROVIDERS.md#claude-account).
+3. Choose a model and effort, then select **Inspect** as the default mode.
+4. Type *How does this project start? Show me the entry point and any tests
+   that cover it.* Press Enter. The `↳` rows show tool activity. Check the
+   files the answer points to.
 
-Instead of steps 2 and 3, you can run `jecode setup` for a guided prompt.
-
-Press Ctrl+Q to quit. After a saved conversation, run the printed
-`jecode resume CODE` command in the same directory to continue.
+If setup fails, run `jecode doctor` in your shell and see
+[provider troubleshooting](docs/usage/PROVIDERS.md#troubleshooting).
 
 ## Work in your project
 
-In **Full**, try a request such as *"The tests in `src/parser` fail since the
-last change. Find out why and fix it."* The agent works in the same window:
+| To… | Use… |
+| --- | --- |
+| Make a change after inspecting the code | `/mode` → **Full**. This is not a sandbox: commands can affect files outside the project. |
+| Open commands without replacing a draft | Ctrl+G. Type `/` in an empty composer to enter a command with arguments. |
+| Reference a file or a personal skill | Type `@` or `$`. [References](docs/usage/INTERFACE.md#reference-skills-and-files) name material; they do not paste it into the prompt. |
+| Add a correction while the model works | Press Enter to queue one follow-up. While it says `Queued`, press Up in an empty composer to take it back. |
+| Interrupt work or inspect a process | Esc in the composer stops the turn. Use `/process` to view output or request a stop. |
+| Continue later | Ctrl+Q quits. For a saved conversation, run the printed `jecode resume CODE` in the same folder. |
 
-- each file it reads, search it runs and command it executes appears as a compact
-  card, and edits appear as diffs;
-- you can keep typing to add instructions, which it picks up before its next
-  step, or press Esc to stop it;
-- `/mode` shows or changes the conversation's mode; `/new` uses your saved
-  default and resume restores the conversation's own mode;
-- `/` lists commands as you type, and Ctrl+G opens them without touching your
-  draft;
-- `$` picks one of your personal skills and `@` a project file, written into the
-  message as references the agent reads when it needs them; see
-  [Reference skills and files](docs/usage/INTERFACE.md#reference-skills-and-files);
-- Auto, Dark and Light themes keep your terminal's own background;
-- long conversations keep their original history available after compaction;
-  see [Long-running work](docs/usage/LONG_WORK.md);
-- `/todo` shows the agent's [plan](docs/usage/QUESTIONS_AND_PLANS.md#plans),
-  including tasks that are waiting or blocked;
-- `/process` lets you inspect and stop [running commands](docs/usage/INTERFACE.md#processes).
-  They can keep running between turns, but stop when you switch conversations
-  or quit Jecode.
-
-When you quit, Jecode prints a summary and the command to continue later:
-
-```text
->_ jecode closed · 3 prompts · 12 tools · 4m 12s
-   jecode resume 1793721600123-4812-0
-```
-
-You can also run one task without the fullscreen interface, pipe data into it,
-or manage Jecode from your shell; see [Command line](docs/usage/CLI.md):
+After setup, use a prompt or pipe for a single request without the fullscreen
+interface. The second example sends your unstaged Git diff to the provider.
+See [Command line](docs/usage/CLI.md).
 
 ```sh
-jecode "Explain the structure of this project"
-git diff | jecode "Review this diff"
-jecode resume --last --mode full "Now add the missing test"
-jecode doctor
-jecode update
+jecode --mode inspect "Explain how this project starts"
+git diff | jecode --mode inspect "Review this diff"
 ```
 
 ## Learn more

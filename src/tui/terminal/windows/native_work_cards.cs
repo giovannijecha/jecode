@@ -13,8 +13,7 @@
                     int start = Math.Max(0, length - 65536);
                     string tail = pty.received.ToString(start, length - start);
                     if (tail.Contains("NATIVE_WORK_RESTORED")) {
-                        string plain = System.Text.RegularExpressions.Regex.Replace(
-                            tail, "\x1b\\[[0-?]*[ -/]*[@-~]", "");
+                        string plain = PlainText(tail);
                         var match = System.Text.RegularExpressions.Regex.Match(
                             plain, @"NATIVE_WORK cases=\d+ pages=\d+");
                         if (!match.Success) throw new IOException("ConPTY WORK summary missing");
@@ -28,8 +27,7 @@
                         Check(GetExitCodeProcess(pty.process, out code));
                         if (exitedAt < 0) exitedAt = clock.ElapsedMilliseconds;
                         if (clock.ElapsedMilliseconds - exitedAt > 5000) {
-                            string diagnostic = System.Text.RegularExpressions.Regex.Replace(
-                                tail, "\x1b\\[[0-?]*[ -/]*[@-~]", "");
+                            string diagnostic = PlainText(tail);
                             if (diagnostic.Length > 2000)
                                 diagnostic = diagnostic.Substring(diagnostic.Length - 2000);
                             throw new IOException("ConPTY WORK child exited " + code +

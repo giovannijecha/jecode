@@ -1,8 +1,17 @@
 # Jecode documentation
 
-Start with the [project README](../README.md) for installation and a first task.
-Run Jecode commands from the project you want to work on. Run Cargo commands and
-repository scripts from the Jecode repository root.
+For a first task, follow the [quick start](../README.md#first-task). These
+guides describe the source on this branch. Run Jecode in the project you want
+to work on; run Cargo and repository scripts from the Jecode source root.
+
+| I want to… | Start here |
+| --- | --- |
+| Read code without allowing commands | [Inspect](usage/MODES.md#inspect) |
+| Change one conversation or set a default | [Configuration](reference/CONFIGURATION.md#change-settings) |
+| Find a command or keyboard shortcut | [Commands and keys](reference/COMMANDS.md) |
+| Give the model project rules or a reusable procedure | [Project instructions](usage/PROJECT_INSTRUCTIONS.md) or [personal skills](usage/SKILLS.md) |
+| Recover work after an interruption | [Saved conversations](usage/SESSIONS.md) |
+| Understand the design before changing it | [Design decisions](development/ARCHITECTURE.md#design-decisions) |
 
 For project policies, see [Contributing](../CONTRIBUTING.md),
 [Security](../SECURITY.md) and the [Code of conduct](../CODE_OF_CONDUCT.md).

@@ -10,7 +10,7 @@ local layout and [Security](../../SECURITY.md#credentials) for credential storag
 
 Most settings have two scopes:
 
-- **This conversation.** `/model`, `/effort` and `/mode`
+- **This conversation.** After setup, `/model`, `/effort` and `/mode`
   change the current conversation. The choice is saved with it and restored on
   resume, but new conversations do not inherit it. The run options `--provider`,
   `--model`, `--effort` and `--mode` choose the same things when a
@@ -22,15 +22,16 @@ Most settings have two scopes:
 
 | `/settings` item | What it sets |
 | --- | --- |
-| **Default model** | API keys or Credentials, then provider, model and effort for new conversations. |
-| **Default effort** | Reasoning effort for the default model. |
+| **Model & effort** | Enter chooses the default model, then effort. Tab on this row changes only the default effort. |
 | **Default mode** | The [mode](../usage/MODES.md) for new conversations: Inspect or Full. |
-| **Context** | **Auto-compact at** and **Prompt cache**; both apply immediately, including to the current conversation. |
+| **Context** | **Auto-compact at** and **Cache retention**; both apply immediately, including to the current conversation. |
 | **Theme** | Which inks the interface uses: **Auto**, **Dark** or **Light**. Applies at once, to the current conversation and to new ones; see [Theme](#theme). |
 | **Providers** | API keys and account sign-in; see [Providers](../usage/PROVIDERS.md). |
 
-Initial setup requires a mode choice. In `jecode --plain`, `/settings` runs
-the guided setup instead of a menu.
+If no model is configured yet, choosing the first one in the TUI (even via
+`/model ID`) also asks for a default mode. Confirming saves the model, effort
+and mode as defaults. In `jecode --plain`, `/settings` runs the guided setup
+instead of a menu.
 
 ### From the command line
 
@@ -41,11 +42,11 @@ save as `/settings`:
 
 | Key | Values | `/settings` item |
 | --- | --- | --- |
-| `model` | A model ID; add `--provider ID` to change provider too. The provider needs a saved key or active account. A different model resets the default effort to `default`. | **Default model** |
-| `effort` | `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`; checked against the model's catalog on OpenRouter and Anthropic. | **Default effort** |
+| `model` | A model ID; add `--provider ID` to change provider too. The provider needs a saved key or active account. A different model resets the default effort to `default`. | **Model & effort** |
+| `effort` | `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`; checked against the model's catalog on OpenRouter and Anthropic. | **Model & effort** → Tab |
 | `mode` | `inspect` or `full`. | **Default mode** |
 | `auto-compact` | A whole percentage from 1 to 99, with or without `%`. | **Context** → **Auto-compact at** |
-| `prompt-cache` | `5m` or `1h`. | **Context** → **Prompt cache** |
+| `prompt-cache` | `5m` or `1h`. | **Context** → **Cache retention** |
 | `theme` | `auto`, `dark`, `light`. | **Theme** |
 
 `provider` is shown with the model and is read only. Changing a value needs an
@@ -61,7 +62,7 @@ missing, resume uses Inspect unless you explicitly pass `--mode full`.
 
 | Action | Effect |
 | --- | --- |
-| `/model` | Choose API keys or Credentials and a configured provider (when several are available), then a model and effort, for this conversation. |
+| `/model` | Choose a model and effort. The TUI starts on the current provider; press Tab in the model list to choose another. Plain chat asks for the provider first if several are configured. |
 | `/model ID` | Switch this conversation to model `ID` on the current provider. The TUI opens the effort selector when the catalog lists `ID`. An unlisted ID, a failed catalog load or `--plain` applies it at `default` effort. |
 | `/effort` or `/effort NAME` | Change this conversation's reasoning effort. |
 | `jecode --model ID "task"` | Use model `ID` for this conversation without changing defaults. A different model starts at `default` effort unless `--effort` names one. |
@@ -101,7 +102,7 @@ choose a model with a larger context window, then continue.
 
 ## Prompt cache
 
-`/settings` → **Context** → **Prompt cache** chooses **5 minutes**, the default,
+`/settings` → **Context** → **Cache retention** chooses **5 minutes**, the default,
 or **1 hour** for the unchanged start of Claude requests. The choice applies
 from the next request, in the current conversation and its collaborators, for
 Claude on Anthropic, the Claude plan and OpenRouter. Jecode always requests
@@ -113,12 +114,12 @@ prefix is cached or reused.
 
 ## Theme
 
-Jecode never paints a background; the terminal keeps its own. `/settings` → **Theme**
+Unstyled cells keep the terminal background. `/settings` → **Theme**
 chooses the inks the text and surfaces use:
 
 | Choice | Inks |
 | --- | --- |
-| **Auto** | Follows the terminal's reported background: light inks on a light terminal, dark inks otherwise and when the terminal does not answer. This is the default. |
+| **Auto** | Uses the Light palette on a terminal that reports a light background and Dark otherwise, including when the terminal does not answer. This is the default. |
 | **Dark** | Inks for a dark terminal, whatever the terminal says. |
 | **Light** | Inks for a light terminal, whatever the terminal says. |
 

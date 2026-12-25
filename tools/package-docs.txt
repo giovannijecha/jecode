@@ -8,7 +8,6 @@ development/OPENROUTER.md
 development/PERFORMANCE.md
 development/TESTING.md
 development/TUI_THEME.md
-images/jecode-startup.png
 maintainers/RELEASING.md
 reference/COMMANDS.md
 reference/CONFIGURATION.md

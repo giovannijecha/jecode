@@ -8,6 +8,26 @@ agent's events; terminal rendering never runs inside the agent loop.
 This page is for contributors. For user-facing behavior, follow the links to
 the usage guides.
 
+## Design decisions
+
+Jecode aims to help a model finish a real task with less context, less
+maintenance and fewer extra steps for the person using it. When those goals
+conflict, compare the outcome on the same task. A smaller response that forces
+another request, or a cache hit that repeats irrelevant instructions, may cost
+more overall.
+
+| Decision | Consequence for a change |
+| --- | --- |
+| Separate judgment from execution | The model chooses a strategy. Jecode enforces mode and input contracts, executes calls and reports evidence. A nonzero test exit is evidence, not a reason to end the turn. |
+| Give each operation one owner | `list` discovers names, `search` locates text and `read` returns a range. Several independent reads use [scheduling](../reference/TOOL_REFERENCE.md#scheduling), not a second read API. |
+| Keep display choices out of model requests | Trace rows come from recorded calls. Shortening a path on screen must not change the path used by a tool or saved in history. |
+| Keep context useful and recoverable | Send applicable rules and skill descriptions separately. Load a procedure when needed. Compaction shortens the working context without replacing the original requests. |
+
+Before adding a new path, identify a task the existing operations cannot
+handle together. Test that case and one that already works. If an operation
+is retired, check the remaining callers and saved data separately: removing
+a command from an interface need not remove the underlying capability.
+
 ## Module map
 
 Paths are relative to `src/`.
@@ -477,7 +497,7 @@ Caching follows each provider's model. Anthropic requests cache the built-in
 prompt, shared by every conversation, for one hour on its own breakpoint, and
 mark recent durable user-message boundaries. Through OpenRouter, requests to
 models that accept explicit cache markers (`backend/openrouter/cache.rs`) mark
-up to four recent durable user or tool-batch boundaries. The saved **Prompt cache** lifetime
+up to four recent durable user or tool-batch boundaries. The saved **Cache retention** setting
 (`backend/retention.rs`) reaches adapters as a request-only field of the system
 message, read at every request, so Claude breakpoints on Anthropic and
 OpenRouter take the provider's five-minute TTL by default, or one hour when that
