@@ -115,6 +115,15 @@ mod tests {
     }
 
     #[test]
+    fn repeated_id_ends_the_wave_before_the_duplicate() {
+        let first = call("read", None, "a");
+        let mut second = call("read", None, "b");
+        second.id = "two".into();
+        let calls = [first, second, call("read", None, "c")];
+        assert_eq!(next_batch(&calls), Some((Batch::Automatic, 2)));
+    }
+
+    #[test]
     fn declarations_do_not_merge_with_automatic_reads_or_override_serial_references() {
         assert_eq!(mode(&call("write", None, "a")), None);
         assert_eq!(

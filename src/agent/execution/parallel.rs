@@ -1,6 +1,6 @@
 //! Both batch kinds drain all started workers and record results in source
 //! order. Declared calls can have effects, so publish them as they finish.
-use super::{Agent, Batch, Clock, Event, EventSink, Execution, Stage, ToolCall, Value};
+use super::{Agent, Clock, Event, EventSink, Execution, Stage, ToolCall, Value, scheduling::Batch};
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::mpsc,
@@ -21,16 +21,7 @@ impl Agent {
             Batch::Automatic => (Stage::ReadBatch(ids), Stage::ReadBatchFinished),
             Batch::Declared => (Stage::ToolBatch(ids), Stage::ToolBatchFinished),
         };
-        let ready = self.checkpoint(start).and_then(|()| {
-            for call in batch {
-                events.emit(self.started_event(call))?;
-            }
-            if self.cancellation.requested() {
-                return Err("Operation cancelled".into());
-            }
-            Ok(())
-        });
-        if let Err(error) = ready {
+        if let Err(error) = self.start_calls(start, batch, events) {
             self.cancel_calls(batch);
             self.cancel_calls(remaining);
             let _ = self.checkpoint(finish);
@@ -58,8 +49,12 @@ impl Agent {
                     .change
                     .take()
                     .map(|change| change.redacted(&self.redactor));
+                // A failed display stops further events, not the durable receipts
+                // of workers still draining. Preserve the first failure.
+                let call = &batch[index];
+                let saved = self.save_declared(call, outcome, timing);
                 if published.is_ok() {
-                    published = self.publish_declared(&batch[index], outcome, timing, events);
+                    published = saved.and_then(|()| self.show_declared(call, outcome, events));
                     if published.is_err() {
                         self.cancellation.cancel();
                     }
@@ -98,16 +93,17 @@ impl Agent {
         done
     }
 
-    fn publish_declared(
+    fn save_declared(
         &self,
         call: &ToolCall,
         outcome: &Execution,
         timing: &Value,
-        events: &mut impl EventSink,
     ) -> Result<(), String> {
-        let id = self.redact(&call.id);
+        if self.persistence.is_none() {
+            return Ok(());
+        }
         let receipt = Value::object([
-            ("id", Value::string(&id)),
+            ("id", Value::string(self.redact(&call.id))),
             ("result", outcome.result.clone()),
             ("timing", timing.clone()),
             (
@@ -118,10 +114,18 @@ impl Agent {
                     .map_or(Value::Null, |change| change.value()),
             ),
         ]);
-        self.checkpoint(Stage::ToolBatchResult(receipt))?;
+        self.checkpoint(Stage::ToolBatchResult(receipt))
+    }
+
+    fn show_declared(
+        &self,
+        call: &ToolCall,
+        outcome: &Execution,
+        events: &mut impl EventSink,
+    ) -> Result<(), String> {
         if let Some(change) = &outcome.change {
             events.emit(Event::ToolChanged {
-                id,
+                id: self.redact(&call.id),
                 change: change.clone(),
             })?;
         }
@@ -152,7 +156,7 @@ fn worker_failure(kind: Batch) -> Execution {
 
 /// Drain in completion order so a slow sibling cannot delay a durable receipt.
 /// Only the controller touches persistence, events and the ordered result slots.
-pub(super) fn run_workers(
+fn run_workers(
     kind: Batch,
     batch: &[ToolCall],
     clock: Clock,
@@ -163,27 +167,42 @@ pub(super) fn run_workers(
     std::thread::scope(|scope| {
         let (sender, receiver) = mpsc::channel();
         for (index, call) in batch.iter().enumerate() {
-            let sender = sender.clone();
-            scope.spawn(move || {
+            let tx = sender.clone();
+            let start = std::thread::Builder::new().spawn_scoped(scope, move || {
                 let executing = Instant::now();
                 let result = catch_unwind(AssertUnwindSafe(|| execute(call)));
-                let timing = clock.finish(executing);
-                let _ = sender.send((index, result, timing));
+                let timing =
+                    (result.is_ok() || kind == Batch::Declared).then(|| clock.finish(executing));
+                let outcome = result.unwrap_or_else(|_| worker_failure(kind));
+                let _ = tx.send((index, outcome, timing));
             });
+            // Unlike a panic inside the tool, a failed spawn cannot have effects.
+            // Keep draining siblings instead of unwinding the entire controller.
+            if let Err(error) = start {
+                let outcome = Execution {
+                    result: Value::object([
+                        (
+                            "error",
+                            Value::string(format!("Could not start tool worker: {error}")),
+                        ),
+                        ("outcome", Value::string("not_executed")),
+                    ]),
+                    change: None,
+                };
+                let _ = sender.send((index, outcome, None));
+            }
         }
         drop(sender);
-        for (index, result, timing) in receiver {
-            let failed_read = result.is_err() && kind == Batch::Automatic;
-            let mut outcome = result.unwrap_or_else(|_| worker_failure(kind));
+        for (index, mut outcome, timing) in receiver {
             if kind == Batch::Declared {
-                publish(index, &mut outcome, &timing);
+                publish(index, &mut outcome, timing.as_ref().unwrap_or(&Value::Null));
             }
-            results[index] = Some((outcome, (!failed_read).then_some(timing)));
+            results[index] = Some((outcome, timing));
         }
     });
     results
         .into_iter()
-        .map(|slot| slot.expect("each worker sends one outcome"))
+        .map(|slot| slot.expect("each call has one outcome"))
         .collect()
 }
 

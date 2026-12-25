@@ -6,7 +6,11 @@ use crate::{
 };
 use std::{
     fs,
-    sync::{Barrier, Condvar, Mutex},
+    io::Write,
+    sync::{
+        Condvar, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -18,9 +22,79 @@ fn call(id: &str) -> ToolCall {
     }
 }
 
+// A serial dispatch or failed spawn must fail the test, not hang at a barrier.
+fn wait_for_pair() -> impl Fn() + Sync {
+    let started = Mutex::new(0);
+    let changed = Condvar::new();
+    move || {
+        let mut count = started.lock().unwrap();
+        *count += 1;
+        changed.notify_all();
+        let (count, _) = changed
+            .wait_timeout_while(count, Duration::from_secs(5), |count| *count < 2)
+            .unwrap();
+        assert_eq!(*count, 2);
+    }
+}
+
+#[test]
+fn independent_reads_overlap_and_results_keep_source_order() {
+    let started = wait_for_pair();
+    let results = run_workers(
+        Batch::Automatic,
+        &[call("first"), call("second")],
+        Clock::new(),
+        &|call| {
+            started();
+            Execution {
+                result: Value::object([("id", Value::string(&call.id))]),
+                change: None,
+            }
+        },
+        |_, _, _| panic!("reads publish only after the group checkpoint"),
+    );
+    let ids: Vec<_> = results
+        .iter()
+        .map(|(outcome, _)| outcome.result.get("id").and_then(Value::as_str).unwrap())
+        .collect();
+    assert_eq!(ids, ["first", "second"]);
+}
+
+#[test]
+fn cancellation_waits_for_every_started_read() {
+    let started = wait_for_pair();
+    let finished = AtomicUsize::new(0);
+    let cancellation = crate::cancel::Cancellation::default();
+    let results = run_workers(
+        Batch::Automatic,
+        &[call("first"), call("second")],
+        Clock::new(),
+        &|call| {
+            started();
+            if call.id == "first" {
+                cancellation.cancel();
+            } else {
+                cancellation.wait(Duration::from_secs(5)).unwrap_err();
+            }
+            finished.fetch_add(1, Ordering::SeqCst);
+            Execution {
+                result: Value::object([("cancelled", Value::Bool(cancellation.requested()))]),
+                change: None,
+            }
+        },
+        |_, _, _| panic!("reads publish only after the group checkpoint"),
+    );
+    assert_eq!(finished.load(Ordering::SeqCst), 2);
+    assert!(
+        results
+            .iter()
+            .all(|(result, _)| result.result.get("cancelled") == Some(&Value::Bool(true)))
+    );
+}
+
 #[test]
 fn fast_completion_reaches_controller_before_the_first_worker_finishes() {
-    let started = Barrier::new(2);
+    let started = wait_for_pair();
     let release = (Mutex::new(false), Condvar::new());
     let mut order = Vec::new();
     let results = run_workers(
@@ -28,7 +102,7 @@ fn fast_completion_reaches_controller_before_the_first_worker_finishes() {
         &[call("slow"), call("fast")],
         Clock::new(),
         &|call| {
-            started.wait();
+            started();
             if call.id == "slow" {
                 let (released, timeout) = release
                     .1
@@ -72,7 +146,14 @@ fn worker_panic_after_an_effect_is_an_unknown_outcome_without_reexecution() {
         &[call("one")],
         Clock::new(),
         &|_| {
-            fs::write(&path, "once").unwrap();
+            // An overwrite would hide an accidental retry.
+            fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .unwrap()
+                .write_all(b"once")
+                .unwrap();
             panic!("fixture failure after effect");
         },
         |_, result, _| results.push(result.result.clone()),

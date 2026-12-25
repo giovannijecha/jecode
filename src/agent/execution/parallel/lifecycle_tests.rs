@@ -260,6 +260,49 @@ fn cancellation_keeps_a_durable_fast_result_and_never_starts_the_dependent_call(
 }
 
 #[test]
+fn cancellation_on_start_stops_a_declared_wave_or_its_singleton_tail() {
+    for stop in [4, 0] {
+        let project = Directory::new();
+        let home = Directory::new();
+        let calls = (0..5)
+            .map(|index| write(&index.to_string(), &format!("{index}.txt")))
+            .collect();
+        let fixture = HttpFixture::new(vec![(200, completion("", calls))]);
+        let mut agent = fixture_agent(&project, &home, &fixture);
+        let cancellation = agent.cancellation();
+        let mut started = 0;
+        let error = agent
+            .run_turn("Write five independent files", &mut |event| {
+                if let Event::ToolStarted { id, .. } = event {
+                    if id == stop.to_string() {
+                        cancellation.cancel();
+                    }
+                    started += 1;
+                }
+                Ok(())
+            })
+            .unwrap_err();
+        assert_eq!(error, "Operation cancelled");
+        assert_eq!(started, stop + 1);
+        let receipts = results(&agent);
+        assert_eq!(receipts.len(), 5);
+        for (index, (_, result)) in receipts.iter().enumerate() {
+            assert_eq!(
+                project.path().join(format!("{index}.txt")).exists(),
+                index < stop
+            );
+            if index >= stop {
+                assert_eq!(
+                    result.get("outcome").and_then(Value::as_str),
+                    Some("not_executed")
+                );
+            }
+        }
+        assert_eq!(fixture.finish().len(), 1);
+    }
+}
+
+#[test]
 fn a_display_failure_preserves_returned_effects_and_prevents_later_operations() {
     let project = Directory::new();
     let home = Directory::new();
@@ -282,9 +325,11 @@ fn a_display_failure_preserves_returned_effects_and_prevents_later_operations() 
         ),
     )]);
     let mut agent = fixture_agent(&project, &home, &fixture);
+    let mut finishes = 0;
     let error = agent
         .run_turn("Run independent operations", &mut |event| {
             if matches!(event, Event::ToolFinished { .. }) {
+                finishes += 1;
                 Err("display failed".into())
             } else {
                 Ok(())
@@ -292,6 +337,23 @@ fn a_display_failure_preserves_returned_effects_and_prevents_later_operations() 
         })
         .unwrap_err();
     assert_eq!(error, "display failed");
+    assert_eq!(finishes, 1, "do not reuse the failed display");
+    // Both receipts must be durable even before the final history checkpoint.
+    let handle = agent.sessions().unwrap();
+    let journal = fs::read_to_string(handle.store().fixture_journal(&handle.id())).unwrap();
+    let checkpoints: Vec<_> = journal
+        .lines()
+        .filter_map(|line| {
+            let record = crate::json::parse(line).unwrap();
+            let completed = record
+                .get("state")?
+                .get("pending")?
+                .get("completed")?
+                .as_array()?;
+            (!completed.is_empty()).then_some(completed.len())
+        })
+        .collect();
+    assert_eq!(checkpoints, [1, 2]);
     assert!(!project.path().join("later.txt").exists());
     let receipts = results(&agent);
     assert_eq!(receipts.len(), 3);
@@ -313,7 +375,6 @@ fn a_display_failure_preserves_returned_effects_and_prevents_later_operations() 
     assert_eq!(fixture.finish().len(), 1);
 }
 
-#[cfg(windows)]
 #[test]
 fn an_unsaved_write_outcome_recovers_as_unknown_without_replaying_the_effect() {
     let project = Directory::new();
@@ -341,13 +402,7 @@ fn an_unsaved_write_outcome_recovers_as_unknown_without_replaying_the_effect() {
     let handle = agent.sessions().unwrap();
     let store = handle.store();
     let id = handle.id();
-    let bucket = fs::read_dir(home.path().join("sessions"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let journal = bucket.join(&id).join("session.jsonl");
+    let journal = store.fixture_journal(&id);
     let original = fs::metadata(&journal).unwrap().permissions();
     let mut readonly = original.clone();
     readonly.set_readonly(true);

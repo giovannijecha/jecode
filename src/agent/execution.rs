@@ -11,7 +11,6 @@ use std::time::Instant;
 
 mod parallel;
 mod scheduling;
-use scheduling::Batch;
 
 #[cfg(test)]
 use scheduling::parallel_call;
@@ -41,6 +40,24 @@ impl Agent {
         Ok(())
     }
 
+    fn start_calls(
+        &self,
+        stage: Stage,
+        calls: &[ToolCall],
+        events: &mut impl EventSink,
+    ) -> Result<(), String> {
+        self.checkpoint(stage)?;
+        for call in calls {
+            events.emit(self.started_event(call))?;
+            // A start event can itself request cancellation, including when
+            // only one call is left after a full wave.
+            if self.cancellation.requested() {
+                return Err("Operation cancelled".into());
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn execute_one(
         &mut self,
         call: &ToolCall,
@@ -53,13 +70,9 @@ impl Agent {
         let clock = Clock::new();
         // The session knows the model's call, not the steps it expands to.
         let pending = self.chain.as_ref().map_or(&call.id, |chain| &chain.id);
-        if let Err(error) = self.checkpoint(Stage::Tool(pending.clone())) {
-            self.cancel_calls(std::slice::from_ref(call));
-            self.cancel_calls(remaining);
-            return Err(error);
-        }
-        if let Err(error) = events.emit(self.started_event(call)) {
-            self.cancel_calls(std::slice::from_ref(call));
+        let single = std::slice::from_ref(call);
+        if let Err(error) = self.start_calls(Stage::Tool(pending.clone()), single, events) {
+            self.cancel_calls(single);
             self.cancel_calls(remaining);
             return Err(error);
         }

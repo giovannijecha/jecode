@@ -5,14 +5,7 @@ use crate::{
     test_support::{Directory, HttpFixture, completion, tool_call},
     tools::Tools,
 };
-use std::{
-    fs,
-    sync::{
-        Arc, Condvar, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
-    time::Duration,
-};
+use std::{fs, time::Duration};
 
 #[test]
 fn started_agent_call_captures_reused_number_without_changing_model_arguments() {
@@ -129,40 +122,6 @@ fn parallel_operations_exclude_state_changes_and_shared_cursors() {
 }
 
 #[test]
-fn independent_reads_overlap_and_results_keep_source_order() {
-    let started = Arc::new((Mutex::new(0usize), Condvar::new()));
-    let calls = [read_call("first", "a"), read_call("second", "b")];
-    let results = parallel::run_workers(
-        Batch::Automatic,
-        &calls,
-        Clock::new(),
-        &|call| {
-            let (count, changed) = &*started;
-            let mut count = count.lock().unwrap();
-            *count += 1;
-            changed.notify_all();
-            let (count, timeout) = changed
-                .wait_timeout_while(count, Duration::from_secs(2), |count| *count < 2)
-                .unwrap();
-            assert!(!timeout.timed_out() && *count == 2);
-            Execution {
-                result: Value::object([("id", Value::string(&call.id))]),
-                change: None,
-            }
-        },
-        |_, _, _| panic!("reads publish only after the group checkpoint"),
-    );
-    assert_eq!(
-        results[0].0.result.get("id").and_then(Value::as_str),
-        Some("first")
-    );
-    assert_eq!(
-        results[1].0.result.get("id").and_then(Value::as_str),
-        Some("second")
-    );
-}
-
-#[test]
 fn duplicate_ids_split_declared_batches_without_serializing_distinct_suffix() {
     let project = Directory::new();
     let fixture = HttpFixture::new(vec![]);
@@ -212,49 +171,6 @@ fn duplicate_ids_split_declared_batches_without_serializing_distinct_suffix() {
         assert_eq!(fs::read_to_string(project.path().join(path)).unwrap(), path);
     }
     fixture.finish();
-}
-
-#[test]
-fn cancellation_waits_for_every_started_read() {
-    let started = Arc::new((Mutex::new(0usize), Condvar::new()));
-    let finished = AtomicUsize::new(0);
-    let cancellation = Cancellation::default();
-    let calls = [read_call("first", "a"), read_call("second", "b")];
-    let results = parallel::run_workers(
-        Batch::Automatic,
-        &calls,
-        Clock::new(),
-        &|call| {
-            let (count, changed) = &*started;
-            let mut count = count.lock().unwrap();
-            *count += 1;
-            changed.notify_all();
-            let (count, timeout) = changed
-                .wait_timeout_while(count, Duration::from_secs(2), |count| *count < 2)
-                .unwrap();
-            assert!(!timeout.timed_out() && *count == 2);
-            drop(count);
-            if call.id == "first" {
-                cancellation.cancel();
-            } else {
-                while !cancellation.requested() {
-                    std::thread::yield_now();
-                }
-            }
-            finished.fetch_add(1, Ordering::SeqCst);
-            Execution {
-                result: Value::object([("cancelled", Value::Bool(cancellation.requested()))]),
-                change: None,
-            }
-        },
-        |_, _, _| panic!("reads publish only after the group checkpoint"),
-    );
-    assert_eq!(finished.load(Ordering::SeqCst), 2);
-    assert!(
-        results
-            .iter()
-            .all(|(result, _)| result.result.get("cancelled") == Some(&Value::Bool(true)))
-    );
 }
 
 #[test]
@@ -525,7 +441,6 @@ fn failed_finish_event_keeps_all_read_results_and_cancels_later_write() {
     assert_eq!(fixture.finish().len(), 1);
 }
 
-#[cfg(windows)]
 #[test]
 fn failed_batch_result_checkpoint_recovers_uncertain_reads_without_replaying_write() {
     let directory = Directory::new();
@@ -562,13 +477,7 @@ fn failed_batch_result_checkpoint_recovers_uncertain_reads_without_replaying_wri
     let handle = agent.sessions().unwrap();
     let id = handle.id();
     let store = handle.store();
-    let bucket = fs::read_dir(home.path().join("sessions"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let journal = bucket.join(&id).join("session.jsonl");
+    let journal = store.fixture_journal(&id);
     let original = fs::metadata(&journal).unwrap().permissions();
     let mut readonly = original.clone();
     readonly.set_readonly(true);
