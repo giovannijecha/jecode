@@ -14,6 +14,9 @@ fn catalog_guidance_matches_the_available_tools() {
                 let (tools, size) = catalog(main, browser, mode);
                 assert_eq!(*size, tools.encode().len());
                 let tools = tools.as_array().unwrap();
+                for tool in tools {
+                    check_parallel_option(tool);
+                }
                 let help = |name| {
                     tools
                         .iter()
@@ -72,36 +75,29 @@ fn paging_inputs_have_no_schema_maximum() {
     }
 }
 
-#[test]
-fn every_tool_advertises_optional_parallel_boolean() {
-    let tools = definitions().as_array().unwrap();
-    for tool in tools {
-        let name = tool.get("name").and_then(Value::as_str).unwrap();
-        // A steps call always runs alone; its steps run in order.
-        if name == "steps" {
-            continue;
-        }
-        let parameters = tool.get("parameters").unwrap();
-        let parallel = parameters
-            .get("properties")
-            .unwrap()
-            .get("parallel")
-            .unwrap();
+fn check_parallel_option(tool: &Value) {
+    let name = tool.get("name").and_then(Value::as_str).unwrap();
+    let parameters = tool.get("parameters").unwrap();
+    let option = parameters.get("properties").unwrap().get("parallel");
+    if matches!(name, "agent" | "ask_user" | "todo_list" | "steps") {
+        assert_eq!(option, None, "{name} runs on the agent");
+    } else {
+        let option = option.unwrap_or_else(|| panic!("missing parallel on {name}"));
         assert_eq!(
-            parallel.get("type"),
+            option.get("type"),
             Some(&Value::string("boolean")),
             "{name}"
         );
-        assert!(parallel.get("description").is_none(), "{name}");
-        assert!(
-            !parameters
-                .get("required")
-                .and_then(Value::as_array)
-                .unwrap()
-                .contains(&Value::string("parallel")),
-            "{name}"
-        );
+        assert!(option.get("description").is_none(), "{name}");
     }
+    assert!(
+        !parameters
+            .get("required")
+            .and_then(Value::as_array)
+            .unwrap()
+            .contains(&Value::string("parallel")),
+        "{name}"
+    );
 }
 
 #[test]

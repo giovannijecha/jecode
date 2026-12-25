@@ -7,16 +7,13 @@ use crate::{
     sessions::Stage,
     tools::Execution,
 };
-use std::{collections::HashSet, time::Instant};
+use std::time::Instant;
 
-mod declared;
+mod parallel;
 mod scheduling;
-use scheduling::{Mode, mode};
 
 #[cfg(test)]
 use scheduling::parallel_call;
-
-const MAX_PARALLEL_CALLS: usize = 4;
 
 impl Agent {
     pub(super) fn execute_calls(
@@ -30,28 +27,32 @@ impl Agent {
                 self.cancel_calls(&calls[index..]);
                 return Err("Operation cancelled".into());
             }
-            let selected = mode(&calls[index]);
-            let end = if selected == Mode::Serial {
-                index + 1
+            let pending = &calls[index..];
+            if let Some((kind, count)) = scheduling::next_batch(pending) {
+                let (batch, remaining) = pending.split_at(count);
+                self.execute_batch(kind, batch, remaining, events)?;
+                index += count;
             } else {
-                let mut ids = HashSet::new();
-                index
-                    + calls[index..]
-                        .iter()
-                        .take(MAX_PARALLEL_CALLS)
-                        .take_while(|call| mode(call) == selected && ids.insert(call.id.as_str()))
-                        .count()
-            };
-            if end - index >= 2 {
-                if selected == Mode::Declared {
-                    self.execute_declared_batch(&calls[index..end], &calls[end..], events)?;
-                } else {
-                    self.execute_parallel_batch(&calls[index..end], &calls[end..], events)?;
-                }
-                index = end;
-            } else {
-                self.execute_one(&calls[index], &calls[index + 1..], events)?;
+                self.execute_one(&pending[0], &pending[1..], events)?;
                 index += 1;
+            }
+        }
+        Ok(())
+    }
+
+    fn start_calls(
+        &self,
+        stage: Stage,
+        calls: &[ToolCall],
+        events: &mut impl EventSink,
+    ) -> Result<(), String> {
+        self.checkpoint(stage)?;
+        for call in calls {
+            events.emit(self.started_event(call))?;
+            // A start event can itself request cancellation, including when
+            // only one call is left after a full wave.
+            if self.cancellation.requested() {
+                return Err("Operation cancelled".into());
             }
         }
         Ok(())
@@ -69,13 +70,9 @@ impl Agent {
         let clock = Clock::new();
         // The session knows the model's call, not the steps it expands to.
         let pending = self.chain.as_ref().map_or(&call.id, |chain| &chain.id);
-        if let Err(error) = self.checkpoint(Stage::Tool(pending.clone())) {
-            self.cancel_calls(std::slice::from_ref(call));
-            self.cancel_calls(remaining);
-            return Err(error);
-        }
-        if let Err(error) = events.emit(self.started_event(call)) {
-            self.cancel_calls(std::slice::from_ref(call));
+        let single = std::slice::from_ref(call);
+        if let Err(error) = self.start_calls(Stage::Tool(pending.clone()), single, events) {
+            self.cancel_calls(single);
             self.cancel_calls(remaining);
             return Err(error);
         }
@@ -141,67 +138,6 @@ impl Agent {
         Ok(())
     }
 
-    fn execute_parallel_batch(
-        &mut self,
-        batch: &[ToolCall],
-        remaining: &[ToolCall],
-        events: &mut impl EventSink,
-    ) -> Result<(), String> {
-        let clock = Clock::new();
-        let ids = batch.iter().map(|call| call.id.clone()).collect();
-        if let Err(error) = self.checkpoint(Stage::ReadBatch(ids)) {
-            self.cancel_calls(batch);
-            self.cancel_calls(remaining);
-            return Err(error);
-        }
-        for call in batch {
-            if let Err(error) = events.emit(self.started_event(call)) {
-                self.cancel_calls(batch);
-                self.cancel_calls(remaining);
-                return Err(error);
-            }
-        }
-        let running = self.collaboration.call();
-        // Scoped workers all finish before results or a later, potentially
-        // modifying call is handled. Session messages remain in source order.
-        let mut results = run_parallel_calls(batch, clock, &|call| {
-            self.tools.execute_in(
-                self.modes.current(),
-                &call.name,
-                &call.arguments,
-                &self.cancellation,
-            )
-        });
-        drop(running);
-        for (call, (outcome, timing)) in batch.iter().zip(&mut results) {
-            self.tool_result(call, &outcome.result);
-            if let Some(timing) = timing.take() {
-                self.record_tool_timing(call, timing);
-            }
-        }
-        if let Err(error) = self.checkpoint(Stage::ReadBatchFinished) {
-            self.cancel_calls(remaining);
-            return Err(error);
-        }
-        for (call, (outcome, _)) in batch.iter().zip(&results) {
-            if let Err(error) = events.emit(self.finished_event(call, &outcome.result)) {
-                self.cancel_calls(remaining);
-                return Err(error);
-            }
-        }
-        // Every result was recorded together; one context update describes the
-        // whole batch rather than recalculating the same projection per result.
-        if let Err(error) = self.emit_context(events) {
-            self.cancel_calls(remaining);
-            return Err(error);
-        }
-        if self.cancellation.requested() {
-            self.cancel_calls(remaining);
-            return Err("Operation cancelled".into());
-        }
-        Ok(())
-    }
-
     pub(super) fn started_event(&self, call: &ToolCall) -> Event {
         let mut arguments =
             json::parse(&call.arguments).unwrap_or_else(|_| Value::string(&call.arguments));
@@ -252,42 +188,6 @@ impl Agent {
             result: self.redactor.value(result),
         }
     }
-}
-
-fn run_parallel_calls(
-    batch: &[ToolCall],
-    clock: Clock,
-    execute: &(impl Fn(&ToolCall) -> Execution + Sync),
-) -> Vec<(Execution, Option<Value>)> {
-    std::thread::scope(|scope| {
-        let handles = batch
-            .iter()
-            .map(|call| {
-                scope.spawn(move || {
-                    let executing = Instant::now();
-                    let outcome = execute(call);
-                    (outcome, Some(clock.finish(executing)))
-                })
-            })
-            .collect::<Vec<_>>();
-        handles
-            .into_iter()
-            .map(|handle| {
-                handle.join().unwrap_or_else(|_| {
-                    (
-                        Execution {
-                            result: Value::object([(
-                                "error",
-                                Value::string("Tool worker failed unexpectedly"),
-                            )]),
-                            change: None,
-                        },
-                        None,
-                    )
-                })
-            })
-            .collect()
-    })
 }
 
 #[cfg(test)]

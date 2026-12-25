@@ -5,14 +5,7 @@ use crate::{
     test_support::{Directory, HttpFixture, completion, tool_call},
     tools::Tools,
 };
-use std::{
-    fs,
-    sync::{
-        Arc, Condvar, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
-    time::Duration,
-};
+use std::{fs, time::Duration};
 
 #[test]
 fn started_agent_call_captures_reused_number_without_changing_model_arguments() {
@@ -129,34 +122,6 @@ fn parallel_operations_exclude_state_changes_and_shared_cursors() {
 }
 
 #[test]
-fn independent_reads_overlap_and_results_keep_source_order() {
-    let started = Arc::new((Mutex::new(0usize), Condvar::new()));
-    let calls = [read_call("first", "a"), read_call("second", "b")];
-    let results = run_parallel_calls(&calls, Clock::new(), &|call| {
-        let (count, changed) = &*started;
-        let mut count = count.lock().unwrap();
-        *count += 1;
-        changed.notify_all();
-        let (count, timeout) = changed
-            .wait_timeout_while(count, Duration::from_secs(2), |count| *count < 2)
-            .unwrap();
-        assert!(!timeout.timed_out() && *count == 2);
-        Execution {
-            result: Value::object([("id", Value::string(&call.id))]),
-            change: None,
-        }
-    });
-    assert_eq!(
-        results[0].0.result.get("id").and_then(Value::as_str),
-        Some("first")
-    );
-    assert_eq!(
-        results[1].0.result.get("id").and_then(Value::as_str),
-        Some("second")
-    );
-}
-
-#[test]
 fn duplicate_ids_split_declared_batches_without_serializing_distinct_suffix() {
     let project = Directory::new();
     let fixture = HttpFixture::new(vec![]);
@@ -209,43 +174,6 @@ fn duplicate_ids_split_declared_batches_without_serializing_distinct_suffix() {
 }
 
 #[test]
-fn cancellation_waits_for_every_started_read() {
-    let started = Arc::new((Mutex::new(0usize), Condvar::new()));
-    let finished = AtomicUsize::new(0);
-    let cancellation = Cancellation::default();
-    let calls = [read_call("first", "a"), read_call("second", "b")];
-    let results = run_parallel_calls(&calls, Clock::new(), &|call| {
-        let (count, changed) = &*started;
-        let mut count = count.lock().unwrap();
-        *count += 1;
-        changed.notify_all();
-        let (count, timeout) = changed
-            .wait_timeout_while(count, Duration::from_secs(2), |count| *count < 2)
-            .unwrap();
-        assert!(!timeout.timed_out() && *count == 2);
-        drop(count);
-        if call.id == "first" {
-            cancellation.cancel();
-        } else {
-            while !cancellation.requested() {
-                std::thread::yield_now();
-            }
-        }
-        finished.fetch_add(1, Ordering::SeqCst);
-        Execution {
-            result: Value::object([("cancelled", Value::Bool(cancellation.requested()))]),
-            change: None,
-        }
-    });
-    assert_eq!(finished.load(Ordering::SeqCst), 2);
-    assert!(
-        results
-            .iter()
-            .all(|(result, _)| result.result.get("cancelled") == Some(&Value::Bool(true)))
-    );
-}
-
-#[test]
 fn read_batch_stops_at_a_write_and_next_read_sees_the_change() {
     let directory = Directory::new();
     let home = Directory::new();
@@ -285,9 +213,28 @@ fn read_batch_stops_at_a_write_and_next_read_sees_the_change() {
         Tools::new(directory.path()).unwrap(),
     );
     agent.enable_sessions(home.path()).unwrap();
+    let handle = agent.sessions().unwrap();
+    let mut finished = Vec::new();
     agent
-        .run_turn("Read, write, read.", &mut |_| Ok(()))
+        .run_turn("Read, write, read.", &mut |event| {
+            if let Event::ToolFinished { id, .. } = event {
+                if finished.is_empty() {
+                    let disk = handle.store().fixture_load(&handle.id()).unwrap();
+                    assert!(disk.pending.reads.is_empty());
+                    assert!(disk.pending.completed.is_empty());
+                    let ids: Vec<_> = disk
+                        .messages
+                        .iter()
+                        .filter_map(|m| m.get("tool_call_id").and_then(Value::as_str))
+                        .collect();
+                    assert_eq!(ids, ["a_before", "b_before"]);
+                }
+                finished.push(id);
+            }
+            Ok(())
+        })
         .unwrap();
+    assert_eq!(finished, ["a_before", "b_before", "write", "a_after"]);
     let messages = agent.messages.lock().unwrap();
     let ids: Vec<_> = messages[3..7]
         .iter()
@@ -317,7 +264,7 @@ fn read_batch_stops_at_a_write_and_next_read_sees_the_change() {
 }
 
 #[test]
-fn cancelled_read_batch_records_results_and_does_not_start_later_write() {
+fn cancellation_before_dispatch_marks_reads_and_later_write_unexecuted() {
     let directory = Directory::new();
     fs::write(directory.path().join("a.txt"), "a").unwrap();
     fs::write(directory.path().join("b.txt"), "b").unwrap();
@@ -363,14 +310,13 @@ fn cancelled_read_batch_records_results_and_does_not_start_later_write() {
             message.get("tool_call_id").and_then(Value::as_str),
             Some(id)
         );
+        let result = json::parse(message.get("content").and_then(Value::as_str).unwrap()).unwrap();
+        assert_eq!(
+            result.get("outcome").and_then(Value::as_str),
+            Some("not_executed"),
+            "{id}"
+        );
     }
-    assert!(
-        messages[5]
-            .get("content")
-            .and_then(Value::as_str)
-            .unwrap()
-            .contains("not executed")
-    );
     drop(messages);
     assert_eq!(fixture.finish().len(), 1);
 }
@@ -495,7 +441,6 @@ fn failed_finish_event_keeps_all_read_results_and_cancels_later_write() {
     assert_eq!(fixture.finish().len(), 1);
 }
 
-#[cfg(windows)]
 #[test]
 fn failed_batch_result_checkpoint_recovers_uncertain_reads_without_replaying_write() {
     let directory = Directory::new();
@@ -532,13 +477,7 @@ fn failed_batch_result_checkpoint_recovers_uncertain_reads_without_replaying_wri
     let handle = agent.sessions().unwrap();
     let id = handle.id();
     let store = handle.store();
-    let bucket = fs::read_dir(home.path().join("sessions"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let journal = bucket.join(&id).join("session.jsonl");
+    let journal = store.fixture_journal(&id);
     let original = fs::metadata(&journal).unwrap().permissions();
     let mut readonly = original.clone();
     readonly.set_readonly(true);

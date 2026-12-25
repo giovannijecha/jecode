@@ -284,6 +284,11 @@ pub(crate) fn validate_options(name: &str, arguments: &Value) -> Result<(), Stri
     Ok(())
 }
 
+/// Agent-owned tools cannot run on a worker, regardless of the declaration.
+pub(crate) fn supports_parallel(name: &str) -> bool {
+    !matches!(name, "agent" | "todo_list" | "ask_user" | "steps")
+}
+
 pub(crate) fn parallel(arguments: &Value) -> Result<Option<bool>, String> {
     match arguments.get("parallel") {
         None => Ok(None),
