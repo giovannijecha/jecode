@@ -46,6 +46,25 @@ fn native_replay_keeps_received_tool_input_while_canonical_call_holds_executed_a
 }
 
 #[test]
+fn portable_replay_preserves_rejected_arguments_in_an_object() {
+    for raw in ["{", "[]", "null"] {
+        let call = ToolCall {
+            id: "bad".into(),
+            name: "write".into(),
+            arguments: raw.into(),
+        };
+        let message = Value::object([("tool_calls", Value::Array(vec![call.value()]))]);
+        let replay = assistant(&message).unwrap();
+        let block = &replay.get("content").unwrap().as_array().unwrap()[0];
+        assert_eq!(block.get("id"), Some(&Value::string("bad")));
+        assert_eq!(
+            block.get("input").unwrap().get("invalid_arguments"),
+            Some(&Value::string(raw))
+        );
+    }
+}
+
+#[test]
 fn replay_of_an_unmarked_tool_failure_keeps_its_wire_shape() {
     let messages = crate::json::parse(
         r#"[

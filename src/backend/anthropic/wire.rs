@@ -391,11 +391,17 @@ fn assistant(message: &Value) -> Result<Value, String> {
     if let Some(calls) = message.get("tool_calls").and_then(Value::as_array) {
         for call in calls {
             let call = ToolCall::parse(call)?;
+            // Other providers can send malformed argument strings. Keep the
+            // rejected call paired with its receipt; Anthropic needs an object.
+            let input = match crate::json::parse(&call.arguments) {
+                Ok(object @ Value::Object(_)) => object,
+                _ => Value::object([("invalid_arguments", Value::string(call.arguments))]),
+            };
             blocks.push(Value::object([
                 ("type", Value::string("tool_use")),
                 ("id", Value::string(call.id)),
                 ("name", Value::string(call.name)),
-                ("input", crate::json::parse(&call.arguments)?),
+                ("input", input),
             ]));
         }
     }
