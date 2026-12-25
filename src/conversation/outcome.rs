@@ -86,9 +86,10 @@ pub(crate) fn succeeded(call: &super::ToolCall, result: &Value) -> bool {
                 .get("records")
                 .and_then(Value::as_array)
                 .is_some_and(|records| {
-                    records.iter().all(|record| {
-                        record.get("state").and_then(Value::as_str) == Some("returned")
-                    })
+                    !records.is_empty()
+                        && records.iter().all(|record| {
+                            record.get("state").and_then(Value::as_str) == Some("returned")
+                        })
                 })
         }
         "bash" | "exec" => {

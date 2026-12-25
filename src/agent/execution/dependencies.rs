@@ -297,6 +297,29 @@ fn cancellation_after_a_write_keeps_its_receipt_and_never_replays() {
 }
 
 #[test]
+fn waiting_without_collaborators_does_not_confirm_work() {
+    let dir = Directory::new();
+    let fx = fixture(vec![
+        tool_call(
+            "wait",
+            "agent",
+            json::parse(r#"{"action":"wait","timeout_ms":0}"#).unwrap(),
+        ),
+        write("blocked", "after_success"),
+        write("independent", "serial"),
+    ]);
+    let mut a = agent(&dir, &fx);
+    a.run_turn("Wait", &mut |_| Ok(())).unwrap();
+    let receipts = results(&a);
+    assert_eq!(receipts[0].get("records"), Some(&Value::Array(vec![])));
+    assert_eq!(receipts[0].get("timed_out"), Some(&Value::Bool(false)));
+    assert!(dir.path().join("independent").is_file());
+    assert!(!dir.path().join("blocked").exists());
+    skipped(&receipts[1]);
+    assert_eq!(fx.finish().len(), 2);
+}
+
+#[test]
 fn partial_search_blocks_a_dependency_but_paging_does_not() {
     let dir = Directory::new();
     fs::write(dir.path().join("invalid"), b"hit\n\xffbad\n").unwrap();

@@ -75,9 +75,10 @@ calls. Check readiness separately before using a service.
   A nonzero count blocks dependent work. Pagination alone does not.
 - `web fetch` and `web download` keep HTTP error responses for inspection,
   but status codes of 400 or higher do not satisfy a dependency.
-- `agent wait` requires every selected collaborator to have returned
-  successfully before the timeout. A successful `create` or `update`
-  confirms assignment, not completion. Review the report separately.
+- `agent wait` satisfies a dependency only if at least one collaborator was
+  selected and all selected collaborators returned successfully before the
+  timeout. A successful `create` or `update` confirms assignment, not
+  completion. Review the report separately.
 
 The former `steps` tool and boolean `parallel` argument are rejected, not
 translated. Previously recorded results remain readable.
