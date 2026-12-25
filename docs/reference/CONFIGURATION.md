@@ -10,7 +10,7 @@ local layout and [Security](../../SECURITY.md#credentials) for credential storag
 
 Most settings have two scopes:
 
-- **This conversation.** `/model`, `/effort` and `/mode`
+- **This conversation.** After setup, `/model`, `/effort` and `/mode`
   change the current conversation. The choice is saved with it and restored on
   resume, but new conversations do not inherit it. The run options `--provider`,
   `--model`, `--effort` and `--mode` choose the same things when a
@@ -28,8 +28,10 @@ Most settings have two scopes:
 | **Theme** | Which inks the interface uses: **Auto**, **Dark** or **Light**. Applies at once, to the current conversation and to new ones; see [Theme](#theme). |
 | **Providers** | API keys and account sign-in; see [Providers](../usage/PROVIDERS.md). |
 
-Initial setup requires a mode choice. In `jecode --plain`, `/settings` runs
-the guided setup instead of a menu.
+If no model is configured yet, choosing the first one in the TUI (even via
+`/model ID`) also asks for a default mode. Confirming saves the model, effort
+and mode as defaults. In `jecode --plain`, `/settings` runs the guided setup
+instead of a menu.
 
 ### From the command line
 
@@ -60,7 +62,7 @@ missing, resume uses Inspect unless you explicitly pass `--mode full`.
 
 | Action | Effect |
 | --- | --- |
-| `/model` | In the TUI, choose a model on the current provider, then its effort. Tab in the model list switches to another configured provider. This affects only the conversation. |
+| `/model` | Choose a model and effort. The TUI starts on the current provider; press Tab in the model list to choose another. Plain chat asks for the provider first if several are configured. |
 | `/model ID` | Switch this conversation to model `ID` on the current provider. The TUI opens the effort selector when the catalog lists `ID`. An unlisted ID, a failed catalog load or `--plain` applies it at `default` effort. |
 | `/effort` or `/effort NAME` | Change this conversation's reasoning effort. |
 | `jecode --model ID "task"` | Use model `ID` for this conversation without changing defaults. A different model starts at `default` effort unless `--effort` names one. |
@@ -117,7 +119,7 @@ chooses the inks the text and surfaces use:
 
 | Choice | Inks |
 | --- | --- |
-| **Auto** | Follows the terminal's reported background: light inks on a light terminal, dark inks otherwise and when the terminal does not answer. This is the default. |
+| **Auto** | Uses the Light palette on a terminal that reports a light background and Dark otherwise, including when the terminal does not answer. This is the default. |
 | **Dark** | Inks for a dark terminal, whatever the terminal says. |
 | **Light** | Inks for a light terminal, whatever the terminal says. |
 

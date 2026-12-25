@@ -13,7 +13,7 @@ For example, a Rust project might have this file at its root:
 
 - Keep argument parsing in the CLI module. The renderer consumes parsed values.
 - When changing a flag, test a valid invocation and an invalid value with
-  cargo test --locked --offline before updating the command reference.
+  `cargo test --locked --offline` before updating the command reference.
 - Use synthetic account data. Never load a personal profile in a test.
 ```
 
@@ -23,10 +23,10 @@ manual. Do not put credentials in any of these files. If the rules are local
 only, keep them out of source control. In a linked Git worktree, an ignored file
 in a different checkout is not an enclosing instruction file.
 
-To check scope, start a new turn and ask which project rules apply to a
-specific `@path`. Naming a path in a sibling folder does not make the first
-folder's rules global. A rule can guide the model but cannot grant tools that
-[the current mode](MODES.md) withholds.
+To check scope, start a new turn and ask *Which project rules apply to
+`@src/main.rs`?* Substitute a file in your project. Rules for `src/` do not
+apply to sibling folders or grant tools that [the current mode](MODES.md)
+withholds.
 
 ## Which files apply
 
@@ -40,7 +40,7 @@ directory and everything below it. Started in `project/web/`, inside a
 | `workspace/project/AGENTS.md` | Always, for the same reason. |
 | `workspace/project/web/AGENTS.md` | Always: it is the directory you started in. |
 | `workspace/project/web/src/AGENTS.md` | Once the conversation names a path in `src/`. |
-| `workspace/project/api/AGENTS.md` | Never: `api/` is not part of this work. |
+| `workspace/project/api/AGENTS.md` | Never: `api/` is outside the starting directory and does not enclose it. |
 
 Files are listed from the outermost directory inward. Where two conflict for a
 path, the file nearer to that path takes precedence, and compatible rules from
@@ -59,10 +59,10 @@ instructions, and Jecode's tool rules always apply.
   `/resume`, so a temporarily missing folder's rules apply again once it
   returns.
 - `.git`, `.tmp`, `node_modules`, `.venv` and `vendor` hold other material, such
-  as packages or temporary checkouts, and are never crossed: files inside them
-  do not join, and when you start inside one, nothing beyond it is inherited.
-  Its own `AGENTS.md` is still read. Directory links and junctions below the
-  starting directory are not followed.
+  as packages or temporary checkouts. Jecode does not descend into them for
+  rules. If you start inside one, the climb stops before that folder. The
+  starting directory's own `AGENTS.md` is always checked. Directory links and
+  junctions below the starting directory are not followed.
 - Other names, such as `JECODE.md`, are not read, and `@file` references inside
   instructions are not expanded. If you used `JECODE.md` before, move its content
   into `AGENTS.md`.

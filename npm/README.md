@@ -1,8 +1,9 @@
 # Jecode
 
-Jecode is a terminal coding agent. Run it in a project to ask questions about
-the code. In Full mode the model can also edit files and run commands as your
-operating-system user. Both modes send requests to your provider.
+Jecode is a terminal coding agent. Use **Inspect** to ask questions about a
+project without allowing edits or commands. In **Full**, the model can also
+edit files and run commands as your operating-system user, even outside the
+project. Both modes send requests to your provider.
 
 ## Install
 
@@ -31,14 +32,16 @@ If PowerShell finds two versions, see
 
 ## First task
 
-Run `jecode` in your project, or `jecode.cmd` in PowerShell. Follow
-setup to connect an OpenRouter, OpenAI or Anthropic API key
-or sign in with ChatGPT. Choose a model, effort and default mode. A Claude subscription compatibility
-route is also available; read the
+Run `jecode` in your project. In PowerShell, use `jecode.cmd` for all commands,
+including the printed resume command. Follow setup to connect an OpenRouter,
+OpenAI or Anthropic API key or sign in with ChatGPT. Before using a Claude
+subscription, read the
 [provider caveat](https://github.com/giovannijecha/jecode/blob/main/docs/usage/PROVIDERS.md#claude-account).
 API keys use API billing separately from subscription plans.
 
-Type a task and press Enter. Esc stops a turn, Ctrl+Q quits, and the printed
+Choose a model, effort and default [mode](https://github.com/giovannijecha/jecode/blob/main/docs/usage/MODES.md).
+Start with **Inspect**, type *How does this project start?* and press Enter.
+Esc in the composer stops a turn, Ctrl+Q quits, and the printed
 `jecode resume CODE` reopens a saved conversation in the same directory.
 Use `/` or Ctrl+G for commands. See the
 [terminal guide](https://github.com/giovannijecha/jecode/blob/main/docs/usage/INTERFACE.md).
@@ -49,8 +52,7 @@ selector. See [Reference skills and files](https://github.com/giovannijecha/jeco
 Use [project instructions](https://github.com/giovannijecha/jecode/blob/main/docs/usage/PROJECT_INSTRUCTIONS.md)
 to set `AGENTS.md` rules for a workspace, a project or a specific directory.
 
-Choose [Inspect or Full](https://github.com/giovannijecha/jecode/blob/main/docs/usage/MODES.md)
-during setup. Without a saved mode, Jecode uses Inspect. Read
+Without a saved mode, Jecode uses Inspect. Read
 [Security](https://github.com/giovannijecha/jecode/blob/main/SECURITY.md) for data
 sent to providers and local credential storage.
 
@@ -61,8 +63,7 @@ before updating: this build resumes only conversations in its current format
 and leaves unsupported files unchanged. `jecode update --check` reports whether
 a newer release is published, `jecode update` updates the running installation
 through npm or Volta, and `jecode uninstall` removes that installation while
-keeping your settings and conversations. In PowerShell, use `jecode.cmd`
-for these commands. The
+keeping your settings and conversations. The
 [installation guide](https://github.com/giovannijecha/jecode/blob/main/docs/usage/INSTALLATION.md#update-jecode)
 covers updates, removal and existing standalone installations.
 

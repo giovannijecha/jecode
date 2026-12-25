@@ -39,16 +39,18 @@ removal, and [identifying which installation runs](docs/usage/INSTALLATION.md#ex
 ## First task
 
 1. Open a terminal in a project you can share with your provider. Run
-   `jecode` (`jecode.cmd` for the npm launcher in PowerShell).
+   `jecode`. For the npm launcher in PowerShell, use `jecode.cmd` in place
+   of `jecode` throughout this guide, including in the printed resume command.
 2. Follow setup. Use an OpenRouter, OpenAI or Anthropic API key, or sign in
    with ChatGPT. Before using a Claude subscription, read the
    [compatibility caveat](docs/usage/PROVIDERS.md#claude-account).
-3. Choose a model, effort and default mode. Start with **Inspect** and ask:
-   *Where does this project parse command-line arguments? Show me the entry
-   point and one test that checks it.*
-4. Look for `↳` rows while the model works. The answer should point to files
-   you can check. If setup fails, run `jecode doctor` in your shell and see
-   [provider troubleshooting](docs/usage/PROVIDERS.md#troubleshooting).
+3. Choose a model and effort, then select **Inspect** as the default mode.
+4. Type *How does this project start? Show me the entry point and any tests
+   that cover it.* Press Enter. The `↳` rows show tool activity. Check the
+   files the answer points to.
+
+If setup fails, run `jecode doctor` in your shell and see
+[provider troubleshooting](docs/usage/PROVIDERS.md#troubleshooting).
 
 ## Work in your project
 
@@ -57,12 +59,13 @@ removal, and [identifying which installation runs](docs/usage/INSTALLATION.md#ex
 | Make a change after inspecting the code | `/mode` → **Full**. This is not a sandbox: commands can affect files outside the project. |
 | Open commands without replacing a draft | Ctrl+G. Type `/` in an empty composer to enter a command with arguments. |
 | Reference a file or a personal skill | Type `@` or `$`. [References](docs/usage/INTERFACE.md#reference-skills-and-files) name material; they do not paste it into the prompt. |
-| Add a correction while the model works | Send one follow-up. Press Up in an empty composer to take it back before acceptance. |
+| Add a correction while the model works | Press Enter to queue one follow-up. While it says `Queued`, press Up in an empty composer to take it back. |
 | Interrupt work or inspect a process | Esc in the composer stops the turn. Use `/process` to view output or request a stop. |
 | Continue later | Ctrl+Q quits. For a saved conversation, run the printed `jecode resume CODE` in the same folder. |
 
-For one request without the fullscreen interface, use a prompt or pipe. The
-second example sends your diff to the provider. See [Command line](docs/usage/CLI.md).
+After setup, use a prompt or pipe for a single request without the fullscreen
+interface. The second example sends your unstaged Git diff to the provider.
+See [Command line](docs/usage/CLI.md).
 
 ```sh
 jecode --mode inspect "Explain how this project starts"

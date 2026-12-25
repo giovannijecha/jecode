@@ -30,12 +30,13 @@ work when your terminal reports them separately. Pasted text keeps its line
 breaks. The composer grows to show up to a third of the screen, five to ten
 rows, and scrolls around the caret.
 
-A paste of at least eight lines or 1,000 characters normally folds into a
-single element. Backspace or Delete removes the whole block. Sending includes
+A text paste of at least eight lines or 1,000 characters normally folds into
+one block labeled with its line count, such as `Paste · 8 lines`.
+Backspace or Delete removes the whole block. Sending includes
 the text, not the label. A draft restored from disk can show the full text.
 Slash commands stay visible: if an edit puts a command before a folded block,
-remove the block before running the command. For files and
-clipboard images, see [Attachments](ATTACHMENTS.md).
+remove the block before running the command. For files and clipboard images,
+see [Attachments](ATTACHMENTS.md).
 
 Type `/` to open the command list; your draft filters it. Up/Down select, Tab
 completes the name and Enter runs it. Press Ctrl+G instead to open the same

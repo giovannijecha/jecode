@@ -102,9 +102,9 @@ More precisely:
 
 ## Grammar
 
-- The first argument that exactly matches a command name selects that command.
-  Other words normally start the prompt, so `jecode fix the parser` sends
-  `fix the parser`. A longer prompt can be quoted as one argument
+- If the first positional argument exactly matches a command name, it selects
+  that command. Otherwise it normally starts the prompt: `jecode fix the parser`
+  sends `fix the parser`. A longer prompt can be quoted as one argument
   (`jecode "update the README"`). Use `--` for a prompt that is exactly a
   command name (`jecode -- resume`); quoting that name alone does not change
   the argument Jecode receives.
@@ -116,7 +116,8 @@ More precisely:
   begun is an error; put `--` before a prompt that contains one.
 - Options take their value as the next argument or after `=`:
   `--model ID` or `--model=ID`. Write `--model=-x` for a value that starts
-  with `-`. Short options (`-C`, `-h`, `-V`) take a separate value.
+  with `-`. Use `-C DIR` with a separate directory argument. The flags `-h`
+  and `-V` take no value.
 - Only `--attach` may repeat. Unknown options, options a command does not
   accept, invalid choices, missing values and the wrong number of arguments are
   rejected before anything runs, with exit status 2 and the command's help

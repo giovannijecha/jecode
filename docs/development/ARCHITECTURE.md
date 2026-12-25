@@ -497,7 +497,7 @@ Caching follows each provider's model. Anthropic requests cache the built-in
 prompt, shared by every conversation, for one hour on its own breakpoint, and
 mark recent durable user-message boundaries. Through OpenRouter, requests to
 models that accept explicit cache markers (`backend/openrouter/cache.rs`) mark
-up to four recent durable user or tool-batch boundaries. The saved **Prompt cache** lifetime
+up to four recent durable user or tool-batch boundaries. The saved **Cache retention** setting
 (`backend/retention.rs`) reaches adapters as a request-only field of the system
 message, read at every request, so Claude breakpoints on Anthropic and
 OpenRouter take the provider's five-minute TTL by default, or one hour when that
