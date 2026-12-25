@@ -146,6 +146,8 @@ fn crawl_resumes_queue_without_duplicate_links() {
             ("crawl_id", Value::string(id)),
         ],
     );
+    assert_eq!(second.get("errors_count"), Some(&Value::number(0)));
+    assert_eq!(third.get("errors_count"), Some(&Value::number(1)));
     assert_eq!(third.get("pages_total").and_then(Value::as_usize), Some(3));
     assert_eq!(third.get("complete"), Some(&Value::Bool(true)));
     assert_eq!(

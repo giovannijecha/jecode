@@ -20,9 +20,21 @@ fn write(id: &str, path: &str, content: &str) -> Value {
 
 /// A returned shared collaborator that sent these calls, one response each.
 fn returned(project: &Directory, home: &Directory, calls: Vec<Value>) -> (Agent, HttpFixture) {
-    let mut responses: Vec<_> = calls
+    returned_groups(
+        project,
+        home,
+        calls.into_iter().map(|call| vec![call]).collect(),
+    )
+}
+
+fn returned_groups(
+    project: &Directory,
+    home: &Directory,
+    groups: Vec<Vec<Value>>,
+) -> (Agent, HttpFixture) {
+    let mut responses: Vec<_> = groups
         .into_iter()
-        .map(|call| (200, completion("", vec![call])))
+        .map(|calls| (200, completion("", calls)))
         .collect();
     responses.push((200, completion("Done", vec![])));
     let fixture = HttpFixture::new(responses);
@@ -187,7 +199,7 @@ fn a_reused_call_id_on_one_file_keeps_each_edit() {
 }
 
 #[test]
-fn steps_and_multi_file_edits_page_by_the_paths_they_named() {
+fn native_writes_and_multi_file_edits_page_by_the_paths_they_named() {
     let project = Directory::new();
     let home = Directory::new();
     fs::write(project.path().join("b.txt"), "old b\n").unwrap();
@@ -204,36 +216,29 @@ fn steps_and_multi_file_edits_page_by_the_paths_they_named() {
             ),
         ])
     };
-    let step = |tool: &str, arguments: Value| {
-        Value::object([("tool", Value::string(tool)), ("arguments", arguments)])
-    };
-    let chain = tool_call(
-        "chain",
-        "steps",
-        Value::object([(
-            "steps",
-            Value::Array(vec![
-                step(
-                    "write",
-                    Value::object([
-                        ("path", Value::string("a.txt")),
-                        ("content", Value::string("new a\n")),
-                    ]),
-                ),
-                step(
-                    "edit",
-                    Value::object([(
-                        "files",
-                        Value::Array(vec![
-                            replacement("b.txt", "old b", "new b"),
-                            replacement("c.txt", "old c", "new c"),
-                        ]),
-                    )]),
-                ),
-            ]),
-        )]),
+    let write = tool_call(
+        "create",
+        "write",
+        Value::object([
+            ("path", Value::string("a.txt")),
+            ("content", Value::string("new a\n")),
+        ]),
     );
-    let (parent, fixture) = returned(&project, &home, vec![chain]);
+    let edit = tool_call(
+        "change",
+        "edit",
+        Value::object([
+            ("execution", Value::string("after_success")),
+            (
+                "files",
+                Value::Array(vec![
+                    replacement("b.txt", "old b", "new b"),
+                    replacement("c.txt", "old c", "new c"),
+                ]),
+            ),
+        ]),
+    );
+    let (parent, fixture) = returned_groups(&project, &home, vec![vec![write, edit]]);
     let summary = parent.agent_tool(&action("diff")).unwrap();
     assert_eq!(
         summary.get("files").and_then(Value::as_array).unwrap(),

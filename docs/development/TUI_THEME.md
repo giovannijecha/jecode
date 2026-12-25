@@ -232,7 +232,7 @@ running one shimmers on `BADGE_IDLE`, a background one shows a `LIT` name on
 Finished badges with a family colour use `BADGE_TEXT`; the quiet ones
 (WORK and tools without a family) use `STRONG`. The names are READ,
 SKILLS (a `read` of a skill's `SKILL.md`), UPDATE, SAVE, BASH, EXEC, PROC, HTTP,
-BROWSE, LIST, SEARCH and AGENTS, plus SEQUENCE on a refused `steps` call. List and
+BROWSE, LIST, SEARCH and AGENTS, plus SEQUENCE on a recorded `steps` refusal. List and
 Search use the read-family surface; an optional description keeps the
 concrete target on the following tree row.
 

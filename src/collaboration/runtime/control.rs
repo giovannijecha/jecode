@@ -178,18 +178,31 @@ impl Observer {
         Ok(event)
     }
 
+    #[cfg(test)]
     pub(crate) fn wait(
         &self,
         id: Option<&str>,
         timeout: Duration,
         cancellation: &crate::cancel::Cancellation,
     ) -> Result<Vec<Value>, String> {
+        self.wait_with_status(id, timeout, cancellation)
+            .map(|(records, _)| records)
+    }
+
+    /// Capture timeout under the lock: a report can be visible while the
+    /// worker is still handing off the child, or arrive before the snapshot.
+    pub(crate) fn wait_with_status(
+        &self,
+        id: Option<&str>,
+        timeout: Duration,
+        cancellation: &crate::cancel::Cancellation,
+    ) -> Result<(Vec<Value>, bool), String> {
         let mut state = self.0.state.lock().unwrap();
         if id.is_some_and(|id| !state.records.iter().any(|record| record.id == id)) {
             return Err("Unknown collaborator".into());
         }
         let started = std::time::Instant::now();
-        loop {
+        let timed_out = loop {
             if cancellation.requested() {
                 return Err("Operation cancelled".into());
             }
@@ -202,11 +215,11 @@ impl Observer {
                 .iter()
                 .any(|w| w.busy && id.is_none_or(|id| w.id == id))
             {
-                break;
+                break false;
             }
             let remaining = timeout.saturating_sub(started.elapsed());
             if remaining.is_zero() {
-                break;
+                break true;
             }
             state = self
                 .0
@@ -214,12 +227,13 @@ impl Observer {
                 .wait_timeout(state, remaining.min(Duration::from_millis(50)))
                 .unwrap()
                 .0;
-        }
+        };
         drop(state);
-        match id {
-            Some(id) => self.snapshot_one(id).map(|record| vec![record]),
-            None => Ok(self.snapshot()),
-        }
+        let records = match id {
+            Some(id) => vec![self.snapshot_one(id)?],
+            None => self.snapshot(),
+        };
+        Ok((records, timed_out))
     }
 
     /// Targeted calls should not clone and redact every other child's tool history.

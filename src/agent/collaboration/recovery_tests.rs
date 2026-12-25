@@ -37,6 +37,66 @@ fn failed_group_receipt_cancels_children_before_start_gate_opens() {
 }
 
 #[test]
+fn waiting_on_an_unreleased_assignment_does_not_authorize_a_write() {
+    let project = Directory::new();
+    let home = Directory::new();
+    let calls = vec![
+        tool_call(
+            "wait",
+            "agent",
+            crate::json::parse(r#"{"action":"wait","id":"a1","timeout_ms":0}"#).unwrap(),
+        ),
+        tool_call(
+            "write",
+            "write",
+            crate::json::parse(r#"{"path":"blocked","content":"no","execution":"after_success"}"#)
+                .unwrap(),
+        ),
+    ];
+    let fixture = HttpFixture::new(vec![
+        (200, completion("", calls)),
+        (200, completion("Done", vec![])),
+    ]);
+    let mut parent = Agent::new(
+        OpenRouter::fixture(fixture.endpoint.clone()),
+        Tools::new(project.path()).unwrap(),
+    );
+    parent.enable_sessions(home.path()).unwrap();
+    parent.modes().set(crate::mode::Mode::Full).unwrap();
+    let observer = parent.collaboration();
+    observer
+        .create(
+            project.path(),
+            Spec {
+                title: "Inspect".into(),
+                instructions: "Report".into(),
+                context: String::new(),
+            },
+            |root| parent.new_child(root),
+        )
+        .unwrap();
+    let mut receipts = Vec::new();
+    parent
+        .run_turn("Wait", &mut |event| {
+            if let Event::ToolFinished { result, .. } = event {
+                receipts.push(result);
+            }
+            Ok(())
+        })
+        .unwrap();
+    observer.abort_created(&["a1".into()]);
+    let records = receipts[0].get("records").unwrap().as_array().unwrap();
+    assert_eq!(records[0].get("state"), Some(&Value::string("running")));
+    assert_eq!(receipts[0].get("timed_out"), Some(&Value::Bool(true)));
+    assert!(!project.path().join("blocked").exists());
+    assert_eq!(
+        receipts[1].get("outcome"),
+        Some(&Value::string("not_executed"))
+    );
+    assert_eq!(fixture.finish().len(), 2);
+}
+
+#[test]
 fn update_before_worker_handoff_is_received_once_as_initial_assignment() {
     let project = Directory::new();
     let home = Directory::new();
@@ -328,7 +388,7 @@ fn malformed_parallel_agent_call_has_no_side_effect() {
     let result = parent.execute_tool(&call);
     assert_eq!(
         result.get("error").and_then(Value::as_str),
-        Some("parallel must be a boolean")
+        Some("The parallel argument was removed. Use execution instead.")
     );
     assert!(parent.collaboration().snapshot().is_empty());
 }

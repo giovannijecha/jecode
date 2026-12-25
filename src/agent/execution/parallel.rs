@@ -14,7 +14,7 @@ impl Agent {
         batch: &[ToolCall],
         remaining: &[ToolCall],
         events: &mut impl EventSink,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let clock = Clock::new();
         let ids = batch.iter().map(|call| call.id.clone()).collect();
         let (start, finish) = match kind {
@@ -65,13 +65,15 @@ impl Agent {
 
         // A failed save or display cannot undo a worker's effects. Keep every
         // returned result, even if a sibling requested cancellation.
+        let mut succeeded = true;
         for (call, (outcome, timing)) in batch.iter().zip(&mut results) {
+            succeeded &= crate::conversation::outcome::succeeded(call, &outcome.result);
             self.tool_result(call, &outcome.result);
             if let Some(timing) = timing.take() {
                 self.record_tool_timing(call, timing);
             }
             if let Some(change) = &outcome.change {
-                self.record_tool_change(call, None, change);
+                self.record_tool_change(call, change);
             }
         }
         let saved = self.checkpoint(finish);
@@ -90,7 +92,7 @@ impl Agent {
         if done.is_err() {
             self.cancel_calls(remaining);
         }
-        done
+        done.map(|()| succeeded)
     }
 
     fn save_declared(

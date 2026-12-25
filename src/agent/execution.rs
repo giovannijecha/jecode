@@ -21,23 +21,75 @@ impl Agent {
         calls: &[ToolCall],
         events: &mut impl EventSink,
     ) -> Result<(), String> {
-        let mut index = 0;
-        while index < calls.len() {
+        // The dependency lasts for this response only. A logical group can span
+        // several bounded waves, including a final singleton.
+        let mut previous = None;
+        let mut succeeded = false;
+        let mut pending = calls;
+        while let Some((call, rest)) = pending.split_first() {
             if self.cancellation.requested() {
-                self.cancel_calls(&calls[index..]);
+                self.cancel_calls(pending);
                 return Err("Operation cancelled".into());
             }
-            let pending = &calls[index..];
-            if let Some((kind, count)) = scheduling::next_batch(pending) {
-                let (batch, remaining) = pending.split_at(count);
-                self.execute_batch(kind, batch, remaining, events)?;
-                index += count;
+            use scheduling::Schedule;
+            let schedule = scheduling::schedule(call);
+            let reason = match &schedule {
+                Err(error) => Some(error.as_str()),
+                Ok(Schedule::AfterSuccess) if !succeeded => {
+                    Some("No successful preceding operation or group in this response")
+                }
+                _ => None,
+            };
+            if let Some(reason) = reason {
+                self.skip_call(call, rest, reason, events)?;
+                succeeded = false;
+                previous = None;
+                pending = rest;
+                continue;
+            }
+            if let Ok(Schedule::Group(kind)) = schedule {
+                let size = scheduling::wave_size(pending, kind);
+                let (wave, remaining) = pending.split_at(size);
+                let passed = if size == 1 {
+                    self.execute_one(call, rest, events)?
+                } else {
+                    self.execute_batch(kind, wave, remaining, events)?
+                };
+                succeeded = passed && (previous != Some(kind) || succeeded);
+                previous = Some(kind);
+                pending = remaining;
             } else {
-                self.execute_one(&pending[0], &pending[1..], events)?;
-                index += 1;
+                succeeded = self.execute_one(call, rest, events)?;
+                previous = None;
+                pending = rest;
             }
         }
         Ok(())
+    }
+
+    /// A skipped call needs a native answer but never enters the started
+    /// checkpoint: recovery must not mistake it for a possible side effect.
+    fn skip_call(
+        &mut self,
+        call: &ToolCall,
+        remaining: &[ToolCall],
+        reason: &str,
+        events: &mut impl EventSink,
+    ) -> Result<(), String> {
+        let result = Value::object([
+            ("outcome", Value::string("not_executed")),
+            ("error", Value::string(reason)),
+        ]);
+        self.tool_result(call, &result);
+        let shown = self
+            .checkpoint(Stage::ToolFinished)
+            .and_then(|()| events.emit(self.started_event(call)))
+            .and_then(|()| events.emit(self.finished_event(call, &result)))
+            .and_then(|()| self.emit_context(events));
+        if shown.is_err() {
+            self.cancel_calls(remaining);
+        }
+        shown
     }
 
     fn start_calls(
@@ -58,27 +110,22 @@ impl Agent {
         Ok(())
     }
 
-    pub(super) fn execute_one(
+    fn execute_one(
         &mut self,
         call: &ToolCall,
         remaining: &[ToolCall],
         events: &mut impl EventSink,
-    ) -> Result<(), String> {
-        if call.name == "steps" {
-            return self.execute_steps(call, remaining, events);
-        }
+    ) -> Result<bool, String> {
         let clock = Clock::new();
-        // The session knows the model's call, not the steps it expands to.
-        let pending = self.chain.as_ref().map_or(&call.id, |chain| &chain.id);
         let single = std::slice::from_ref(call);
-        if let Err(error) = self.start_calls(Stage::Tool(pending.clone()), single, events) {
+        if let Err(error) = self.start_calls(Stage::Tool(call.id.clone()), single, events) {
             self.cancel_calls(single);
             self.cancel_calls(remaining);
             return Err(error);
         }
         let running = self.collaboration.call();
         let executing = Instant::now();
-        let mut outcome = if call.name == "ask_user" {
+        let outcome = if call.name == "ask_user" {
             Execution {
                 result: self.ask_tool(call, events),
                 change: None,
@@ -92,10 +139,6 @@ impl Agent {
             return Err("Question saved for resume".into());
         }
         let timing = clock.finish(executing);
-        // The live event, stop decision and saved step must agree on media results.
-        if self.chain.is_some() {
-            outcome.result = super::steps::step_result(&call.name, outcome.result);
-        }
         let result = &outcome.result;
         drop(running);
         self.tool_result(call, result);
@@ -105,17 +148,9 @@ impl Agent {
         self.record_tool_timing(call, timing);
         let change = outcome.change.map(|change| change.redacted(&self.redactor));
         if let Some(change) = &change {
-            if let Some(chain) = &mut self.chain {
-                chain.changes.push((call.id.clone(), change.clone()));
-            } else {
-                self.record_tool_change(call, None, change);
-            }
+            self.record_tool_change(call, change);
         }
-        // Between steps the model's call stays pending, so a crash there reports
-        // an unknown outcome rather than a call that never started.
-        if self.chain.is_none()
-            && let Err(error) = self.checkpoint(Stage::ToolFinished)
-        {
+        if let Err(error) = self.checkpoint(Stage::ToolFinished) {
             self.cancel_calls(remaining);
             return Err(error);
         }
@@ -135,7 +170,7 @@ impl Agent {
             self.cancel_calls(remaining);
             return Err(error);
         }
-        Ok(())
+        Ok(crate::conversation::outcome::succeeded(call, result))
     }
 
     pub(super) fn started_event(&self, call: &ToolCall) -> Event {
@@ -161,22 +196,14 @@ impl Agent {
         }
     }
 
-    pub(super) fn record_tool_change(
-        &self,
-        call: &ToolCall,
-        step: Option<&str>,
-        change: &crate::file_change::Change,
-    ) {
+    fn record_tool_change(&self, call: &ToolCall, change: &crate::file_change::Change) {
         let after_message = self.messages.lock().unwrap().len();
-        let mut event = Value::object([
+        let event = Value::object([
             ("type", Value::string("tool_change")),
             ("after_message", Value::number(after_message)),
             ("tool_call_id", Value::string(self.redact(&call.id))),
             ("change", change.value()),
         ]);
-        if let (Some(step), Value::Object(fields)) = (step, &mut event) {
-            fields.insert("step".into(), Value::string(self.redact(step)));
-        }
         self.events.lock().unwrap().push(event);
     }
 
@@ -190,6 +217,8 @@ impl Agent {
     }
 }
 
+#[cfg(test)]
+mod dependencies;
 #[cfg(test)]
 mod provider_tests;
 

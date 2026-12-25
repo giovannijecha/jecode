@@ -158,3 +158,21 @@ fn skill_references_cannot_be_written_through_file_tools() {
             .contains("read-only")
     );
 }
+
+#[test]
+fn a_recorded_sequence_still_identifies_delivered_skills() {
+    let result = Value::object([(
+        "steps",
+        Value::Array(vec![Value::object([
+            ("tool", Value::string("read")),
+            (
+                "result",
+                Value::object([("skill_reference", Value::string("skill:review"))]),
+            ),
+        ])]),
+    )]);
+    assert_eq!(
+        super::skills::delivered(&result).collect::<Vec<_>>(),
+        ["review"]
+    );
+}

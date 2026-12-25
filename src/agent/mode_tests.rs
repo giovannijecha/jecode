@@ -136,7 +136,7 @@ fn automatic_and_declared_batches_use_the_current_mode() {
             Value::object([
                 ("path", Value::string(id)),
                 ("content", Value::string("changed")),
-                ("parallel", Value::Bool(true)),
+                ("execution", Value::string("parallel")),
             ]),
         )
     };
@@ -207,29 +207,16 @@ fn inspect_catalog_restricts_nested_actions_and_respects_delegation() {
                 .iter()
                 .find(|t| t.get("name").and_then(Value::as_str) == Some(name))
         };
-        for name in [
-            "read",
-            "search",
-            "list",
-            "web",
-            "process",
-            "steps",
-            "todo_list",
-        ] {
+        for name in ["read", "search", "list", "web", "process", "todo_list"] {
             assert!(find(name).is_some());
         }
+        assert!(find("steps").is_none());
         assert!(find("goal").is_none());
         for name in ["agent", "ask_user"] {
             assert_eq!(find(name).is_some(), main);
         }
         for name in ["exec", "write", "edit", "bash", "browser"] {
             assert!(find(name).is_none());
-            assert!(
-                !find("steps")
-                    .unwrap()
-                    .encode()
-                    .contains(&format!("\"{name}\""))
-            );
         }
         for name in ["process", "web", "agent"] {
             let Some(tool) = find(name) else { continue };

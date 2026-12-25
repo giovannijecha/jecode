@@ -151,14 +151,15 @@ impl Agent {
                     return Err("timeout_ms must be at most 60000".into());
                 }
                 let filter = optional_text(arguments, "id")?;
-                Ok(Value::object([(
-                    "records",
-                    Value::Array(observer.wait(
-                        filter,
-                        Duration::from_millis(timeout as u64),
-                        &self.cancellation,
-                    )?),
-                )]))
+                let (records, timed_out) = observer.wait_with_status(
+                    filter,
+                    Duration::from_millis(timeout as u64),
+                    &self.cancellation,
+                )?;
+                Ok(Value::object([
+                    ("records", Value::Array(records)),
+                    ("timed_out", Value::Bool(timed_out)),
+                ]))
             }
             "stop" => observer.stop(id()?),
             "review" => {

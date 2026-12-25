@@ -19,62 +19,6 @@ fn object(properties: Value, required: &[&str]) -> Value {
     ])
 }
 
-pub(super) fn steps(tools: &[Value]) -> Value {
-    let names = tools
-        .iter()
-        .filter_map(|tool| tool.get("name").and_then(Value::as_str))
-        .filter(|name| !matches!(*name, "steps" | "ask_user"))
-        .map(Value::string)
-        .collect();
-    let step = object(
-        Value::object([
-            (
-                "tool",
-                Value::object([
-                    ("type", Value::string("string")),
-                    ("enum", Value::Array(names)),
-                ]),
-            ),
-            (
-                "arguments",
-                Value::object([
-                    ("type", Value::string("object")),
-                    (
-                        "description",
-                        Value::string("The same arguments as that tool alone"),
-                    ),
-                ]),
-            ),
-        ]),
-        &["tool", "arguments"],
-    );
-    Value::object([
-        ("name", Value::string("steps")),
-        (
-            "description",
-            Value::string(concat!(
-                "Run prepared calls in order when later arguments are already known (e.g. edit then verify). Each step uses the current mode; results stay in order. ",
-                "Failure, refusal, nonzero exit, default-wait yield or user backgrounding leaves later steps not_run. A pending process is not a failure. Explicit wait_ms (even 0) allows later independent steps after a running result. ",
-                "Any read error or failed file in an edit stops the sequence. No nesting. Read media outside steps.",
-            )),
-        ),
-        (
-            "parameters",
-            object(
-                Value::object([(
-                    "steps",
-                    Value::object([
-                        ("type", Value::string("array")),
-                        ("minItems", Value::number(1)),
-                        ("items", step),
-                    ]),
-                )]),
-                &["steps"],
-            ),
-        ),
-    ])
-}
-
 pub(super) fn todo() -> Value {
     let status = Value::object([
         ("type", Value::string("string")),
@@ -122,7 +66,7 @@ pub(super) fn todo() -> Value {
         "todo_list",
         concat!(
             "Manage /todo for substantial work. get reads, set replaces, update patches by ID (omit unchanged fields; empty note or agent clears it). Changes are atomic and ordered. ",
-            "Plan changes and prepared work can share the same steps call. Update on progress; blocked needs a note, cancelled removes work from scope. Each agent owns its plan; review delegated work before marking done.",
+            "Update on progress; blocked needs a note, cancelled removes work from scope. Each agent owns its plan; review delegated work before marking done.",
         ),
         Value::object([
             (
@@ -202,8 +146,8 @@ pub(super) fn ask_user() -> Value {
     super::tool(
         "ask_user",
         concat!(
-            "Ask outside steps. Send related questions together. The user answers one at a time; selected IDs and typed answers return together. Allow single or multiple choices and free text. No preselection; recommendations are not answers. ",
-            "If unavailable or dismissed, report no answer; never infer consent. Only the main agent can ask.",
+            "Send related questions together. The user answers one at a time; selected IDs and typed answers return together. Allow single or multiple choices and free text. No preselection; recommendations are not answers. ",
+            "Any answer satisfies after_success, not just approval. Read the reply before acting on it. If unavailable or dismissed, report no answer; never infer consent. Only the main agent can ask.",
         ),
         Value::object([(
             "questions",
@@ -222,46 +166,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn prepared_sequences_offer_only_tools_that_can_run_inside_them() {
-        for delegation in [false, true] {
-            let tools = super::super::definitions_for(delegation)
-                .as_array()
-                .unwrap();
-            let steps = tools
-                .iter()
-                .find(|tool| tool.get("name").and_then(Value::as_str) == Some("steps"))
-                .unwrap();
-            let array = steps
-                .get("parameters")
-                .unwrap()
-                .get("properties")
-                .unwrap()
-                .get("steps")
-                .unwrap();
-            assert!(
-                array.get("maxItems").is_none(),
-                "prepared sequences have no fixed length cap"
-            );
-            let names = array
-                .get("items")
-                .unwrap()
-                .get("properties")
-                .unwrap()
-                .get("tool")
-                .unwrap()
-                .get("enum")
-                .and_then(Value::as_array)
-                .expect("the model needs the supported step names");
-            assert!(!names.contains(&Value::string("ask_user")));
-            assert!(!names.contains(&Value::string("goal")));
-            assert!(!names.contains(&Value::string("steps")));
-            assert_eq!(names.contains(&Value::string("agent")), delegation);
-            assert!(names.contains(&Value::string("todo_list")));
-            assert!(names.contains(&Value::string("write")));
-        }
-    }
-
-    #[test]
     fn work_tool_schemas_and_child_catalog_have_the_expected_contracts() {
         let todo = todo();
         let ask = ask_user();
@@ -271,7 +175,7 @@ mod tests {
             todo.get("description")
                 .and_then(Value::as_str)
                 .unwrap()
-                .contains("the same steps call")
+                .contains("Update on progress")
         );
         let todo_params = todo.get("parameters").unwrap();
         assert_eq!(

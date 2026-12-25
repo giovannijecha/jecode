@@ -141,7 +141,7 @@ fn duplicate_ids_split_declared_batches_without_serializing_distinct_suffix() {
         arguments: Value::object([
             ("path", Value::string(path)),
             ("content", Value::string(path)),
-            ("parallel", Value::Bool(true)),
+            ("execution", Value::string("parallel")),
         ])
         .encode(),
     });

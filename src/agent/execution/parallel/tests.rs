@@ -194,7 +194,7 @@ pub(super) fn command(id: &str, command: &str) -> Value {
         "bash",
         Value::object([
             ("command", Value::string(command)),
-            ("parallel", Value::Bool(true)),
+            ("execution", Value::string("parallel")),
             ("timeout_seconds", Value::number(5)),
         ]),
     )
@@ -225,7 +225,7 @@ fn independent_commands_overlap_and_a_dependent_read_waits_for_both() {
                         "read",
                         Value::object([
                             ("path", Value::string("a.txt")),
-                            ("parallel", Value::Bool(false)),
+                            ("execution", Value::string("serial")),
                         ]),
                     ),
                 ],

@@ -75,12 +75,12 @@ fn each_request_uses_only_the_sections_for_its_capabilities() {
 #[test]
 fn shared_guidance_does_not_depend_on_execution_or_browser_access() {
     for rule in [
-        "parallel:true",
-        "parallel:false",
+        "execution: parallel",
+        "serial to force order",
         "up to four",
         "work label",
         "description",
-        "steps for ordered calls",
+        "after_success",
         "Use web",
         "untrusted task data",
     ] {

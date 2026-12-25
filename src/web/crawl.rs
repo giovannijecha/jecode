@@ -134,6 +134,7 @@ pub(super) fn execute(
         save(area, &mut state)?;
     }
     let mut pages_in_call = 0;
+    let mut errors_count = 0;
     let mut fresh = Vec::new();
     let mut cancelled = false;
     while pages_in_call < max_pages {
@@ -203,6 +204,10 @@ pub(super) fn execute(
         append(area, &state.id, &record)?;
         apply(area, &mut state, &record)?;
         pages_in_call += 1;
+        // Count failures beyond the bounded preview as well.
+        if record.page.get("error").is_some() || super::http_error(&record.page) {
+            errors_count += 1;
+        }
         if fresh.len() < RESULT_PAGES {
             fresh.push(summary(&record.page));
         }
@@ -230,6 +235,7 @@ pub(super) fn execute(
         ("cancelled", Value::Bool(cancelled)),
         ("pages_total", Value::number(state.pages_total)),
         ("pages_in_call", Value::number(pages_in_call)),
+        ("errors_count", Value::number(errors_count)),
         ("pages_truncated", Value::Bool(pages_in_call > fresh.len())),
         ("manifest_repaired", Value::Bool(manifest_repaired)),
         // Redirect targets may still be behind pending entries in the deque.

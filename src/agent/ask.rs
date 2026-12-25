@@ -17,7 +17,7 @@ impl Agent {
             return unavailable("Only the main agent can ask the user");
         }
         let request = match json::parse(&call.arguments).and_then(|value| {
-            crate::tools::parallel(&value)?;
+            crate::tools::validate_options("ask_user", &value)?;
             Request::parse(&call.id, &self.redactor.value(&value))
         }) {
             Ok(request) => request,
