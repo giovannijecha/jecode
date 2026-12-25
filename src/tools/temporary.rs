@@ -16,14 +16,17 @@ impl Tools {
             .or_else(|| self.temporary.as_ref()?.relative_path(path).map(Cow::Owned))
     }
 
-    pub(super) fn read_arguments(&self, arguments: &Value) -> Result<(PathBuf, Value), String> {
+    pub(super) fn read_arguments<'a>(
+        &self,
+        arguments: &'a Value,
+    ) -> Result<(PathBuf, Cow<'a, Value>), String> {
         let error = match self.file_arguments(arguments, false) {
             Err(error) => error,
             found => return found,
         };
         let reference = super::required_string(arguments, "path")?;
         let (root, path) = self.shared_temporary(reference, error)?;
-        Ok((root, located(arguments, &path)))
+        Ok((root, Cow::Owned(located(arguments, &path))))
     }
 
     /// Only a successful lookup in our own area can authorize a directory walk.
@@ -119,7 +122,7 @@ fn collaborator(alias: &str) -> Option<(&str, &str)> {
         .then_some((agent, file))
 }
 
-fn located(arguments: &Value, path: &Path) -> Value {
+pub(super) fn located(arguments: &Value, path: &Path) -> Value {
     let mut arguments = arguments.clone();
     if let Value::Object(fields) = &mut arguments {
         fields.insert("path".into(), Value::string(path.to_string_lossy()));

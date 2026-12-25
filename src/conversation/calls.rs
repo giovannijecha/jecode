@@ -30,14 +30,25 @@ impl ToolCall {
             Some(redactor) => redactor.value(result).encode(),
             None => result.encode(),
         };
+        self.message(content, super::outcome::is_error(&self.name, result))
+    }
+
+    /// A pending receipt is already masked. Older checkpoints have only the result.
+    pub(crate) fn recovered_message(&self, receipt: &Value) -> Value {
+        let result = receipt.get("result").expect("validated batch receipt");
+        match receipt.get("failed") {
+            Some(Value::Bool(failed)) => self.message(result.encode(), *failed),
+            _ => self.result_message(result, None),
+        }
+    }
+
+    fn message(&self, content: String, failed: bool) -> Value {
         let mut message = Value::object([
             ("role", Value::string("tool")),
             ("tool_call_id", Value::string(&self.id)),
             ("content", Value::string(content)),
         ]);
-        if super::outcome::is_error(&self.name, result)
-            && let Value::Object(fields) = &mut message
-        {
+        if failed && let Value::Object(fields) = &mut message {
             fields.insert("is_error".into(), Value::Bool(true));
         }
         message

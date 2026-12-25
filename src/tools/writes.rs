@@ -7,6 +7,7 @@ use super::{Tools, edit, files};
 use crate::cancel::Cancellation;
 use crate::file_change::Change;
 use crate::json::Value;
+use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -21,7 +22,10 @@ impl Tools {
         cancellation: &Cancellation,
     ) -> Result<(Value, Option<Change>), String> {
         let (root, arguments) = match base {
-            Some(base) => (base.to_path_buf(), self.absolute_arguments(arguments)?),
+            Some(base) => (
+                base.to_path_buf(),
+                Cow::Owned(self.absolute_arguments(arguments)?),
+            ),
             None => self.file_arguments(arguments, name == "write")?,
         };
         if name == "write" {

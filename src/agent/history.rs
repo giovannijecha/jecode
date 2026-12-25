@@ -1,6 +1,7 @@
 use super::Agent;
+#[cfg(test)]
+use crate::backend::ToolCall;
 use crate::{
-    backend::ToolCall,
     context,
     json::{self, Value},
 };
@@ -8,38 +9,37 @@ use crate::{
 impl Agent {
     #[cfg(test)]
     pub(super) fn execute_tool(&self, call: &ToolCall) -> Value {
-        self.execute_tool_with_change(call, self.modes.current())
-            .result
+        match crate::tools::parse_test_arguments(&call.name, &call.arguments) {
+            Ok(args) => {
+                self.execute_tool_with_change(&call.name, &args, self.modes.current())
+                    .result
+            }
+            Err(error) => Value::object([("error", Value::string(error))]),
+        }
     }
 
     pub(super) fn execute_tool_with_change(
         &self,
-        call: &ToolCall,
+        name: &str,
+        args: &Value,
         mode: crate::mode::Mode,
     ) -> crate::tools::Execution {
         let direct = || {
             self.tools
-                .execute_in(mode, &call.name, &call.arguments, &self.cancellation)
+                .execute_parsed(mode, name, args, &self.cancellation)
         };
-        let name = call.name.as_str();
-        if !matches!(name, "agent" | "todo_list" | "read") {
-            return direct();
-        }
-        let arguments = json::parse(&call.arguments).and_then(|arguments| {
-            crate::tools::validate_options(name, &arguments)?;
-            Ok(arguments)
-        });
-        let result = match arguments {
-            Err(error) => Err(error),
-            Ok(args) if name == "agent" => self.agent_tool(&args),
-            Ok(args) if name == "todo_list" => self.todo_tool(&args),
-            Ok(args) => match args.get("path").and_then(Value::as_str) {
-                Some(path) if path.starts_with("history:") => self.read_history(path, &args),
+        let result = match name {
+            "agent" => self.agent_tool(args),
+            "todo_list" => self.todo_tool(args),
+            "read" if args.get("paths").is_none() => match args.get("path").and_then(Value::as_str)
+            {
+                Some(path) if path.starts_with("history:") => self.read_history(path, args),
                 Some(path) if path.starts_with("skill:") => {
-                    self.skills.read(path, &args, &self.cancellation)
+                    self.skills.read(path, args, &self.cancellation)
                 }
                 _ => return direct(),
             },
+            _ => return direct(),
         };
         crate::tools::Execution {
             result: result.unwrap_or_else(|error| Value::object([("error", Value::string(error))])),

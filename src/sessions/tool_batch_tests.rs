@@ -192,6 +192,76 @@ fn recovery_classifies_a_completed_command_without_rewriting_existing_messages()
 }
 
 #[test]
+fn recovered_command_keeps_its_error_flag_when_the_exit_code_key_is_masked() {
+    use crate::{
+        agent::Agent,
+        backend::openrouter::OpenRouter,
+        events::Event,
+        test_support::{HttpFixture, completion, tool_call},
+        tools::Tools,
+    };
+    let home = Directory::new();
+    let project = Directory::new();
+    let command = |id: &str, text: &str| {
+        tool_call(
+            id,
+            "bash",
+            Value::object([
+                ("command", Value::string(text)),
+                ("execution", Value::string("parallel")),
+            ]),
+        )
+    };
+    let fixture = HttpFixture::new(vec![
+        (
+            200,
+            completion(
+                "",
+                vec![command("bad", "test -f absent"), command("ok", "printf ok")],
+            ),
+        ),
+        (200, completion("Done", vec![])),
+    ]);
+    let mut agent = Agent::new(
+        OpenRouter::fixture(fixture.endpoint.clone()),
+        Tools::new(project.path()).unwrap(),
+    );
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
+    agent.redactor().add_secret("exit_code".into());
+    agent.enable_sessions(home.path()).unwrap();
+    let handle = agent.sessions().unwrap();
+    let mut checkpoint = None;
+    agent
+        .run_turn("Run", &mut |event| {
+            if matches!(event, Event::ToolFinished { .. }) {
+                checkpoint = Some(handle.store().fixture_load(&handle.id()).unwrap());
+            }
+            Ok(())
+        })
+        .unwrap();
+    let mut interrupted = checkpoint.unwrap();
+    assert_eq!(interrupted.pending.completed.len(), 2);
+    assert!(!interrupted.value().encode().contains("exit_code"));
+    assert!(interrupted.recover());
+    let live = handle.snapshot();
+    for id in ["bad", "ok"] {
+        let message = |doc: &Document| {
+            doc.messages
+                .iter()
+                .find(|m| m.get("tool_call_id").and_then(Value::as_str) == Some(id))
+                .unwrap()
+                .clone()
+        };
+        let saved = message(&live);
+        assert_eq!(saved.get("is_error").is_some(), id == "bad");
+        let recovered = message(&interrupted);
+        assert_eq!(recovered.get("is_error"), saved.get("is_error"), "{id}");
+        assert_eq!(recovered.get("content"), saved.get("content"));
+    }
+    assert_eq!(fixture.finish().len(), 2);
+}
+
+#[test]
 fn batch_receipt_is_redacted_before_its_checkpoint() {
     let home = Directory::new();
     let directory = Directory::new();

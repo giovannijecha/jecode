@@ -22,6 +22,27 @@ fn read(tools: &Tools, path: &str) -> Value {
 }
 
 #[test]
+fn only_rebased_file_arguments_need_a_copy() {
+    let project = Directory::new();
+    let home = Directory::new();
+    let mut tools = Tools::new(project.path()).unwrap();
+    let store = crate::sessions::Store::new(home.path().to_path_buf(), project.path()).unwrap();
+    tools.configure_temporary(store.temporary_area("123-1-0").unwrap());
+
+    let local = json::parse(r#"{"path":"file","content":"original"}"#).unwrap();
+    let (_, write) = tools.file_arguments(&local, true).unwrap();
+    let (_, read) = tools.read_arguments(&local).unwrap();
+    assert!(std::ptr::eq(&*write, &local));
+    assert!(std::ptr::eq(&*read, &local));
+
+    let temporary = json::parse(r#"{"path":"tmp:file","content":"original"}"#).unwrap();
+    let (_, rebased) = tools.file_arguments(&temporary, true).unwrap();
+    assert_ne!(rebased.get("path"), temporary.get("path"));
+    assert_eq!(rebased.get("content"), temporary.get("content"));
+    assert_eq!(temporary.get("path"), Some(&Value::string("tmp:file")));
+}
+
+#[test]
 fn local_image_and_pdf_reads_import_content_by_signature() {
     let project = Directory::new();
     let home = Directory::new();
