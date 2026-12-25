@@ -1,83 +1,74 @@
 use super::*;
 
-// A successful poll can report a failed operation. Ending a wait can stop a
-// sequence without making the command or the sequence a provider error.
 #[test]
 fn recording_a_call_and_continuing_a_sequence_are_separate_decisions() {
-    // Tool, result, standalone is_error, stop sequence, combined is_error.
-    for (tool, raw, call_error, stop, sequence_error) in [
-        ("read", r#"{"truncated":true}"#, false, false, false),
-        ("read", r#"{"error":"missing"}"#, true, true, true),
+    // Standalone is_error, stop sequence, combined is_error.
+    const CONTINUE: (bool, bool, bool) = (false, false, false);
+    const END_WAIT: (bool, bool, bool) = (false, true, false);
+    const OPERATION_FAILED: (bool, bool, bool) = (false, true, true);
+    const CALL_FAILED: (bool, bool, bool) = (true, true, true);
+
+    for (tool, raw, expected) in [
+        ("read", r#"{"truncated":true}"#, CONTINUE),
+        ("read", r#"{"error":"missing"}"#, CALL_FAILED),
         (
             "edit",
             r#"{"files":[{}, {"error":"missing"}]}"#,
-            true,
-            true,
-            true,
+            CALL_FAILED,
         ),
-        ("write", r#"{"outcome":"completed"}"#, false, false, false),
+        ("write", r#"{"outcome":"completed"}"#, CONTINUE),
+        ("write", r#"{"outcome":"unknown"}"#, OPERATION_FAILED),
         (
             "write",
             r#"{"outcome":"unavailable","error":"refused"}"#,
-            true,
-            true,
-            true,
+            CALL_FAILED,
         ),
+        ("bash", r#"{"exit_code":0,"timed_out":false}"#, CONTINUE),
+        ("bash", r#"{"exit_code":1}"#, CALL_FAILED),
+        ("exec", r#"{"exit_code":null}"#, CALL_FAILED),
         (
-            "bash",
-            r#"{"exit_code":0,"timed_out":false}"#,
-            false,
-            false,
-            false,
+            "exec",
+            r#"{"status":"exited","exit_code":null}"#,
+            CALL_FAILED,
         ),
-        ("bash", r#"{"exit_code":1}"#, true, true, true),
         (
             "exec",
             r#"{"exit_code":null,"cancelled":true}"#,
-            true,
-            true,
-            true,
+            CALL_FAILED,
         ),
-        ("exec", r#"{"timed_out":true}"#, true, true, true),
-        ("bash", r#"{"status":"stopped"}"#, true, true, true),
-        ("exec", r#"{"status":"stopped"}"#, true, true, true),
-        ("process", r#"{"status":"stopped"}"#, false, false, false),
+        ("exec", r#"{"timed_out":true}"#, CALL_FAILED),
+        ("bash", r#"{"status":"stopped"}"#, CALL_FAILED),
+        ("exec", r#"{"status":"stopped"}"#, CALL_FAILED),
+        ("process", r#"{"status":"stopped"}"#, CONTINUE),
+        ("process", r#"{"status":"running"}"#, CONTINUE),
+        ("process", r#"{"status":"exited","exit_code":0}"#, CONTINUE),
         (
             "process",
             r#"{"status":"exited","exit_code":1}"#,
-            false,
-            true,
-            true,
+            OPERATION_FAILED,
+        ),
+        (
+            "process",
+            r#"{"status":"exited","exit_code":null}"#,
+            OPERATION_FAILED,
         ),
         (
             "process",
             r#"{"outcome":"unknown","error":"lost"}"#,
-            true,
-            true,
-            true,
+            CALL_FAILED,
         ),
         (
             "process",
             r#"{"status":"running","moved_to_background":true}"#,
-            false,
-            true,
-            false,
+            END_WAIT,
         ),
         (
             "process",
             r#"{"status":"timed_out","moved_to_background":true}"#,
-            false,
-            true,
-            true,
+            OPERATION_FAILED,
         ),
-        (
-            "bash",
-            r#"{"status":"running","yielded":true}"#,
-            false,
-            true,
-            false,
-        ),
-        ("exec", r#"{"status":"running"}"#, false, false, false),
+        ("bash", r#"{"status":"running","yielded":true}"#, END_WAIT),
+        ("exec", r#"{"status":"running"}"#, CONTINUE),
     ] {
         let result = json::parse(raw).unwrap();
         let call = ToolCall {
@@ -91,7 +82,7 @@ fn recording_a_call_and_continuing_a_sequence_are_separate_decisions() {
             outcome::blocks_sequence(tool, &result),
             outcome::is_error("steps", &sequence),
         );
-        assert_eq!(actual, (call_error, stop, sequence_error), "{tool}: {raw}");
+        assert_eq!(actual, expected, "{tool}: {raw}");
     }
 }
 

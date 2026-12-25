@@ -22,11 +22,21 @@ fn failure(tool: &str, result: &Value) -> Option<Failure> {
     }
 
     let command = matches!(tool, "bash" | "exec");
+    let command_or_process = command || tool == "process";
     let status = result.get("status").and_then(Value::as_str);
-    let unsuccessful = matches!(result.get("exit_code"), Some(Value::Number(code)) if code != "0")
+    let failed_exit = match result.get("exit_code") {
+        Some(Value::Number(code)) => code != "0",
+        // Unix signals leave no exit code. Pending processes omit the field;
+        // a foreground command has no status, unlike a process report.
+        Some(Value::Null) => {
+            (command && status.is_none()) || (command_or_process && status == Some("exited"))
+        }
+        _ => false,
+    };
+    let unsuccessful = failed_exit
         || result.get("timed_out") == Some(&Value::Bool(true))
         || result.get("cancelled") == Some(&Value::Bool(true))
-        || ((command || tool == "process") && status == Some("timed_out"));
+        || (command_or_process && status == Some("timed_out"));
     // Stopping a process can be the requested action, unlike a stopped command.
     if command && (unsuccessful || status == Some("stopped")) {
         Some(Failure::Call)

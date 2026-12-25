@@ -70,6 +70,34 @@ fn json_text_arguments_keep_the_same_cards_after_resume() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_signaled_command_stops_the_sequence_before_a_write() {
+    let project = Directory::new();
+    let fixture = fixture(vec![
+        step(
+            "exec",
+            json::parse(r#"{"executable":"/bin/sh","args":["-c","kill -TERM $$"]}"#).unwrap(),
+        ),
+        write("after.txt", "never"),
+    ]);
+    let mut agent = agent(&project, &fixture);
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
+    agent.run_turn("Run the steps", &mut |_| Ok(())).unwrap();
+
+    let results = results(&agent);
+    let steps = entries(&results[0].1);
+    let command = steps[0].get("result").unwrap();
+    assert_eq!(command.get("exit_code"), Some(&Value::Null));
+    assert_eq!(command.get("cancelled"), Some(&Value::Bool(false)));
+    assert_eq!(command.get("timed_out"), Some(&Value::Bool(false)));
+    assert!(!project.path().join("after.txt").exists());
+    assert_eq!(
+        steps[1].get("outcome").and_then(Value::as_str),
+        Some("not_run")
+    );
+}
+
 #[test]
 fn a_background_command_timeout_stops_the_rest() {
     let project = Directory::new();

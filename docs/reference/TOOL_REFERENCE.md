@@ -49,7 +49,9 @@ nested `steps`, unknown tools and empty arrays are refused before anything runs.
 The call has one result, a `steps` array in the same order. Each entry names its
 `tool` and has its `result`, or `outcome: "not_run"` if the sequence stopped
 before reaching it. A step fails on an `error`, a refused or unknown `outcome`,
-a timeout, a cancellation, a non-zero exit or, for `edit`, any file that failed.
+a timeout, a cancellation, a non-zero exit, termination by a Unix signal
+(`exit_code: null`) or, for `edit`, any file that failed. A `process` poll
+reporting such an exit also stops the sequence.
 A failed `read` stops the sequence. For independent reads, send separate calls
 in the same response instead.
 
