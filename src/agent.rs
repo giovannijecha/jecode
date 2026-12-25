@@ -343,7 +343,7 @@ impl Agent {
             ),
         ]);
         // Persist the flag with the result so signed request prefixes replay identically.
-        if steps::result_failed(&call.name, result)
+        if outcome::is_error(&call.name, result)
             && let Value::Object(fields) = &mut message
         {
             fields.insert("is_error".into(), Value::Bool(true));
@@ -434,6 +434,7 @@ mod input;
 mod lifecycle;
 #[cfg(test)]
 mod mode_tests;
+mod outcome;
 mod persistence;
 mod processes;
 mod project_instructions;
