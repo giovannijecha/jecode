@@ -90,9 +90,19 @@ impl Setup {
     }
 
     fn input(&mut self, app: &mut App, input: Decoded) -> Result<bool, String> {
+        let provider_tab = matches!(&input, Decoded::Key(key)
+            if key.code == 9 && !key.ctrl() && !key.alt() && !key.shift())
+            && app
+                .state
+                .selector
+                .as_ref()
+                .is_some_and(|menu| matches!(menu.purpose, Purpose::Models { .. }));
         match input {
             Decoded::Key(key) if key.ctrl() && key.code == 81 => app.exit_requested = true,
-            Decoded::Key(key) if key.code == 27 || key.ctrl() && key.code == 67 => {
+            Decoded::Key(key) if provider_tab || key.code == 27 || key.ctrl() && key.code == 67 => {
+                if provider_tab {
+                    self.previous.truncate(1);
+                }
                 app.job = None;
                 app.auth_updates = None;
                 app.auth_browser_url = None;
@@ -143,7 +153,8 @@ impl Setup {
                         };
                     }
                     Decoded::Key(key) => {
-                        if menu.editor.key(key) {
+                        let before = menu.editor.text.len();
+                        if menu.editor.key(key) && menu.editor.text.len() != before {
                             menu.refresh();
                         }
                     }
@@ -165,6 +176,13 @@ impl Setup {
             app.config.store.path().parent().unwrap().to_path_buf(),
             app.auth_provider,
         )
+    }
+
+    fn account_menu(app: &mut App) -> Result<Selector, String> {
+        app.auth_accounts = Self::accounts(app).accounts()?;
+        let menu = Selector::accounts(app.auth_provider, &app.auth_accounts, None);
+        let name = backend::info(app.auth_provider).unwrap().name;
+        Ok(opening::stage(menu, 2, &format!("Sign in · {name}")))
     }
 
     fn next(&mut self, app: &mut App) -> Result<bool, String> {
@@ -198,9 +216,7 @@ impl Setup {
                 let menu = if provider.uses_api_key() {
                     opening::stage(Selector::key(id), 2, &provider.key_label())
                 } else {
-                    app.auth_accounts = Self::accounts(app).accounts()?;
-                    let menu = Selector::accounts(id, &app.auth_accounts, None);
-                    opening::stage(menu, 2, &format!("Sign in · {}", provider.name))
+                    Self::account_menu(app)?
                 };
                 self.push(app, menu);
             }
@@ -284,7 +300,25 @@ impl Setup {
             }
             ResultValue::SignIn(_, result) => {
                 let account = result?;
-                app.state.selector = self.previous.pop();
+                // Back or a catalog error must offer the newly saved account,
+                // not the stale Add account / reconnect row from before OAuth.
+                let mut menu = Self::account_menu(app)?;
+                menu.editor = self.previous.pop().unwrap().editor;
+                menu.refresh();
+                if let Some(index) = app
+                    .auth_accounts
+                    .iter()
+                    .position(|row| row.identity == account.identity)
+                {
+                    if let Some(hit) = menu.filtered.iter().position(|hit| hit.index == index) {
+                        menu.selected = hit;
+                    } else {
+                        menu.editor = Default::default();
+                        menu.refresh();
+                        menu.selected = index;
+                    }
+                }
+                app.state.selector = Some(menu);
                 self.use_account(app, account)?;
             }
             ResultValue::Catalog(_, result) => {
@@ -331,20 +365,12 @@ impl Setup {
         }
         let mut client = services.create(model.clone())?;
         client.set_effort(effort);
-        // Never switch an existing profile when saving the defaults fails.
-        // If activation fails, restore the previous settings and report any
-        // failure of that compensating write as well.
-        app.config.store.save(&settings)?;
-        if let Some(id) = &self.account
-            && let Err(error) = Self::accounts(app).activate(id)
-        {
-            if let Err(restore) = app.config.store.save(&app.config.settings) {
-                return Err(format!(
-                    "{error} · Could not restore previous settings: {restore}"
-                ));
+        app.config.store.initialize(&settings, || {
+            if let Some(id) = &self.account {
+                Self::accounts(app).activate(id)?;
             }
-            return Err(error);
-        }
+            Ok(())
+        })?;
         let agent = app.agent.as_mut().unwrap();
         agent.replace_backend(client)?;
         agent.register_backend(services.clone());
@@ -362,91 +388,4 @@ impl Setup {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{
-        backend::unconfigured,
-        config::{Settings, Store},
-        json::Value,
-        session::SessionConfig,
-        test_support::{Directory, HttpFixture},
-        tools::Tools,
-        tui::{Agent, terminal::Key},
-    };
-    fn press(app: &mut App, code: u16) {
-        app.input(Decoded::Key(Key {
-            code,
-            modifiers: 0,
-            character: 0,
-        }))
-        .unwrap();
-    }
-
-    #[test]
-    fn defaults_are_staged_until_mode_and_activated_without_a_prompt() {
-        let directory = Directory::new();
-        let agent = Agent::with_backend(
-            unconfigured::client("openrouter", None, None, "No configured provider".into()),
-            Tools::new(directory.path()).unwrap(),
-        );
-        let config = SessionConfig {
-            store: Store::new(directory.path().join("home")),
-            settings: Settings::unconfigured(),
-        };
-        let mut app = App::new(agent, config, None);
-        app.start_setup(Default::default());
-        app.input(Decoded::Text("router".into())).unwrap();
-        press(&mut app, 13);
-        let catalog = crate::json::parse(
-            r#"{"data":[{"id":"fixture/chosen","supported_parameters":["tools"]}]}"#,
-        )
-        .unwrap();
-        let fixture = HttpFixture::new(vec![
-            (200, Value::object([("data", Value::object([]))])),
-            (200, catalog),
-        ]);
-        let key = "isolated-fixture-key".to_owned();
-        let setup = app.setup.as_mut().unwrap();
-        setup.key = key.clone();
-        setup.previous.push(app.state.selector.take().unwrap());
-        app.job = Some(Job::key(Services::fixture(&fixture.endpoint), key.clone()));
-        let start = std::time::Instant::now();
-        while app.job.is_some() {
-            app.poll_setup();
-            assert!(start.elapsed().as_secs() < 10);
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        app.input(Decoded::Text("chosen".into())).unwrap();
-        for step in [3, 4, 5] {
-            assert!(!app.config.store.path().exists());
-            let menu = app.state.selector.as_ref().unwrap();
-            assert!(
-                menu.title.starts_with(&format!("{step}/5")),
-                "{}",
-                menu.title
-            );
-            if step < 5 {
-                press(&mut app, 13);
-            }
-        }
-        press(&mut app, 27);
-        press(&mut app, 27);
-        assert_eq!(app.state.selector.as_ref().unwrap().editor.text, "chosen");
-        press(&mut app, 13);
-        press(&mut app, 13);
-        app.input(Decoded::Text("full".into())).unwrap();
-        assert!(!app.config.store.path().exists());
-        press(&mut app, 13);
-        assert!(app.setup.is_none());
-        assert!(app.state.selector.is_none());
-        assert!(app.state.items.is_empty());
-        assert!(app.state.notice.is_none());
-        assert_eq!(app.archive.model, "fixture/chosen");
-        assert_eq!(app.modes.current(), Mode::Full);
-        let saved = app.config.store.load().unwrap().unwrap();
-        assert_eq!(saved.api_key, key);
-        assert_eq!(saved.model, "fixture/chosen");
-        assert_eq!(saved.default_mode, Mode::Full);
-        assert_eq!(fixture.finish().len(), 2);
-    }
-}
+mod tests;

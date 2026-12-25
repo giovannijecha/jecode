@@ -130,6 +130,45 @@ fn openai_api_model_route_shows_supported_efforts_and_applies_high() {
 }
 
 #[test]
+fn unavailable_catalog_still_allows_switching_to_another_configured_provider() {
+    for defaults in [false, true] {
+        let directory = Directory::new();
+        let fixture = HttpFixture::new(vec![if defaults {
+            (200, crate::json::parse(r#"{"data":[]}"#).unwrap())
+        } else {
+            (
+                401,
+                crate::json::parse(r#"{"error":{"message":"rejected key"}}"#).unwrap(),
+            )
+        }]);
+        let mut app = app(&directory, &fixture);
+        configure_five_providers(&mut app);
+        if defaults {
+            app.dispatch("/settings".into()).unwrap();
+            enter(&mut app);
+        } else {
+            app.dispatch("/model".into()).unwrap();
+        }
+        wait(&mut app);
+        let menu = app.state.selector.as_ref().expect("offer another provider");
+        assert!(
+            matches!(menu.purpose, selector::Purpose::Providers {defaults: saved} if saved == defaults)
+        );
+        assert!(app.catalog_services.is_none());
+        assert!(app.state.notice.is_some());
+        app.input(Decoded::Text("claude".into())).unwrap();
+        assert_eq!(
+            app.state.selector.as_ref().unwrap().chosen(),
+            Some(selector::Choice::Provider("anthropic"))
+        );
+        app.close_selector();
+        assert_eq!(app.state.selector.is_some(), defaults);
+        assert_eq!(app.agent.as_ref().unwrap().backend_id(), "openrouter");
+        assert_eq!(fixture.finish().len(), 1);
+    }
+}
+
+#[test]
 fn failed_provider_catalog_does_not_capture_a_later_sign_in_escape() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![(

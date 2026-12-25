@@ -106,13 +106,34 @@ impl App {
             return Ok(());
         };
         let services = self.config.settings.configured_services(&self.home());
+        let mut menu = self.provider_menu(defaults, &services);
+        menu.previous = self.state.selector.take().map(Box::new);
+        self.state.selector = Some(menu);
+        Ok(())
+    }
+
+    pub(in crate::tui) fn model_catalog_failed(&mut self, defaults: bool, error: &str) {
+        let services = self.config.settings.configured_services(&self.home());
+        if services.len() < 2 {
+            self.finish_setting(Kind::Error, error, vec![]);
+            return;
+        }
+        // A failed catalog has no model list from which to Tab to another route.
+        let mut menu = self.provider_menu(defaults, &services);
+        menu.parent = defaults.then_some("Settings");
+        self.catalog_services = None;
+        self.state.selector = Some(menu);
+        self.warn(error);
+    }
+
+    fn provider_menu(&self, defaults: bool, services: &[crate::backend::Services]) -> Selector {
         let mut menu = Selector::providers(
-            &services,
+            services,
             defaults,
             self.facts().backend_id,
             &self.config.settings.backend_id,
         );
-        for (option, service) in menu.options.iter_mut().zip(&services) {
+        for (option, service) in menu.options.iter_mut().zip(services) {
             if let Some(detail) = self.provider_account_detail(service) {
                 option.fact.push_str(&format!(" · {detail}"));
             }
@@ -124,8 +145,6 @@ impl App {
         }) {
             menu.selected = selected;
         }
-        menu.previous = self.state.selector.take().map(Box::new);
-        self.state.selector = Some(menu);
-        Ok(())
+        menu
     }
 }

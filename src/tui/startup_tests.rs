@@ -257,6 +257,22 @@ fn rendered(app: &App) -> String {
 }
 
 #[test]
+fn moving_the_setup_filter_caret_does_not_change_the_chosen_provider() {
+    let directory = Directory::new();
+    let mut app = with_settings(&directory, Settings::unconfigured(), None);
+    app.start_setup(Default::default());
+    app.input(Decoded::Text("api".into())).unwrap();
+    press(&mut app, 40);
+    let selected = app.state.selector.as_ref().unwrap().chosen().unwrap();
+    press(&mut app, 37);
+    let menu = app.state.selector.as_ref().unwrap();
+    assert_eq!(menu.editor.cursor, 2);
+    assert_eq!(menu.chosen(), Some(selected));
+    press(&mut app, 8);
+    assert_eq!(app.state.selector.as_ref().unwrap().selected, 0);
+}
+
+#[test]
 fn first_run_backs_out_of_access_and_restarts_without_saving_or_exposing_a_key() {
     let directory = Directory::new();
     let mut app = with_settings(&directory, Settings::unconfigured(), None);

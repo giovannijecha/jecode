@@ -371,6 +371,9 @@ impl App {
                         self.open_accounts();
                         self.warn(&error);
                     }
+                    CatalogPurpose::Models { defaults, id: None } => {
+                        self.model_catalog_failed(defaults, &error)
+                    }
                     _ => self.finish_setting(Kind::Error, &error, vec![]),
                 },
                 Ok(models) => {
@@ -384,7 +387,7 @@ impl App {
                                     self.open_accounts();
                                     self.warn("No models available");
                                 } else {
-                                    self.finish_setting(Kind::Error, "No models available", vec![]);
+                                    self.model_catalog_failed(defaults, "No models available");
                                 }
                             } else {
                                 self.state.selector = Some(self.models_menu(defaults));
