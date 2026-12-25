@@ -91,7 +91,7 @@ Only the main agent can call the `agent` tool.
 | `update` | `id` and `instructions` and/or `context` | Sends a new version; omitted fields keep their last values. Also starts follow-up work on a returned collaborator. Work not received during the active turn joins the end of the queue when that turn finishes. |
 | `list` | — | Open assignments. |
 | `inspect` | `id` | Activity, assignment versions and report evidence. |
-| `wait` | optional `id`, `timeout_ms` (0–60,000) | Waits for the selected collaborator or, without `id`, all collaborators. Returns current records on timeout; stays cancellable. |
+| `wait` | optional `id`, `timeout_ms` (0–60,000) | Waits for the selected collaborator or, without `id`, all collaborators. Returns current records and `timed_out: true` if the wait expired; stays cancellable. |
 | `stop` | `id` | Requests cancellation. Inspect cannot stop active work. |
 | `review` | `id`, `report_version`, `note`; optional `close` | Records the main agent's assessment of the latest report. Set `close: true` to close afterwards under the same rules as `close`. |
 | `diff` | `id`; optional `path`, `offset`, `limit` | Lists files with recorded edits. Specify a path for edit history. Use the returned path and `next_offset` for subsequent pages. Pages default to 16,384 bytes, at most 65,536. |

@@ -15,12 +15,14 @@ fn agent(project: &Directory, fixture: &HttpFixture) -> Agent {
     agent.modes().set(Mode::Full).unwrap();
     agent
 }
+
 fn fixture(calls: Vec<Value>) -> HttpFixture {
     HttpFixture::new(vec![
         (200, completion("", calls)),
         (200, completion("Done", vec![])),
     ])
 }
+
 fn write(path: &str, policy: &str) -> Value {
     tool_call(
         path,
@@ -32,9 +34,11 @@ fn write(path: &str, policy: &str) -> Value {
         ]),
     )
 }
+
 fn read(path: &str) -> Value {
     tool_call(path, "read", Value::object([("path", Value::string(path))]))
 }
+
 fn results(agent: &Agent) -> Vec<Value> {
     agent
         .messages
@@ -45,6 +49,7 @@ fn results(agent: &Agent) -> Vec<Value> {
         .map(|m| json::parse(m.get("content").unwrap().as_str().unwrap()).unwrap())
         .collect()
 }
+
 fn skipped(result: &Value) {
     assert_eq!(
         result.get("outcome").and_then(Value::as_str),
@@ -292,10 +297,91 @@ fn cancellation_after_a_write_keeps_its_receipt_and_never_replays() {
 }
 
 #[test]
+fn partial_search_blocks_a_dependency_but_paging_does_not() {
+    let dir = Directory::new();
+    fs::write(dir.path().join("invalid"), b"hit\n\xffbad\n").unwrap();
+    fs::write(dir.path().join("valid"), "hit\nhit\n").unwrap();
+    let search = |path: &str| {
+        tool_call(
+            &format!("search-{path}"),
+            "search",
+            Value::object([
+                ("query", Value::string("hit")),
+                ("path", Value::string(path)),
+                ("limit", Value::number(1)),
+            ]),
+        )
+    };
+    let fx = fixture(vec![
+        search("invalid"),
+        read("valid"),
+        write("blocked", "after_success"),
+        search("valid"),
+        write("allowed", "after_success"),
+    ]);
+    let mut a = agent(&dir, &fx);
+    a.run_turn("Search", &mut |_| Ok(())).unwrap();
+    let receipts = results(&a);
+    assert_eq!(receipts[0].get("errors_count"), Some(&Value::number(1)));
+    assert!(receipts[3].get("next_offset").is_some());
+    assert!(dir.path().join("allowed").is_file());
+    assert!(!dir.path().join("blocked").exists());
+    skipped(&receipts[2]);
+    assert_eq!(fx.finish().len(), 2);
+}
+
+#[test]
+fn http_errors_keep_the_response_but_block_dependent_writes() {
+    let dir = Directory::new();
+    let home = Directory::new();
+    let server = HttpFixture::new(vec![
+        (404, Value::string("missing")),
+        (200, Value::string("ok")),
+    ]);
+    let fetch = |id| {
+        tool_call(
+            id,
+            "web",
+            Value::object([
+                ("action", Value::string("fetch")),
+                ("url", Value::string(&server.endpoint)),
+            ]),
+        )
+    };
+    let fx = fixture(vec![
+        fetch("missing"),
+        write("blocked", "after_success"),
+        fetch("ok"),
+        write("allowed", "after_success"),
+    ]);
+    let mut a = agent(&dir, &fx);
+    a.enable_sessions(home.path()).unwrap();
+    a.run_turn("Fetch", &mut |_| Ok(())).unwrap();
+    let receipts = results(&a);
+    assert_eq!(receipts[0].get("status"), Some(&Value::number(404)));
+    assert!(receipts[0].get("path").is_some());
+    assert!(dir.path().join("allowed").is_file());
+    assert!(!dir.path().join("blocked").exists());
+    skipped(&receipts[1]);
+    assert_eq!(server.finish().len(), 2);
+    assert_eq!(fx.finish().len(), 2);
+}
+
+#[test]
 fn partial_edit_does_not_authorize_the_next_call() {
     let dir = Directory::new();
     fs::write(dir.path().join("a"), "old").unwrap();
-    let edit=tool_call("edit","edit",json::parse(r#"{"files":[{"path":"a","edits":[{"old_text":"old","new_text":"new"}]},{"path":"absent","edits":[{"old_text":"old","new_text":"new"}]}]}"#).unwrap());
+    let edit = tool_call(
+        "edit",
+        "edit",
+        json::parse(
+            r#"{"files":[
+            {"path":"a","edits":[{"old_text":"old","new_text":"new"}]},
+            {"path":"absent","edits":[{"old_text":"old","new_text":"new"}]}
+        ]}"#,
+        )
+        .unwrap(),
+    );
     let fx = fixture(vec![edit, write("never", "after_success")]);
     let mut a = agent(&dir, &fx);
     a.run_turn("Edit", &mut |_| Ok(())).unwrap();

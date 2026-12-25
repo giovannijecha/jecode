@@ -147,7 +147,7 @@ pub(super) fn ask_user() -> Value {
         "ask_user",
         concat!(
             "Send related questions together. The user answers one at a time; selected IDs and typed answers return together. Allow single or multiple choices and free text. No preselection; recommendations are not answers. ",
-            "If unavailable or dismissed, report no answer; never infer consent. Only the main agent can ask.",
+            "Any answer satisfies after_success, not just approval. Read the reply before acting on it. If unavailable or dismissed, report no answer; never infer consent. Only the main agent can ask.",
         ),
         Value::object([(
             "questions",

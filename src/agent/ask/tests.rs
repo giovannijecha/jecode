@@ -173,6 +173,61 @@ fn resume_question_keeps_drafts_and_delivers_saved_answer_once_without_replaying
 }
 
 #[test]
+fn only_an_answered_question_satisfies_a_conditional_read() {
+    for reply in ["answered", "dismissed", "unavailable"] {
+        let project = Directory::new();
+        std::fs::write(project.path().join("formats"), "CSV").unwrap();
+        let calls = vec![
+            tool_call("ask-1", "ask_user", arguments()),
+            tool_call(
+                "read",
+                "read",
+                json::parse(r#"{"path":"formats","execution":"after_success"}"#).unwrap(),
+            ),
+        ];
+        let fixture = HttpFixture::new(vec![
+            (200, completion("", calls)),
+            (200, completion("Done", vec![])),
+        ]);
+        let mut agent = Agent::new(
+            OpenRouter::fixture(fixture.endpoint.clone()),
+            Tools::new(project.path()).unwrap(),
+        );
+        let home = Directory::new();
+        agent.enable_sessions(home.path()).unwrap();
+        let questions = agent.questions();
+        questions.set_available(reply != "unavailable");
+        let mut receipts = Vec::new();
+        agent
+            .run_turn("Ask", &mut |event| {
+                match event {
+                    Event::UserQuestion { request } if reply == "answered" => {
+                        questions.answer(&request.id, answer(&["csv"], ""))?
+                    }
+                    Event::UserQuestion { request } => questions.dismiss(&request.id)?,
+                    Event::ToolFinished { result, .. } => receipts.push(result),
+                    _ => {}
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            receipts[0].get("outcome").and_then(Value::as_str),
+            Some(reply)
+        );
+        if reply == "answered" {
+            assert!(receipts[1].encode().contains("CSV"), "{:?}", receipts[1]);
+        } else {
+            assert_eq!(
+                receipts[1].get("outcome"),
+                Some(&Value::string("not_executed"))
+            );
+        }
+        assert_eq!(fixture.finish().len(), 2);
+    }
+}
+
+#[test]
 fn ask_headless_is_unavailable_and_child_has_no_question_channel() {
     for child in [false, true] {
         let project = Directory::new();

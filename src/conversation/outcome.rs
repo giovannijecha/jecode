@@ -1,5 +1,5 @@
-//! Interpret tool receipts without changing them. Recording an error and
-//! stopping an ordered sequence are different decisions.
+//! A valid tool receipt can report an unsuccessful operation. Dependencies
+//! require success; provider replay keeps the recorded error flag.
 use crate::json::Value;
 
 enum Failure {
@@ -37,13 +37,18 @@ fn failure(tool: &str, result: &Value) -> Option<Failure> {
         || result.get("timed_out") == Some(&Value::Bool(true))
         || result.get("cancelled") == Some(&Value::Bool(true))
         || (command_or_process && status == Some("timed_out"));
+    let expected = if tool == "ask_user" {
+        "answered"
+    } else {
+        "completed"
+    };
     // Stopping a process can be the requested action, unlike a stopped command.
     if command && (unsuccessful || status == Some("stopped")) {
         Some(Failure::Call)
     } else if unsuccessful
         || result
             .get("outcome")
-            .is_some_and(|value| value.as_str() != Some("completed"))
+            .is_some_and(|v| v.as_str() != Some(expected))
     {
         Some(Failure::Operation)
     } else {
@@ -62,14 +67,36 @@ pub(crate) fn succeeded(call: &super::ToolCall, result: &Value) -> bool {
         return false;
     }
     let status = result.get("status").and_then(Value::as_str);
+    let action = |name| {
+        crate::json::parse(&call.arguments)
+            .is_ok_and(|args| args.get("action").and_then(Value::as_str) == Some(name))
+    };
+    // An incomplete page can just mean there is another page. Check errors
+    // even when the diagnostics themselves did not fit in the preview.
+    let no_errors = || {
+        result
+            .get("errors_count")
+            .is_none_or(|count| count.as_usize() == Some(0))
+    };
     match call.name.as_str() {
+        "list" | "search" => no_errors(),
+        "web" => no_errors() && !crate::web::http_error(result),
+        "agent" if action("wait") => {
+            result
+                .get("records")
+                .and_then(Value::as_array)
+                .is_some_and(|records| {
+                    records.iter().all(|record| {
+                        record.get("state").and_then(Value::as_str) == Some("returned")
+                    })
+                })
+        }
         "bash" | "exec" => {
             result.get("exit_code").and_then(Value::as_usize) == Some(0)
                 && matches!(status, None | Some("exited"))
         }
         "process" => match status {
-            Some("stopped") => crate::json::parse(&call.arguments)
-                .is_ok_and(|args| args.get("action").and_then(Value::as_str) == Some("stop")),
+            Some("stopped") => action("stop"),
             Some("exited") => result.get("exit_code").and_then(Value::as_usize) == Some(0),
             None => true,
             _ => false,
@@ -87,6 +114,26 @@ pub(crate) fn is_error(tool: &str, result: &Value) -> bool {
 mod tests {
     use super::*;
     use crate::{conversation::ToolCall, json};
+
+    #[test]
+    fn waiting_requires_every_selected_collaborator_to_return_successfully() {
+        let mut call = ToolCall {
+            id: "wait".into(),
+            name: "agent".into(),
+            arguments: r#"{"action":"wait"}"#.into(),
+        };
+        let all = json::parse(r#"{"records":[{"state":"returned"}],"timed_out":false}"#).unwrap();
+        let busy = json::parse(r#"{"records":[{"state":"returned"}],"timed_out":true}"#).unwrap();
+        let failed =
+            json::parse(r#"{"records":[{"state":"returned"},{"state":"failed"}]}"#).unwrap();
+        assert!(succeeded(&call, &all));
+        assert!(!succeeded(&call, &busy));
+        assert!(!succeeded(&call, &failed));
+        assert!(!is_error("agent", &failed));
+        call.arguments = r#"{"action":"list"}"#.into();
+        assert!(succeeded(&call, &failed));
+    }
+
     #[test]
     fn provider_errors_and_successful_dependencies_are_distinct() {
         // Provider error, confirmed success.
@@ -95,6 +142,13 @@ mod tests {
         const CALL_FAILED: (bool, bool) = (true, false);
         for (tool, raw, expected) in [
             ("read", r#"{"truncated":true}"#, CONTINUE),
+            ("web", r#"{"status":503}"#, INCOMPLETE),
+            ("web", r#"{"complete":true,"errors_count":1}"#, INCOMPLETE),
+            ("list", r#"{"errors_count":1,"errors":[]}"#, INCOMPLETE),
+            ("search", r#"{"complete":false,"errors_count":0}"#, CONTINUE),
+            ("ask_user", r#"{"outcome":"answered"}"#, CONTINUE),
+            ("ask_user", r#"{"outcome":"dismissed"}"#, INCOMPLETE),
+            ("write", r#"{"outcome":"answered"}"#, INCOMPLETE),
             ("read", r#"{"error":"missing"}"#, CALL_FAILED),
             (
                 "edit",

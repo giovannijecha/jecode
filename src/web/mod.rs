@@ -23,6 +23,13 @@ const PREVIEW_BYTES: usize = 6_000;
 const EXTRACT_BYTES: usize = 4 * 1024 * 1024;
 const LINK_PREVIEW: usize = 100;
 
+/// An HTTP error still supplies a useful response body and metadata.
+pub(crate) fn http_error(page: &Value) -> bool {
+    page.get("status")
+        .and_then(Value::as_usize)
+        .is_some_and(|status| status >= 400)
+}
+
 pub fn execute(
     area: &Area,
     arguments: &Value,

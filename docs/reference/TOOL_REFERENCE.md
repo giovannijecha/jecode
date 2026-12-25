@@ -53,7 +53,10 @@ declared groups never merge. A group runs in waves of up to four workers;
 a failure in the first wave still counts when the last wave finishes. Jecode
 does not infer independence from file paths. Reads of `history:` and `skill:`
 always run alone. On `agent` and `todo_list` only `after_success` is available.
-`ask_user` has no execution option.
+`ask_user` has no execution option. A live answer satisfies a following
+`after_success` regardless of what the answer says. For consent or any choice
+that affects the next action, wait to read the answer first. Dismissal or
+unavailable input does not satisfy a dependency.
 
 For example, send two independent edits with `execution: parallel` followed by
 a test command with `execution: after_success`. Both edits can run. If either
@@ -68,9 +71,16 @@ failed process. An unfinished process is not a confirmed success, even after
 an explicit `wait_ms: 0`. A yielded or released wait does not stop independent
 calls. Check readiness separately before using a service.
 
+- `list`, `search` and `web crawl` report partial failures in `errors_count`.
+  A nonzero count blocks dependent work. Pagination alone does not.
+- `web fetch` and `web download` keep HTTP error responses for inspection,
+  but status codes of 400 or higher do not satisfy a dependency.
+- `agent wait` requires every selected collaborator to have returned
+  successfully before the timeout. A successful `create` or `update`
+  confirms assignment, not completion. Review the report separately.
+
 The former `steps` tool and boolean `parallel` argument are rejected, not
 translated. Previously recorded results remain readable.
-
 
 In a declared group, each result is saved as it completes and shown in the TUI;
 the model receives all results in the original order. One failure does not undo
@@ -437,7 +447,7 @@ See [live process alerts](../usage/TOOLS.md#live-process-alerts).
 | --- | --- |
 | `fetch` | Returns status, final URL, MIME type, size, a text preview and up to 100 links, with paths to the raw response (`tmp:web/`), the extracted text and the extracted links. Text extraction reads at most the first 4 MiB. |
 | `download` | Saves the raw response and returns its path and metadata, without extraction. |
-| `crawl` | Starts from `urls`, or continues a previous crawl with `crawl_id`. Returns up to 20 page summaries and a `manifest_path` (JSON lines) with every fetched page. |
+| `crawl` | Starts from `urls`, or continues a previous crawl with `crawl_id`. Returns up to 20 page summaries and a `manifest_path` (JSON lines) with every fetched page. `errors_count` counts failed pages and HTTP error responses in this call, including pages outside the preview. |
 
 - `fetch` and `download` default to GET. Inspect permits only GET or HEAD
   without `body`. In Full a `body` without `method` selects POST. HEAD saves
