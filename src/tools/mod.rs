@@ -31,8 +31,10 @@ pub fn encoded_size() -> usize {
     encoded_size_for(true, Some(&system))
 }
 
+#[cfg(test)]
+pub use schema::definitions_for;
+pub use schema::encoded_size_for;
 pub(crate) use schema::{NO_BROWSER, advertised_definitions};
-pub use schema::{definitions_for, encoded_size_for};
 
 use crate::cancel::Cancellation;
 use crate::json::{self, Value};
@@ -277,23 +279,43 @@ impl Tools {
 }
 
 pub(crate) fn validate_options(name: &str, arguments: &Value) -> Result<(), String> {
-    parallel(arguments)?;
+    execution_option(name, arguments)?;
     if name == "read" && arguments.get("paths").is_some() {
         return Err("Use one read per path. Send independent reads in the same response.".into());
     }
     Ok(())
 }
 
-/// Agent-owned tools cannot run on a worker, regardless of the declaration.
-pub(crate) fn supports_parallel(name: &str) -> bool {
-    !matches!(name, "agent" | "todo_list" | "ask_user" | "steps")
+/// Shared by the advertised schema, scheduler and direct argument checks.
+pub(crate) fn execution_options(name: &str) -> &'static [&'static str] {
+    match name {
+        "agent" | "todo_list" => &["after_success"],
+        "read" | "list" | "search" | "write" | "edit" | "bash" | "exec" | "process" | "web"
+        | "browser" => &["parallel", "serial", "after_success"],
+        _ => &[],
+    }
 }
 
-pub(crate) fn parallel(arguments: &Value) -> Result<Option<bool>, String> {
-    match arguments.get("parallel") {
-        None => Ok(None),
-        Some(Value::Bool(value)) => Ok(Some(*value)),
-        Some(_) => Err("parallel must be a boolean".into()),
+pub(crate) fn execution_option<'a>(
+    name: &str,
+    arguments: &'a Value,
+) -> Result<Option<&'a str>, String> {
+    if name == "steps" {
+        return Err("Send individual calls in the same response. Use execution: after_success for dependencies.".into());
+    }
+    if arguments.get("parallel").is_some() {
+        return Err("The parallel argument was removed. Use execution instead.".into());
+    }
+    let Some(value) = arguments.get("execution") else {
+        return Ok(None);
+    };
+    let choices = execution_options(name);
+    if choices.is_empty() {
+        return Err("This tool does not accept execution".into());
+    }
+    match value.as_str() {
+        Some(option) if choices.contains(&option) => Ok(Some(option)),
+        _ => Err(format!("execution must be one of: {}", choices.join(", "))),
     }
 }
 

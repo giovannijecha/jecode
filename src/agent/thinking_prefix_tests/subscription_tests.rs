@@ -146,25 +146,15 @@ fn subscription_replays_failed_and_yielded_tool_results_through_resume() {
         ])
     };
     let bash = |id: &str, command: &str| tool(id, "bash", wait_for_exit(command));
-    let bash_step =
-        |arguments| Value::object([("tool", Value::string("bash")), ("arguments", arguments)]);
-    let write_step = |path: &str| {
-        Value::object([
-            ("tool", Value::string("write")),
-            (
-                "arguments",
-                Value::object([
-                    ("path", Value::string(path)),
-                    ("content", Value::string("written")),
-                ]),
-            ),
-        ])
-    };
-    let steps = |id: &str, entries| {
+    let write = |id: &str, path: &str, policy: &str| {
         tool(
             id,
-            "steps",
-            Value::object([("steps", Value::Array(entries))]),
+            "write",
+            Value::object([
+                ("path", Value::string(path)),
+                ("content", Value::string("written")),
+                ("execution", Value::string(policy)),
+            ]),
         )
     };
     let fixture = HttpFixture::streaming(vec![
@@ -174,21 +164,17 @@ fn subscription_replays_failed_and_yielded_tool_results_through_resume() {
             bash("toolu_exit", "exit 7"),
             read("toolu_missing", r#"{"path":"not-there.txt"}"#),
             bash("toolu_ok", "printf ok"),
-            steps(
-                "toolu_failed_steps",
-                vec![write_step("existing-folder"), write_step("skipped.txt")],
-            ),
-            steps("toolu_ok_steps", vec![write_step("saved.txt")]),
-            steps(
-                "toolu_failed_command_steps",
-                vec![bash_step(wait_for_exit("exit 7"))],
-            ),
-            steps(
-                "toolu_yielded_steps",
-                vec![bash_step(Value::object([(
+            write("toolu_failed", "existing-folder", "serial"),
+            write("toolu_skip", "skipped.txt", "after_success"),
+            write("toolu_saved", "saved.txt", "serial"),
+            bash("toolu_failed_command", "exit 7"),
+            tool(
+                "toolu_yielded",
+                "bash",
+                Value::object([(
                     "command",
                     Value::string("until test -e release; do sleep 0.02; done"),
-                )]))],
+                )]),
             ),
         ]),
         reply(&[signed("", "sig-2"), text("I inspected the results.")]),
@@ -204,15 +190,16 @@ fn subscription_replays_failed_and_yielded_tool_results_through_resume() {
     let requests = bodies(fixture);
     assert_eq!(requests.len(), 2);
     let results: Vec<_> = blocks_of(&requests[1], "tool_result").collect();
-    assert_eq!(results.len(), 7);
+    assert_eq!(results.len(), 8);
     for (result, (id, is_error)) in results.iter().zip([
         ("toolu_exit", true),
         ("toolu_missing", true),
         ("toolu_ok", false),
-        ("toolu_failed_steps", true),
-        ("toolu_ok_steps", false),
-        ("toolu_failed_command_steps", true),
-        ("toolu_yielded_steps", false),
+        ("toolu_failed", true),
+        ("toolu_skip", true),
+        ("toolu_saved", false),
+        ("toolu_failed_command", true),
+        ("toolu_yielded", false),
     ]) {
         assert_eq!(result.get("tool_use_id").and_then(Value::as_str), Some(id));
         assert_eq!(
@@ -222,25 +209,18 @@ fn subscription_replays_failed_and_yielded_tool_results_through_resume() {
     }
     let report = crate::json::parse(results[0].get("content").unwrap().as_str().unwrap()).unwrap();
     assert_eq!(report.get("exit_code"), Some(&Value::number(7)));
-    let report = crate::json::parse(results[3].get("content").unwrap().as_str().unwrap()).unwrap();
-    let steps = report.get("steps").and_then(Value::as_array).unwrap();
-    assert!(steps[0].get("result").unwrap().get("error").is_some());
+    let receipt = |index: usize| {
+        crate::json::parse(results[index].get("content").unwrap().as_str().unwrap()).unwrap()
+    };
+    assert!(receipt(3).get("error").is_some());
     assert_eq!(
-        steps[1].get("outcome").and_then(Value::as_str),
-        Some("not_run")
+        receipt(4).get("outcome").and_then(Value::as_str),
+        Some("not_executed")
     );
     assert!(!directory.path().join("skipped.txt").exists());
     assert!(directory.path().join("saved.txt").is_file());
-    let first_step = |index: usize| {
-        let report =
-            crate::json::parse(results[index].get("content").unwrap().as_str().unwrap()).unwrap();
-        report.get("steps").unwrap().as_array().unwrap()[0]
-            .get("result")
-            .unwrap()
-            .clone()
-    };
-    assert_eq!(first_step(5).get("exit_code"), Some(&Value::number(7)));
-    let pending = first_step(6);
+    assert_eq!(receipt(6).get("exit_code"), Some(&Value::number(7)));
+    let pending = receipt(7);
     assert_eq!(
         pending.get("status").and_then(Value::as_str),
         Some("running")

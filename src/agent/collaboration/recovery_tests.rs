@@ -328,7 +328,7 @@ fn malformed_parallel_agent_call_has_no_side_effect() {
     let result = parent.execute_tool(&call);
     assert_eq!(
         result.get("error").and_then(Value::as_str),
-        Some("parallel must be a boolean")
+        Some("The parallel argument was removed. Use execution instead.")
     );
     assert!(parent.collaboration().snapshot().is_empty());
 }

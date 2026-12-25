@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Tool scheduling.** Use individual calls with optional `execution` instead of
+  the `steps` tool and `parallel` flag. `after_success` requires the entire
+  preceding group in this response to succeed. See [Scheduling](docs/reference/TOOL_REFERENCE.md#scheduling).
+
 - Web previews and links now favor a page's main content without dropping
   navigation from the saved extraction. Limit a crawl with `path_prefix` and
   search its `pages_path` locally. Both modes can list and search directories
@@ -70,7 +74,7 @@ Changes since 0.11.1.
 - **Batched tools.** A command that is still running after the default wait
   stops the rest of `steps` without being reported as a failure. Set `wait_ms`
   explicitly to let later independent steps run while the command is pending.
-  See [Steps](docs/reference/TOOL_REFERENCE.md#steps).
+  See the [current scheduling rules](docs/reference/TOOL_REFERENCE.md#scheduling).
 - **Builds.** Source builds and release workflows now use Rust and Cargo
   1.100.1. Installing a prebuilt package still does not require Rust.
 

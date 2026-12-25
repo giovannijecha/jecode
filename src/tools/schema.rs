@@ -9,6 +9,7 @@ mod work;
 pub(crate) const NO_BROWSER: &str = "jecode_no_browser";
 
 /// The complete applicable schema, also used to parse previously recorded calls.
+#[cfg(test)]
 pub fn definitions_for(delegation: bool) -> &'static Value {
     &catalog(delegation, true, Mode::Full).0
 }
@@ -145,10 +146,6 @@ fn build_definitions(delegation: bool, browser: bool, mode: Mode) -> Value {
     if delegation {
         tools.push(collaboration::definition());
     }
-    let steps_index = tools
-        .iter()
-        .filter(|tool| mode.offers(tool.get("name").and_then(Value::as_str).unwrap()))
-        .count();
     tools.push(work::todo());
     if delegation {
         tools.push(work::ask_user());
@@ -156,11 +153,6 @@ fn build_definitions(delegation: bool, browser: bool, mode: Mode) -> Value {
     if mode == Mode::Inspect {
         inspect::limit(&mut tools);
     }
-    let mut steps = work::steps(&tools);
-    if mode == Mode::Inspect {
-        inspect::describe_steps(&mut steps);
-    }
-    tools.insert(steps_index, steps);
     Value::Array(tools)
 }
 
@@ -170,10 +162,20 @@ pub(super) fn tool(
     mut properties: Value,
     required: &[&str],
 ) -> Value {
-    if super::supports_parallel(name)
+    let options = super::execution_options(name);
+    if !options.is_empty()
         && let Value::Object(fields) = &mut properties
     {
-        fields.insert("parallel".into(), boolean());
+        fields.insert(
+            "execution".into(),
+            Value::object([
+                ("type", Value::string("string")),
+                (
+                    "enum",
+                    Value::Array(options.iter().copied().map(Value::string).collect()),
+                ),
+            ]),
+        );
     }
     Value::object([
         ("name", Value::string(name)),

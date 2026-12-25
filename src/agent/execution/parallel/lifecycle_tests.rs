@@ -22,7 +22,7 @@ fn write(id: &str, path: &str) -> Value {
         Value::object([
             ("path", Value::string(path)),
             ("content", Value::string(id)),
-            ("parallel", Value::Bool(true)),
+            ("execution", Value::string("parallel")),
         ]),
     )
 }
@@ -71,7 +71,7 @@ fn one_operation_failure_does_not_undo_or_cancel_an_independent_success() {
                                     ("new_text", Value::string("new")),
                                 ])]),
                             ),
-                            ("parallel", Value::Bool(true)),
+                            ("execution", Value::string("parallel")),
                         ]),
                     ),
                     tool_call(
@@ -79,7 +79,7 @@ fn one_operation_failure_does_not_undo_or_cancel_an_independent_success() {
                         "read",
                         Value::object([
                             ("path", Value::string("good.txt")),
-                            ("parallel", Value::Bool(false)),
+                            ("execution", Value::string("serial")),
                         ]),
                     ),
                 ],

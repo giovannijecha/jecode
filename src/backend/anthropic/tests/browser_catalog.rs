@@ -122,16 +122,6 @@ fn check_requests(expected: &str) {
             .and_then(Value::as_str)
             .unwrap();
         assert_eq!(web.contains("Use browser"), expected);
-        let mut names = named("steps").unwrap().get("input_schema").unwrap();
-        for key in ["properties", "steps", "items", "properties", "tool", "enum"] {
-            names = names.get(key).unwrap();
-        }
-        assert_eq!(
-            names
-                .as_array()
-                .unwrap()
-                .contains(&Value::string("browser")),
-            expected
-        );
+        assert!(named("steps").is_none());
     }
 }

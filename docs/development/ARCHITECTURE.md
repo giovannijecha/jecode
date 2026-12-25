@@ -23,7 +23,7 @@ Paths are relative to `src/`.
 | Input during a turn | `inbox.rs`, `inbox/`, `input.rs`, `agent/input.rs` |
 | Questions and plans | `ask.rs`, `ask/`, `todo.rs`, `todo/`, `agent/ask/`, `agent/todo/` |
 | Collaborators | `collaboration/`, `agent/collaboration.rs`, `agent/continuation.rs` |
-| Conversation mode | [Inspect and Full](../usage/MODES.md) limit the model's tool catalog and actions, including delegated work and individual steps. |
+| Conversation mode | [Inspect and Full](../usage/MODES.md) limit each tool call, including delegated work. |
 | Tools and their output | `tools/`, `file_change.rs`, `file_change/`, `output.rs`, `output/` |
 | Command language and processes | `shell.rs`, `shell/`, `process.rs`, `process/`, `pty.rs`, `pty/` |
 | File discovery and path filtering | `tools/discovery/`, `path_filter.rs`, `path_filter/` |
@@ -73,12 +73,12 @@ Up to four adjacent eligible reads run together automatically: `list`,
 `process list` and `web fetch` or `download` using GET
 or HEAD without a body.
 
-A model can declare adjacent calls independent with `parallel: true`, including
-writes and commands. Declared groups run in waves of at most four. `parallel:
-false` forces serial execution, and omitted modifying calls stay serial.
-Declared and automatic groups never merge, and the agent never infers
-independence from paths. `agent`, `ask_user`, `todo_list`, `steps` and reads of
-`history:` or `skill:` references are always serial boundaries.
+`agent/execution/scheduling.rs` keeps adjacent automatic and explicitly
+parallel calls in separate groups. `execution: serial` forces order without
+requiring success. `execution: after_success` depends on the entire previous
+group or single call in the same response. A group can span several waves of
+four workers. Plans, delegation, questions and `history:` or `skill:` reads
+always run alone. No path-based independence is inferred.
 
 `agent/execution/parallel.rs` runs both kinds of group. Automatic reads save
 one checkpoint for the completed group, then publish results in source order.
@@ -87,21 +87,15 @@ before announcing its completion, without waiting for slower calls. Both
 paths drain all started workers before another group starts and keep the
 model's results in source order.
 
-`agent/steps.rs` runs one `steps` call as several tools in order. The transcript
-keeps the model's call with one combined result, because `openai_items` and
-`anthropic_blocks` replay native output verbatim. Each step goes through
-`execute_one` with its own mode check, timing, events and card; while the
-chain runs, results and file changes collect in `Agent::chain` and the session's
-pending call stays the model's own. `sessions/records.rs` rebuilds one card per
-step on resume.
+`execute_calls` combines the success returned by each wave without reading
+back history. Skipped calls get a native `not_executed` receipt without a
+started checkpoint. No dependency state crosses a model response. Archived
+sequence receipts still supply cards, changes, plan and skill history.
 
-`conversation/outcome.rs` separates the error flag saved on a new tool message from
-whether an ordered sequence can continue. A successful poll can report a
-failed process: the poll itself is not an error, but the sequence fails.
-A yielded wait stops the sequence without itself implying failure. Live
-execution and crash recovery both use `ToolCall::result_message` for new
-messages. Replay uses the recorded flag rather than reinterpreting earlier
-results.
+`conversation/outcome.rs` distinguishes confirmed operation success from a
+provider error. A poll can successfully report a failed process. An unfinished
+command cannot satisfy a dependency. Live execution and recovery both use
+`ToolCall::result_message`; replay preserves existing flags.
 
 Collaborators send the main conversation's cache key (`prompt_cache_key`,
 OpenRouter `session_id`), since they share most of its request prefix.

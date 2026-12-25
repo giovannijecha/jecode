@@ -78,7 +78,10 @@ impl<O: Write, E: Write> EventSink for Console<'_, O, E> {
                         call.distinguish = true;
                     }
                 }
-                let explicit = arguments.get("parallel") == Some(&crate::json::Value::Bool(true));
+                let explicit = arguments
+                    .get("execution")
+                    .and_then(crate::json::Value::as_str)
+                    == Some("parallel");
                 self.active.insert(
                     id,
                     ActiveCall {
@@ -291,7 +294,7 @@ mod tests {
                 arguments: Value::object([
                     ("path", Value::string("src/first.rs")),
                     ("description", Value::string("First\nsource")),
-                    ("parallel", Value::Bool(true)),
+                    ("execution", Value::string("parallel")),
                 ]),
             })
             .unwrap();

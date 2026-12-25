@@ -18,7 +18,7 @@ fn operations() -> Vec<(&'static str, &'static str, Value)> {
             Value::object([
                 ("path", Value::string("created.txt")),
                 ("content", Value::string("created content\n")),
-                ("parallel", Value::Bool(true)),
+                ("execution", Value::string("parallel")),
             ]),
         ),
         (
@@ -33,7 +33,7 @@ fn operations() -> Vec<(&'static str, &'static str, Value)> {
                         ("new_text", Value::string("after")),
                     ])]),
                 ),
-                ("parallel", Value::Bool(true)),
+                ("execution", Value::string("parallel")),
             ]),
         ),
         (
@@ -41,7 +41,7 @@ fn operations() -> Vec<(&'static str, &'static str, Value)> {
             "read",
             Value::object([
                 ("path", Value::string("created.txt")),
-                ("parallel", Value::Bool(false)),
+                ("execution", Value::string("after_success")),
             ]),
         ),
         (
@@ -174,7 +174,7 @@ fn assert_completed(agent: &Agent, project: &Directory, events: &[String]) -> St
     assert!(results[3].1.encode().contains("after"));
     assert_eq!(
         results[4].1.get("error").and_then(Value::as_str),
-        Some("parallel must be a boolean")
+        Some("The parallel argument was removed. Use execution instead.")
     );
     let changes = saved
         .events

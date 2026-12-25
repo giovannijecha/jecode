@@ -300,7 +300,7 @@ needs the util-linux `script` tool. Do not run the private `native_pty_fixture`
 child directly. Other Windows fixtures cover the inks chosen
 on light terminals, with no background painted (`native_tests::native_background::`). The fullscreen
 fixture also paints tool cards through the console, including multi-file edits
-and the steps of one `steps` call. Its badge matrix checks the renamed tool
+and archived `steps` cards. Its badge matrix checks the renamed tool
 labels at 40 and 80 columns in both palettes and running, finished, failed and
 stopped states. It verifies eight-cell background runs in the emitted VT and
 reads the displayed text back from the native console.
@@ -357,7 +357,7 @@ probes also use the system `stty` and `od`, and owner-loss tests use `ps`.
 ## Conversation modes
 
 Use an isolated home and synthetic project files. Check the [mode rules](../usage/MODES.md)
-for both direct calls and `steps`. Include an older configuration without `mode`
+for both independent and conditional calls. Include an older configuration without `mode`
 and a saved conversation without `mode` under a Full default: both must fall
 back to Inspect without an explicit override. Check that switching to Inspect
 leaves a running process available for `list` and `poll` but prevents model

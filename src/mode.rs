@@ -102,21 +102,13 @@ impl Modes {
 }
 
 /// The same allowlist drives the advertised catalog and dispatch, including
-/// individual steps and parallel workers. New tools require an explicit choice.
+/// serial calls and parallel workers. New tools require an explicit choice.
 impl Mode {
     pub fn offers(self, name: &str) -> bool {
         self == Self::Full
             || matches!(
                 name,
-                "read"
-                    | "list"
-                    | "search"
-                    | "web"
-                    | "process"
-                    | "agent"
-                    | "steps"
-                    | "todo_list"
-                    | "ask_user"
+                "read" | "list" | "search" | "web" | "process" | "agent" | "todo_list" | "ask_user"
             )
     }
 

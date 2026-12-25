@@ -15,7 +15,7 @@ fn catalog_guidance_matches_the_available_tools() {
                 assert_eq!(*size, tools.encode().len());
                 let tools = tools.as_array().unwrap();
                 for tool in tools {
-                    check_parallel_option(tool);
+                    check_execution_option(tool);
                 }
                 let help = |name| {
                     tools
@@ -35,17 +35,9 @@ fn catalog_guidance_matches_the_available_tools() {
                     Some(&Value::Array(vec![Value::string("path")]))
                 );
                 assert!(read.get("properties").unwrap().get("paths").is_none());
-                assert!(
-                    !help("steps")
-                        .unwrap()
-                        .to_ascii_lowercase()
-                        .contains("per-file read")
-                );
+                assert!(help("steps").is_none());
                 assert_eq!(help("ask_user").is_some(), main);
                 assert_eq!(help("agent").is_some(), main);
-                if !main {
-                    assert!(!help("steps").unwrap().contains("ask_user"), "{mode:?}");
-                }
                 let rendered = mode == Mode::Full && browser;
                 assert_eq!(help("browser").is_some(), rendered);
                 assert_eq!(help("web").unwrap().contains("Use browser"), rendered);
@@ -75,28 +67,37 @@ fn paging_inputs_have_no_schema_maximum() {
     }
 }
 
-fn check_parallel_option(tool: &Value) {
+fn check_execution_option(tool: &Value) {
     let name = tool.get("name").and_then(Value::as_str).unwrap();
     let parameters = tool.get("parameters").unwrap();
-    let option = parameters.get("properties").unwrap().get("parallel");
-    if matches!(name, "agent" | "ask_user" | "todo_list" | "steps") {
-        assert_eq!(option, None, "{name} runs on the agent");
-    } else {
-        let option = option.unwrap_or_else(|| panic!("missing parallel on {name}"));
-        assert_eq!(
-            option.get("type"),
-            Some(&Value::string("boolean")),
-            "{name}"
-        );
-        assert!(option.get("description").is_none(), "{name}");
+    let props = parameters.get("properties").unwrap();
+    assert!(props.get("parallel").is_none());
+    let option = props.get("execution");
+    if name == "ask_user" {
+        assert!(option.is_none());
+        return;
     }
+    let expected: &[&str] = if matches!(name, "agent" | "todo_list") {
+        &["after_success"]
+    } else {
+        &["parallel", "serial", "after_success"]
+    };
+    let option = option.unwrap();
+    assert_eq!(option.get("type"), Some(&Value::string("string")));
+    assert_eq!(
+        option.get("enum"),
+        Some(&Value::Array(
+            expected.iter().copied().map(Value::string).collect()
+        )),
+        "{name}"
+    );
     assert!(
         !parameters
             .get("required")
-            .and_then(Value::as_array)
             .unwrap()
-            .contains(&Value::string("parallel")),
-        "{name}"
+            .as_array()
+            .unwrap()
+            .contains(&Value::string("execution"))
     );
 }
 
@@ -116,7 +117,7 @@ fn malformed_parallel_metadata_does_not_execute_a_write() {
         );
         assert_eq!(
             result.get("error").and_then(Value::as_str),
-            Some("parallel must be a boolean")
+            Some("The parallel argument was removed. Use execution instead.")
         );
         assert!(!directory.path().join("must-not-exist.txt").exists());
     }
@@ -393,7 +394,6 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
             "list",
             "search",
             "agent",
-            "steps",
             "todo_list",
             "ask_user",
         ]

@@ -39,8 +39,6 @@ pub struct Agent {
     process_resume: processes::Resume,
     instruction_scope: project_instructions::Scope,
     collaboration_seen: usize,
-    /// The `steps` call now running; its steps' results collect here.
-    chain: Option<steps::Chain>,
     /// A collaborator's main conversation, for provider cache affinity.
     parent_conversation: Option<String>,
 }
@@ -112,7 +110,6 @@ impl Agent {
             process_resume: processes::Resume::Automatic,
             instruction_scope: project_instructions::Scope::default(),
             collaboration_seen: 0,
-            chain: None,
             parent_conversation: None,
         };
         agent.register_backend(agent.client.services());
@@ -330,10 +327,6 @@ impl Agent {
     fn tool_result(&mut self, call: &ToolCall, result: &Value) {
         self.used_skills
             .extend(skills::delivered(result).map(str::to_owned));
-        if let Some(chain) = &mut self.chain {
-            chain.results.push((call.name.clone(), result.clone()));
-            return;
-        }
         let message = call.result_message(result, Some(&self.redactor));
         self.messages.lock().unwrap().push(message);
     }
@@ -431,7 +424,6 @@ mod read_tests;
 mod recovery;
 mod retraction;
 mod skills;
-pub(crate) mod steps;
 mod streaming;
 mod summary;
 mod temporary;

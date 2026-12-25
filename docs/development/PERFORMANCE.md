@@ -116,7 +116,7 @@ retain missing usage as missing. Keep cache reads, cache creation and uncached
 input distinct; reasoning tokens, when reported, are part of output. Do not
 sum repeated streaming usage snapshots as separate requests.
 
-Use explicit grains for tool calls, nested `steps` executions and per-file
+Use explicit grains for tool calls, archived `steps` executions and per-file
 results. Inspect each file's error in a multi-file result. A nonzero command
 exit needs its command's meaning and recovery before it can be classified;
 compile/test feedback and no-match searches are not interchangeable with a

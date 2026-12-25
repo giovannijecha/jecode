@@ -43,8 +43,8 @@ explanation in the body and the short outcome in the closing row.
 | Browse | Where it navigated or what it saved, such as `Screenshot 1280×720`. |
 | Any error | The error message, such as `Not found`. |
 
-A `steps` call shows each step as its own card, in order, live and after resume.
-Only a refused call has a `SEQUENCE` card, with the tools it named and the reason.
+Each call has its own card. A skipped dependency is marked as not run.
+On resume, previously recorded `steps` results still show the calls that ran.
 
 When the agent supplies a `description` for a command, the card shows it as the
 title and the command beneath it (`$ command` for Bash, `> program args` for

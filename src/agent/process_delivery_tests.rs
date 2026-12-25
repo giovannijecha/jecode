@@ -448,5 +448,5 @@ fn a_single_run_ends_with_its_answer_even_when_a_process_ends_during_it() {
     assert_eq!(fixture.finish_received().len(), 2);
 }
 
+mod dependencies;
 mod outcomes;
-mod step_wait;

@@ -16,10 +16,10 @@ and limits.
   at the same time. The model can also mark other adjacent calls as independent
   to run them in parallel, at most four at once. Results always enter the
   conversation in the original call order.
-- The model can send several tools as one [`steps`](../reference/TOOL_REFERENCE.md#steps)
-  call when it knows the arguments in advance, such as an edit followed by
-  tests in Full. Each step has its own mode check and card. Independent calls
-  can also share one model response without using `steps`.
+- A call can depend on the success of the preceding operation or group in the
+  same response. For example, the model can request tests only if both edits
+  succeed. [Scheduling](../reference/TOOL_REFERENCE.md#scheduling) explains
+  when a call runs, waits or is skipped.
 - Jecode sets no limit on turn length, model requests or tool calls. A turn ends
   when the model answers without calling a tool, when you stop it, or on an
   error that needs you. See [Long-running work](LONG_WORK.md).
@@ -45,7 +45,6 @@ The main agent has 14 tools in Full when `browser` is available, 13 without it.
 | `agent` | Delegate work to [collaborators](COLLABORATION.md). Main agent only. |
 | `ask_user` | Ask you one or more [questions](QUESTIONS_AND_PLANS.md) and wait for answers. Main agent only. |
 | `todo_list` | Keep a [plan](QUESTIONS_AND_PLANS.md#plans) for the conversation. |
-| `steps` | Run several of these tools in order with [one call](../reference/TOOL_REFERENCE.md#steps). |
 
 Within each mode, collaborators get the same tools except `agent` and
 `ask_user`. They work in the same project as the main agent. In Inspect, the
@@ -209,9 +208,8 @@ in Full the model can browse to a search site with `browser`.
 `browser` drives an installed browser through its local DevTools interface: it
 can open pages, read their text and interactive elements, click, type, wait,
 scroll, take screenshots, run JavaScript and read console and network logs.
-A standalone screenshot shows the image to the model automatically. In a
-`steps` batch, the model gets a reference and can use `read` separately to see
-the saved image. The browser starts headless by default; the model can open a
+A screenshot shows the image to the model automatically. The model can use
+`read` with its reference to see it again. The browser starts headless by default; the model can open a
 visible window, for example for a sign-in you complete yourself.
 
 For keyboard behavior, `type` sends a sequence of key events, including Enter

@@ -6,13 +6,12 @@ contracts in the prompt and tool schemas. Use this page to interpret results,
 diagnose behavior and write [skills](../usage/SKILLS.md).
 
 This reference covers the full catalog. [Inspect](../usage/MODES.md#inspect)
-limits tools and actions, including inside `steps`. Collaborators use the same
+limits each call independently. Collaborators use the same
 mode but never have `agent` or `ask_user`.
 
 ## Arguments
 
-The optional boolean `parallel` is available on tools that can run concurrently,
-not on `agent`, `ask_user`, `todo_list` or `steps`. The routine tools `read`,
+See [Scheduling](#scheduling) for the optional `execution` argument. The routine tools `read`,
 `list`, `search`, `bash`, `exec`, `process`, `web` and `browser` also
 accept two display-only strings: `work`, a short label that groups related calls
 into a [Work chapter](../usage/TOOL_ACTIVITY.md#work-chapters), and
@@ -34,53 +33,44 @@ Neither changes what the call does.
 | `agent` | `action` | See [Collaborating agents](../usage/COLLABORATION.md#agent-actions). |
 | `ask_user` | `questions` | See [Questions and plans](../usage/QUESTIONS_AND_PLANS.md#question-format). |
 | `todo_list` | `action`: `get`, `set` or `update`; `title` and `tasks` for `set`; `tasks` for `update` | See [Plan format](../usage/QUESTIONS_AND_PLANS.md#plan-format) for task fields and examples. |
-| `steps` | `steps` | See [below](#steps). |
-
-## Steps
-
-Use `steps` to run prepared calls in order when later arguments are known.
-Independent calls in the same model response also avoid intermediate requests
-and can run [in parallel](#scheduling). When a result determines the next
-arguments, wait for that result before issuing the next call. Each step has
-`tool` and `arguments`, the same arguments as that tool alone, and keeps its own
-mode check and card. There is no fixed entry-count limit.
-The schema lists the tools available as steps. `ask_user` needs its own call;
-nested `steps`, unknown tools and empty arrays are refused before anything runs.
-
-The call has one result, a `steps` array in the same order. Each entry names its
-`tool` and has its `result`, or `outcome: "not_run"` if the sequence stopped
-before reaching it. A step fails on an `error`, a refused or unknown `outcome`,
-a timeout, a cancellation, a non-zero exit, termination by a Unix signal
-(`exit_code: null`) or, for `edit`, any file that failed. A `process` poll
-reporting such an exit also stops the sequence.
-A failed `read` stops the sequence. For independent reads, send separate calls
-in the same response instead.
-
-When `bash` or `exec` yields from the default wait, it reports `yielded: true`
-and a `process_id`. The process keeps running and later steps are `not_run`,
-but the pending result is not an error. Moving a wait to the background has
-the same effect. If a command just returns a running process ID after an
-explicit `wait_ms` (including `0`), later independent steps may run. Check the
-process outcome before doing work that depends on its success.
-
-Read images and PDFs outside `steps`. A media `read` inside `steps` returns
-an error and leaves later steps `not_run`. A browser
-`screenshot` step still saves its PNG and returns the `reference` to read. If
-Jecode closes during the call, its outcome is unknown and the model is told to
-check before repeating it.
 
 ## Scheduling
 
-These calls run in parallel automatically when adjacent, up to four at a time:
-`list`, `search`, `read` (except `history:` and `skill:` references),
-`process list` and `web fetch` or `download` using GET
-or HEAD without a body.
+Send separate calls in one response when the arguments are already known.
+Each call has its own ID, mode check and result. If the next arguments depend
+on what a tool returns, wait for that result before deciding what to send.
 
-`parallel: true` on adjacent calls declares them independent, including writes
-and commands; they run in waves of at most four. A call without it ends the
-declared group. `parallel: false` always runs in order. `agent`, `ask_user`,
-`steps`, `todo_list`, `history:` and `skill:` reads always run
-in order. Jecode never infers independence from different paths.
+| `execution` | Behavior |
+| --- | --- |
+| Omitted | Adjacent eligible reads form an automatic group. Other calls run in order. |
+| `parallel` | Group adjacent calls explicitly declared independent, including writes and commands. |
+| `serial` | Wait for earlier calls and run alone, even if an earlier operation failed. |
+| `after_success` | Run alone only if the previous operation or every member of the previous group succeeded in this response. |
+
+Automatic groups include `list`, `search`, ordinary `read`, `process list` and
+bodyless GET or HEAD requests for `web fetch` and `web download`. Automatic and
+declared groups never merge. A group runs in waves of up to four workers;
+a failure in the first wave still counts when the last wave finishes. Jecode
+does not infer independence from file paths. Reads of `history:` and `skill:`
+always run alone. On `agent` and `todo_list` only `after_success` is available.
+`ask_user` has no execution option.
+
+For example, send two independent edits with `execution: parallel` followed by
+a test command with `execution: after_success`. Both edits can run. If either
+fails, the command returns `outcome: not_executed`. Further dependent calls
+are skipped too. A subsequent independent call starts a new group or runs
+alone. No earlier changes are rolled back.
+
+A missing predecessor, refusal, error, partial edit failure, timeout,
+cancellation, nonzero exit, Unix signal exit (`exit_code: null`), skipped or
+unknown outcome cannot satisfy a dependency. A successful poll can report a
+failed process. An unfinished process is not a confirmed success, even after
+an explicit `wait_ms: 0`. A yielded or released wait does not stop independent
+calls. Check readiness separately before using a service.
+
+The former `steps` tool and boolean `parallel` argument are rejected, not
+translated. Previously recorded results remain readable.
+
 
 In a declared group, each result is saved as it completes and shown in the TUI;
 the model receives all results in the original order. One failure does not undo
@@ -110,7 +100,7 @@ not paged.
 Each call reads one `path`. For independent files or ranges, send separate
 `read` calls in the same model response. Each has its own access check,
 page limit, result and continuation. A missing file does not stop independent
-reads. Use `steps` only for ordered work that should stop on failure.
+reads. Use `execution: after_success` only for dependent work.
 
 In Inspect, local files must be under the launch directory. Jecode references
 below remain available, including authorized attachments. A sibling worktree
@@ -298,8 +288,7 @@ One still running after those 10 seconds returns `yielded: true` and the fields 
 a `process` result, and keeps running. Interrupting the turn during that wait stops
 the command; interrupting a wait the model chose returns `wait_cancelled: true` and
 leaves it running. `moved_to_background: true` means the user released the wait
-from `/process`. See [Steps](#steps) for how yielded commands, backgrounded
-waits and an explicit `wait_ms` affect the rest of a batch.
+from `/process`. See [Scheduling](#scheduling) for how waits affect dependencies.
 
 A command includes its root and [supervised descendants](../usage/PLATFORMS.md).
 The root can exit first, for example when a launcher starts an application.
@@ -553,10 +542,8 @@ Actions: `open`, `tabs`, `navigate`, `snapshot`, `click`, `fill`, `press`, `type
 - `scroll` takes `delta_y` and optional `x` and `y`. `evaluate` runs a
   JavaScript `expression`. `cdp` sends a raw DevTools `method` with `params`.
 - `screenshot` saves a PNG under `tmp:browser/` and returns a `reference`
-  (`attachment:ID`) that outlives temporary cleanup. A standalone call shows
-  the image on the next request. In `steps`, the result includes the
-  `screenshot_path` and `reference` instead of showing the image. Pass the
-  reference as `path` to a separate `read` to view the same PNG.
+  (`attachment:ID`) that outlives temporary cleanup. The model sees the image
+  on the next request. Pass the reference to `read` to view the same PNG again.
 - `logs` pages through the tab's console, exception and network events, kept
   from Jecode's first connection to the tab (newest 1,000). `filter` is
   `default`, `console`, `errors`, `network` or `all`; `limit` defaults to 50
