@@ -110,7 +110,7 @@ impl Store {
     fn save_settings(&self, settings: &Settings, initial: bool) -> Result<String, String> {
         if !settings.has_model() {
             return Err(
-                "Choose a default model in Settings > Default model before saving configuration"
+                "Choose a default model in Settings > Model & effort before saving configuration"
                     .into(),
             );
         }

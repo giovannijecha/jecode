@@ -1,4 +1,4 @@
-//! `jecode models`: the catalog `/model` and Settings > Default model offer,
+//! `jecode models`: the catalog `/model` and Settings > Model & effort offer,
 //! read with the provider's saved credentials. Nothing is saved.
 
 use super::{Context, Report};

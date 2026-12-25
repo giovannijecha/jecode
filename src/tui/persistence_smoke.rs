@@ -13,7 +13,7 @@ fn sessions_windows_smoke() {
     let directory = Directory::new();
     eprintln!("Sessions fixture: {}", directory.path().display());
     eprintln!(
-        "Send first task, wait for the answer. Send second task; during its stream queue /help and queued follow-up, then type draft kept and Ctrl+Q. Choose the saved session, inspect recovered input, clear it, /export and Ctrl+Q."
+        "Send first task, wait for the answer. Send second task; during its stream send ‘queued follow-up’, then type ‘draft kept’ without sending it. Press Ctrl+Q and confirm. Choose the saved session, inspect recovered input, clear the draft, use Up to withdraw the pending message, clear it, /export and Ctrl+Q."
     );
     let partial = format!(
         "data: {}\n\n",
@@ -98,7 +98,10 @@ fn sessions_windows_smoke() {
         .unwrap()
         .fixture_load(session.file_name().unwrap().to_str().unwrap())
         .unwrap();
-    assert_eq!(document.input.queued, ["/help", "queued follow-up"]);
+    // Recovery parks an unaccepted prompt instead of submitting it again.
+    let mut input = document.input.clone();
+    input.recover();
+    assert_eq!(input.paused.unwrap().text, "queued follow-up");
     assert_eq!(document.input.draft.text, "draft kept");
     assert_eq!(document.effort, Effort::High);
     std::fs::write(directory.path().join("RESUMING.txt"), &document.id).unwrap();
