@@ -91,6 +91,15 @@ fn mirrored_batch_recovers_in_source_order_with_timing_and_change() {
         .map(|message| message.get("tool_call_id").and_then(Value::as_str).unwrap())
         .collect();
     assert_eq!(ids, ["slow", "fast", "later"]);
+    assert_eq!(
+        recovered.messages[3].get("is_error"),
+        Some(&Value::Bool(true))
+    );
+    assert_eq!(recovered.messages[4].get("is_error"), None);
+    assert_eq!(
+        recovered.messages[5].get("is_error"),
+        Some(&Value::Bool(true))
+    );
     let results: Vec<_> = recovered.messages[3..]
         .iter()
         .map(|message| {
@@ -156,6 +165,30 @@ fn reverse_completion_order_recovers_both_known_results_without_reexecution() {
         })
         .collect();
     assert_eq!(values, ["first", "second"]);
+}
+
+#[test]
+fn recovery_classifies_a_completed_command_without_rewriting_existing_messages() {
+    let directory = Directory::new();
+    let mut doc = document(&directory);
+    doc.messages.push(Value::object([
+        ("role", Value::string("tool")),
+        ("tool_call_id", Value::string("fast")),
+        ("content", Value::string(r#"{"error":"write failed"}"#)),
+    ]));
+    doc.pending.batch = vec!["slow".into(), "later".into()];
+    doc.pending.completed = vec![receipt(
+        "slow",
+        Value::object([("exit_code", Value::number(7))]),
+        Value::Null,
+    )];
+    let mut recovered = Document::parse(&doc.value()).unwrap();
+    assert!(recovered.recover());
+    assert_eq!(recovered.messages[3], doc.messages[3]);
+    assert_eq!(
+        recovered.messages[4].get("is_error"),
+        Some(&Value::Bool(true))
+    );
 }
 
 #[test]

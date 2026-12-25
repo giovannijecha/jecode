@@ -12,6 +12,7 @@ use crate::json::Value;
 use std::collections::BTreeMap;
 
 mod calls;
+pub(crate) mod outcome;
 pub use calls::ToolCall;
 
 const ENVELOPE: &str = "jecode_origin";

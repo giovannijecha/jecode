@@ -53,7 +53,7 @@ fn failure(tool: &str, result: &Value) -> Option<Failure> {
 
 /// Yielding or releasing a wait stops the sequence without implying failure.
 /// A running receipt from an explicit wait alone does not stop it.
-pub(super) fn blocks_sequence(tool: &str, result: &Value) -> bool {
+pub(crate) fn blocks_sequence(tool: &str, result: &Value) -> bool {
     failure(tool, result).is_some()
         || result.get("yielded") == Some(&Value::Bool(true))
         || result.get("moved_to_background") == Some(&Value::Bool(true))
@@ -61,7 +61,7 @@ pub(super) fn blocks_sequence(tool: &str, result: &Value) -> bool {
 
 /// Mark new tool messages for history and providers. A sequence reports failures
 /// of executed operations, not skipped entries or a wait that simply ended.
-pub(super) fn is_error(tool: &str, result: &Value) -> bool {
+pub(crate) fn is_error(tool: &str, result: &Value) -> bool {
     if matches!(failure(tool, result), Some(Failure::Call)) {
         return true;
     }

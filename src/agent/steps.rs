@@ -4,9 +4,9 @@
 //! is replayed verbatim; each step still has its mode check and
 //! card, like a call of its own.
 
-use super::{Agent, outcome};
+use super::Agent;
 use crate::{
-    backend::ToolCall,
+    conversation::{ToolCall, outcome},
     events::EventSink,
     file_change::Change,
     json::{self, Value},
@@ -50,19 +50,20 @@ impl Agent {
             results: Vec::new(),
             changes: Vec::new(),
         });
-        let mut outcome = Ok(());
+        let mut execution = Ok(());
         for step in &steps {
             if self.cancellation.requested() {
-                outcome = Err("Operation cancelled".to_string());
+                execution = Err("Operation cancelled".to_string());
                 break;
             }
-            outcome = self.execute_one(step, &[], events);
-            let stopped = self
-                .chain
-                .as_ref()
-                .and_then(|chain| chain.results.last())
-                .is_some_and(|(tool, result)| outcome::blocks_sequence(tool, result));
-            if outcome.is_err() || stopped {
+            execution = self.execute_one(step, &[], events);
+            if execution.is_err()
+                || self
+                    .chain
+                    .as_ref()
+                    .and_then(|chain| chain.results.last())
+                    .is_some_and(|(tool, result)| outcome::blocks_sequence(tool, result))
+            {
                 break;
             }
         }
@@ -74,7 +75,7 @@ impl Agent {
             self.record_tool_change(call, Some(step), change);
         }
         let saved = self.checkpoint(Stage::ToolFinished);
-        if let Err(error) = outcome.and(saved) {
+        if let Err(error) = execution.and(saved) {
             self.cancel_calls(remaining);
             return Err(error);
         }

@@ -88,11 +88,13 @@ chain runs, results and file changes collect in `Agent::chain` and the session's
 pending call stays the model's own. `sessions/records.rs` rebuilds one card per
 step on resume.
 
-`agent/outcome.rs` separates the error flag saved on a new tool message from
+`conversation/outcome.rs` separates the error flag saved on a new tool message from
 whether an ordered sequence can continue. A successful poll can report a
 failed process: the poll itself is not an error, but the sequence fails.
-A yielded wait stops the sequence without itself implying failure. Replay
-uses the recorded flag rather than reinterpreting earlier results.
+A yielded wait stops the sequence without itself implying failure. Live
+execution and crash recovery both use `ToolCall::result_message` for new
+messages. Replay uses the recorded flag rather than reinterpreting earlier
+results.
 
 Collaborators send the main conversation's cache key (`prompt_cache_key`,
 OpenRouter `session_id`), since they share most of its request prefix.
