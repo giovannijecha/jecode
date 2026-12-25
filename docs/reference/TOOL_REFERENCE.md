@@ -11,7 +11,8 @@ mode but never have `agent` or `ask_user`.
 
 ## Arguments
 
-Every tool except `steps` accepts an optional boolean `parallel`. The routine tools `read`,
+The optional boolean `parallel` is available on tools that can run concurrently,
+not on `agent`, `ask_user`, `todo_list` or `steps`. The routine tools `read`,
 `list`, `search`, `bash`, `exec`, `process`, `web` and `browser` also
 accept two display-only strings: `work`, a short label that groups related calls
 into a [Work chapter](../usage/TOOL_ACTIVITY.md#work-chapters), and

@@ -80,6 +80,13 @@ Declared and automatic groups never merge, and the agent never infers
 independence from paths. `agent`, `ask_user`, `todo_list`, `steps` and reads of
 `history:` or `skill:` references are always serial boundaries.
 
+`agent/execution/parallel.rs` runs both kinds of group. Automatic reads save
+one checkpoint for the completed group, then publish results in source order.
+Declared calls may have side effects, so the controller saves each receipt
+before announcing its completion, without waiting for slower calls. Both
+paths drain all started workers before another group starts and keep the
+model's results in source order.
+
 `agent/steps.rs` runs one `steps` call as several tools in order. The transcript
 keeps the model's call with one combined result, because `openai_items` and
 `anthropic_blocks` replay native output verbatim. Each step goes through

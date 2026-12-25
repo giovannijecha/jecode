@@ -23,7 +23,8 @@ fn fast_completion_reaches_controller_before_the_first_worker_finishes() {
     let started = Barrier::new(2);
     let release = (Mutex::new(false), Condvar::new());
     let mut order = Vec::new();
-    run_workers(
+    let results = run_workers(
+        Batch::Declared,
         &[call("slow"), call("fast")],
         Clock::new(),
         &|call| {
@@ -54,6 +55,11 @@ fn fast_completion_reaches_controller_before_the_first_worker_finishes() {
         },
     );
     assert_eq!(order, [1, 0]);
+    let ids: Vec<_> = results
+        .iter()
+        .map(|(outcome, _)| outcome.result.get("id").and_then(Value::as_str).unwrap())
+        .collect();
+    assert_eq!(ids, ["slow", "fast"]);
 }
 
 #[test]
@@ -62,17 +68,43 @@ fn worker_panic_after_an_effect_is_an_unknown_outcome_without_reexecution() {
     let path = directory.path().join("effect");
     let mut results = Vec::new();
     run_workers(
+        Batch::Declared,
         &[call("one")],
         Clock::new(),
         &|_| {
             fs::write(&path, "once").unwrap();
             panic!("fixture failure after effect");
         },
-        |_, result, _| results.push(result.result),
+        |_, result, _| results.push(result.result.clone()),
     );
     assert_eq!(fs::read_to_string(path).unwrap(), "once");
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].get("outcome"), Some(&Value::string("unknown")));
+}
+
+#[test]
+fn a_panicking_read_keeps_its_slot_and_does_not_hide_its_sibling() {
+    let results = run_workers(
+        Batch::Automatic,
+        &[call("broken"), call("ok")],
+        Clock::new(),
+        &|call| {
+            assert_ne!(call.id, "broken", "fixture read failure");
+            Execution {
+                result: Value::object([("id", Value::string(&call.id))]),
+                change: None,
+            }
+        },
+        |_, _, _| panic!("reads publish only after the group checkpoint"),
+    );
+    assert!(results[0].0.result.get("error").is_some());
+    assert!(results[0].0.result.get("outcome").is_none());
+    assert!(results[0].1.is_none());
+    assert_eq!(
+        results[1].0.result.get("id").and_then(Value::as_str),
+        Some("ok")
+    );
+    assert!(results[1].1.is_some());
 }
 
 pub(super) fn command(id: &str, command: &str) -> Value {

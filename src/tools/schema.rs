@@ -170,7 +170,9 @@ pub(super) fn tool(
     mut properties: Value,
     required: &[&str],
 ) -> Value {
-    if let Value::Object(fields) = &mut properties {
+    if super::supports_parallel(name)
+        && let Value::Object(fields) = &mut properties
+    {
         fields.insert("parallel".into(), boolean());
     }
     Value::object([
