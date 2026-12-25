@@ -267,11 +267,15 @@ PTY output proves the emitted protocol, not a host's support for it. Unix title
 restoration needs the host's title stack; identified Windows Terminal sessions
 leave the title unchanged because that host does not implement the stack.
 
-The Windows fullscreen fixture reads question choices, plan rows and Markdown
+The Windows fullscreen fixture checks titles in the raw ConPTY stream. Text
+checks ignore title and CSI sequences but preserve spaces, so they still catch
+an indented `jecode resume CODE` after title restoration.
+
+The fixture also reads question choices and steps, plan rows and Markdown
 task lists back from the native console. It reuses the renderer across frames
-so a change of focus or a shorter answer can expose stale cells. The checks
-use both color profiles and multiple logical widths. They do not measure font
-rasterization or replace a physical terminal resize test.
+so a change of focus or a shorter answer can expose stale cells. These checks
+use both palettes and 40- and 80-column layouts in an 80-column console.
+They do not measure font rasterization or replace a physical resize test.
 
 The Windows active-history Esc fixture resumes 300 turns with compact saved tool
 outputs, keeping the request below the loopback server's 8 MiB body limit. It

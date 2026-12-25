@@ -166,14 +166,18 @@ public sealed partial class JecodeTestPty : IDisposable {
         WaitPlain(plain => plain.Contains(text), text, after);
     }
 
-    // Waits until the CSI-stripped stream after `after` satisfies `shows`.
+    // ConPTY can restore the title immediately before the first shell line.
+    // Neither OSC titles nor CSI controls occupy columns. Keep actual spaces.
+    static string PlainText(string stream) {
+        return System.Text.RegularExpressions.Regex.Replace(
+            stream, TitlePattern + "|\x1b\\[[0-?]*[ -/]*[@-~]", "");
+    }
+
     void WaitPlain(Func<string, bool> shows, string label, int after) {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         lock (gate) {
             while (clock.ElapsedMilliseconds < 20000) {
-                string plain = System.Text.RegularExpressions.Regex.Replace(
-                    received.ToString(after, received.Length - after),
-                    "\x1b\\[[0-?]*[ -/]*[@-~]", "");
+                string plain = PlainText(received.ToString(after, received.Length - after));
                 if (shows(plain)) return;
                 long remaining = 20000 - clock.ElapsedMilliseconds;
                 if (remaining <= 0) break;
@@ -206,8 +210,7 @@ public sealed partial class JecodeTestPty : IDisposable {
 
     void EnsureNoText(string text, int after) {
         lock (gate) {
-            string plain = System.Text.RegularExpressions.Regex.Replace(
-                received.ToString(after, received.Length - after), "\x1b\\[[0-?]*[ -/]*[@-~]", "");
+            string plain = PlainText(received.ToString(after, received.Length - after));
             int found = plain.IndexOf(text, StringComparison.Ordinal);
             if (found >= 0) {
                 if (text != "[ESC]") throw new IOException("ConPTY unexpectedly showed " + text);

@@ -2,10 +2,11 @@
 // Windows Terminal: the title protocol, not rendered conversation text.
 public sealed partial class JecodeTestPty {
     const string CustomTitle = "JECODE_CUSTOM_TITLE";
+    const string TitlePattern = "\x1b\\][02];([^\x07\x1b]*)(?:\x07|\x1b\\\\)";
 
     System.Collections.Generic.List<string> Titles() {
         var titles = new System.Collections.Generic.List<string>();
-        var pattern = new System.Text.RegularExpressions.Regex("\x1b\\][02];([^\x07\x1b]*)(?:\x07|\x1b\\\\)");
+        var pattern = new System.Text.RegularExpressions.Regex(TitlePattern);
         lock (gate) {
             foreach (System.Text.RegularExpressions.Match match in pattern.Matches(received.ToString()))
                 titles.Add(match.Groups[1].Value);
