@@ -26,8 +26,8 @@ and limits.
 
 ## Available tools
 
-The main agent has 14 tools in Full when `browser` is available, 13 without it.
-[Inspect](MODES.md#inspect) offers 9 tools: it omits `write`, `edit`, `bash`,
+The main agent has 13 tools in Full when `browser` is available, 12 without it.
+[Inspect](MODES.md#inspect) offers 8 tools: it omits `write`, `edit`, `bash`,
 `exec` and `browser` and limits the actions for `agent`, `web` and `process`.
 
 | Tool | What it does |

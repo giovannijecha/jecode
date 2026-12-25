@@ -1,5 +1,5 @@
 //! Narrow nested actions as well as top-level tools. Built once per role.
-use super::{Mode, Value};
+use super::{Mode, Value, choices};
 use std::collections::BTreeMap;
 
 fn object(value: &mut Value) -> &mut BTreeMap<String, Value> {
@@ -13,16 +13,6 @@ fn field<'a>(value: &'a mut Value, key: &str) -> &'a mut Value {
     object(value)
         .get_mut(key)
         .expect("missing built-in tool field")
-}
-
-fn choices(items: &[&str]) -> Value {
-    Value::object([
-        ("type", Value::string("string")),
-        (
-            "enum",
-            Value::Array(items.iter().copied().map(Value::string).collect()),
-        ),
-    ])
 }
 
 pub(super) fn limit(tools: &mut Vec<Value>) {

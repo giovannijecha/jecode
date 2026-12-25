@@ -8,7 +8,7 @@ mod work;
 
 pub(crate) const NO_BROWSER: &str = "jecode_no_browser";
 
-/// The complete applicable schema, also used to parse previously recorded calls.
+/// The Full catalog for a main agent or a collaborator with browser access.
 #[cfg(test)]
 pub fn definitions_for(delegation: bool) -> &'static Value {
     &catalog(delegation, true, Mode::Full).0
@@ -106,6 +106,16 @@ fn notify() -> Value {
     ])
 }
 
+fn choices(items: &[&str]) -> Value {
+    Value::object([
+        ("type", Value::string("string")),
+        (
+            "enum",
+            Value::Array(items.iter().copied().map(Value::string).collect()),
+        ),
+    ])
+}
+
 fn boolean() -> Value {
     Value::object([("type", Value::string("boolean"))])
 }
@@ -166,16 +176,7 @@ pub(super) fn tool(
     if !options.is_empty()
         && let Value::Object(fields) = &mut properties
     {
-        fields.insert(
-            "execution".into(),
-            Value::object([
-                ("type", Value::string("string")),
-                (
-                    "enum",
-                    Value::Array(options.iter().copied().map(Value::string).collect()),
-                ),
-            ]),
-        );
+        fields.insert("execution".into(), choices(options));
     }
     Value::object([
         ("name", Value::string(name)),
