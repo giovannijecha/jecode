@@ -40,6 +40,7 @@ use crate::cancel::Cancellation;
 #[cfg(test)]
 use crate::json;
 use crate::json::Value;
+use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -98,7 +99,13 @@ impl Tools {
         &self.outputs
     }
 
-    fn file_arguments(&self, arguments: &Value, create: bool) -> Result<(PathBuf, Value), String> {
+    // A project path needs no rewrite. Borrow the prepared call, including
+    // potentially large write contents or edit lists.
+    fn file_arguments<'a>(
+        &self,
+        arguments: &'a Value,
+        create: bool,
+    ) -> Result<(PathBuf, Cow<'a, Value>), String> {
         let path = required_string(arguments, "path")?;
         if path.starts_with("history:") {
             return Err("Session history is read-only and must be read through the agent".into());
@@ -107,15 +114,11 @@ impl Tools {
             return Err("Personal skills are read-only and must be read through the agent".into());
         }
         let Some(alias) = self.temporary_alias(path) else {
-            return Ok((self.root.clone(), arguments.clone()));
+            return Ok((self.root.clone(), Cow::Borrowed(arguments)));
         };
         temporary::own(path)?;
         let (root, path) = self.temporary()?.file(&alias, create)?;
-        let mut arguments = arguments.clone();
-        if let Value::Object(fields) = &mut arguments {
-            fields.insert("path".into(), Value::string(path.to_string_lossy()));
-        }
-        Ok((root, arguments))
+        Ok((root, Cow::Owned(temporary::located(arguments, &path))))
     }
 
     #[cfg(test)]
@@ -142,10 +145,7 @@ impl Tools {
         arguments: &str,
         cancellation: &Cancellation,
     ) -> Execution {
-        match json::parse(arguments).and_then(|args| {
-            execution_option(name, &args)?;
-            Ok(args)
-        }) {
+        match parse_test_arguments(name, arguments) {
             Ok(args) => self.execute_parsed(mode, name, &args, cancellation),
             Err(error) => Execution {
                 result: Value::object([("error", Value::string(error))]),
@@ -247,7 +247,7 @@ impl Tools {
                         .map(|value| (value, None))
                     } else {
                         let (root, arguments) = match outside {
-                            Some(root) => (root, self.absolute_arguments(arguments)?),
+                            Some(root) => (root, Cow::Owned(self.absolute_arguments(arguments)?)),
                             None => self.read_arguments(arguments)?,
                         };
                         attachment::read_file(
@@ -291,8 +291,7 @@ impl Tools {
                             }
                             _ => Err("tty must be a boolean".into()),
                         },
-                    }
-                    .unwrap_or_else(|error| Value::object([("error", Value::string(error))]));
+                    }?;
                     Ok((result, None))
                 }
                 "web" => crate::web::execute(self.temporary()?, arguments, cancellation)
@@ -307,6 +306,14 @@ impl Tools {
             result.unwrap_or_else(|error| (Value::object([("error", Value::string(error))]), None));
         Execution { result, change }
     }
+}
+
+/// Direct tool tests bypass the scheduler, not its execution option checks.
+#[cfg(test)]
+pub(crate) fn parse_test_arguments(name: &str, raw: &str) -> Result<Value, String> {
+    let arguments = json::parse(raw)?;
+    execution_option(name, &arguments)?;
+    Ok(arguments)
 }
 
 /// Shared by the advertised schema, scheduler and direct argument checks.

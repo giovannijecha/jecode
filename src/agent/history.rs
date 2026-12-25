@@ -9,10 +9,7 @@ use crate::{
 impl Agent {
     #[cfg(test)]
     pub(super) fn execute_tool(&self, call: &ToolCall) -> Value {
-        match json::parse(&call.arguments).and_then(|args| {
-            crate::tools::execution_option(&call.name, &args)?;
-            Ok(args)
-        }) {
+        match crate::tools::parse_test_arguments(&call.name, &call.arguments) {
             Ok(args) => {
                 self.execute_tool_with_change(&call.name, &args, self.modes.current())
                     .result
