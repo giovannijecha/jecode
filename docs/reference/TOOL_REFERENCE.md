@@ -11,12 +11,8 @@ mode but never have `agent` or `ask_user`.
 
 ## Arguments
 
-See [Scheduling](#scheduling) for the optional `execution` argument. The routine tools `read`,
-`list`, `search`, `bash`, `exec`, `process`, `web` and `browser` also
-accept two display-only strings: `work`, a short label that groups related calls
-into a [Work chapter](../usage/TOOL_ACTIVITY.md#work-chapters), and
-`description`, a caption for the call's card. `agent` accepts `work` too.
-Neither changes what the call does.
+See [Scheduling](#scheduling) for the optional `execution` argument.
+Jecode derives [Trace rows](../usage/TOOL_ACTIVITY.md#read-a-trace-row) from the operation and its result. Calls do not need display labels.
 
 | Tool | Required | Optional |
 | --- | --- | --- |
@@ -436,10 +432,9 @@ Supply exactly one filter:
 
 Optional `stream` selects `stdout`, `stderr` or `both`. Jecode matches complete,
 credential-masked UTF-8 lines of at most 4,096 bytes including the newline.
-Streams do not share fragments. Changing a filter or muting discards pending
-alerts and partial lines, not saved output. `watch` returns `alerts: true` or
-`false` (muted); `unwatch` returns `alerts: null`. A running process with a filter
-also reports its boolean `alerts` state in `list`. Only the user can unmute it.
+Streams do not share fragments. Changing a filter discards pending alerts and
+partial lines, not saved output. `watch` returns `alerts: true` and `unwatch` returns
+`alerts: null`. A running process with a filter also reports `alerts` in `list`.
 See [live process alerts](../usage/TOOLS.md#live-process-alerts).
 
 ## web

@@ -19,10 +19,9 @@ content through its file tools when it needs it.
 | Single prompt or pipe | `jecode --attach PATH [--attach PATH]... "prompt"` |
 | A saved conversation | `jecode resume --last --attach PATH "prompt"`; without a prompt the attachment waits in the composer. |
 
-Attachments appear in the draft as numbered elements, such as `[1# Image]` or
-`[2# File: report.pdf]`, shown as chips. Backspace or Delete removes a whole
-element; typing a label yourself attaches nothing. A message can contain only
-attachments.
+In the TUI, attachments appear as chips in the draft and sent messages.
+Backspace or Delete removes a whole attachment from the draft; typing a label
+yourself attaches nothing. A message can contain only attachments.
 
 Wait for an import to finish before sending; pressing Enter early keeps the
 draft and sends nothing. Any regular file up to 1 GiB can be attached, including
@@ -79,8 +78,8 @@ they import.
 ## Storage
 
 Copies live in the project's shared `attachments/` directory; see
-[Files Jecode keeps](../reference/FILES.md#stored-files). Drafts, staged and queued messages,
-prompt history and saved messages keep their attachments across cancellation,
+[Files Jecode keeps](../reference/FILES.md#stored-files). Drafts, staged,
+queued and saved messages keep their attachments across cancellation,
 switching conversations, restarts and crash recovery.
 
 An attachment is removed only when no saved conversation, collaborator history

@@ -44,19 +44,16 @@ removal, and [identifying which installation runs](docs/usage/INSTALLATION.md#ex
 
 1. Open a terminal in the project you want to work on and run `jecode`.
    For an npm installation in PowerShell, run `jecode.cmd`.
-2. Connect a provider: type `/settings`, choose **Providers**, then either
-   **API keys** → **OpenRouter**, **OpenAI API** or **Anthropic API** and paste
-   that provider's key. **Credentials** offers ChatGPT sign-in and the
-   documented Claude compatibility route.
-3. Choose a model and a default [mode](docs/usage/MODES.md) during initial
-   setup. Choose **Inspect** to explore the project. **Full** lets the model
+2. Choose a provider and paste its API key or sign in with ChatGPT or the
+   documented [Claude compatibility route](docs/usage/PROVIDERS.md).
+3. Choose a model, effort and default [mode](docs/usage/MODES.md). Choose **Inspect** to explore the project. **Full** lets the model
    edit files and run commands as your OS user, even outside the project.
 4. Type a task such as *"Explain how this project starts"* and press Enter.
 
 Instead of steps 2 and 3, you can run `jecode setup` for a guided prompt.
 
-To continue later, run `jecode resume` from the same directory. Press Ctrl+Q to
-quit, and `/help` or F1 for commands and common shortcuts.
+Press Ctrl+Q to quit. After a saved conversation, run the printed
+`jecode resume CODE` command in the same directory to continue.
 
 ## Work in your project
 

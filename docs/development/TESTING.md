@@ -299,31 +299,14 @@ The Windows fixtures need Windows 10 or later with ConPTY. The Linux fixture
 needs the util-linux `script` tool. Do not run the private `native_pty_fixture`
 child directly. Other Windows fixtures cover the inks chosen
 on light terminals, with no background painted (`native_tests::native_background::`). The fullscreen
-fixture also paints tool cards through the console, including multi-file edits
-and archived `steps` cards. Its badge matrix checks the renamed tool
-labels at 40 and 80 columns in both palettes and running, finished, failed and
-stopped states. It verifies eight-cell background runs in the emitted VT and
-reads the displayed text back from the native console.
-
-The WORK matrix fixture paints complete synthetic transcripts through the same
-renderer at 40, 44, 80 and 120 logical columns, in both palettes. It probes every
-page in a physical 120-column console and checks that cells outside owned
-surfaces keep the terminal background. Set `JECODE_WORK_INPUT` to an absolute
-JSON fixture path; `src/tui/specimen/work_catalog.rs` defines the case schema
-(`cols`, `light`, `active`, `expanded`, and message/tool `items`). The local
-design comparison prepares matching inputs and checks styled cells before
-running this fixture:
-
-```text
-node .design/CHECK_WORK.cjs --native
-cargo test --locked --offline native_windows_work_cards -- --ignored --nocapture --test-threads=1
-```
-
-The Cargo command requires the prepared `JECODE_WORK_INPUT`; it never reads
-personal provider settings or executes the captured project commands.
+fixture checks native Trace rows, selection surfaces, reference labels and
+question panels at several widths. The process tests switch output streams,
+cancel and confirm a stop, and compare explicit stop with natural completion.
+The fixture supplies private input through the process observer, not a
+fullscreen typing mode. It checks that the secret stays out of the transcript.
 
 On Linux, run the conversations from `tui::terminal::fixtures` through
-one filter: direct terminal input, startup with and without a provider,
+one filter: process recovery, startup with and without a provider,
 the startup screen, light inks chosen through OSC 11, and a terminal that
 only declares the 256-colour palette while speaking the keyboard protocol:
 
@@ -331,7 +314,7 @@ only declares the 256-colour palette while speaking the keyboard protocol:
 cargo test --locked --offline tui::terminal::unix::native_tests::scenarios::native_unix -- --ignored --nocapture --test-threads=1
 ```
 
-Tool cards and authentication panels have no Unix fixture of their own.
+Trace rows and authentication panels have no Unix fixture of their own.
 Their Windows fixtures read cells back from the console to check ConPTY's translation,
 which Unix terminals do not have; the shared rendering tests cover their content.
 
@@ -344,8 +327,8 @@ The reference-sheets fixture types `$` and `@` into a draft with an attachment,
 filters, opens a folder and inserts both references, then cancels an empty result.
 It also moves across and deletes references, checks attachments beside incomplete
 quoted paths and sends a mixed request to a loopback endpoint. Unicode spaces stay
-inside sent cards. One renderer paints at 44, 80 and 100 columns in both palettes.
-The fixture reads console cells and cursor at card boundaries and after edits;
+inside sent labels. One renderer paints at 44, 80 and 100 columns in both palettes.
+The fixture reads console cells and cursor at label boundaries and after edits;
 surfaces and other movement frames are checked in a VT model fed the same output.
 It uses an isolated skill library, workspace and configuration.
 
@@ -442,18 +425,12 @@ cargo test --locked --offline tui::persistence_smoke::sessions_windows_smoke -- 
 cargo test --locked --offline tui::long_work_smoke::long_work_windows_smoke -- --exact --ignored --nocapture --test-threads=1
 ```
 
-The `tui::specimen::` tests paint real cards and panels with synthetic events,
-for example `tui::specimen::chapter_live::chapter_live` or
-`tui::specimen::discovery::discovery_cards`. Run them with
-`-- --exact --ignored --nocapture` to inspect the output.
+The native gallery uses synthetic events and the same Rust renderer as the
+conversation. Print the styled rows for both profiles and four terminal sizes:
 
-`tui::specimen::catalog_sheets::catalog_sheets` emits skills,
-temporary-file, copy and Resume sheets at 44, 80 and 120 columns in both
-palettes. The maintainer's local `.design/CHECK_CATALOG_SHEETS.cjs` compares
-their text rows with the catalog; pass `--source PATH` for a separate source
-checkout. This comparison does not check per-cell colours or host key delivery.
-The WORK specimen requires `JECODE_WORK_INPUT`; run it through
-`.design/CHECK_WORK.cjs`, which prepares the synthetic input.
+```text
+cargo test --locked --offline tui::specimen::gallery::gallery -- --exact --ignored --nocapture --test-threads=1
+```
 
 ### Check a terminal host
 
@@ -465,10 +442,10 @@ version, architecture and terminal with the result.
 
 | Check | Expected result |
 | --- | --- |
-| Compare `/help` and a diff with the 24-bit colours | Text is readable on every surface and added and removed rows look different. Without declared 24-bit colour, the palette's greener and redder diff rows are expected. |
+| Compare the command list and a fenced diff on light and dark terminals | The selected row is readable and added and removed lines retain their markers. |
 | Paste multiline Unicode text, then press Ctrl+J | The text stays in the composer until you send it. Shift+Enter and Alt+Enter work only if the terminal reports them. |
 | Scroll up during a response, then resize wide and narrow | The reading position stays anchored; Alt+End returns to following new output. |
-| Open `/help`, `/settings` and `/model` with a draft | Each panel keeps the draft and caret; Esc returns to the previous state. |
+| Open Ctrl+G, `/settings` and `/model` with a draft | Each panel keeps the draft and caret; Esc returns to the previous state. |
 | Queue a message, interrupt, quit and resume | Drafts and pending messages are restored without an interrupted command running again. |
 | Delete a disposable conversation from `/resume` | Ctrl+D marks it, Enter confirms, the list stays open and the content stays gone after a resize. |
 | Quit with Ctrl+Q | The previous shell screen and terminal modes are restored. |

@@ -51,6 +51,9 @@ rejected. Images and PDFs read from the area are copied into
 
 ## Inspect and clean up
 
+Use these commands in [plain chat](CLI.md#plain-chat). For an inactive
+conversation, use the [shell commands](#find-large-areas-without-resuming).
+
 | Command | Effect |
 | --- | --- |
 | `/tmp` | Show the area's path, file and directory counts and total size. |
@@ -64,8 +67,7 @@ entirely. An area alone does not make a conversation resumable.
 
 `/tmp clean` first stops browsers the conversation is using. It never touches
 project files, saved conversations, complete command output or named browser
-profiles under `~/.jecode/browser/profiles/`. It runs only when the conversation
-is idle; during a turn it waits as a pending message.
+profiles under `~/.jecode/browser/profiles/`. Run it when the conversation is idle.
 
 `/tmp clean` rejects links and special files, and records its intent and result in
 the conversation. If it fails or Jecode stops during it, some files may already

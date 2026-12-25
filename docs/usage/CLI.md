@@ -2,12 +2,12 @@
 
 Run Jecode from the project directory you want it to work in, or name that
 directory with `-C`. That directory is the root for local file tools in
-[Inspect](MODES.md#inspect), and saved conversations belong to it.
+[Inspect](MODES.md#inspect), and saved conversations belong to it. Jecode
+loads [project instructions](PROJECT_INSTRUCTIONS.md) from `AGENTS.md` files.
 
 ```text
 jecode [OPTIONS] [--] [PROMPT]
 jecode [OPTIONS] resume [--last | SESSION_ID] [--] [PROMPT]
-jecode init [OPTIONS]
 jecode setup
 jecode settings   [show | get KEY | set KEY VALUE | path]
 jecode providers  [list | accounts PROVIDER | use PROVIDER ACCOUNT_ID]
@@ -46,8 +46,7 @@ charges reported by OpenRouter go to stderr, even if the turn fails.
 
 ## Run options
 
-These apply to the TUI, plain chat, single prompts, `resume` and `init`
-(`init` takes the provider, model, effort, mode and JSON options).
+These apply to the TUI, plain chat, single prompts and `resume`.
 
 | Option | Effect |
 | --- | --- |
@@ -193,13 +192,6 @@ list` shows [short codes and full IDs](SESSIONS.md#session-codes). Either works
 with `resume`, `sessions show` and `sessions export`. Use the code without `#`
 in shell commands. For deletion and temporary files use the full ID.
 
-## Initialize a project
-
-`jecode init` runs the same model task as `/init` once and exits. To let the
-model create or update the root `AGENTS.md`, use `jecode init --mode full`.
-Inspect does not allow the edit.
-See [Project instructions](PROJECT_INSTRUCTIONS.md).
-
 ## Structured output
 
 `--json` makes output machine-readable on stdout. Text for people, progress and
@@ -216,7 +208,7 @@ errors stay on stderr.
   (`completed` or `failed`), `session_id`, `provider`, `model`, `effort`,
   `mode` (`inspect` or `full`) and, on failure, `error`. A failure before the
   run starts, such as missing configuration, prints nothing on stdout. A run
-  with `--json` needs a prompt, piped stdin or `init`.
+  with `--json` needs a prompt or piped stdin.
 
 Jecode masks saved API keys and account tokens in both forms, as in the TUI.
 
@@ -229,7 +221,7 @@ Jecode masks saved API keys and account tokens in both forms, as in the TUI.
 | `jecode providers` | Provider status, account listing and selection, `login` and `logout`. | Settings → Providers |
 | `jecode models` | List or show a provider's models. | `/model` |
 | `jecode sessions` | Manage this folder's conversations and [temporary files](TEMPORARY.md#find-large-areas-without-resuming). | `/resume`, `/export` |
-| `jecode skills` | List or show personal skills. | `/skills` |
+| `jecode skills` | List or show personal skills. | `$` in the TUI, `/skills` in plain chat |
 | `jecode doctor` | Read-only diagnostics. | — |
 | `jecode update`, `jecode uninstall` | Update or remove this installation. | — |
 
@@ -250,8 +242,7 @@ jecode providers login openrouter            # hidden prompt
 printf '%s' "$KEY" | jecode providers login openrouter
 ```
 
-The [Shell tab of `/help`](../reference/COMMANDS.md#keys) lists these commands
-inside Jecode.
+See [Commands and keys](../reference/COMMANDS.md#command-line) for the full list.
 
 ## Shell completion
 
@@ -291,7 +282,6 @@ commands:
 | `/model [ID]`, `/effort [NAME]` | Change the provider, model or effort for this conversation. |
 | `/mode [inspect\|full]` | Show or change this conversation's [mode](MODES.md). |
 | `/settings` | Run guided setup. Other saved defaults change with `jecode settings`. |
-| `/init` | In Full, create or update the project's `AGENTS.md`. |
 | `/skills` | List personal skills. |
 | `/copy` | Copy part of the latest answer through a numbered menu. |
 | `/export` | Save the conversation as JSON. |
@@ -313,4 +303,3 @@ Differences from the TUI:
   automatic continuation are TUI features.
 - A process that ends while plain chat waits for input appears at the next line you
   enter. Its outcome is saved by then, or when you leave the conversation.
-- There is no `/ask`; questions are asked inline.

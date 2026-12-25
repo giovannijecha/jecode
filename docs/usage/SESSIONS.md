@@ -29,18 +29,19 @@ the message is sent and Jecode exits; see
 [Command line](CLI.md#continue-a-conversation). `jecode sessions list` shows
 codes and full IDs without opening a conversation. Use `jecode sessions show CODE`
 for the messages and details. In the TUI, `/resume` opens the same picker.
-The newest conversations come first. Filter by code, first request preview,
-previously saved title, provider, model or ID. Select a row to see when the
-conversation started (UTC) and a short preview. When you quit the TUI, it
-prints the command to resume what you were working on:
+The newest conversations come first. Each row shows the code, a preview and
+how long ago the conversation was active, or `current` for the open one. The
+preview uses the first request, then the saved draft, then `New conversation`.
+Filter by code, preview, previously saved title, provider, model or ID. Press
+Enter to resume. After a successful save, quitting the TUI
+prints only the resume command for a conversation with messages:
 
 ```text
->_ jecode closed · 3 prompts · 12 tools · 4m 12s
-   jecode resume GJG3XS
+jecode resume GJG3XS
 ```
 
 Resume restores the history, tool results, provider, model, effort,
-[mode](MODES.md), prompt history and any unsent input. A conversation without
+[mode](MODES.md) and any unsent input. A conversation without
 a saved mode resumes in Inspect, even if your default is Full, unless you
 explicitly override it. Historical notes do not grant access. Resume uses the
 current credentials for that provider. Interrupted requests and tool calls are
@@ -88,13 +89,13 @@ typing a draft or running local commands alone saves nothing, so a draft typed
 before the first request is lost when you quit.
 
 From then on, Jecode saves around every model request and tool call, and keeps
-your unsent draft, the pending message and your prompt history. On resume, a
+your unsent draft and the pending message. On resume, a
 queued message becomes a paused draft: press Up in an empty composer to take it
 back, then Enter to send it. Nothing pending is sent automatically.
 
 If you send a task before any provider is configured, it returns to the
-composer. A draft with attachments can still be saved; it appears as **Not
-selected** in the picker and uses whichever model is configured when resumed.
+composer. A draft with attachments can still be saved; it uses whichever model
+is configured when resumed.
 
 ## After an interruption
 

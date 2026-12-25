@@ -1,21 +1,20 @@
 # Commands and keys
 
 The complete list of slash commands and keyboard controls in the TUI, and of
-the `jecode` shell commands. `/help` (or F1) shows the slash commands, common
-shortcuts and the shell commands inside Jecode. Plain-chat commands are listed
-in [Command line](../usage/CLI.md#plain-chat).
+the `jecode` shell commands. For plain-chat commands see
+[Command line](../usage/CLI.md#plain-chat).
 
 ## Slash commands
 
-Type `/` to see the commands grouped as below, or press Ctrl+G for the same
-catalogue, groups and order in a **Commands** sheet (see [Keys](#keys)).
+Type `/` to filter the command list or press Ctrl+G to open the same list
+without changing your draft (see [Keys](#keys)).
 **During a turn** says what happens if you run a command while the agent is
 working: *now* runs it immediately, *opens* shows the menu at once and applies
 conversation changes from the next turn, *waits* queues it until the turn
 completes and any open menu or information panel closes. If the turn stops or
-fails, a waiting command returns to the composer as a draft, or stays `paused`,
-and does not run. The Ctrl+G sheet never queues: commands that wait stay listed in dim text marked
-`after this turn` and cannot be selected.
+fails, a waiting command returns to the composer as a draft, or stays `Paused`,
+and does not run. The Ctrl+G sheet never queues: commands that wait stay
+listed in dim text marked `after this turn` and cannot be selected.
 
 ### Conversation
 
@@ -25,8 +24,7 @@ and does not run. The Ctrl+G sheet never queues: commands that wait stay listed 
 | `/resume [CODE\|ID]` | Open a saved conversation from this folder, or delete one. See [Saved conversations](../usage/SESSIONS.md). | Waits |
 | `/export` | Save the conversation as a JSON file in the working directory. | Waits |
 | `/copy` | Copy the latest answer or one of its code blocks or quotes. See [Copy and export](../usage/COPY_AND_EXPORT.md). | Now |
-| `/agents` | Inspect collaborators. See [Collaborating agents](../usage/COLLABORATION.md#watch-in-the-tui). | Now |
-| `/ask` | Return to questions the agent is waiting on. | Now |
+| `/agents` | Inspect open assignments and results. See [Collaborating agents](../usage/COLLABORATION.md#watch-in-the-tui). | Now |
 | `/todo` | Show the conversation's plan. See [Questions and plans](../usage/QUESTIONS_AND_PLANS.md#plans). | Now |
 | `/exit` | Quit after pending work completes. Alias: `/quit`. | Waits |
 
@@ -34,7 +32,7 @@ and does not run. The Ctrl+G sheet never queues: commands that wait stay listed 
 
 | Command | Purpose | During a turn |
 | --- | --- | --- |
-| `/model [ID]` | Choose API keys or Credentials, then provider, model and effort for this conversation. An ID switches the current provider's model directly. | Opens |
+| `/model [ID]` | Choose a model and effort for this conversation. Tab opens the provider list. An ID targets a model on the current provider. | Opens |
 | `/effort [NAME]` | Choose the reasoning effort for this conversation. | Opens |
 | `/mode [inspect\|full]` | Choose Inspect or Full for this conversation. See [Modes](../usage/MODES.md). | Now |
 
@@ -42,20 +40,17 @@ and does not run. The Ctrl+G sheet never queues: commands that wait stay listed 
 
 | Command | Purpose | During a turn |
 | --- | --- | --- |
-| `/init` | In Full, have the model create or update the project's `AGENTS.md`. See [Project instructions](../usage/PROJECT_INSTRUCTIONS.md). | Waits |
-| `/skills` | List your personal skills. See [Skills](../usage/SKILLS.md). | Opens |
-| `/tmp [clean]` | Show, or clear, the conversation's temporary files. See [Temporary files](../usage/TEMPORARY.md). | Waits |
-| `/process [ID]` | Inspect, stop, background or type into running and recent processes; `/process stop ID` stops one. See [Terminal interface](../usage/INTERFACE.md#processes). | Now |
+| `/process [ID]` | List running and recent processes or view output and errors. `/process stop ID` asks for confirmation. See [Terminal interface](../usage/INTERFACE.md#processes). | Now |
 
 ### Jecode
 
 | Command | Purpose | During a turn |
 | --- | --- | --- |
 | `/settings` | Change saved defaults and connect providers. Alias: `/setup`. See [Configuration](CONFIGURATION.md). | Opens |
-| `/help` | Show commands, keys and the shell commands, including Ctrl+G. | Opens |
 
 An unknown command reports an error, with a suggestion when the name is close to
-a real one.
+a real one. [Project instructions](../usage/PROJECT_INSTRUCTIONS.md) load
+automatically from `AGENTS.md` files.
 
 ## Keys
 
@@ -65,31 +60,27 @@ a real one.
 | --- | --- |
 | Enter | Send the draft, or queue it while the agent works. |
 | Ctrl+J | Insert a newline. Shift+Enter and Alt+Enter also work when the terminal reports them. On Linux, Jecode requests these keys through the keyboard protocol supported by terminals such as kitty, Ghostty and WezTerm. |
-| Left, Right | Move by character, crossing attachment and reference cards whole. |
+| Left, Right | Move by character, crossing attachments, references and folded pastes whole. |
 | Ctrl+Left, Ctrl+Right | Move by word. |
 | Up, Down | Move between rows of the draft. In an empty composer, Up takes back the pending message. |
 | Home, End, or Ctrl+A, Ctrl+E | Go to the start or end of the line. |
 | Ctrl+Home, Ctrl+End | Go to the start or end of the draft. |
-| Backspace, Delete | Delete a character, or a whole attachment or completed reference card. |
+| Backspace, Delete | Delete a character, a whole attachment, a completed reference or a folded paste. |
 | Ctrl+Backspace, Ctrl+Delete, Ctrl+W | Delete a word, when the terminal reports the shortcut. |
 | Ctrl+U | Delete to the start of the line. |
-| Ctrl+P, Ctrl+N | Browse your last 50 sent messages; Esc returns to the draft. |
 | Alt+V, or Ctrl+V on Linux | Attach an image from the clipboard. On Windows, Ctrl+V stays your terminal's text paste. |
 | `/` | Open the command list; Up/Down select, Tab completes, Enter accepts the selected full command and runs or queues it. Use it to type arguments; commands with arguments keep their typed text. |
 | `$` | Typed as a word of its own, open the **Skills** sheet; Enter or Tab writes `$name` into the draft. See [Reference skills and files](../usage/INTERFACE.md#reference-skills-and-files). |
 | `@` | Typed as a word of its own, open the **Files** sheet at the working directory; Enter or Tab opens a folder or writes `@path` for a file. |
 | Tab | With the caret at either end of a `$` or `@` reference, reopen its sheet to replace it. |
-| Ctrl+G | Open the **Commands** sheet whenever the composer holds the keys, also during a turn, but not over a question. A **Filter** field narrows the list; Enter runs the selected command. Your draft is untouched and waits above the sheet as `draft kept`. A command that opens a menu shows it over the draft, Esc goes back one level, and a choice returns to the composer. `/new` and `/resume` carry the draft into the conversation they open; a resumed conversation's own saved draft joins below it. |
+| Ctrl+G | Open **Commands** from the composer, even during a turn. Type to filter, Enter to run, Esc to go back. `/new` and `/resume` carry your draft into the conversation they open; a resumed conversation's own saved draft joins below it. |
 
 ### Conversation and work
 
 | Key | Action |
 | --- | --- |
-| Esc | Close the open menu or panel, or leave prompt history; otherwise stop the running turn. Never scrolls. |
-| Ctrl+C | Close a menu, leave prompt history, stop the running turn or, when idle, clear the draft. Never quits. |
-| Ctrl+O | Expand or collapse the tool cards of the latest finished turn. Works only when idle with no panel open; the key is shown on that turn only. See [Tool activity](../usage/TOOL_ACTIVITY.md#expand-with-ctrlo). |
+| Esc, Ctrl+C | Cancel the current confirmation, close a menu or panel, or dismiss a question. In the composer, stop the running turn without clearing your draft. |
 | Ctrl+Q | Quit, asking first while work is running. |
-| F1 | Open help, also during a turn. |
 | Page Up, Page Down, mouse wheel | Scroll the conversation. |
 | Alt+Home, Alt+End | Jump to the beginning, or return to the latest output. |
 
@@ -101,13 +92,13 @@ message also returns to the latest output.
 | Key | Action |
 | --- | --- |
 | Up, Down, Enter | Move and choose. In **Skills** and **Files**, Tab chooses too. |
-| `1`–`9` | Choose directly in menus with up to nine options. |
-| Typing | Filter longer lists. **Commands**, **Skills** and **Files** always filter. |
+| Typing | Filter the list, even when it has only a few options. |
+| `1`–`5` | Choose a row in unfiltered **Settings**. |
 | Backspace | In **Files**, with an empty filter, go to the parent folder. |
-| Left, Right | Switch tabs, such as **Commands**, **Keys** and **Shell** in `/help`. |
-| Esc | Go back or close; first cancels a pending deletion mark. **Skills** and **Files** return the draft as it was when they opened. |
-| Ctrl+D | In `/resume`, mark the selected conversation for deletion; in `/process`, ask to stop the selected process; in Settings → Providers → **API keys**, mark a saved key for removal. Enter confirms all three. |
-| `b` | In `/process`, when a call is waiting for the selected process, move it to the background: the call returns and the command keeps running. |
+| Tab | In the model list, choose a provider. On **Model & effort** in Settings, choose the default effort. |
+| Enter | In `/todo`, toggle a task note. In `/agents`, see a result or reason for waiting. In `/process`, show output. |
+| Esc, Ctrl+C | Go back or close. **Skills** and **Files** restore the draft as it was when they opened. |
+| Ctrl+D | In `/resume`, mark a conversation for deletion; in `/process`, request a stop. Enter confirms, Esc cancels. In Settings → Providers, Ctrl+D is also the shortcut to [remove a saved key](../usage/PROVIDERS.md). |
 
 ### Background process output
 
@@ -115,8 +106,7 @@ message also returns to the latest output.
 | --- | --- |
 | Tab | Switch between **Output** and **Errors**. |
 | Home, End | Jump to the start, or follow new output. |
-| `i` | Type directly into an interactive process. |
-| Ctrl+] | Leave direct input. Ctrl+C in direct input sends an interrupt to the process. |
+| Up, Down, Page Up, Page Down, mouse wheel | Scroll the selected stream. |
 
 Questions from the agent have their own keys; see
 [Questions and plans](../usage/QUESTIONS_AND_PLANS.md#answer-questions).
@@ -131,7 +121,6 @@ and `-h`/`--help`; `--json` prints one JSON document. See
 | --- | --- | --- |
 | `jecode [PROMPT]` | run options | Open the TUI or plain chat, or run one task. |
 | `jecode resume [--last \| SESSION_ID] [PROMPT]` | run options | Continue by [short code or full ID](../usage/SESSIONS.md#session-codes); with a prompt or piped stdin, send one message and exit. |
-| `jecode init` | `--provider`, `--model`, `--effort`, `--mode`, `--json` | Run the `/init` task once. Writing requires Full. |
 | `jecode setup` | | Guided provider, account, model and mode configuration. |
 | `jecode settings [show]` | `--json` | Show every saved default and where it is saved. |
 | `jecode settings get KEY` | `--json` | Print one saved default. |
@@ -171,11 +160,10 @@ Run options are `--plain`, `--provider`, `--model`, `--effort`, `--mode`,
 | Models | `/model` | `/model` | `jecode models` |
 | Resume, delete | `/resume` | `/resume` | `jecode resume`, `jecode sessions` |
 | Export | `/export` | `/export` | `jecode sessions export` |
-| Skills | `/skills` | `/skills` | `jecode skills` |
-| Project instructions | `/init` | `/init` | `jecode init` |
-| Diagnostics, update, removal | `/help` → **Shell** lists them | — | `jecode doctor`, `update`, `uninstall` |
+| Skills | `$` to [browse and insert](../usage/SKILLS.md#ask-for-a-skill) | `/skills` | `jecode skills` |
+| Temporary files | — | `/tmp`, `/tmp clean` | [`jecode sessions tmp`, `jecode sessions clean-tmp`](../usage/TEMPORARY.md#find-large-areas-without-resuming) |
+| Diagnostics, update, removal | — | — | `jecode doctor`, `update`, `uninstall` |
 
-Live conversation controls stay inside the conversation: answering a question
-(`/ask`), processes (`/process`), collaborators (`/agents`), the plan (`/todo`)
-and `/copy` need the running conversation, so the
-command line does not repeat them.
+Answering questions, managing processes (`/process`), checking collaborators
+(`/agents`) and the plan (`/todo`), and copying answers (`/copy`) need the
+running conversation, so the command line does not repeat them.
