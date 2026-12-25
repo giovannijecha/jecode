@@ -30,9 +30,11 @@ work when your terminal reports them separately. Pasted text keeps its line
 breaks. The composer grows to show up to a third of the screen, five to ten
 rows, and scrolls around the caret.
 
-A text paste of at least eight lines or 1,000 characters folds into a single
-element labeled with its line count. Backspace or Delete removes the whole
-paste. Sending includes the original text, not the label. For files and
+A paste of at least eight lines or 1,000 characters normally folds into a
+single element. Backspace or Delete removes the whole block. Sending includes
+the text, not the label. A draft restored from disk can show the full text.
+Slash commands stay visible: if an edit puts a command before a folded block,
+remove the block before running the command. For files and
 clipboard images, see [Attachments](ATTACHMENTS.md).
 
 Type `/` to open the command list; your draft filters it. Up/Down select, Tab
@@ -74,19 +76,19 @@ To change a reference, put the caret at either end and press Tab. Its selector o
 with the reference as the filter, and your choice replaces it. Tab on a lone `$`
 or `@` reopens its selector. Elsewhere in a draft, Tab does nothing.
 
-References appear in the composer and sent messages as neutral cards on the same
+References appear in the composer and sent messages as neutral chips on the same
 surface as image and file attachments, with their `$` or `@` prefix and no number.
-Each card is one element: Left and Right cross it whole, Backspace just after it
+Each chip is one element: Left and Right cross it whole, Backspace just after it
 or Delete just before it removes the whole reference, and word and row movement
-never stop inside it. Cards stay on one row; long labels shorten with `…` only on
+never stop inside it. Chips stay on one row; long labels shorten with `…` only on
 screen. Saved messages and model requests keep the complete reference without
 visual padding or shortening.
 
-Typing or pasting beside a card adds a space where needed to preserve its value.
+Typing or pasting beside a chip adds a space where needed to preserve its value.
 Deleting its only separator from neighboring text moves the caret across the
 separator instead. A reference typed by hand stays plain and editable until a
 space, movement or sending ends its word. Chosen, pasted and restored
-references become cards immediately. A lone `$` or `@` stays plain.
+references become chips immediately. A lone `$` or `@` stays plain.
 
 ### Browse files
 
@@ -160,11 +162,13 @@ appear on the right when space permits. You can keep editing the draft.
   waiting commands too, in dim text marked `after this turn`; they
   cannot be selected there and are never queued.
 
-A completed turn ends with elapsed time and, when available, `↑` input tokens
-(including cached input), `↓` generated tokens and the percentage of input
-reused from the cache. That's the share across the whole turn, not the
-context percentage in the footer. A failed turn leaves its error in the
-conversation.
+For example, `2.0s · ↑ 18.4k · ↓ 842 · 94% cache`
+means two seconds, about 18,400 input tokens, 842 output tokens and 94%
+of input reused from cache. The totals cover the turn's requests, not just the
+final answer. Missing counters or limited space can leave out a figure.
+The footer's [context percentage](LONG_WORK.md#context-and-compaction)
+measures how much of the input budget is in use. A failed turn leaves its
+error in the conversation.
 
 If a turn stops or fails before producing any answer or tool activity,
 your message and any queued message that had joined the turn return to the

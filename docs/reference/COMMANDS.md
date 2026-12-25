@@ -56,6 +56,8 @@ automatically from `AGENTS.md` files.
 
 ### Composer
 
+Press F1 in the composer for the built-in keyboard reference when your terminal forwards that key.
+
 | Key | Action |
 | --- | --- |
 | Enter | Send the draft, or queue it while the agent works. |
@@ -95,10 +97,10 @@ message also returns to the latest output.
 | Typing | Filter the list, even when it has only a few options. |
 | `1`–`5` | Choose a row in unfiltered **Settings**. |
 | Backspace | In **Files**, with an empty filter, go to the parent folder. |
-| Tab | In the model list, choose a provider. On **Model & effort** in Settings, choose the default effort. |
+| Tab | In the model list, choose a provider. On **Model & effort** in Settings, choose the default effort. On an account row, open its usage page. |
 | Enter | In `/todo`, toggle a task note. In `/agents`, see a result or reason for waiting. In `/process`, show output. |
 | Esc, Ctrl+C | Go back or close. **Skills** and **Files** restore the draft as it was when they opened. |
-| Ctrl+D | In `/resume`, mark a conversation for deletion; in `/process`, request a stop. Enter confirms, Esc cancels. In Settings → Providers, Ctrl+D is also the shortcut to [remove a saved key](../usage/PROVIDERS.md). |
+| Ctrl+D | In `/resume`, mark a conversation for deletion; in `/process`, request a stop. Enter confirms and Esc cancels. **In Providers this is immediate:** remove the selected key or sign out of the selected account [without confirmation](../usage/PROVIDERS.md#manage-accounts). |
 
 ### Background process output
 

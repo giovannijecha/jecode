@@ -1,22 +1,32 @@
 # Project instructions
 
-Put project rules in an `AGENTS.md` file: coding conventions, required checks,
-files to leave alone. Jecode reads these files before every new turn, in the
-TUI, plain chat, single prompts and pipes. Other coding agents use the same
-format, so one file can serve all of them.
+Use `AGENTS.md` for decisions that should be the same on the next task: which
+module owns a change, how to verify it and what to leave alone. Put the file
+in the narrowest directory that covers the work. No setup command is needed.
+Jecode reads applicable rules in fullscreen chat, plain chat, single prompts
+and pipes.
+
+For example, a Rust project might have this file at its root:
 
 ```markdown
 # Project rules
 
-- Keep changes focused on the requested behavior.
-- Preserve public interfaces unless the task changes them.
-- Run `cargo test` before reporting a change as complete.
-- Write code, comments and documentation in English.
+- Keep argument parsing in the CLI module. The renderer consumes parsed values.
+- When changing a flag, test a valid invocation and an invalid value with
+  cargo test --locked --offline before updating the command reference.
+- Use synthetic account data. Never load a personal profile in a test.
 ```
 
-Save the file in the directory its rules cover. To have the agent write or
-update it for you, use [Full](MODES.md#full) and ask it to check the project's
-conventions and commands first. The new rules apply from the next turn.
+Keep the current task in your message, reusable procedures in
+[personal skills](SKILLS.md) and instructions for human readers in the project
+manual. Do not put credentials in any of these files. If the rules are local
+only, keep them out of source control. In a linked Git worktree, an ignored file
+in a different checkout is not an enclosing instruction file.
+
+To check scope, start a new turn and ask which project rules apply to a
+specific `@path`. Naming a path in a sibling folder does not make the first
+folder's rules global. A rule can guide the model but cannot grant tools that
+[the current mode](MODES.md) withholds.
 
 ## Which files apply
 
@@ -89,7 +99,7 @@ directory. Applicable instructions are read in full and count toward the
 selected model's context window.
 
 For the starting directory and the directories enclosing it, an unreadable
-file, invalid UTF-8, an instruction path that is not a file, a link pointing
+file, invalid UTF-8, an instruction path that is not a file, or a link pointing
 outside its directory stops the request before anything is sent. Fix or remove
 the cause, or start Jecode in another folder,
 and send the request again. A file below the starting directory that cannot be

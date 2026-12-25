@@ -108,9 +108,9 @@ More precisely:
   (`jecode "update the README"`). Use `--` for a prompt that is exactly a
   command name (`jecode -- resume`); quoting that name alone does not change
   the argument Jecode receives.
-- In command position, `mcp` and `lsp` are reserved names of removed commands.
-  `jecode mcp` and `jecode lsp` exit with status 2 before reading stdin.
-  To send either word as a prompt, use `jecode -- mcp` or `jecode -- lsp`.
+- In command position, `init`, `mcp` and `lsp` are reserved names of removed
+  commands. All three exit with status 2 before reading stdin. To send a name
+  as a literal prompt, put `--` first, for example `jecode -- init`.
 - Options precede the prompt. For other commands they may appear anywhere
   after the command name. An argument starting with `-` after the prompt has
   begun is an error; put `--` before a prompt that contains one.
