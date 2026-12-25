@@ -156,6 +156,35 @@ fn compact_focus_does_not_choose_the_recommendation() {
 }
 
 #[test]
+fn narrow_options_keep_distinguishing_words_and_follow_the_focused_choice() {
+    let request = request(
+        r#"{"questions":[{"id":"scope","title":"Scope","question":"Where?","options":[
+        {"id":"a","label":"Apply all of these changes to staging","description":"Internal users only","recommended":true},
+        {"id":"b","label":"Apply all of these changes to production","description":"All customers"}]}]}"#,
+    );
+    let mut panel = Panel::new(&request, None);
+    let rows = dock(&request, &panel, 32, 24);
+    let shown = plain(&rows).join("\n");
+    assert!(
+        shown.contains("staging") && shown.contains("Internal users only"),
+        "{shown}"
+    );
+    assert!(panel.move_row(&request.questions[0], false));
+    let rows = dock(&request, &panel, 32, 12);
+    assert!(rows.iter().all(|r| text::cells(&r.plain()) <= 32));
+    assert!(
+        rows.iter().any(|r| r.plain().contains("production")
+            && r.spans
+                .iter()
+                .any(|s| s.background == Some(SELECTED_SURFACE))),
+        "{:?}",
+        plain(&rows)
+    );
+    assert!(plain(&rows).join("\n").contains("All customers"));
+    assert!(panel.entry().picked.is_empty());
+}
+
+#[test]
 fn many_questions_and_options_stay_reachable_and_restore() {
     // Twelve questions of twenty options each, past the former four and six.
     let option = |id: usize| format!(r#"{{"id":"o{id}","label":"Option {id}"}}"#);

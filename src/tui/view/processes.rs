@@ -265,7 +265,7 @@ pub(in crate::tui) fn row_at(starts: &[usize], anchor: usize) -> usize {
         .saturating_sub(1)
 }
 
-/// The rows above the stream: failures, or why there is no output.
+/// Failures and root-process status above the stream.
 fn notes(panel: &Panel, logs: &Logs, columns: usize) -> Vec<Line> {
     let process = panel.selected_process();
     let view = &logs.views[logs.stream];
@@ -303,18 +303,6 @@ fn notes(panel: &Panel, logs: &Logs, columns: usize) -> Vec<Line> {
             }
         }
     }
-    let empty = rows(&stream(logs), text_width(columns)).is_empty();
-    if empty && view.error.is_none() {
-        let finished = process.is_none_or(|process| !process.active());
-        let empty = if logs.stream == 1 {
-            "No errors"
-        } else if finished {
-            "No output"
-        } else {
-            "No output yet"
-        };
-        notes.push(panel::indent(Line::new(empty, MUTED), columns));
-    }
     notes
 }
 
@@ -322,17 +310,13 @@ fn stream(logs: &Logs) -> String {
     logs.views[logs.stream].display_text(logs.interactive && logs.stream == 0)
 }
 
-/// Total rows of the open stream and the rows visible at once in a panel
-/// body of `room` rows.
-pub(in crate::tui) fn metrics(panel: &Panel, columns: usize, room: usize) -> (usize, usize) {
-    let Some(logs) = &panel.logs else {
-        return (0, room);
-    };
-    let notes = notes(panel, logs, columns).len();
-    (
-        rows(&stream(logs), text_width(columns)).len(),
-        room.saturating_sub(notes + 2).max(1),
-    )
+/// Reserve the command, stream heading and status notes. Navigation needs
+/// the page size, not another full wrap of the retained output.
+pub(super) fn capacity(panel: &Panel, columns: usize, room: usize) -> usize {
+    panel.logs.as_ref().map_or(room, |logs| {
+        room.saturating_sub(notes(panel, logs, columns).len() + 2)
+            .max(1)
+    })
 }
 
 /// The notes, then the stream's window: the newest rows while following,
@@ -346,6 +330,16 @@ fn log(panel: &Panel, logs: &Logs, columns: usize, room: usize) -> Vec<(Line, Pa
     let limit = room.saturating_sub(out.len()).max(1);
     let all = rows(&stream(logs), text_width(columns));
     let total = all.len();
+    if total == 0 && view.error.is_none() {
+        let empty = if logs.stream == 1 {
+            "No errors"
+        } else if logs.process.as_ref().is_some_and(Process::active) {
+            "No output yet"
+        } else {
+            "No output"
+        };
+        out.push((panel::indent(Line::new(empty, MUTED), columns), Part::Keep));
+    }
     let bottom = total.saturating_sub(limit);
     let offset = if view.follow {
         bottom

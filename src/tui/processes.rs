@@ -256,14 +256,9 @@ impl App {
         if key.code == 13 && !key.shift() && panel.logs.take().is_some() {
             return Ok(false);
         }
-        let page = if panel.logs.is_some() {
-            super::view::process_log_rows(&self.state).1
-        } else {
-            super::view::process_capacity(&self.state)
-        }
-        .max(1);
-        let panel = self.state.processes.as_mut().unwrap();
         if panel.logs.is_none() {
+            let page = super::view::process_capacity(&self.state).max(1);
+            let panel = self.state.processes.as_mut().unwrap();
             let last = panel.filtered().len().saturating_sub(1);
             panel.selected = match key.code {
                 38 => panel.selected.saturating_sub(1),
@@ -282,8 +277,11 @@ impl App {
         match key.code {
             38 => self.scroll_logs(-1),
             40 => self.scroll_logs(1),
-            33 => self.scroll_logs(-(page as isize)),
-            34 => self.scroll_logs(page as isize),
+            33 | 34 => {
+                let page = super::view::process_log_rows(&self.state);
+                let delta = if key.code == 33 { -1 } else { 1 } * page as isize;
+                self.scroll_log_window(delta, page);
+            }
             36 => self.logs_start(),
             35 => {
                 let logs = panel.logs.as_mut().unwrap();
@@ -321,8 +319,11 @@ impl App {
     /// Scrolls by `delta` rows, loading older or newer saved output at the
     /// window edges. Reaching the latest output resumes following.
     fn scroll_logs(&mut self, delta: isize) {
+        self.scroll_log_window(delta, super::view::process_log_rows(&self.state));
+    }
+
+    fn scroll_log_window(&mut self, delta: isize, capacity: usize) {
         let observer = &self.process_observer;
-        let (_, capacity) = super::view::process_log_rows(&self.state);
         let width = super::view::process_width(&self.state);
         let Some(logs) = self.state.processes.as_mut().and_then(|p| p.logs.as_mut()) else {
             return;

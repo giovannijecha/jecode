@@ -208,10 +208,10 @@ pub(super) fn todo_dimensions(state: &State) -> (usize, usize) {
     composer::panel_dimensions(state)
 }
 
-/// Total and visible rows of the open process stream.
-pub(super) fn process_log_rows(state: &State) -> (usize, usize) {
-    state.processes.as_ref().map_or((0, 0), |panel| {
-        processes::metrics(panel, state.width.max(1), composer::panel_room(state))
+/// Visible rows of the open process stream.
+pub(super) fn process_log_rows(state: &State) -> usize {
+    state.processes.as_ref().map_or(0, |panel| {
+        processes::capacity(panel, state.width.max(1), composer::panel_room(state))
     })
 }
 

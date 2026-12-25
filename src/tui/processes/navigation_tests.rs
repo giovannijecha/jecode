@@ -98,7 +98,7 @@ fn page_down_advances_by_the_visible_log_rows() {
             .map(|index| format!("{index:03}\n"))
             .collect::<String>(),
     );
-    let visible = view::process_log_rows(&app.state).1;
+    let visible = view::process_log_rows(&app.state);
     app.process_key(terminal::Key {
         code: 34,
         modifiers: 0,

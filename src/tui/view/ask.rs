@@ -20,7 +20,7 @@ pub(in crate::tui) struct Window {
 
 struct Question {
     rows: Vec<Line>,
-    focus: Option<usize>,
+    focus: std::ops::Range<usize>,
     field: Vec<Line>,
     caret: (usize, usize),
     keys: Vec<Line>,
@@ -96,8 +96,39 @@ fn layout(request: &Request, panel: &Panel, columns: usize, height: usize) -> Qu
     if !question.context.is_empty() {
         rows.extend(Line::new(&text::clean(&question.context), MUTED).wrap(text, true));
     }
-    let first_option = rows.len();
-    let focus = (entry.row < question.options.len()).then(|| first_option + entry.row);
+    let focus = options(&mut rows, question, panel, text);
+    let room = height
+        .saturating_sub(3 + field.len() + usize::from(panel.warning.is_some()))
+        .max(1);
+    let total = rows.len();
+    let start = panel
+        .top
+        .unwrap_or_else(|| focus.end.saturating_sub(room).min(focus.start))
+        .min(total.saturating_sub(room));
+    Question {
+        rows,
+        focus,
+        field,
+        caret,
+        keys,
+        window: Window {
+            start,
+            total,
+            room,
+            text,
+        },
+    }
+}
+
+/// The focused choice can occupy more than one physical row.
+fn options(
+    rows: &mut Vec<Line>,
+    question: &crate::ask::Question,
+    panel: &Panel,
+    text: usize,
+) -> std::ops::Range<usize> {
+    let entry = panel.entry();
+    let mut focus = 0..0;
     let labels = question
         .options
         .iter()
@@ -116,46 +147,48 @@ fn layout(request: &Request, panel: &Panel, columns: usize, height: usize) -> Qu
             &text::clean(&option.label).replace('\n', " "),
             if on { STRONG.bold() } else { STRONG },
         );
-        if columns >= 64 && !option.description.is_empty() {
+        // Keep short options aligned, but never ellipsize the words that
+        // distinguish two choices or drop their consequences on narrow screens.
+        let description = text::clean(&option.description).replace('\n', " ");
+        let badge = if option.recommended {
+            "recommended"
+        } else {
+            ""
+        };
+        let reserved = if badge.is_empty() { 0 } else { badge.len() + 2 };
+        let inline =
+            !description.is_empty() && labels + 4 + text::cells(&description) + reserved <= text;
+        if inline {
             name.push(
-                &" ".repeat(2 + labels.saturating_sub(text::cells(&option.label))),
+                &" ".repeat((labels + 4).saturating_sub(panel::cells(&name))),
                 MUTED,
             );
-            name.push(&text::clean(&option.description).replace('\n', " "), MUTED);
+            name.push(&description, MUTED);
         }
-        let chip = if option.recommended && columns >= 28 {
-            Line::new("recommended", MUTED)
+        let first = rows.len();
+        if panel::cells(&name) + reserved <= text {
+            rows.push(panel::spread(name, Line::new(badge, MUTED), text, None));
         } else {
-            Line::default()
-        };
-        let row = panel::spread(name, chip, text, None);
-        rows.push(if on {
-            panel::surfaced(panel::fit(row, columns, None), SELECTED_SURFACE)
-        } else {
-            row
-        });
+            if !badge.is_empty() {
+                name.push("  ", MUTED);
+                name.push(badge, MUTED);
+            }
+            rows.extend(name.wrap(text, true));
+        }
+        if !inline && !description.is_empty() {
+            let indent = if text >= 4 { "  " } else { "" };
+            rows.extend(
+                Line::new(&description, MUTED)
+                    .wrap(text - indent.len(), true)
+                    .into_iter()
+                    .map(|line| line.indent(indent, MUTED)),
+            );
+        }
+        if on {
+            focus = first..rows.len();
+        }
     }
-    let room = height
-        .saturating_sub(3 + field.len() + usize::from(panel.warning.is_some()))
-        .max(1);
-    let total = rows.len();
-    let start = panel
-        .top
-        .unwrap_or_else(|| focus.map_or(0, |i| (i + 1).saturating_sub(room)))
-        .min(total.saturating_sub(room));
-    Question {
-        rows,
-        focus,
-        field,
-        caret,
-        keys,
-        window: Window {
-            start,
-            total,
-            room,
-            text,
-        },
-    }
+    focus
 }
 
 pub(super) fn window(state: &State) -> Option<Window> {
@@ -202,6 +235,9 @@ pub(super) fn block(
         .skip(window.start)
         .take(window.room)
     {
+        if focus.contains(&at) {
+            row = panel::surfaced(panel::fit(row, columns, None), SELECTED_SURFACE);
+        }
         if window.total > window.room && columns >= 7 {
             let (glyph, style) =
                 panel::scrollbar(at - window.start, window.start, window.total, window.room);
@@ -210,7 +246,7 @@ pub(super) fn block(
         }
         parts.push((
             row,
-            if focus == Some(at) {
+            if focus.contains(&at) {
                 Part::Keep
             } else {
                 Part::Row(at)
