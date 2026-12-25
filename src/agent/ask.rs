@@ -3,23 +3,28 @@ use crate::{
     ask::Request,
     backend::ToolCall,
     events::{Event, EventSink},
-    json::{self, Value},
+    json::Value,
     sessions::Stage,
 };
+
+#[cfg(test)]
+use crate::json;
 
 impl Agent {
     pub fn has_pending_question(&self) -> bool {
         self.questions.current().is_some()
     }
 
-    pub(super) fn ask_tool(&self, call: &ToolCall, events: &mut impl EventSink) -> Value {
+    pub(super) fn ask_tool(
+        &self,
+        call: &ToolCall,
+        arguments: &Value,
+        events: &mut impl EventSink,
+    ) -> Value {
         if self.child {
             return unavailable("Only the main agent can ask the user");
         }
-        let request = match json::parse(&call.arguments).and_then(|value| {
-            crate::tools::validate_options("ask_user", &value)?;
-            Request::parse(&call.id, &self.redactor.value(&value))
-        }) {
+        let request = match Request::parse(&call.id, &self.redactor.value(arguments)) {
             Ok(request) => request,
             Err(error) => return Value::object([("error", Value::string(error))]),
         };

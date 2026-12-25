@@ -50,12 +50,14 @@ fn started_agent_call_captures_reused_number_without_changing_model_arguments() 
         name: "agent".into(),
         arguments: raw.encode(),
     };
-    let Event::ToolStarted { arguments, .. } = agent.started_event(&call) else {
+    let prepared = Prepared::new(&call);
+    let Event::ToolStarted { arguments, .. } = agent.started_event(&prepared) else {
         panic!("Expected agent tool start");
     };
     assert_eq!(arguments.get("display_number"), Some(&Value::number(1)));
     assert_eq!(arguments.get("id").and_then(Value::as_str), Some("a3"));
     assert_eq!(call.arguments, raw.encode());
+    assert_eq!(prepared.arguments, raw);
     agent
         .collaboration()
         .wait(Some("a3"), Duration::from_secs(5), &Cancellation::default())

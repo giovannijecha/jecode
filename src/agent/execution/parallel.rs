@@ -1,6 +1,8 @@
 //! Both batch kinds drain all started workers and record results in source
 //! order. Declared calls can have effects, so publish them as they finish.
-use super::{Agent, Clock, Event, EventSink, Execution, Stage, ToolCall, Value, scheduling::Batch};
+use super::{
+    Agent, Clock, Event, EventSink, Execution, Prepared, Stage, ToolCall, Value, scheduling::Batch,
+};
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::mpsc,
@@ -11,18 +13,20 @@ impl Agent {
     pub(super) fn execute_batch(
         &mut self,
         kind: Batch,
-        batch: &[ToolCall],
+        batch: &[Prepared<'_>],
         remaining: &[ToolCall],
         events: &mut impl EventSink,
     ) -> Result<bool, String> {
         let clock = Clock::new();
-        let ids = batch.iter().map(|call| call.id.clone()).collect();
+        let ids = batch.iter().map(|item| item.call.id.clone()).collect();
         let (start, finish) = match kind {
             Batch::Automatic => (Stage::ReadBatch(ids), Stage::ReadBatchFinished),
             Batch::Declared => (Stage::ToolBatch(ids), Stage::ToolBatchFinished),
         };
         if let Err(error) = self.start_calls(start, batch, events) {
-            self.cancel_calls(batch);
+            for item in batch {
+                self.cancel_calls(std::slice::from_ref(item.call));
+            }
             self.cancel_calls(remaining);
             let _ = self.checkpoint(finish);
             return Err(error);
@@ -34,11 +38,11 @@ impl Agent {
             kind,
             batch,
             clock,
-            &|call| {
-                self.tools.execute_in(
+            &|item| {
+                self.tools.execute_parsed(
                     self.modes.current(),
-                    &call.name,
-                    &call.arguments,
+                    &item.call.name,
+                    &item.arguments,
                     &self.cancellation,
                 )
             },
@@ -51,7 +55,7 @@ impl Agent {
                     .map(|change| change.redacted(&self.redactor));
                 // A failed display stops further events, not the durable receipts
                 // of workers still draining. Preserve the first failure.
-                let call = &batch[index];
+                let call = batch[index].call;
                 let saved = self.save_declared(call, outcome, timing);
                 if published.is_ok() {
                     published = saved.and_then(|()| self.show_declared(call, outcome, events));
@@ -66,8 +70,13 @@ impl Agent {
         // A failed save or display cannot undo a worker's effects. Keep every
         // returned result, even if a sibling requested cancellation.
         let mut succeeded = true;
-        for (call, (outcome, timing)) in batch.iter().zip(&mut results) {
-            succeeded &= crate::conversation::outcome::succeeded(call, &outcome.result);
+        for (item, (outcome, timing)) in batch.iter().zip(&mut results) {
+            let call = item.call;
+            succeeded &= crate::conversation::outcome::succeeded(
+                &call.name,
+                &item.arguments,
+                &outcome.result,
+            );
             self.tool_result(call, &outcome.result);
             if let Some(timing) = timing.take() {
                 self.record_tool_timing(call, timing);
@@ -79,8 +88,8 @@ impl Agent {
         let saved = self.checkpoint(finish);
         let done = published.and(saved).and_then(|()| {
             if kind == Batch::Automatic {
-                for (call, (outcome, _)) in batch.iter().zip(&results) {
-                    events.emit(self.finished_event(call, &outcome.result))?;
+                for (item, (outcome, _)) in batch.iter().zip(&results) {
+                    events.emit(self.finished_event(item.call, &outcome.result))?;
                 }
             }
             self.emit_context(events)?;
@@ -158,11 +167,11 @@ fn worker_failure(kind: Batch) -> Execution {
 
 /// Drain in completion order so a slow sibling cannot delay a durable receipt.
 /// Only the controller touches persistence, events and the ordered result slots.
-fn run_workers(
+fn run_workers<T: Sync>(
     kind: Batch,
-    batch: &[ToolCall],
+    batch: &[T],
     clock: Clock,
-    execute: &(impl Fn(&ToolCall) -> Execution + Sync),
+    execute: &(impl Fn(&T) -> Execution + Sync),
     mut publish: impl FnMut(usize, &mut Execution, &Value),
 ) -> Vec<(Execution, Option<Value>)> {
     let mut results = (0..batch.len()).map(|_| None).collect::<Vec<_>>();

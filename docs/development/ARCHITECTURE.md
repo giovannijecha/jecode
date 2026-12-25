@@ -73,6 +73,12 @@ Up to four adjacent eligible reads run together automatically: `list`,
 `process list` and `web fetch` or `download` using GET
 or HEAD without a body.
 
+The scheduler decodes arguments once per call during dispatch. The current
+wave and at most one lookahead hold these values, not the entire response.
+Events use a masked copy; the original call stays intact for provider replay.
+Workers check the current conversation mode when they execute, not when the
+scheduler looks ahead.
+
 `agent/execution/scheduling.rs` keeps adjacent automatic and explicitly
 parallel calls in separate groups. `execution: serial` forces order without
 requiring success. `execution: after_success` depends on the entire previous

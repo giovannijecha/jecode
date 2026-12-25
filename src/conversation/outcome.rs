@@ -58,8 +58,8 @@ fn failure(tool: &str, result: &Value) -> Option<Failure> {
 
 /// Dependencies require a finished operation, not just a successful query or
 /// launch. A requested stop can succeed, but polling a stopped command cannot.
-pub(crate) fn succeeded(call: &super::ToolCall, result: &Value) -> bool {
-    if failure(&call.name, result).is_some()
+pub(crate) fn succeeded(tool: &str, arguments: &Value, result: &Value) -> bool {
+    if failure(tool, result).is_some()
         || ["yielded", "moved_to_background", "wait_cancelled"]
             .iter()
             .any(|key| result.get(key) == Some(&Value::Bool(true)))
@@ -67,10 +67,7 @@ pub(crate) fn succeeded(call: &super::ToolCall, result: &Value) -> bool {
         return false;
     }
     let status = result.get("status").and_then(Value::as_str);
-    let action = |name| {
-        crate::json::parse(&call.arguments)
-            .is_ok_and(|args| args.get("action").and_then(Value::as_str) == Some(name))
-    };
+    let action = arguments.get("action").and_then(Value::as_str);
     // An incomplete page can just mean there is another page. Check errors
     // even when the diagnostics themselves did not fit in the preview.
     let no_errors = || {
@@ -78,26 +75,24 @@ pub(crate) fn succeeded(call: &super::ToolCall, result: &Value) -> bool {
             .get("errors_count")
             .is_none_or(|count| count.as_usize() == Some(0))
     };
-    match call.name.as_str() {
+    match tool {
         "list" | "search" => no_errors(),
         "web" => no_errors() && !crate::web::http_error(result),
-        "agent" if action("wait") => {
-            result
-                .get("records")
-                .and_then(Value::as_array)
-                .is_some_and(|records| {
-                    !records.is_empty()
-                        && records.iter().all(|record| {
-                            record.get("state").and_then(Value::as_str) == Some("returned")
-                        })
-                })
-        }
+        "agent" if action == Some("wait") => result
+            .get("records")
+            .and_then(Value::as_array)
+            .is_some_and(|records| {
+                !records.is_empty()
+                    && records.iter().all(|record| {
+                        record.get("state").and_then(Value::as_str) == Some("returned")
+                    })
+            }),
         "bash" | "exec" => {
             result.get("exit_code").and_then(Value::as_usize) == Some(0)
                 && matches!(status, None | Some("exited"))
         }
         "process" => match status {
-            Some("stopped") => action("stop"),
+            Some("stopped") => action == Some("stop"),
             Some("exited") => result.get("exit_code").and_then(Value::as_usize) == Some(0),
             None => true,
             _ => false,
@@ -114,25 +109,21 @@ pub(crate) fn is_error(tool: &str, result: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{conversation::ToolCall, json};
+    use crate::json;
 
     #[test]
     fn waiting_requires_every_selected_collaborator_to_return_successfully() {
-        let mut call = ToolCall {
-            id: "wait".into(),
-            name: "agent".into(),
-            arguments: r#"{"action":"wait"}"#.into(),
-        };
+        let wait = json::parse(r#"{"action":"wait"}"#).unwrap();
         let all = json::parse(r#"{"records":[{"state":"returned"}],"timed_out":false}"#).unwrap();
         let busy = json::parse(r#"{"records":[{"state":"returned"}],"timed_out":true}"#).unwrap();
         let failed =
             json::parse(r#"{"records":[{"state":"returned"},{"state":"failed"}]}"#).unwrap();
-        assert!(succeeded(&call, &all));
-        assert!(!succeeded(&call, &busy));
-        assert!(!succeeded(&call, &failed));
+        assert!(succeeded("agent", &wait, &all));
+        assert!(!succeeded("agent", &wait, &busy));
+        assert!(!succeeded("agent", &wait, &failed));
         assert!(!is_error("agent", &failed));
-        call.arguments = r#"{"action":"list"}"#.into();
-        assert!(succeeded(&call, &failed));
+        let list = json::parse(r#"{"action":"list"}"#).unwrap();
+        assert!(succeeded("agent", &list, &failed));
     }
 
     #[test]
@@ -211,25 +202,18 @@ mod tests {
             ("exec", r#"{"status":"running"}"#, INCOMPLETE),
         ] {
             let result = json::parse(raw).unwrap();
-            let call = ToolCall {
-                id: "s1".into(),
-                name: tool.into(),
-                arguments: "{}".into(),
-            };
-
             assert_eq!(
-                (is_error(tool, &result), succeeded(&call, &result)),
+                (
+                    is_error(tool, &result),
+                    succeeded(tool, &Value::object([]), &result)
+                ),
                 expected,
                 "{tool}: {raw}"
             );
         }
-        let stop = ToolCall {
-            id: "stop".into(),
-            name: "process".into(),
-            arguments: r#"{"action":"stop"}"#.into(),
-        };
         assert!(succeeded(
-            &stop,
+            "process",
+            &json::parse(r#"{"action":"stop"}"#).unwrap(),
             &json::parse(r#"{"status":"stopped"}"#).unwrap()
         ));
     }

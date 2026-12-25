@@ -117,6 +117,60 @@ fn a_mode_change_during_projection_cannot_mix_instructions_and_tools() {
 }
 
 #[test]
+fn a_prepared_write_observes_a_mode_change_after_the_preceding_read() {
+    let dir = Directory::new();
+    fs::write(dir.path().join("source"), "ok").unwrap();
+    for policy in ["after_success", "parallel"] {
+        let mut agent = fixture(&dir);
+        let modes = agent.modes();
+        modes.set(Mode::Full).unwrap();
+        let mut calls = vec![ToolCall {
+            id: "read".into(),
+            name: "read".into(),
+            arguments: r#"{"path":"source"}"#.into(),
+        }];
+        for path in ["a", "b"] {
+            calls.push(ToolCall {
+                id: path.into(),
+                name: "write".into(),
+                arguments: Value::object([
+                    ("path", Value::string(path)),
+                    ("content", Value::string("never")),
+                    ("execution", Value::string(policy)),
+                ])
+                .encode(),
+            });
+        }
+        let mut results = Vec::new();
+        agent
+            .execute_calls(&calls, &mut |event| {
+                if let Event::ToolFinished { id, result, .. } = event {
+                    if id == "read" {
+                        modes.set(Mode::Inspect)?;
+                    }
+                    results.push(result);
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(results.len(), 3);
+        assert!(results[0].get("content").is_some());
+        refused(&results[1]);
+        if policy == "parallel" {
+            refused(&results[2]);
+        } else {
+            assert_eq!(
+                results[2].get("outcome").and_then(Value::as_str),
+                Some("not_executed")
+            );
+        }
+        for path in ["a", "b"] {
+            assert!(!dir.path().join(path).exists());
+        }
+    }
+}
+
+#[test]
 fn automatic_and_declared_batches_use_the_current_mode() {
     let project = Directory::new();
     let other = Directory::new();

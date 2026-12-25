@@ -10,30 +10,74 @@ pub(super) enum Batch {
 const MAX_PARALLEL_CALLS: usize = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Schedule {
+enum Schedule {
     Group(Batch),
     Serial,
     AfterSuccess,
 }
 
-/// The first call has already been classified. Never merge automatic reads
-/// with explicitly independent calls or dispatch a repeated ID in one wave.
-pub(super) fn wave_size(calls: &[ToolCall], kind: Batch) -> usize {
-    let mut count = 1;
-    for call in &calls[1..calls.len().min(MAX_PARALLEL_CALLS)] {
-        if calls[..count].iter().any(|other| other.id == call.id)
-            || schedule(call) != Ok(Schedule::Group(kind))
-        {
-            break;
-        }
-        count += 1;
-    }
-    count
+/// A response keeps its original calls for replay. Only the current wave and
+/// at most one lookahead need decoded arguments. Never snapshot permissions.
+pub(super) struct Prepared<'a> {
+    pub call: &'a ToolCall,
+    pub arguments: Value,
+    schedule: Result<Schedule, String>,
 }
 
-pub(super) fn schedule(call: &ToolCall) -> Result<Schedule, String> {
-    let args = json::parse(&call.arguments)?;
-    let option = crate::tools::execution_option(&call.name, &args)?;
+impl<'a> Prepared<'a> {
+    /// A failed prerequisite only skips this call; it does not change the
+    /// order or eligibility of later, independent calls.
+    pub fn group(&self, succeeded: bool) -> Result<Option<Batch>, &str> {
+        match &self.schedule {
+            Ok(Schedule::Group(kind)) => Ok(Some(*kind)),
+            Ok(Schedule::AfterSuccess) if !succeeded => {
+                Err("No successful preceding operation or group in this response")
+            }
+            Ok(_) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn new(call: &'a ToolCall) -> Self {
+        let arguments = match json::parse(&call.arguments) {
+            Ok(value) => value,
+            Err(error) => {
+                return Self {
+                    call,
+                    arguments: Value::string(&call.arguments),
+                    schedule: Err(error),
+                };
+            }
+        };
+        let schedule = schedule(call, &arguments);
+        Self {
+            call,
+            arguments,
+            schedule,
+        }
+    }
+}
+
+/// Look ahead without decoding the first call of the next wave again.
+/// Duplicate IDs split a physical wave, not the logical dependency group.
+pub(super) fn fill_wave<'a>(
+    wave: &mut Vec<Prepared<'a>>,
+    pending: &mut std::iter::Peekable<impl Iterator<Item = Prepared<'a>>>,
+    kind: Batch,
+) {
+    while wave.len() < MAX_PARALLEL_CALLS {
+        let Some(next) = pending.next_if(|next| {
+            next.schedule == Ok(Schedule::Group(kind))
+                && !wave.iter().any(|other| other.call.id == next.call.id)
+        }) else {
+            break;
+        };
+        wave.push(next);
+    }
+}
+
+fn schedule(call: &ToolCall, args: &Value) -> Result<Schedule, String> {
+    let option = crate::tools::execution_option(&call.name, args)?;
     // These references need agent state that direct tool workers do not have.
     let local = call.name == "read"
         && args
@@ -43,7 +87,7 @@ pub(super) fn schedule(call: &ToolCall) -> Result<Schedule, String> {
     Ok(match option {
         Some("after_success") => Schedule::AfterSuccess,
         Some("parallel") if !local => Schedule::Group(Batch::Declared),
-        None if !local && automatic(call, &args) => Schedule::Group(Batch::Automatic),
+        None if !local && automatic(call, args) => Schedule::Group(Batch::Automatic),
         _ => Schedule::Serial,
     })
 }
@@ -69,7 +113,7 @@ fn automatic(call: &ToolCall, arguments: &Value) -> bool {
 
 #[cfg(test)]
 pub(super) fn parallel_call(call: &ToolCall) -> bool {
-    matches!(schedule(call), Ok(Schedule::Group(_)))
+    matches!(Prepared::new(call).schedule, Ok(Schedule::Group(_)))
 }
 
 #[cfg(test)]
@@ -90,6 +134,40 @@ mod tests {
         }
     }
 
+    fn wave_size(calls: &[ToolCall], kind: Batch) -> usize {
+        let mut pending = calls.iter().map(Prepared::new).peekable();
+        let mut wave = vec![pending.next().unwrap()];
+        fill_wave(&mut wave, &mut pending, kind);
+        wave.len()
+    }
+
+    #[test]
+    fn lookahead_keeps_the_rejected_input_and_stops_at_the_wave_limit() {
+        let mut calls: Vec<_> = (0..7).map(|id| read(id, None)).collect();
+        calls[5].arguments = "{invalid".into();
+        let decoded = std::cell::Cell::new(0);
+        let mut pending = calls
+            .iter()
+            .map(|call| {
+                decoded.set(decoded.get() + 1);
+                Prepared::new(call)
+            })
+            .peekable();
+        let mut wave = vec![pending.next().unwrap()];
+        fill_wave(&mut wave, &mut pending, Batch::Automatic);
+        assert_eq!(decoded.get(), 4);
+        wave.clear();
+        wave.push(pending.next().unwrap());
+        fill_wave(&mut wave, &mut pending, Batch::Automatic);
+        assert_eq!(wave.len(), 1);
+        assert_eq!(decoded.get(), 6);
+        let bad = pending.next().unwrap();
+        assert!(bad.group(true).is_err());
+        assert_eq!(bad.arguments, Value::string("{invalid"));
+        assert_eq!(decoded.get(), 6, "lookahead must not decode a call twice");
+        assert_eq!(pending.next().unwrap().call.id, "6");
+    }
+
     #[test]
     fn mixed_waves_are_bounded_by_policy_size_and_duplicate_ids() {
         let mut calls: Vec<_> = (0..10)
@@ -106,7 +184,7 @@ mod tests {
             .collect();
         assert_eq!(wave_size(&calls, Batch::Automatic), 2);
         assert_eq!(wave_size(&calls[2..], Batch::Declared), 2);
-        assert_eq!(schedule(&calls[4]), Ok(Schedule::Serial));
+        assert_eq!(Prepared::new(&calls[4]).schedule, Ok(Schedule::Serial));
         assert_eq!(wave_size(&calls[5..], Batch::Automatic), 4);
         assert_eq!(wave_size(&calls[9..], Batch::Automatic), 1);
         calls[7].id = calls[5].id.clone();
@@ -118,12 +196,12 @@ mod tests {
         for name in ["agent", "todo_list", "ask_user", "steps"] {
             let mut call = read(0, Some("parallel"));
             call.name = name.into();
-            assert!(schedule(&call).is_err());
+            assert!(Prepared::new(&call).schedule.is_err());
         }
         for path in ["history:requests", "skill:example"] {
             let mut call = read(0, Some("parallel"));
             call.arguments = call.arguments.replace("file", path);
-            assert_eq!(schedule(&call), Ok(Schedule::Serial));
+            assert_eq!(Prepared::new(&call).schedule, Ok(Schedule::Serial));
         }
     }
 }

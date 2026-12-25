@@ -37,7 +37,9 @@ pub use schema::encoded_size_for;
 pub(crate) use schema::{NO_BROWSER, advertised_definitions};
 
 use crate::cancel::Cancellation;
-use crate::json::{self, Value};
+#[cfg(test)]
+use crate::json;
+use crate::json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -132,6 +134,7 @@ impl Tools {
             .result
     }
 
+    #[cfg(test)]
     pub fn execute_in(
         &self,
         mode: Mode,
@@ -139,151 +142,171 @@ impl Tools {
         arguments: &str,
         cancellation: &Cancellation,
     ) -> Execution {
-        let result: Result<(Value, Option<crate::file_change::Change>), String> =
-            json::parse(arguments).and_then(|arguments| {
-                if !matches!(arguments, Value::Object(_)) {
-                    return Err("Tool arguments must be a JSON object".into());
+        match json::parse(arguments).and_then(|args| {
+            execution_option(name, &args)?;
+            Ok(args)
+        }) {
+            Ok(args) => self.execute_parsed(mode, name, &args, cancellation),
+            Err(error) => Execution {
+                result: Value::object([("error", Value::string(error))]),
+                change: None,
+            },
+        }
+    }
+
+    pub(crate) fn execute_parsed(
+        &self,
+        mode: Mode,
+        name: &str,
+        arguments: &Value,
+        cancellation: &Cancellation,
+    ) -> Execution {
+        let result: Result<(Value, Option<crate::file_change::Change>), String> = (|| {
+            if !matches!(arguments, Value::Object(_)) {
+                return Err("Tool arguments must be a JSON object".into());
+            }
+            if name == "read" && arguments.get("paths").is_some() {
+                return Err(
+                    "Use one read per path. Send independent reads in the same response.".into(),
+                );
+            }
+            if !mode.allows(name, arguments) {
+                return Ok((Mode::unavailable(name), None));
+            }
+            if matches!(name, "bash" | "exec" | "process")
+                && arguments.get("notify_prefix").is_some()
+            {
+                return Err("notify_prefix was removed; use notify with prefix instead".into());
+            }
+            if matches!(name, "exec" | "bash") && arguments.get("persistent").is_some() {
+                return Err("The persistent option was removed; nothing was launched. Omit it to run in this conversation.".into());
+            }
+            let named = arguments.get("path").and_then(Value::as_str);
+            let outside = match name {
+                "list" | "search" => named.and_then(|path| self.outside_base(path, true)),
+                "read" | "write" | "edit" => named.and_then(|path| self.outside_base(path, false)),
+                _ => None,
+            };
+            if mode == Mode::Inspect && outside.is_some() {
+                return Ok((Mode::unavailable("Access outside the project"), None));
+            }
+            let base = outside.as_deref();
+            match name {
+                "list" | "search" if named.is_some_and(crate::output::is_reference) => {
+                    // The same resolver, ownership and permission as read.
+                    let reference = required_string(arguments, "path")?;
+                    if name == "list" {
+                        return Err("list needs a directory; an output reference names one saved stream: use read or search on it".into());
+                    }
+                    discovery::search_output(
+                        reference,
+                        &self.outputs.resolve(reference)?,
+                        arguments,
+                        cancellation,
+                    )
+                    .map(|value| (value, None))
                 }
-                validate_options(name, &arguments)?;
-                if !mode.allows(name, &arguments) {
-                    return Ok((Mode::unavailable(name), None));
+                "list" | "search" => {
+                    if let Some(reference) = named
+                        && let Some(alias) = self.temporary_alias(reference)
+                    {
+                        return self
+                            .discover_temporary(name, reference, &alias, arguments, cancellation)
+                            .map(|value| (value, None));
+                    }
+                    let rebased;
+                    let args = if base.is_some() {
+                        rebased = self.absolute_arguments(arguments)?;
+                        &rebased
+                    } else {
+                        arguments
+                    };
+                    discovery::execute_at(
+                        base.unwrap_or(&self.root),
+                        base.is_some(),
+                        name,
+                        args,
+                        cancellation,
+                    )
+                    .map(|value| (value, None))
                 }
-                if matches!(name, "bash" | "exec" | "process") && arguments.get("notify_prefix").is_some() {
-                    return Err("notify_prefix was removed; use notify with prefix instead".into());
-                }
-                if matches!(name, "exec" | "bash") && arguments.get("persistent").is_some() {
-                    return Err("The persistent option was removed; nothing was launched. Omit it to run in this conversation.".into());
-                }
-                let named = arguments.get("path").and_then(Value::as_str);
-                let outside = match name {
-                    "list" | "search" => named.and_then(|path| self.outside_base(path, true)),
-                    "read" | "write" | "edit" => named.and_then(|path| self.outside_base(path, false)),
-                    _ => None,
-                };
-                if mode == Mode::Inspect && outside.is_some() {
-                    return Ok((Mode::unavailable("Access outside the project"), None));
-                }
-                let base = outside.as_deref();
-                match name {
-                    "list" | "search" if named.is_some_and(crate::output::is_reference) => {
-                        // The same resolver, ownership and permission as read.
-                        let reference = required_string(&arguments, "path")?;
-                        if name == "list" {
-                            return Err("list needs a directory; an output reference names one saved stream: use read or search on it".into());
-                        }
-                        discovery::search_output(
-                            reference,
-                            &self.outputs.resolve(reference)?,
+                "read" => {
+                    let path = required_string(arguments, "path")?;
+                    if arguments.get("encoding").is_some() && !crate::output::is_reference(path) {
+                        return Err("encoding requires a single output: reference".into());
+                    }
+                    if attachment::is_reference(path) {
+                        attachment::read(self.attachments.as_ref(), path, arguments, cancellation)
+                            .map(|value| (value, None))
+                    } else if crate::output::is_reference(path) {
+                        files::read_output_page(
+                            &self.outputs.resolve(path)?,
+                            arguments,
+                            cancellation,
+                        )
+                        .map(|value| (value, None))
+                    } else {
+                        let (root, arguments) = match outside {
+                            Some(root) => (root, self.absolute_arguments(arguments)?),
+                            None => self.read_arguments(arguments)?,
+                        };
+                        attachment::read_file(
+                            self.attachments.as_ref(),
+                            &root,
                             &arguments,
                             cancellation,
                         )
                         .map(|value| (value, None))
                     }
-                    "list" | "search" => {
-                        if let Some(reference) = named
-                            && let Some(alias) = self.temporary_alias(reference)
-                        {
-                            return self.discover_temporary(name, reference, &alias, &arguments, cancellation)
-                                .map(|value| (value, None));
-                        }
-                        let rebased;
-                        let args = if base.is_some() {
-                            rebased = self.absolute_arguments(&arguments)?;
-                            &rebased
-                        } else {
-                            &arguments
-                        };
-                        discovery::execute_at(base.unwrap_or(&self.root), base.is_some(), name, args, cancellation)
-                            .map(|value| (value, None))
-                    }
-                    "read" => {
-                        let path = required_string(&arguments, "path")?;
-                        if arguments.get("encoding").is_some() && !crate::output::is_reference(path) {
-                            return Err("encoding requires a single output: reference".into());
-                        }
-                        if attachment::is_reference(path) {
-                            attachment::read(
-                                self.attachments.as_ref(),
-                                path,
-                                &arguments,
-                                cancellation,
-                            )
-                            .map(|value| (value, None))
-                        } else if crate::output::is_reference(path) {
-                            files::read_output_page(&self.outputs.resolve(path)?, &arguments, cancellation)
-                                .map(|value| (value, None))
-                        } else {
-                            let (root, arguments) = match outside {
-                                Some(root) => (root, self.absolute_arguments(&arguments)?),
-                                None => self.read_arguments(&arguments)?,
-                            };
-                            attachment::read_file(
-                                self.attachments.as_ref(),
-                                &root,
-                                &arguments,
-                                cancellation,
-                            )
-                            .map(|value| (value, None))
-                        }
-                    }
-                    "edit" if edit::several(&arguments) => {
-                        self.edit_files(&arguments, cancellation)
-                    }
-                    "write" | "edit" => self.change_file(name, &arguments, base, cancellation),
-                    "bash" | "exec" | "process" => {
-                        let temporary = self
-                            .temporary
-                            .as_ref()
-                            .filter(|_| name != "process")
-                            .map(|area| area.ensure())
-                            .transpose()?;
-
-                        let context = shell::Context {
-                            root: &self.root,
-                            outputs: &self.outputs,
-                            temporary: temporary.as_deref(),
-                            processes: &self.processes,
-                        };
-                        let result = match name {
-                            "bash" => shell::execute(context, &arguments, cancellation),
-                            "process" => self.processes.execute(
-                                &arguments,
-                                cancellation,
-                                &self.outputs.redactor(),
-                            ),
-                            _ => match arguments.get("tty") {
-                                None | Some(Value::Bool(false)) => {
-                                    exec::execute(context, &arguments, cancellation)
-                                }
-                                Some(Value::Bool(true)) => {
-                                    interactive::execute(context, &arguments, cancellation)
-                                }
-                                _ => Err("tty must be a boolean".into()),
-                            },
-                        }
-                        .unwrap_or_else(|error| Value::object([("error", Value::string(error))]));
-                        Ok((result, None))
-                    }
-                    "web" => crate::web::execute(self.temporary()?, &arguments, cancellation)
-                        .map(|value| (value, None)),
-                    "browser" => self
-                        .browser(&arguments, cancellation)
-                        .map(|value| (value, None)),
-                    _ => Err(format!("Unknown tool: {name}")),
                 }
-            });
+                "edit" if edit::several(arguments) => self.edit_files(arguments, cancellation),
+                "write" | "edit" => self.change_file(name, arguments, base, cancellation),
+                "bash" | "exec" | "process" => {
+                    let temporary = self
+                        .temporary
+                        .as_ref()
+                        .filter(|_| name != "process")
+                        .map(|area| area.ensure())
+                        .transpose()?;
+
+                    let context = shell::Context {
+                        root: &self.root,
+                        outputs: &self.outputs,
+                        temporary: temporary.as_deref(),
+                        processes: &self.processes,
+                    };
+                    let result = match name {
+                        "bash" => shell::execute(context, arguments, cancellation),
+                        "process" => self.processes.execute(
+                            arguments,
+                            cancellation,
+                            &self.outputs.redactor(),
+                        ),
+                        _ => match arguments.get("tty") {
+                            None | Some(Value::Bool(false)) => {
+                                exec::execute(context, arguments, cancellation)
+                            }
+                            Some(Value::Bool(true)) => {
+                                interactive::execute(context, arguments, cancellation)
+                            }
+                            _ => Err("tty must be a boolean".into()),
+                        },
+                    }
+                    .unwrap_or_else(|error| Value::object([("error", Value::string(error))]));
+                    Ok((result, None))
+                }
+                "web" => crate::web::execute(self.temporary()?, arguments, cancellation)
+                    .map(|value| (value, None)),
+                "browser" => self
+                    .browser(arguments, cancellation)
+                    .map(|value| (value, None)),
+                _ => Err(format!("Unknown tool: {name}")),
+            }
+        })();
         let (result, change) =
             result.unwrap_or_else(|error| (Value::object([("error", Value::string(error))]), None));
         Execution { result, change }
     }
-}
-
-pub(crate) fn validate_options(name: &str, arguments: &Value) -> Result<(), String> {
-    execution_option(name, arguments)?;
-    if name == "read" && arguments.get("paths").is_some() {
-        return Err("Use one read per path. Send independent reads in the same response.".into());
-    }
-    Ok(())
 }
 
 /// Shared by the advertised schema, scheduler and direct argument checks.
