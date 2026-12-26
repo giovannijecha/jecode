@@ -121,26 +121,18 @@ pub fn resume(
 ) -> Result<String, String> {
     let current = agent.sessions().ok_or("Session storage is unavailable")?;
     let id = current.store().resolve(id)?;
-    let replacement = if selection.provider.is_some() {
-        let saved = current.store().read(&id)?;
-        if let Some(model) = saved
-            .model
-            .as_ref()
-            .filter(|_| !agent.has_backend(&saved.backend))
-        {
-            let was = format!("{} / {model} · {}", saved.backend, saved.effort.name());
-            let mut prepared = selection.clone();
-            // Changing provider resets effort unless this run chooses one.
-            prepared.effort.get_or_insert(Effort::Default);
-            Some((explicit_backend(settings, store, &prepared)?, was))
-        } else {
-            None
+    let mut replaced = None;
+    let status = agent.resume_with_backend(&id, |provider, model, effort| {
+        if selection.provider.is_none() {
+            return Ok(None);
         }
-    } else {
-        None
-    };
-    let (replacement, replaced) = replacement.unzip();
-    let status = agent.resume_with_backend(&id, replacement)?;
+        let mut prepared = selection.clone();
+        // Changing provider resets effort unless this run chooses one.
+        prepared.effort.get_or_insert(Effort::Default);
+        let client = explicit_backend(settings, store, &prepared)?;
+        replaced = Some(format!("{provider} / {model} · {}", effort.name()));
+        Ok(Some(client))
+    })?;
     let summary = apply(agent, selection, settings, store, replaced)?;
     Ok(match summary {
         Some(summary) => format!("{status} {summary}"),
@@ -200,15 +192,7 @@ fn apply(
         if !prepared_replacement {
             check_effort(&services, &model, effort)?;
         }
-        if same_provider {
-            agent.set_model(model)?;
-            agent.set_effort(effort);
-        } else {
-            let mut client = services.create(model)?;
-            client.set_effort(effort);
-            agent.register_backend(services);
-            agent.replace_backend(client)?;
-        }
+        agent.select_model(model, effort, (!same_provider).then_some(services))?;
         changes.push(format!(
             "Model set to {} / {} · {} · was {previous}",
             agent.backend_id(),

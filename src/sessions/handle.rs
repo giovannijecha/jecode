@@ -93,9 +93,21 @@ impl Handle {
         }))
     }
 
+    #[cfg(test)]
     pub fn open(store: Store, id: &str, redactor: Redactor) -> Result<(Self, String), String> {
+        Self::open_checked(store, id, redactor, |_| Ok(()))
+    }
+
+    /// Check the leased document before recovery can write a checkpoint.
+    pub(crate) fn open_checked(
+        store: Store,
+        id: &str,
+        redactor: Redactor,
+        check: impl FnOnce(&Document) -> Result<(), String>,
+    ) -> Result<(Self, String), String> {
         let lease = store.acquire(id)?;
         let (mut document, damaged) = store.load(id)?;
+        check(&document)?;
         document.input = document.input.redacted(&redactor);
         document.messages = document
             .messages
@@ -282,7 +294,7 @@ impl Handle {
             live.last_ui_input = None;
         }
         live.document.input = live.document.input.redacted(&live.redactor);
-        live.document.effort = crate::effort::Effort::parse(&archive.effort)?;
+        live.document.effort = archive.effort;
         live.document.compatible_from = compatible_from;
         live.document.context = context.clone();
         match stage {

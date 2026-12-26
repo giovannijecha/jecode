@@ -94,7 +94,9 @@ impl SessionConfig {
             let current = (services.id() == agent.backend_id()
                 && services.account() == agent.identity().account)
                 .then(|| agent.model());
-            let Some(id) = setup::choose_model(&services, current, &mut ui)? else {
+            // Search results can differ from the full catalog. Plain chat
+            // uses the latter for effort, including when keeping the current ID.
+            let Some((id, _)) = setup::choose_model(&services, current, &mut ui)? else {
                 return Ok(());
             };
             id
@@ -111,14 +113,7 @@ impl SessionConfig {
             None => Effort::Default,
         };
         let previous = format!("{} · {}", agent.model(), agent.effort().name());
-        if services.id() == agent.backend_id() && services.account() == agent.identity().account {
-            agent.set_model(id)?;
-            agent.set_effort(effort);
-        } else {
-            let mut client = services.create(id)?;
-            client.set_effort(effort);
-            agent.replace_backend(client)?;
-        }
+        agent.select_model(id, effort, Some(services))?;
         let result = format!(
             "Model set to {} · {} · was {previous}",
             agent.model(),

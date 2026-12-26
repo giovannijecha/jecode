@@ -68,12 +68,6 @@ impl Agent {
         self.modes.clone()
     }
 
-    fn bind_modes(&self) {
-        if !self.child {
-            self.modes.bind(self.archive(), self.persistence.clone());
-        }
-    }
-
     // The caller supplies the initial system message once the role is known.
     fn unbound(mut client: Box<dyn Backend>, tools: Tools) -> Self {
         let cancellation = Cancellation::default();
@@ -178,7 +172,7 @@ impl Agent {
             directory: self.tools.root().to_path_buf(),
             messages: Arc::clone(&self.messages),
             redactor: self.redactor.clone(),
-            effort: self.effort().name().into(),
+            effort: self.effort(),
             events: Arc::clone(&self.events),
         }
     }

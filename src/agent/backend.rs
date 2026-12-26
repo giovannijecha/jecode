@@ -83,6 +83,28 @@ impl Agent {
         self.tools.include_credentials(self.redactor.clone());
     }
 
+    /// Apply a conversation choice, not a saved default. A model change on
+    /// the current account does not require preparing another connection.
+    pub fn select_model(
+        &mut self,
+        model: String,
+        effort: crate::effort::Effort,
+        selected: Option<Services>,
+    ) -> Result<(), String> {
+        if let Some(services) = selected
+            && (self.needs_configuration()
+                || services.id() != self.backend_id()
+                || services.account() != self.client.account())
+        {
+            let mut next = services.create(model)?;
+            next.set_effort(effort);
+            return self.replace_backend(next);
+        }
+        self.set_model(model)?;
+        self.set_effort(effort);
+        Ok(())
+    }
+
     /// Commits a prepared model connection while retaining this conversation's
     /// tools, processes, attachments and complete history.
     pub fn replace_backend(&mut self, next: Box<dyn Backend>) -> Result<(), String> {
@@ -162,11 +184,6 @@ impl Agent {
     #[cfg(test)]
     pub fn charges(&self) -> crate::backend::Charges {
         self.accounting.lock().unwrap().charges.clone()
-    }
-
-    /// The OpenRouter `session_id` follows the saved conversation it belongs to.
-    pub(super) fn sync_conversation(&mut self) {
-        self.client.set_conversation(self.conversation_key());
     }
 
     /// Collaborators send the main conversation's key: they share most of its

@@ -114,7 +114,7 @@ mod tests {
             directory: project.path().to_path_buf(),
             messages: Arc::new(Mutex::new(document.messages.clone())),
             redactor: redactor.clone(),
-            effort: "high".into(),
+            effort: Effort::High,
             events: Arc::new(Mutex::new(vec![])),
         };
         let handle = Handle::new(store, document, redactor);

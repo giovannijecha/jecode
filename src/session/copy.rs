@@ -81,7 +81,7 @@ mod tests {
             backend: "fixture".into(),
             model: "fixture/model".into(),
             directory: "fixture".into(),
-            effort: "default".into(),
+            effort: crate::effort::Effort::Default,
             redactor: Redactor::empty(),
             events: Arc::new(Mutex::new(vec![])),
             messages: Arc::new(Mutex::new(vec![Value::object([

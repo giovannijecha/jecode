@@ -7,6 +7,29 @@ use crate::{
     tools::Tools,
 };
 
+/// Resolve both tool stores against the same session before releasing the
+/// previous conversation's workers. No fallible path lookup during binding.
+pub(super) struct SessionResources {
+    handle: Handle,
+    temporary: crate::scratch::Area,
+    outputs: crate::output::Store,
+}
+
+impl SessionResources {
+    pub(super) fn prepare(
+        handle: Handle,
+        redactor: crate::redact::Redactor,
+    ) -> Result<Self, String> {
+        let store = handle.store();
+        let id = handle.id();
+        Ok(Self {
+            handle,
+            temporary: store.temporary_area(&id)?,
+            outputs: store.outputs(&id, redactor)?,
+        })
+    }
+}
+
 impl Agent {
     /// Archive the launch profile before session binding journals any mode override.
     pub(crate) fn for_run(
@@ -48,6 +71,39 @@ impl Agent {
         }
     }
 
+    /// Bind observers to the installed history. Resume validates collaborators
+    /// before the switch, so adoption must not reload them or repeat receipts.
+    pub(super) fn bind_conversation(
+        &mut self,
+        session: Option<SessionResources>,
+        restored: Option<crate::collaboration::Observer>,
+    ) -> Result<(), String> {
+        self.persistence = session.map(|session| {
+            self.tools.configure_output_store(session.outputs);
+            self.tools.configure_temporary(session.temporary);
+            session.handle
+        });
+        let archive = self.archive();
+        if !self.child {
+            self.modes.bind(archive.clone(), self.persistence.clone());
+        }
+        self.client.set_conversation(self.conversation_key());
+        if let Some(restored) = restored {
+            self.collaboration.adopt_restored(restored);
+            self.collaboration_seen = if self.has_open_collaboration_report() {
+                0
+            } else {
+                self.collaboration.latest_return_sequence()
+            };
+        } else {
+            self.collaboration
+                .bind(archive.clone(), self.persistence.clone())?;
+            self.collaboration_seen = 0;
+        }
+        self.questions.bind(archive, self.persistence.clone());
+        Ok(())
+    }
+
     fn connection(
         &self,
         backend: &str,
@@ -81,6 +137,8 @@ impl Agent {
         self.save_session()?;
         let mode = self.new_session_mode();
         let system = self.initial_system_message(mode);
+        let mut redactor = self.redactor.clone();
+        redactor.include(client.redactor());
         let next = if let Some(old) = &self.persistence {
             let input = old.snapshot().input;
             let mut document = Document::new(self.tools.root().to_path_buf(), model, effort)?;
@@ -100,52 +158,29 @@ impl Agent {
                 old.input(input);
                 return Err(error);
             }
-            Some(next)
+            Some(SessionResources::prepare(next, redactor.clone())?)
         } else {
             None
         };
-        let temporary = next
-            .as_ref()
-            .map(|handle| handle.store().temporary_area(&handle.id()))
-            .transpose()?;
         self.collaboration.stop_all();
         self.questions.bind(self.archive(), None);
         self.client = client;
-        self.redactor.include(self.client.redactor());
+        self.redactor = redactor;
         self.tools.include_credentials(self.redactor.clone());
         self.tools.stop_processes();
         self.clear_with_system(system);
-        self.persistence = next;
-        self.bind_modes();
-        self.sync_conversation();
-        self.collaboration
-            .bind(self.archive(), self.persistence.clone())?;
-        self.questions
-            .bind(self.archive(), self.persistence.clone());
-        self.collaboration_seen = 0;
-        if let Some(handle) = &self.persistence {
-            self.tools.configure_output_store(
-                handle
-                    .store()
-                    .outputs(&handle.id(), self.redactor.clone())?,
-            );
-        }
-        if let Some(temporary) = temporary {
-            self.tools.configure_temporary(temporary);
-        }
-        Ok(())
+        self.bind_conversation(next, None)
     }
 
     pub fn resume(&mut self, id: &str) -> Result<String, String> {
-        self.resume_with_backend(id, None)
+        self.resume_with_backend(id, |_, _, _| Ok(None))
     }
 
-    /// Restore a conversation with a prepared replacement only when its saved
-    /// provider is no longer configured. Ordinary resumes keep their route.
+    /// Ask for a replacement only if the saved provider is no longer configured.
     pub fn resume_with_backend(
         &mut self,
         id: &str,
-        mut replacement: Option<Box<dyn Backend>>,
+        fallback: impl FnOnce(&str, &str, Effort) -> Result<Option<Box<dyn Backend>>, String>,
     ) -> Result<String, String> {
         let current = self
             .persistence
@@ -155,46 +190,43 @@ impl Agent {
             return Err("This session is already open".into());
         }
         self.save_session()?;
-        let (handle, status) = Handle::open(current.store(), id, self.redactor.clone())?;
+        let mut replacement = None;
+        let (handle, status) =
+            Handle::open_checked(current.store(), id, self.redactor.clone(), |saved| {
+                if let Some(model) = &saved.model
+                    && !self.has_backend(&saved.backend)
+                {
+                    replacement = fallback(&saved.backend, model, saved.effort)?;
+                }
+                Ok(())
+            })?;
         let document = handle.snapshot();
         let unselected = document.model.is_none();
-        let unavailable = !self.has_backend(&document.backend);
-        let mut used_replacement = false;
+        let used_replacement = replacement.is_some();
         let saved_backend = document.backend.clone();
         let saved_model = document.model.clone();
-        let client = document
-            .model
-            .as_ref()
-            .map(|model| {
-                self.connection(&document.backend, model.clone(), document.effort)
-                    .or_else(|error| {
-                        if unavailable {
-                            let mut selected = replacement.take().ok_or(error)?;
-                            // Bound to this agent as `connection` binds its clients.
-                            selected.set_cancellation(self.cancellation.clone());
-                            selected.set_delegation(!self.child);
-                            used_replacement = true;
-                            Ok(selected)
-                        } else {
-                            Err(error)
-                        }
-                    })
-            })
-            .transpose()?;
+        let client = if let Some(mut selected) = replacement {
+            selected.set_cancellation(self.cancellation.clone());
+            selected.set_delegation(!self.child);
+            Some(selected)
+        } else {
+            document
+                .model
+                .as_ref()
+                .map(|model| self.connection(&document.backend, model.clone(), document.effort))
+                .transpose()?
+        };
         // Stage every fallible part of restore against the target's own history.
         // A failed resume must not replace the live session, mode or workers.
         let mut archive = self.archive();
         let selected = client.as_deref().unwrap_or(self.client.as_ref());
         archive.backend = selected.id().into();
         archive.model = selected.model().into();
-        archive.effort = selected.effort().name().into();
+        archive.effort = selected.effort();
         archive.redactor.include(selected.redactor());
         archive.messages = std::sync::Arc::new(std::sync::Mutex::new(document.messages));
         archive.events = std::sync::Arc::new(std::sync::Mutex::new(document.events));
-        let temporary = handle.store().temporary_area(&document.id)?;
-        let outputs = handle
-            .store()
-            .outputs(&document.id, archive.redactor.clone())?;
+        let session = SessionResources::prepare(handle.clone(), archive.redactor.clone())?;
         let restored = crate::collaboration::Observer::default();
         restored.bind(archive.clone(), Some(handle.clone()))?;
         let mut context = document.context;
@@ -247,22 +279,10 @@ impl Agent {
         self.project_instructions.clear();
         self.instruction_scope.reset();
         self.cancellation.reset();
-        self.persistence = Some(handle);
-        self.bind_modes();
-        self.sync_conversation();
-        self.collaboration.adopt_restored(restored);
-        self.questions
-            .bind(self.archive(), self.persistence.clone());
+        self.bind_conversation(Some(session), Some(restored))?;
         if used_replacement {
             self.register_backend(self.client.services());
         }
-        self.collaboration_seen = if self.has_open_collaboration_report() {
-            0
-        } else {
-            self.collaboration.latest_return_sequence()
-        };
-        self.tools.configure_output_store(outputs);
-        self.tools.configure_temporary(temporary);
         Ok(status)
     }
 
@@ -302,10 +322,9 @@ impl Agent {
         document.input = current.snapshot().input;
         document.input.history.clear();
         document.input.question = None;
-        let temporary = store.temporary_area(&document.id)?;
-        let outputs = store.outputs(&document.id, self.redactor.clone())?;
+        let live_attachments = document.input.attachment_ids();
         let next = Handle::new(store, document, self.redactor.clone());
-        let live_attachments = next.snapshot().input.attachment_ids();
+        let session = SessionResources::prepare(next, self.redactor.clone())?;
         self.collaboration.stop_all();
         self.tools.stop_browsers();
         let report = current.delete(&live_attachments, || self.tools.stop_processes())?;
@@ -314,16 +333,7 @@ impl Agent {
         self.tools.include_credentials(self.redactor.clone());
         self.clear_with_system(self.initial_system_message(mode));
         self.cancellation.reset();
-        self.persistence = Some(next);
-        self.bind_modes();
-        self.sync_conversation();
-        self.collaboration
-            .bind(self.archive(), self.persistence.clone())?;
-        self.collaboration_seen = 0;
-        self.tools.configure_output_store(outputs);
-        self.questions
-            .bind(self.archive(), self.persistence.clone());
-        self.tools.configure_temporary(temporary);
+        self.bind_conversation(Some(session), None)?;
         Ok((report, true))
     }
 }

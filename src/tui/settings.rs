@@ -303,19 +303,7 @@ impl App {
         let previous_provider = agent.backend_id();
         let previous_model = agent.model().to_owned();
         let previous_effort = agent.effort();
-        let switch = selected.as_ref().is_some_and(|services| {
-            agent.needs_configuration()
-                || services.id() != agent.backend_id()
-                || services.account() != agent.services().account()
-        });
-        if switch {
-            let mut client = selected.unwrap().create(model.clone())?;
-            client.set_effort(effort);
-            agent.replace_backend(client)?;
-        } else {
-            agent.set_model(model.clone())?;
-        }
-        agent.set_effort(effort);
+        agent.select_model(model.clone(), effort, selected)?;
         let changed = agent.backend_id() != previous_provider;
         let notice = format!(
             "Model: {} → {} · this conversation",

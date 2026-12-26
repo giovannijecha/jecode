@@ -21,7 +21,13 @@ fn account_only_switch_resets_context_and_excludes_foreign_native_items() {
     agent.run_turn("Original task", &mut |_| Ok(())).unwrap();
     assert_eq!(agent.context.input_tokens, Some(73));
     let original = agent.messages.lock().unwrap().clone();
-    agent.replace_backend(Box::new(second.client())).unwrap();
+    agent
+        .select_model(
+            agent.model().into(),
+            agent.effort(),
+            Some(second.services()),
+        )
+        .unwrap();
     assert_eq!(agent.context.input_tokens, None);
     assert_eq!(agent.compatible_from, original.len());
     assert_eq!(*agent.messages.lock().unwrap(), original);

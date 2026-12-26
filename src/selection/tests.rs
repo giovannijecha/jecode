@@ -111,6 +111,8 @@ fn explicit_provider_restores_history_when_saved_credentials_are_missing() {
     store.save(&settings).unwrap();
     let original = std::fs::read(store.path()).unwrap();
     let before = agent.sessions().unwrap().id();
+    let journal = agent.sessions().unwrap().store().fixture_journal(&id);
+    let saved_bytes = std::fs::read(&journal).unwrap();
     let incompatible = resume(
         &mut agent,
         &id,
@@ -124,6 +126,7 @@ fn explicit_provider_restores_history_when_saved_credentials_are_missing() {
     )
     .unwrap_err();
     assert!(incompatible.contains("OpenAI API"), "{incompatible}");
+    assert_eq!(std::fs::read(&journal).unwrap(), saved_bytes);
     assert_eq!(agent.sessions().unwrap().id(), before);
     assert_eq!(
         agent.sessions().unwrap().store().read(&id).unwrap().backend,
