@@ -185,9 +185,10 @@ fn websocket_masks_requests_handles_ping_fragments_events_and_response_ids() {
         let (opcode, request) = read_client_frame(&mut stream);
         assert_eq!(opcode, 1);
         assert!(String::from_utf8(request).unwrap().contains("\"id\":1"));
-        stream.write_all(&frame(9, true, b"hi")).unwrap();
         let event = br#"{"method":"Page.frameNavigated","params":{"frame":{"id":"f"}}}"#;
         stream.write_all(&frame(1, false, &event[..20])).unwrap();
+        stream.write_all(&frame(9, true, b"hi")).unwrap();
+        stream.write_all(&frame(10, true, b"pong")).unwrap();
         stream.write_all(&frame(0, true, &event[20..])).unwrap();
         stream
             .write_all(&frame(1, true, br#"{"id":99,"result":{"wrong":true}}"#))

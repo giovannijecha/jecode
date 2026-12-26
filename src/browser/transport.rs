@@ -359,10 +359,12 @@ impl Cdp {
             }
             match head[0] & 0x0f {
                 8 => return Err("DevTools connection closed".into()),
+                // A control frame never finishes a fragmented text message.
                 9 => {
                     self.frame(10, &body)?;
+                    continue;
                 }
-                10 => {}
+                10 => continue,
                 1 => {
                     collected = body;
                     fragment = true;
@@ -370,7 +372,7 @@ impl Cdp {
                 0 if fragment => collected.extend(body),
                 _ => return Err("Unexpected DevTools frame".into()),
             }
-            if fragment && head[0] & 0x80 != 0 {
+            if head[0] & 0x80 != 0 {
                 return Ok(collected);
             }
         }
