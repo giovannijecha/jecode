@@ -255,13 +255,14 @@ impl Connection {
         };
         let mut delivery = Some(delivery);
         let mut last_activity = Instant::now();
-        loop {
-            if cancellation.requested() {
-                return Round::Failed(Failure::from("Operation cancelled"));
-            }
+        while !cancellation.requested() {
             // A zero wait still gives queued frames priority over inactivity.
             let wait = POLL.min(silence_limit.saturating_sub(last_activity.elapsed()));
-            match self.adapter.frames.recv_timeout(wait) {
+            let frame = self.adapter.frames.recv_timeout(wait);
+            if cancellation.requested() {
+                break;
+            }
+            match frame {
                 Err(RecvTimeoutError::Timeout) if wait.is_zero() => return Round::Inactive,
                 Ok(Frame::Data(bytes)) => {
                     let Ok(text) = std::str::from_utf8(&bytes) else {
@@ -269,6 +270,10 @@ impl Connection {
                     };
                     if let Err(error) = stream.message(text, emit) {
                         return Round::Failed(Failure::from(error));
+                    }
+                    // Even the terminal event can emit a usage update that cancels the request.
+                    if cancellation.requested() {
+                        break;
                     }
                     last_activity = Instant::now();
                     if stream.connection_expired() {
@@ -296,5 +301,6 @@ impl Connection {
                 Ok(Frame::Accepted) | Err(RecvTimeoutError::Timeout) => {}
             }
         }
+        Round::Failed(Failure::from("Operation cancelled"))
     }
 }

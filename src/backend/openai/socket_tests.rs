@@ -468,6 +468,39 @@ fn an_expired_connection_is_replaced_within_the_same_request() {
 }
 
 #[test]
+fn cancellation_in_the_terminal_observer_wins_over_socket_completion() {
+    let server = Server::start(|listener, stop| {
+        let mut peer = Peer::new(server::accept(&listener, &stop).unwrap());
+        peer.upgrade();
+        peer.message().unwrap();
+        let mut events = reply("Done");
+        events[2] = concat!(
+            r#"{"type":"response.completed","response":{"status":"completed","output":[],"#,
+            r#""usage":{"input_tokens":30,"output_tokens":7,"total_tokens":37}}}"#,
+        )
+        .into();
+        for event in events {
+            peer.send(&event);
+        }
+    });
+    let mut client = backend(&server.endpoint);
+    let cancellation = Cancellation::default();
+    client.set_cancellation(cancellation.clone());
+    let result = client.sample(&[], false, None, None, &mut |update| {
+        if let backend::Update::Usage(_) = update {
+            cancellation.cancel();
+        }
+        Ok(())
+    });
+    assert!(cancellation.requested());
+    let failure = result
+        .err()
+        .expect("terminal callback cancellation was ignored");
+    assert_eq!(failure.message, "Operation cancelled");
+    server.finish();
+}
+
+#[test]
 fn cancellation_during_a_response_closes_the_connection() {
     let received = std::sync::Arc::new(std::sync::Barrier::new(2));
     let server = Server::start({
