@@ -26,7 +26,7 @@ impl Started {
             mut events,
             writer,
             #[cfg(windows)]
-            mut completion,
+            completion,
             #[cfg(windows)]
             control,
             #[cfg(windows)]
@@ -52,7 +52,7 @@ impl Started {
             ($child:expr) => {{
                 #[cfg(windows)]
                 {
-                    windows::terminate($child, control.as_ref(), &mut completion)
+                    windows::terminate($child, control.as_ref(), &completion)
                 }
                 #[cfg(unix)]
                 {
@@ -207,14 +207,13 @@ impl Started {
             return Err(message.into());
         }
 
-        // A stopped run consumed the report while terminating; the
-        // supervisor's exit code is not the command's then.
+        // Termination may have used the report to confirm cleanup; its exit
+        // code does not describe the original command's outcome.
         #[cfg(windows)]
         let native_exit_code = if terminated {
             None
         } else {
-            let report = completion.expect("Windows supervisor always provides completion report");
-            Some(windows::completion(report).map_err(RunError::from)?)
+            Some(windows::completion(completion).map_err(RunError::from)?)
         };
 
         let input_error = if !timed_out && !cancelled {

@@ -102,7 +102,6 @@ impl Entry {
             || state
                 .root_seen
                 .is_none_or(|seen| seen.elapsed() < ROOT_SETTLE)
-            || !state.returned
             || state.waiters > 0
             || state.root_reported
             || state.root_notice.is_some()
@@ -202,7 +201,6 @@ impl Entry {
     ) -> Result<Value, String> {
         let mut state = self.state.lock().unwrap();
         state.waiters -= 1;
-        state.returned = true;
         let mut fields = self.status(&state);
         let finished = state.outcome.is_some();
         let mut cursors = state.cursors;

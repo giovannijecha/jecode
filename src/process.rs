@@ -163,7 +163,7 @@ pub struct Started {
     events: Events,
     writer: Option<JoinHandle<std::io::Result<()>>>,
     #[cfg(windows)]
-    completion: Option<windows::Report>,
+    completion: windows::Report,
     #[cfg(windows)]
     control: Option<std::fs::File>,
     #[cfg(windows)]

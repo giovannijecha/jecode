@@ -60,7 +60,7 @@ fn failure(tool: &str, result: &Value) -> Option<Failure> {
 /// launch. A requested stop can succeed, but polling a stopped command cannot.
 pub(crate) fn succeeded(tool: &str, arguments: &Value, result: &Value) -> bool {
     if failure(tool, result).is_some()
-        || ["yielded", "moved_to_background", "wait_cancelled"]
+        || ["yielded", "wait_cancelled"]
             .iter()
             .any(|key| result.get(key) == Some(&Value::Bool(true)))
     {
@@ -188,14 +188,10 @@ mod tests {
                 r#"{"outcome":"unknown","error":"lost"}"#,
                 CALL_FAILED,
             ),
+            ("process", r#"{"status":"timed_out"}"#, INCOMPLETE),
             (
                 "process",
-                r#"{"status":"running","moved_to_background":true}"#,
-                INCOMPLETE,
-            ),
-            (
-                "process",
-                r#"{"status":"timed_out","moved_to_background":true}"#,
+                r#"{"status":"exited","exit_code":0,"wait_cancelled":true}"#,
                 INCOMPLETE,
             ),
             ("bash", r#"{"status":"running","yielded":true}"#, INCOMPLETE),

@@ -29,7 +29,7 @@ pub(super) struct Spawned {
     pub stdout: ChildStdout,
     pub writer: JoinHandle<io::Result<()>>,
     /// The supervisor's completion report.
-    pub completion: Option<Report>,
+    pub completion: Report,
     pub control: Option<File>,
     pub target_pid: u32,
     /// The root's exit while descendants remain.
@@ -292,29 +292,23 @@ fn stage_name(stage: u8) -> &'static str {
 pub(super) fn terminate(
     child: &mut Child,
     control: Option<&File>,
-    completion: &mut Option<Report>,
+    completion: &Report,
 ) -> Result<bool, String> {
     let exited = child
         .try_wait()
         .map_err(|error| format!("Could not inspect process supervisor: {error}"))?
         .is_some();
-    let report = completion.take();
-    let stopped = if exited {
-        // An exited supervisor has already written its report or closed it.
-        report.map(|report| report.recv_timeout(STOP_DEADLINE))
-    } else if let (Some(mut control), Some(report)) = (control, report)
-        && control.write_all(&[1]).is_ok()
-    {
-        Some(report.recv_timeout(STOP_DEADLINE))
-    } else {
-        None
-    };
-    match stopped {
-        Some(Ok(Ok(_))) => return Ok(true),
-        // The supervisor could not confirm that its job is empty.
-        Some(Ok(Err(message))) if message != COMPLETION_MISSING => return Err(message),
-        _ if exited => return Ok(false),
-        _ => {}
+    // An exited supervisor has already written its report or closed it.
+    if exited || control.is_some_and(|mut pipe| pipe.write_all(&[1]).is_ok()) {
+        match completion.recv_timeout(STOP_DEADLINE) {
+            Ok(Ok(_)) => return Ok(true),
+            // The supervisor could not confirm that its job is empty.
+            Ok(Err(message)) if message != COMPLETION_MISSING => return Err(message),
+            _ => {}
+        }
+    }
+    if exited {
+        return Ok(false);
     }
     child
         .kill()

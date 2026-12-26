@@ -64,8 +64,10 @@ A missing predecessor, refusal, error, partial edit failure, timeout,
 cancellation, nonzero exit, Unix signal exit (`exit_code: null`), skipped or
 unknown outcome cannot satisfy a dependency. A successful poll can report a
 failed process. An unfinished process is not a confirmed success, even after
-an explicit `wait_ms: 0`. Independent calls can continue after `yielded: true`
-or `wait_cancelled: true`. Check readiness separately before using a service.
+an explicit `wait_ms: 0`. Independent calls can run after `yielded: true`.
+On interruption, `wait_cancelled: true` means the wait ended without stopping
+its process; the interrupted turn skips calls it has not started. Check
+readiness separately before using a service.
 
 - `list`, `search` and `web crawl` report partial failures in `errors_count`.
   A nonzero count blocks dependent work. Pagination alone does not.

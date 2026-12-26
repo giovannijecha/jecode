@@ -89,8 +89,6 @@ struct State {
     /// Calls that will report this process's state when they stop waiting.
     /// While there are any, a completion needs no announcement.
     waiters: usize,
-    /// The launching call has returned without a final result.
-    returned: bool,
     /// Set when no call reported the terminal transition; orders completions.
     sequence: Option<usize>,
     /// The model has seen the terminal transition.
