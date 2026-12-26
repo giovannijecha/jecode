@@ -71,20 +71,15 @@ impl App {
             end,
         };
         let mut menu = match sigil {
-            Sigil::Skill => match self.skill_catalog() {
-                Ok((skills, warnings)) => {
-                    let notes = if warnings.is_empty() {
-                        Vec::new()
-                    } else {
-                        vec![format!(
-                            "{} skipped · jecode skills shows why",
-                            warnings.len()
-                        )]
-                    };
-                    Selector::skills(origin, &skills, notes)
-                }
-                Err(error) => Selector::skills(origin, &[], vec![error]),
-            },
+            Sigil::Skill => {
+                let (skills, skipped) = self.skill_catalog();
+                let notes = if skipped == 0 {
+                    Vec::new()
+                } else {
+                    vec![format!("{skipped} skipped · jecode skills shows why")]
+                };
+                Selector::skills(origin, &skills, notes)
+            }
             Sigil::File => {
                 let session = self.persistence.as_ref().map(|handle| handle.id());
                 let root = self.archive.directory.clone();
@@ -99,17 +94,13 @@ impl App {
 
     /// The personal skill catalog, read locally: from the agent, or while a turn holds
     /// it, from the same library directory.
-    pub(super) fn skill_catalog(
-        &mut self,
-    ) -> Result<(Vec<crate::skills::SkillInfo>, Vec<String>), String> {
+    fn skill_catalog(&mut self) -> (Vec<crate::skills::SkillInfo>, usize) {
         if let Some(agent) = &mut self.agent {
-            agent
-                .skills()
-                .map(|skills| (skills, agent.skill_warnings().to_vec()))
+            agent.skill_catalog()
         } else {
             let mut library = crate::skills::Library::at(self.facts().skills.clone());
             library.refresh();
-            Ok((library.list(), library.warnings().to_vec()))
+            (library.list(), library.warnings().len())
         }
     }
 

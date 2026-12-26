@@ -2,17 +2,13 @@ use super::Agent;
 use crate::json::{self, Value};
 
 impl Agent {
-    /// Refreshes the user library for the local /skills listing.
-    pub fn skills(&mut self) -> Result<Vec<crate::skills::SkillInfo>, String> {
+    /// Refresh the selector's entries and warnings together.
+    pub fn skill_catalog(&mut self) -> (Vec<crate::skills::SkillInfo>, usize) {
         self.refresh_skills();
-        Ok(self.skills.list())
+        (self.skills.list(), self.skills.warnings().len())
     }
 
-    pub fn skill_warnings(&self) -> &[String] {
-        self.skills.warnings()
-    }
-
-    /// Where the user library lives, so /skills can list it during a turn.
+    /// Where the user library lives, so the selector can refresh it during a turn.
     pub fn skill_directory(&self) -> Option<std::path::PathBuf> {
         self.skills.directory().map(Into::into)
     }

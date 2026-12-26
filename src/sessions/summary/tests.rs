@@ -92,7 +92,6 @@ fn cached_summary_identifies_backend_and_rejects_missing_field() {
     let current = stamp(&store, &document.id).unwrap();
     let summary = load(&store, &document.id, &current).unwrap();
     assert_eq!(summary.backend, "future");
-    assert_eq!(summary.backend, "future");
     assert_eq!(summary.model, "fixture/model");
     let cache = path(&store, &document.id);
     let mut value = json::parse(&fs::read_to_string(&cache).unwrap()).unwrap();
