@@ -28,6 +28,19 @@ pub(super) struct Limits {
     pub output: usize,
 }
 
+impl Limits {
+    pub(super) fn frame_wait(&self, elapsed: Duration, silent: Duration) -> Duration {
+        let mut wait = POLL;
+        if let Some(timeout) = self.timeout {
+            wait = wait.min(timeout.saturating_sub(elapsed));
+        }
+        if let Some(idle) = self.idle {
+            wait = wait.min(idle.saturating_sub(silent));
+        }
+        wait
+    }
+}
+
 enum Outcome {
     /// The adapter ended before it had the request, as an idle exit does.
     Unstarted,
@@ -151,10 +164,13 @@ fn exchange(
     let mut last_activity = started;
     let mut accepted = false;
     let mut report = Report::new(limits.output);
-    loop {
+    while !cancellation.requested() {
+        // A zero wait still receives queued frames. Only inactivity yields to
+        // them: cancellation and the overall deadline win even during a poll.
+        let wait = limits.frame_wait(started.elapsed(), last_activity.elapsed());
+        let frame = adapter.frames.recv_timeout(wait);
         if cancellation.requested() {
-            report.cancelled = true;
-            return Outcome::Discard(Ok(report.finish(None, Vec::new())));
+            break;
         }
         if limits
             .timeout
@@ -163,11 +179,7 @@ fn exchange(
             report.timed_out = true;
             return Outcome::Discard(Ok(report.finish(None, Vec::new())));
         }
-        // Even at zero, receive queued data or the adapter's final status first.
-        let wait = limits.idle.map_or(POLL, |limit| {
-            POLL.min(limit.saturating_sub(last_activity.elapsed()))
-        });
-        match adapter.frames.recv_timeout(wait) {
+        match frame {
             Ok(Frame::Accepted) => accepted = true,
             Ok(Frame::Data(bytes)) => {
                 report.keep(&bytes);
@@ -207,6 +219,8 @@ fn exchange(
             }
         }
     }
+    report.cancelled = true;
+    Outcome::Discard(Ok(report.finish(None, Vec::new())))
 }
 
 /// The bounded `Output` of one exchange; the observer sees every byte.

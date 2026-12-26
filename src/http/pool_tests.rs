@@ -360,6 +360,20 @@ fn slow_observer_does_not_consume_the_idle_budget() {
 }
 
 #[test]
+fn frame_wait_respects_the_shorter_remaining_budget() {
+    let ms = Duration::from_millis;
+    let limits = Limits {
+        timeout: Some(ms(100)),
+        idle: Some(ms(50)),
+        ..limits()
+    };
+    assert_eq!(limits.frame_wait(ms(98), ms(10)), ms(2));
+    assert_eq!(limits.frame_wait(ms(80), ms(49)), ms(1));
+    assert_eq!(limits.frame_wait(ms(101), ms(0)), Duration::ZERO);
+    assert_eq!(limits.frame_wait(ms(80), ms(51)), Duration::ZERO);
+}
+
+#[test]
 fn a_queued_end_only_takes_priority_over_idle() {
     for (cancel, timeout) in [(false, false), (true, false), (false, true)] {
         let server = Server::start(|listener, stop| {
