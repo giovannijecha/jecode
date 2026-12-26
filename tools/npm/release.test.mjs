@@ -287,6 +287,20 @@ test('a local package is private and contains only the selected payload and publ
   await assert.rejects(pack(artifacts, output, {local: true}), /EEXIST/);
 });
 
+test('a filesystem that drops execute bits leaves no Linux tarball or receipt', async t => {
+  const directory = fixture(t), artifacts = path.join(directory, 'artifacts');
+  fs.mkdirSync(artifacts);
+  artifact(artifacts, 'linux-x64');
+  const output = path.join(directory, 'output');
+  // Windows already lacks Unix modes. Simulate the same failure on Linux.
+  const chmod = fs.chmodSync;
+  t.mock.method(fs, 'chmodSync', (file, mode) => chmod(file, mode & 0o666));
+  await assert.rejects(pack(artifacts, output, {local: true}),
+    /Expected mode 0755 for package\/native\/linux-x64\/jecode/);
+  assert.equal(fs.existsSync(path.join(output, 'manifest.json')), false);
+  assert.deepEqual(fs.readdirSync(output).filter(name => name.endsWith('.tgz')), []);
+});
+
 test('a complete package uses one Cargo version and records every verified artifact', async t => {
   const directory = fixture(t), artifacts = path.join(directory, 'artifacts');
   fs.mkdirSync(artifacts);
@@ -296,7 +310,19 @@ test('a complete package uses one Cargo version and records every verified artif
   const local = !sourceClean();
   const output = path.join(directory, 'output');
   if (local) await assert.rejects(pack(artifacts, output), /clean checkout/);
-  const tarball = await pack(artifacts, output, {local});
+  if (process.platform === 'win32') {
+    // Windows cannot preserve Unix execute bits for a bundled native file.
+    await assert.rejects(pack(artifacts, output, {local}), /Expected mode 0755 for package\/native\/linux-x64\/jecode/);
+    assert.equal(fs.existsSync(path.join(output, 'manifest.json')), false);
+    return;
+  }
+  const previous = process.umask(0o077);
+  let tarball;
+  try {
+    tarball = await pack(artifacts, output, {local});
+  } finally {
+    process.umask(previous);
+  }
   const files = unpack(fs.readFileSync(tarball));
   const manifest = JSON.parse(files.get('package/package.json'));
   assert.equal(manifest.private, local || undefined);
