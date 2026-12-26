@@ -203,7 +203,7 @@ errors stay on stderr.
   reports the default `mode`; `sessions show ID` reports the conversation's
   `mode`.
 - Runs print JSON Lines, one object per line with a `type`: `message`,
-  `tool_started`, `tool_finished`, `process_finished`,
+  `tool_started`, `tool_finished`, `process_root_exited`, `process_finished`,
   `collaboration`, `retrying`, `backend_failure`, `context` and `usage`. Once
   the run has started, the last line is always `result`, with `status`
   (`completed` or `failed`), `session_id`, `provider`, `model`, `effort`,

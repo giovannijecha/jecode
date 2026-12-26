@@ -12,8 +12,8 @@
   in the agent's own [temporary area](docs/usage/TEMPORARY.md).
 
 - **Live process alerts.** Ask for matches in new stdout or stderr lines at
-  launch or on an existing non-TTY process. Press `m` in `/process` to mute or
-  resume alerts without stopping the command. Consecutive alerts share a
+  launch or on an existing non-TTY process. Ask Jecode to remove the filter
+  to stop alerts without stopping the command. Consecutive alerts share a
   receipt and never start a model turn. Replace the old `notify_prefix: "TAG"`
   with `notify: {"prefix":"TAG"}`. See [process alerts](docs/usage/TOOLS.md#live-process-alerts).
 

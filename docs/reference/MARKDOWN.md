@@ -8,7 +8,7 @@ display only: the original text is what Jecode saves, exports and copies with
 
 | Markdown | Display |
 | --- | --- |
-| `#` to `######` headings, or Setext underlines | Bold text without the markers; level 1 in the accent color, level 2 brighter, deeper levels in the body color. |
+| `#` to `######` headings, or Setext underlines | Bold text without the markers; levels 1 and 2 brighter, deeper levels in the body color. |
 | `**bold**`, `__bold__`, `*italic*`, `_italic_`, `~~struck~~` | Bold, italic and dimmed struck text; styles can combine. |
 | `` `code` `` | Inline code on a code background. |
 | `[label](https://example.com/page)` | The underlined label followed by the host in parentheses, `(example.com)`. Relative links stay whole. Links are not clickable. |
