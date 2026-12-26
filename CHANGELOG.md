@@ -1,6 +1,9 @@
 # Release notes
 
-## Unreleased
+## 0.15.1
+
+Changes since 0.15.0. If you use Jecode in scripts, check the two command-line
+changes below before upgrading.
 
 - **Breaking change: interactive chat.** `--plain` is no longer available.
   Run `jecode` in a terminal for the TUI. With redirected stdout, supply a
@@ -13,6 +16,19 @@
   [Working files](docs/usage/TEMPORARY.md) still survive restarts and have no
   automatic expiry. `sessions delete` removes the entire conversation, not just
   its temporary files.
+
+- **Composer feedback.** Warnings disappear after ten seconds, confirmations
+  after five. Editing the draft clears both, but moving the cursor does not.
+  Errors stay until the next submission.
+
+- **Conversation cleanup.** Deleting a conversation removes symbolic links and
+  Windows junctions in its temporary files without deleting their targets.
+
+- **Shell and network operations.** File commands check operands before making
+  changes. Time spent in local callbacks no longer counts as network idle time.
+
+- **Collaborator reports.** After compaction or resume, the main agent can
+  inspect a closed assignment's report without reopening it.
 
 ## 0.15.0
 
