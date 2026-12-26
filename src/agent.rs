@@ -120,11 +120,9 @@ impl Agent {
         self.client.effort()
     }
 
+    #[cfg(test)]
     pub fn set_effort(&mut self, effort: Effort) {
-        if effort != self.effort() {
-            self.context.summary_output_tokens = 0;
-        }
-        self.client.set_effort(effort);
+        self.select_effort(effort).unwrap();
     }
 
     pub fn redact(&self, text: &str) -> String {

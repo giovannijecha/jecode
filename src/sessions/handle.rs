@@ -145,10 +145,6 @@ impl Handle {
             .iter()
             .map(|receipt| redactor.value(receipt))
             .collect();
-        document.input.question = document
-            .input
-            .question
-            .map(|draft| draft.redacted(&redactor));
         context::validate(&document)?;
         let interrupted = document.recover();
         // The lost tail might have lowered authority. Persist a safe recovery

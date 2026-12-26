@@ -146,7 +146,7 @@ impl SessionConfig {
             effort
         };
         let previous = agent.effort();
-        agent.set_effort(effort);
+        agent.select_effort(effort)?;
         let result = format!("Effort set to {} · was {}", effort.name(), previous.name());
         agent.record_local("/effort", &result);
         writeln!(output, "{result}").map_err(|error| error.to_string())

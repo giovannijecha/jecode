@@ -105,15 +105,21 @@ impl Agent {
             next.set_effort(effort);
             return self.install_backend(next, false);
         }
+        self.select_effort(effort)
+    }
+
+    pub fn select_effort(&mut self, effort: Effort) -> Result<(), String> {
         let previous_effort = self.effort();
-        if effort != previous_effort {
-            let previous_budget = self.context.summary_output_tokens;
-            self.set_effort(effort);
-            if let Err(error) = self.checkpoint(Stage::Selection) {
-                self.client.set_effort(previous_effort);
-                self.context.summary_output_tokens = previous_budget;
-                return Err(error);
-            }
+        if effort == previous_effort {
+            return Ok(());
+        }
+        let previous_budget = self.context.summary_output_tokens;
+        self.client.set_effort(effort);
+        self.context.summary_output_tokens = 0;
+        if let Err(error) = self.checkpoint(Stage::Selection) {
+            self.client.set_effort(previous_effort);
+            self.context.summary_output_tokens = previous_budget;
+            return Err(error);
         }
         Ok(())
     }
@@ -124,7 +130,7 @@ impl Agent {
         self.install_backend(next, true)
     }
 
-    pub(super) fn install_backend(
+    fn install_backend(
         &mut self,
         mut next: Box<dyn Backend>,
         switch_account: bool,
