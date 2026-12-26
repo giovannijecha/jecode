@@ -133,11 +133,8 @@ impl App {
                             self.state.dismiss_on_edit();
                         }
                     }
-                } else {
-                    self.state.dismiss_on_edit();
-                    if pasted || !self.type_reference(&text) {
-                        self.continue_draft(&text, !pasted);
-                    }
+                } else if pasted || !self.type_reference(&text) {
+                    self.continue_draft(&text, !pasted);
                 }
                 return Ok(false);
             }
@@ -293,6 +290,7 @@ impl App {
         if !self.state.editor.compose(text, typed) {
             self.warn("Input exceeds 1 MiB · insertion rejected, your draft was kept");
         } else {
+            self.state.dismiss_on_edit();
             self.typed = Some(std::time::Instant::now());
             self.edited();
         }

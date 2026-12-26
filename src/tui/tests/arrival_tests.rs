@@ -49,9 +49,11 @@ fn a_question_arriving_mid_typing_answers_nothing_until_a_deliberate_key() {
     assert!(panel.guard.is_some());
     assert_eq!(panel.entry().row, usize::MAX, "nothing is focused");
     // The rest of the typing, a digit and Enter included, stays the draft's.
+    app.warn("Insertion rejected");
     for typed in ["g", " ", "2"] {
         text(&mut app, typed);
     }
+    assert!(app.state.notice.is_none());
     key(&mut app, 8);
     text(&mut app, "3");
     key(&mut app, 13);
