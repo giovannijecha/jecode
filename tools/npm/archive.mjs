@@ -1,5 +1,7 @@
 import {gunzipSync} from 'node:zlib';
-import {digest} from './common.mjs';
+import {digest, targets} from './common.mjs';
+
+export const linuxBinary = `native/linux-x64/${targets['linux-x64'].binary}`;
 
 // npm pack writes regular files in a gzip-compressed tar archive. Read them
 // without extraction: release validation must never follow archive paths.
@@ -26,6 +28,12 @@ export function unpack(bytes) {
     if (!file.startsWith('package/') || file.includes('\\') ||
         file.split('/').some(part => part === '..' || part === '.') || files.has(file)) {
       throw new Error(`Invalid or repeated package path: ${file}`);
+    }
+    if (file === `package/${linuxBinary}`) {
+      const mode = text(100, 8).trim();
+      if (!/^0*755$/.test(mode)) {
+        throw new Error(`Expected mode 0755 for ${file}, got ${mode}. Use a Linux filesystem with Unix permissions.`);
+      }
     }
     const start = offset + 512;
     if (start + size > tar.length) throw new Error('Truncated npm archive.');

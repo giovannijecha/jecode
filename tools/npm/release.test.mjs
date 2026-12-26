@@ -296,7 +296,19 @@ test('a complete package uses one Cargo version and records every verified artif
   const local = !sourceClean();
   const output = path.join(directory, 'output');
   if (local) await assert.rejects(pack(artifacts, output), /clean checkout/);
-  const tarball = await pack(artifacts, output, {local});
+  if (process.platform === 'win32') {
+    // Windows cannot preserve Unix execute bits for a bundled native file.
+    await assert.rejects(pack(artifacts, output, {local}), /Expected mode 0755 for package\/native\/linux-x64\/jecode/);
+    assert.equal(fs.existsSync(path.join(output, 'manifest.json')), false);
+    return;
+  }
+  const previous = process.umask(0o077);
+  let tarball;
+  try {
+    tarball = await pack(artifacts, output, {local});
+  } finally {
+    process.umask(previous);
+  }
   const files = unpack(fs.readFileSync(tarball));
   const manifest = JSON.parse(files.get('package/package.json'));
   assert.equal(manifest.private, local || undefined);

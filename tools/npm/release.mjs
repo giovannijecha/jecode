@@ -5,7 +5,7 @@ import {
   root, packageName, targets, host, requireHost, version, revision, sourceClean, digest, regularFile,
   freshDirectory, json, npm, command, cargoOutDir,
 } from './common.mjs';
-import {verifyArchive} from './archive.mjs';
+import {linuxBinary, verifyArchive} from './archive.mjs';
 import {auditLinux} from './linux-abi.mjs';
 import {auditWindows} from './windows-abi.mjs';
 
@@ -114,7 +114,11 @@ export async function pack(artifacts, destination, {local = false} = {}) {
   for (const [name, bytes] of expected) {
     const file = path.join(packageRoot, name);
     fs.mkdirSync(path.dirname(file), {recursive: true});
-    fs.writeFileSync(file, bytes, {flag: 'wx', mode: name.endsWith('.md') || name.endsWith('.json') || name === 'LICENSE' ? 0o644 : 0o755});
+    fs.writeFileSync(file, bytes, {flag: 'wx', mode: 0o644});
+    // A restrictive runner umask can turn a creation mode of 0755 into 0700.
+    if (process.platform === 'linux' && (name === manifest.bin.jecode || name === linuxBinary)) {
+      fs.chmodSync(file, 0o755);
+    }
   }
   const result = await npm(['pack', '--ignore-scripts', '--json', '--offline',
     '--pack-destination', output, packageRoot], {env: {
