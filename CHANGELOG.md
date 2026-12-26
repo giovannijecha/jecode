@@ -1,6 +1,9 @@
 # Release notes
 
-## Unreleased
+## 0.15.0
+
+Changes since 0.11.2. Before upgrading, review the breaking changes below,
+particularly the new execution modes, process lifetime and platform support.
 
 - **Terminal conversation.** Sent messages have a full-width background and
   muted italic text. A `●` marks the first line of each reply, with turn
@@ -67,6 +70,10 @@
   Windows x64 and Linux x64. Existing macOS installations are left in place.
   The last published macOS release, 0.11.2, remains available as a
   [separate npm installation](docs/usage/INSTALLATION.md#last-macos-release).
+- **Breaking change: MCP support has ended.** Jecode no longer connects to
+  MCP servers or manages their credentials. Use `jecode -- mcp` for a literal
+  prompt. Existing `mcp.json` files may still contain secrets; see
+  [Credentials](SECURITY.md#credentials).
 - **Breaking change: LSP support has ended.** Jecode no longer starts language
   servers or offers the `lsp` tool, `/lsp` or LSP settings. `jecode lsp` exits
   with status 2 before reading stdin. Use `jecode -- lsp` for a literal prompt.
