@@ -184,8 +184,11 @@ impl App {
         let task = &plan.tasks[i];
         let blocked = task.status == "blocked";
         if key.code == 13 {
+            if blocked || task.note.is_empty() {
+                return;
+            }
             panel.offset = 0;
-            if panel.expanded.take().is_none() && !blocked && !task.note.is_empty() {
+            if panel.expanded.take().is_none() {
                 panel.expanded = Some(task.id.clone());
             }
             return;

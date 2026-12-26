@@ -135,6 +135,9 @@ fn only_blockers_show_reasons_and_the_last_wrapped_line_is_reachable() {
         app.input(Decoded::Key(key(34))).unwrap();
     }
     assert!(visible(&app));
+    // Blockers are always expanded. Enter has no toggle action here.
+    app.input(Decoded::Key(key(13))).unwrap();
+    assert!(visible(&app), "Enter must not rewind the blocker note");
     app.input(Decoded::Key(key(36))).unwrap();
     assert!(!visible(&app));
     assert!(fixture.finish().is_empty());
