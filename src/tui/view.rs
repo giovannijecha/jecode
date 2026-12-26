@@ -18,8 +18,6 @@ use super::{line::Line, state::State};
 
 pub struct Frame {
     #[cfg(test)]
-    pub header: Vec<Line>,
-    #[cfg(test)]
     pub history: Vec<Vec<Line>>,
     pub live: Vec<Line>,
     pub cursor: Option<(usize, usize)>,
@@ -80,7 +78,6 @@ pub fn composer_frame(state: &State, model: &str, directory: &str) -> Frame {
         chrome_height(state),
     );
     Frame {
-        header: vec![],
         history: vec![],
         live,
         cursor,
@@ -117,8 +114,6 @@ pub(super) fn lower_with_chrome(mut live: Vec<Line>, height: usize, mut chrome: 
     let cursor = chrome.cursor.map(|(row, column)| (composer + row, column));
     live.append(&mut chrome.lines);
     Frame {
-        #[cfg(test)]
-        header: vec![],
         #[cfg(test)]
         history: vec![],
         live,

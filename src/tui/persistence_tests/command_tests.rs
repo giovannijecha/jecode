@@ -1,6 +1,57 @@
 use super::*;
 
 #[test]
+fn resume_keeps_traces_separate_across_context_compaction() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let endpoint = "http://127.0.0.1:1/chat/completions";
+    let first = app(&home, &directory, endpoint);
+    let agent = first.agent.as_ref().unwrap();
+    let messages = &first.archive.messages;
+    messages.lock().unwrap().push(Value::object([
+        ("role", Value::string("user")),
+        ("content", Value::string("Read both files")),
+    ]));
+    let read = |path: &str| {
+        let call = crate::test_support::stored_tool_call(
+            path,
+            "read",
+            Value::object([("path", Value::string(path))]),
+        );
+        messages.lock().unwrap().extend([
+            Value::object([
+                ("role", Value::string("assistant")),
+                ("tool_calls", Value::Array(vec![call])),
+            ]),
+            Value::object([
+                ("role", Value::string("tool")),
+                ("tool_call_id", Value::string(path)),
+                ("content", Value::string("{}")),
+            ]),
+        ]);
+    };
+    read("first.rs");
+    agent.record_local("Context compaction", "Conversation summary prepared");
+    read("second.rs");
+    agent.save_session().unwrap();
+    let id = first.persistence.as_ref().unwrap().id();
+    drop(first);
+
+    let mut resumed = app(&home, &directory, endpoint);
+    resumed.resume_session(&id);
+    assert_eq!(resumed.persistence.as_ref().unwrap().id(), id);
+    let rows = resumed.state.rows().concat();
+    let traces: Vec<_> = rows
+        .iter()
+        .map(line::Line::plain)
+        .filter(|s| s.starts_with('↳'))
+        .collect();
+    assert_eq!(traces.len(), 2, "{traces:?}");
+    assert!(traces[0].contains("first.rs"));
+    assert!(traces[1].contains("second.rs"));
+}
+
+#[test]
 fn loaded_skill_trace_replays_from_tool_history_after_resume() {
     let home = Directory::new();
     let directory = Directory::new();

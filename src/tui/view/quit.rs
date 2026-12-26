@@ -74,7 +74,7 @@ fn rows(work: &[(String, String)], columns: usize, room: usize) -> Vec<(Line, Pa
         .take(room)
         .enumerate()
         .map(|(index, (name, fact))| {
-            let mut line = panel::marker(false, false);
+            let mut line = Line::new("  ", MUTED);
             line.push(&text::clean(name), STRONG);
             if !fact.is_empty() && end >= 2 + names + 6 {
                 line = panel::fit(line, 2 + names, None);

@@ -75,7 +75,7 @@ Check the reported count: a command that matched no tests verified nothing. Use
 | Agent loop, context and backends | `agent::backend_tests` drives two synthetic protocols through tools, compaction, save and resume. `backend::openrouter`, `backend::openai` and `backend::anthropic` use loopback servers for their adapters. |
 | Accounts | `auth::openai`, `auth::anthropic`, `auth::accounts`. |
 | OpenRouter cache affinity and charges | `agent::affinity_tests`, `backend::openrouter`. |
-| Tool scheduling | `agent::execution::scheduling`, `agent::execution::declared`, `sessions::tool_batch_tests`. |
+| Tool scheduling | `agent::execution::scheduling`, `agent::execution::parallel`, `sessions::tool_batch_tests`. |
 | Files and discovery | `tools::discovery`, `path_filter`, `agent::discovery_tests`; `tui::references` covers the `$` and `@` sheets, the file browser and reference text. |
 | Processes and terminals | `tools::processes` (lifecycle, yielding, completions), `agent::process_delivery_tests` (delivery and idle continuation), `session::processes`, `tui::processes`, `tools::exec`, `tools::interactive`, `process`. |
 | Collaboration | `agent::collaboration`, `collaboration`, `session::agents`, `tui::agents`. |

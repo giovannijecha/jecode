@@ -463,7 +463,6 @@ fn resume_keeps_conversation_and_audit_records_without_reviving_old_ui_messages(
     first.local_finish_quiet(
         Kind::Warning,
         "Selection cancelled · previous settings kept",
-        vec![],
     );
     let id = first.persistence.as_ref().unwrap().id();
     drop(first);

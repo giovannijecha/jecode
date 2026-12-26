@@ -8,7 +8,6 @@ impl Command {
     pub fn description(&self, tui: bool) -> &'static str {
         match (tui, self.name) {
             (false, "/process") => "List processes, inspect output or send local input",
-            (false, "/help") => "Show commands",
             (false, "/exit") => "Quit",
             _ => self.description,
         }
@@ -81,7 +80,7 @@ pub const COMMANDS: [Command; 12] = [
 const PLAIN_ONLY: [Command; 3] = [
     Command {
         name: "/help",
-        description: "Show commands and keyboard controls",
+        description: "Show commands",
         usage: "/help",
     },
     Command {

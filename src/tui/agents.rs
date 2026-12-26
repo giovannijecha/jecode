@@ -244,19 +244,6 @@ impl App {
         }
         self.state.collaboration = records;
         if changed {
-            let now = std::time::Instant::now();
-            let clocks = &mut self.state.agent_clocks;
-            clocks.retain(|id, _| {
-                self.state
-                    .collaboration
-                    .iter()
-                    .any(|record| value(record, "id") == id && value(record, "state") == "running")
-            });
-            for record in &self.state.collaboration {
-                if value(record, "state") == "running" {
-                    clocks.entry(value(record, "id").into()).or_insert(now);
-                }
-            }
             if let Some(panel) = &mut self.state.agents_panel {
                 panel.reconcile(&self.state.collaboration);
             }
@@ -364,7 +351,7 @@ impl App {
     }
 }
 
-fn position(at: usize, code: u16, page: usize, last: usize) -> usize {
+pub(super) fn position(at: usize, code: u16, page: usize, last: usize) -> usize {
     match code {
         38 => at.saturating_sub(1),
         40 => (at + 1).min(last),

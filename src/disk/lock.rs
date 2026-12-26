@@ -15,7 +15,7 @@ pub fn open(path: &Path) -> std::io::Result<File> {
         .open(path)
 }
 
-pub(crate) fn lock_cancellable(file: &File, cancellation: &Cancellation) -> std::io::Result<()> {
+fn lock_cancellable(file: &File, cancellation: &Cancellation) -> std::io::Result<()> {
     loop {
         if cancellation.requested() {
             return Err(std::io::Error::other("Operation cancelled"));

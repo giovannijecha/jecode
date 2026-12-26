@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 fn shell(directory: &Directory, script: &str) {
-    let output = crate::process::run_leaf(
+    let output = crate::process::run_observed(
         Command::new("powershell.exe")
             .args([
                 "-NoLogo",

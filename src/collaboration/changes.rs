@@ -8,8 +8,8 @@ use std::path::Path;
 
 impl Observer {
     /// The collaborator's changed calls in order, by call id. Empty when its
-    /// session cannot be read, which leaves its cards with counts only.
-    pub fn changes(&self, id: &str) -> Vec<(String, Change)> {
+    /// session cannot be read, which leaves `agent diff` without hunks.
+    pub(crate) fn changes(&self, id: &str) -> Vec<(String, Change)> {
         let (live, session, directory) = {
             let state = self.0.state.lock().unwrap();
             let Some(record) = state.records.iter().find(|record| record.id == id) else {
@@ -46,7 +46,7 @@ fn changes(events: &[Value]) -> Vec<(String, Change)> {
         .iter()
         .filter(|event| event.get("type").and_then(Value::as_str) == Some("tool_change"))
         .filter_map(|event| {
-            // Cards know a `steps` call by its steps, each with its own change.
+            // Legacy `steps` calls record one change per step.
             let id = event.get("step").or_else(|| event.get("tool_call_id"))?;
             Some((
                 id.as_str()?.to_owned(),

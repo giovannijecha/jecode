@@ -68,8 +68,8 @@ impl Calls {
 }
 
 impl App {
-    /// A step finishes live before the batch publishes its combined receipt.
-    /// Keep that snapshot visible even while a later step is still running.
+    /// A `todo_list` call finishes live before the turn ends. Keep its
+    /// snapshot visible while the rest of the turn is still running.
     pub(super) fn refresh_todo(&mut self) -> bool {
         let live = self.state.todo_calls.plan.as_ref();
         let shown = self.state.todo_plan.as_ref();
@@ -208,15 +208,10 @@ impl App {
         }
         panel.offset = 0;
         let page = room.saturating_sub(details).max(1);
-        panel.selected = match key.code {
-            38 => at.saturating_sub(1),
-            40 => (at + 1).min(last),
-            33 => at.saturating_sub(page),
-            34 => (at + page).min(last),
-            36 => 0,
-            35 => last,
-            _ => return,
-        };
+        if !matches!(key.code, 38 | 40 | 33 | 34 | 36 | 35) {
+            return;
+        }
+        panel.selected = super::agents::position(at, key.code, page, last);
         panel.expanded = None;
     }
 }

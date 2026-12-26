@@ -158,6 +158,45 @@ fn batch(id: &str) -> Value {
 }
 
 #[test]
+fn a_local_command_separates_alerts_from_the_same_process() {
+    use crate::sessions::Record;
+
+    let home = Directory::new();
+    let directory = Directory::new();
+    let mut app = crate::tui::delete_tests::app(&home, &directory);
+    crate::tui::delete_tests::seed(&mut app, "Watch the build");
+    let first = batch("build");
+    let next = batch("build");
+    app.record_process_event(first.clone());
+    app.record_process_event(batch("build"));
+    assert_eq!(updates(&app).len(), 1);
+    submit(&mut app, "/export");
+    app.poll_processes();
+    assert!(app.pending_alerts.is_empty());
+    app.record_process_event(next.clone());
+    assert_eq!(updates(&app).len(), 2);
+    assert!(app.pending_alerts.is_empty());
+
+    let handle = app.persistence.as_ref().unwrap();
+    let saved = handle.store().read(&handle.id()).unwrap();
+    let records = saved.records();
+    let [
+        ..,
+        Record::ProcessUpdate { event: before },
+        Record::Local { command, .. },
+        Record::ProcessUpdate { event: after },
+    ] = records.as_slice()
+    else {
+        panic!("expected separate alerts around the local command");
+    };
+    assert_eq!(command, "/export");
+    assert_eq!(before.get("update_id"), first.get("update_id"));
+    assert_eq!(before.get("count"), Some(&Value::number(2)));
+    assert_eq!(after.get("update_id"), next.get("update_id"));
+    assert_eq!(after.get("count"), Some(&Value::number(1)));
+}
+
+#[test]
 fn journal_failure_preserves_first_and_revised_alerts_across_groups() {
     let home = Directory::new();
     let directory = Directory::new();

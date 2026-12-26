@@ -18,7 +18,7 @@ impl App {
             self.config.store.save(&settings)
         };
         if let Err(error) = saved {
-            self.finish_setting(Kind::Error, &error, vec![]);
+            self.finish_setting(Kind::Error, &error);
             return;
         }
         self.config.settings = settings;
@@ -35,7 +35,6 @@ impl App {
                     "this and new conversations"
                 }
             ),
-            vec![],
         );
     }
 

@@ -32,8 +32,6 @@ pub(super) struct Logs {
 /// A contiguous, bounded window of one saved stream.
 pub(super) struct Stream {
     pub pages: VecDeque<Page>,
-    /// First visible row at the last navigation width.
-    pub offset: usize,
     /// Character position in the displayed text of the first visible row.
     pub anchor: usize,
     pub follow: bool,
@@ -260,15 +258,7 @@ impl App {
             let page = super::view::process_capacity(&self.state).max(1);
             let panel = self.state.processes.as_mut().unwrap();
             let last = panel.filtered().len().saturating_sub(1);
-            panel.selected = match key.code {
-                38 => panel.selected.saturating_sub(1),
-                40 => (panel.selected + 1).min(last),
-                33 => panel.selected.saturating_sub(page),
-                34 => (panel.selected + page).min(last),
-                36 => 0,
-                35 => last,
-                _ => panel.selected,
-            };
+            panel.selected = super::agents::position(panel.selected, key.code, page, last);
             if key.code == 13 && !key.shift() {
                 self.open_logs();
             }
@@ -388,7 +378,6 @@ impl App {
             }
             Ok(_) => {
                 stream.follow = true;
-                stream.offset = bottom;
             }
             Err(error) => stream.error = Some(error),
         }
@@ -401,7 +390,6 @@ impl App {
         };
         let stream = &mut logs.views[logs.stream];
         stream.follow = false;
-        stream.offset = 0;
         stream.anchor = 0;
         if stream.start() > 0 || stream.pages.is_empty() {
             match observer.read(&logs.id, logs.stream, Window::After(0)) {

@@ -155,7 +155,6 @@ pub(super) fn background(path: &Path, scenario: &str) {
         let terminal = Terminal::open().unwrap();
         let (width, height) = terminal.size;
         let frame = crate::tui::view::Frame {
-            header: vec![],
             history: vec![],
             live: vec![
                 crate::tui::line::Line::new("NATIVE_LIGHT_FRAME", crate::tui::theme::BODY),

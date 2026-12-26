@@ -18,10 +18,7 @@ mod unix;
 pub use unix::{random, sha256, verify_rs256};
 
 #[cfg(windows)]
-fn powershell(
-    input: crate::json::Value,
-    cancel: &Cancellation,
-) -> Result<crate::json::Value, String> {
+fn request(input: crate::json::Value, cancel: &Cancellation) -> Result<crate::json::Value, String> {
     let op = input
         .get("op")
         .and_then(crate::json::Value::as_str)
@@ -59,7 +56,7 @@ fn powershell(
 
 #[cfg(windows)]
 pub fn random(count: usize, cancel: &Cancellation) -> Result<Vec<u8>, String> {
-    let value = powershell(
+    let value = request(
         crate::json::Value::object([
             ("op", crate::json::Value::string("random")),
             ("count", crate::json::Value::number(count)),
@@ -78,7 +75,7 @@ pub fn random(count: usize, cancel: &Cancellation) -> Result<Vec<u8>, String> {
 
 #[cfg(windows)]
 pub fn sha256(data: &[u8], cancel: &Cancellation) -> Result<Vec<u8>, String> {
-    let value = powershell(
+    let value = request(
         crate::json::Value::object([
             ("op", crate::json::Value::string("sha256")),
             (
@@ -106,7 +103,7 @@ pub fn verify_rs256(
     exponent: &[u8],
     cancel: &Cancellation,
 ) -> Result<bool, String> {
-    let value = powershell(
+    let value = request(
         crate::json::Value::object([
             ("op", crate::json::Value::string("verify")),
             (
@@ -136,7 +133,7 @@ pub fn verify_rs256(
 
 #[cfg(windows)]
 pub fn protect(path: &std::path::Path, directory: bool) -> Result<(), String> {
-    let value = powershell(
+    let value = request(
         crate::json::Value::object([
             (
                 "op",

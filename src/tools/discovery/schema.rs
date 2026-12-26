@@ -1,10 +1,13 @@
-use crate::{json::Value, tools::schema::tool};
+use crate::{
+    json::Value,
+    tools::schema::{boolean, integer, string, tool},
+};
 
 pub(crate) fn definitions() -> Vec<Value> {
     let common = || {
         std::collections::BTreeMap::from([
-            ("path".into(), text()),
-            ("pattern".into(), text()),
+            ("path".into(), string()),
+            ("pattern".into(), string()),
             ("include_hidden".into(), boolean()),
             ("include_ignored".into(), boolean()),
             ("offset".into(), integer(1, None)),
@@ -13,12 +16,12 @@ pub(crate) fn definitions() -> Vec<Value> {
     let mut list = common();
     list.insert(
         "exclude".into(),
-        Value::object([("type", Value::string("array")), ("items", text())]),
+        Value::object([("type", Value::string("array")), ("items", string())]),
     );
     list.insert("recursive".into(), boolean());
     list.insert("limit".into(), integer(1, None));
     let mut search = common();
-    search.insert("query".into(), text());
+    search.insert("query".into(), string());
     search.insert("case_sensitive".into(), boolean());
     search.insert("context".into(), integer(0, Some(10)));
     search.insert("limit".into(), integer(1, None));
@@ -46,23 +49,4 @@ pub(crate) fn definitions() -> Vec<Value> {
             &["query"],
         ),
     ]
-}
-
-fn text() -> Value {
-    Value::object([("type", Value::string("string"))])
-}
-
-fn boolean() -> Value {
-    Value::object([("type", Value::string("boolean"))])
-}
-
-fn integer(minimum: usize, maximum: Option<usize>) -> Value {
-    let mut fields = std::collections::BTreeMap::from([
-        ("type".into(), Value::string("integer")),
-        ("minimum".into(), Value::number(minimum)),
-    ]);
-    if let Some(maximum) = maximum {
-        fields.insert("maximum".into(), Value::number(maximum));
-    }
-    Value::Object(fields)
 }

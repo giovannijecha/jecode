@@ -32,8 +32,6 @@ pub(in crate::tools) struct Updates {
 struct Monitor {
     generation: Arc<AtomicUsize>,
     filter: Option<Filter>,
-    // The user's choice outlives even an unwatch followed by another watch.
-    muted: bool,
     lines: [Line; 2],
     pending: Option<Batch>,
 }
@@ -116,20 +114,8 @@ impl Updates {
         monitor.filter = None;
     }
 
-    #[cfg(test)]
-    pub(in crate::tools) fn toggle(&self) -> Result<bool, String> {
-        let mut monitor = self.monitor.lock().unwrap();
-        if monitor.filter.is_none() {
-            return Err("No notifications configured for this process".into());
-        }
-        monitor.reset();
-        monitor.muted = !monitor.muted;
-        Ok(!monitor.muted)
-    }
-
-    pub(in crate::tools) fn enabled(&self) -> Option<bool> {
-        let monitor = self.monitor.lock().unwrap();
-        monitor.filter.as_ref().map(|_| !monitor.muted)
+    pub(in crate::tools) fn enabled(&self) -> bool {
+        self.monitor.lock().unwrap().filter.is_some()
     }
 }
 
@@ -160,11 +146,7 @@ impl Monitor {
     /// after releasing the monitor lock; it may immediately drain the batch.
     fn observe(&mut self, source: Source, bytes: &[u8]) -> bool {
         let line = &mut self.lines[source as usize];
-        let Some(filter) = self
-            .filter
-            .as_ref()
-            .filter(|f| !self.muted && f.watches(source))
-        else {
+        let Some(filter) = self.filter.as_ref().filter(|f| f.watches(source)) else {
             // Even while off, remember whether this stream is mid-line.
             line.skip(bytes);
             return false;

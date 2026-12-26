@@ -1,6 +1,7 @@
 use super::{App, Feedback, Kind, editor::Editor, selector::Selector, state::Item};
 use crate::{
     events::Event,
+    json::Value,
     sessions::{Input, Record},
 };
 
@@ -114,7 +115,7 @@ impl App {
             }
             Err(error) => {
                 self.local_start("/resume");
-                self.local_finish(Kind::Error, &error, vec![]);
+                self.local_finish(Kind::Error, &error);
             }
         }
     }
@@ -122,7 +123,7 @@ impl App {
     pub(super) fn resume_session(&mut self, id: &str) {
         if let Err(error) = self.resume_with_selection(id, &crate::cli::Selection::default()) {
             self.local_start(&format!("/resume {id}"));
-            self.local_finish(Kind::Error, &error, vec![]);
+            self.local_finish(Kind::Error, &error);
         }
     }
 
@@ -219,7 +220,6 @@ impl App {
                             arguments,
                             summary,
                             result,
-                            change,
                         } => {
                             if name == "agent" && super::agents::receipt_replaces_tool(&arguments) {
                                 if result
@@ -247,12 +247,6 @@ impl App {
                                     arguments,
                                 });
                             }
-                            if let Some(change) = change {
-                                self.state.event(Event::ToolChanged {
-                                    id: id.clone(),
-                                    change,
-                                });
-                            }
                             self.state.event(Event::ToolFinished {
                                 id: id.clone(),
                                 name,
@@ -270,36 +264,20 @@ impl App {
                             waiting_processes = remaining;
                             resume_collaboration(&mut self.state, &mut running, turn_recorded);
                         }
-                        Record::Local {
-                            command,
-                            result,
-                            kind,
-                            details,
-                        } => {
-                            self.state.close_tools();
-                            self.state.items.push(Item::Local {
-                                command,
-                                result: Some(result),
-                                details,
-                                kind: match kind.as_str() {
-                                    "error" => Kind::Error,
-                                    "warning" => Kind::Warning,
-                                    _ => Kind::Notice,
-                                },
-                            });
-                        }
+                        Record::Local { .. } => self.state.separate_trace(),
                         Record::ProcessUpdate { event }
                         | Record::ProcessFinished { event }
                         | Record::ProcessRootExited { event } => {
                             let event = self.archive.redactor.value(&event);
-                            if event.get("in_turn") == Some(&crate::json::Value::Bool(false)) {
+                            if event.get("in_turn") == Some(&Value::Bool(false)) {
                                 self.state.finish_tool_turn();
                             }
-                            let after =
-                                event.get("after_tool").and_then(crate::json::Value::as_str);
-                            if let Some(after) = after
-                                && !self.state.items.iter().any(
-                                    |item| matches!(item, Item::Tool { id, .. } if id == after),
+                            if let Some(after) = event.get("after_tool").and_then(Value::as_str)
+                                && needs_tool_row(
+                                    &self.state.items,
+                                    &document.messages,
+                                    &event,
+                                    after,
                                 )
                             {
                                 waiting_processes.push((after.to_owned(), event));
@@ -373,7 +351,6 @@ impl App {
                 self.local_finish(
                     Kind::Notice,
                     &format!("Resumed {label} · {status} · {mode}"),
-                    vec![],
                 );
                 self.refresh_context();
                 if pending_question {
@@ -395,6 +372,45 @@ impl App {
     }
 }
 
+/// A question already has a row before its answer. Other calls get their
+/// row at the result, and a completed row may belong to an older use of the ID.
+fn needs_tool_row(items: &[Item], messages: &[Value], receipt: &Value, id: &str) -> bool {
+    match items
+        .iter()
+        .rev()
+        .find(|item| matches!(item, Item::Tool { id: row, .. } if row == id))
+    {
+        None => return true,
+        Some(Item::Tool { result: None, .. }) => return false,
+        _ => {}
+    }
+    // Only the saved prefix can tell us which invocation the receipt followed.
+    let Some(prefix) = receipt
+        .get("after_message")
+        .and_then(Value::as_usize)
+        .and_then(|end| messages.get(..end))
+    else {
+        return false;
+    };
+    for message in prefix.iter().rev() {
+        if message.get("role").and_then(Value::as_str) != Some("tool") {
+            // A saved assistant call and its results are adjacent.
+            return message
+                .get("tool_calls")
+                .and_then(Value::as_array)
+                .is_some_and(|calls| {
+                    calls
+                        .iter()
+                        .any(|call| call.get("id").and_then(Value::as_str) == Some(id))
+                });
+        }
+        if message.get("tool_call_id").and_then(Value::as_str) == Some(id) {
+            return false;
+        }
+    }
+    false
+}
+
 /// Places resumed events as they were placed live.
 fn resume_collaboration(
     state: &mut super::state::State,
@@ -408,8 +424,7 @@ fn resume_collaboration(
 
 /// An event recorded by no agent call while a call ran: live it followed
 /// that call's row, whose result is the next message.
-fn follows_call(event: &crate::json::Value, messages: &[crate::json::Value]) -> bool {
-    use crate::json::Value;
+fn follows_call(event: &Value, messages: &[Value]) -> bool {
     event.get("in_call") == Some(&Value::Bool(true))
         && event.get("agent_call") != Some(&Value::Bool(true))
         && event

@@ -1,4 +1,4 @@
-//! Launch waits, yielding and moving a wait into the background.
+//! Launch waits and yielding.
 
 use super::*;
 
@@ -41,10 +41,7 @@ fn a_command_is_discoverable_and_controllable_during_its_initial_wait() {
     wait_for(|| observer.processes().is_some_and(|list| !list.is_empty()));
     let running = only(&observer);
     assert_eq!(running.status, "running");
-    assert!(running.awaited);
     assert_eq!(running.command, "printf started; sleep 20");
-    // The footer counts only processes whose launching call has returned.
-    assert_eq!(observer.background_count(), 0);
     wait_for(|| {
         observer
             .read(&running.id, 0, Window::Tail)
@@ -84,59 +81,6 @@ fn the_documented_default_wait_is_the_one_in_use() {
 }
 
 #[test]
-fn release_between_registration_and_wait_is_not_lost_or_replayed() {
-    let directory = Directory::new();
-    let tools = tools(&directory, Redactor::empty());
-    let (id, _) = start(&tools, &gate("go"));
-    let observer = observer(&tools);
-    let entry = tools
-        .processes
-        .scope()
-        .entries
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|entry| entry.id == id)
-        .unwrap()
-        .clone();
-
-    // Force the scheduler window between a call registering its wait and
-    // entering the wait loop. The release must still return that call.
-    let (first, _) = entry.begin_wait();
-    observer.move_to_background(&id).unwrap();
-    assert_eq!(
-        entry.wait_held(
-            Duration::from_secs(1),
-            &Cancellation::default(),
-            Some(first),
-            true
-        ),
-        WaitEnd::Released
-    );
-    entry
-        .report(WaitEnd::Released, DEFAULT_OUTPUT_LIMIT, OutputMode::Next)
-        .unwrap();
-
-    // The next call starts after the release and must wait on its own clock.
-    let (second, _) = entry.begin_wait();
-    assert_ne!(first, second);
-    assert_eq!(
-        entry.wait_held(
-            Duration::from_millis(30),
-            &Cancellation::default(),
-            Some(second),
-            true
-        ),
-        WaitEnd::Elapsed
-    );
-    entry
-        .report(WaitEnd::Elapsed, DEFAULT_OUTPUT_LIMIT, OutputMode::Next)
-        .unwrap();
-    release(&directory, "go");
-    wait_for(|| tools.process_completion_waiting());
-}
-
-#[test]
 fn a_short_command_returns_its_final_result_with_no_process_id() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
@@ -173,8 +117,7 @@ fn a_long_command_yields_keeps_running_and_never_restarts() {
     assert_eq!(text(&first, "status"), "running");
     assert_eq!(first.get("yielded"), Some(&Value::Bool(true)));
     let id = text(&first, "process_id");
-    assert_eq!(observer.background_count(), 1);
-    assert!(!only(&observer).awaited);
+    assert_eq!(observer.active_count(), 1);
 
     // Other work continues while it runs, and ends within its own wait.
     tools.set_default_wait(Duration::from_secs(30));
@@ -229,65 +172,6 @@ fn an_explicit_wait_elapses_without_ending_the_command_and_a_timeout_ends_it() {
 }
 
 #[test]
-fn moving_a_wait_to_the_background_returns_control_without_relaunching() {
-    let directory = Directory::new();
-    let tools = Arc::new(tools(&directory, Redactor::empty()));
-    tools.set_default_wait(Duration::from_secs(60));
-    let observer = observer(&tools);
-    let cancellation = Cancellation::default();
-    let call = launch(
-        &tools,
-        &format!("printf 'run\\n' >> runs; {}", gate("go")),
-        &cancellation,
-    );
-    wait_for(|| {
-        observer
-            .processes()
-            .is_some_and(|list| list.iter().any(|process| process.awaited))
-    });
-    let id = only(&observer).id;
-    wait_for(|| directory.path().join("runs").exists());
-    observer.move_to_background(&id).unwrap();
-    let moved = call.join().unwrap();
-    assert_eq!(moved.get("moved_to_background"), Some(&Value::Bool(true)));
-    assert_eq!(moved.get("yielded"), Some(&Value::Bool(true)));
-    assert_eq!(text(&moved, "status"), "running");
-    assert_eq!(text(&moved, "process_id"), id);
-    assert_eq!(observer.background_count(), 1);
-    // Cancelling the turn afterwards does not reach a process it released.
-    cancellation.cancel();
-    thread::sleep(Duration::from_millis(100));
-    assert_eq!(only(&observer).status, "running");
-    assert!(observer.move_to_background(&id).is_err());
-
-    release(&directory, "go");
-    wait_for(|| tools.process_completion_waiting());
-    assert_eq!(
-        std::fs::read_to_string(directory.path().join("runs")).unwrap(),
-        "run\n"
-    );
-}
-
-#[test]
-fn a_poll_wait_can_also_be_released_leaving_the_process_running() {
-    let directory = Directory::new();
-    let tools = Arc::new(tools(&directory, Redactor::empty()));
-    let (id, _) = start(&tools, &gate("go"));
-    let observer = observer(&tools);
-    let poller = {
-        let (tools, id) = (Arc::clone(&tools), id.clone());
-        thread::spawn(move || process(&tools, "poll", &id, Some(60_000)))
-    };
-    wait_for(|| only(&observer).awaited);
-    observer.move_to_background(&id).unwrap();
-    let polled = poller.join().unwrap();
-    assert_eq!(polled.get("moved_to_background"), Some(&Value::Bool(true)));
-    assert_eq!(text(&polled, "status"), "running");
-    release(&directory, "go");
-    wait_for(|| tools.process_completion_waiting());
-}
-
-#[test]
 fn interrupting_a_foreground_wait_stops_it_and_an_explicit_wait_preserves_it() {
     let directory = Directory::new();
     let tools = Arc::new(tools(&directory, Redactor::empty()));
@@ -333,7 +217,7 @@ fn interrupting_a_foreground_wait_stops_it_and_an_explicit_wait_preserves_it() {
     wait_for(|| {
         observer
             .processes()
-            .is_some_and(|list| list.iter().any(|process| process.awaited))
+            .is_some_and(|list| list.iter().any(|process| process.active()))
     });
     cancellation.cancel();
     let waited = explicit.join().unwrap();

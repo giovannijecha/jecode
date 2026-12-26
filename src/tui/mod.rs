@@ -108,7 +108,7 @@ struct App {
     auth_browser_url: Option<String>,
     auth_model_switch: bool,
     auth_signing_out: bool,
-    pending_command: Option<usize>,
+    pending_command: Option<String>,
     exit_requested: bool,
     persistence: Option<crate::sessions::Handle>,
     saved_sessions: Vec<crate::sessions::Summary>,

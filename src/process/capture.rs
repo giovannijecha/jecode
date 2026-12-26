@@ -1,4 +1,4 @@
-//! Output capture threads for supervised and leaf commands.
+//! Output capture threads for supervised commands.
 
 use std::io::Read;
 use std::sync::{Arc, Mutex, mpsc};

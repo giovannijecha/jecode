@@ -43,7 +43,7 @@ fn provider(id: &str) -> Result<&'static backend::BackendInfo, Failure> {
     })
 }
 
-pub fn route(info: &backend::BackendInfo) -> (&'static str, &'static str) {
+fn route(info: &backend::BackendInfo) -> (&'static str, &'static str) {
     match info.id {
         "openai" => ("account", "ChatGPT plan"),
         "anthropic" => ("account", "Claude plan"),

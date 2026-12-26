@@ -12,7 +12,7 @@ Temporary network failures, dropped streams, rate limits and temporary provider
 errors retry the current request until it succeeds or you stop it. The delay
 between attempts grows from 2 to 64 seconds and honors a longer `Retry-After`
 from the provider; there is no attempt limit. The TUI shows a retry countdown
-in the conversation. You can keep typing or stop the turn.
+above the composer. You can keep typing or stop the turn.
 
 - A request that receives no data for 120 seconds is retried. Connecting has a
   10-second deadline; on Linux it bounds each address attempt.

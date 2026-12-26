@@ -289,7 +289,7 @@ impl Context {
             result.push(system.clone());
         }
         if let Some(requests) =
-            view::requests(messages, self.from, self.request_budget(), &self.returned)
+            view::requests(messages, self.from, self.request_limit, &self.returned)
         {
             result.push(requests);
         }
@@ -335,24 +335,15 @@ impl Context {
         }
     }
 
-    fn request_budget(&self) -> usize {
-        self.request_limit
-    }
-
     pub(crate) fn user_requests(&self, messages: &[Value]) -> String {
-        view::requests(
-            messages,
-            messages.len(),
-            self.request_budget(),
-            &self.returned,
-        )
-        .and_then(|value| {
-            value
-                .get("content")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
-        .unwrap_or_default()
+        view::requests(messages, messages.len(), self.request_limit, &self.returned)
+            .and_then(|value| {
+                value
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .unwrap_or_default()
     }
     /// Usable input, lowered by any ceiling learned from provider rejections.
     pub fn capacity(&self, limits: Option<Limits>) -> Option<usize> {
@@ -388,7 +379,7 @@ pub fn bytes_for(messages: &[Value], inputs: Inputs) -> usize {
         .fold(0usize, usize::saturating_add)
 }
 
-pub(crate) fn bytes_for_message(message: &Value, active_view: bool, inputs: Inputs) -> usize {
+fn bytes_for_message(message: &Value, active_view: bool, inputs: Inputs) -> usize {
     // User attachments persist; tool views expire after the next assistant
     // reply unless the backend retains them.
     let media = if active_view || message.get("role").and_then(Value::as_str) != Some("tool") {

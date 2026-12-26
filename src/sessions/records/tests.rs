@@ -129,7 +129,7 @@ fn records_keep_event_order_at_each_boundary_and_match_reused_tool_ids() {
                 assert_eq!(id, "reused");
                 assert!(*result == Value::object([]));
             }
-            Record::Local { kind, .. } => assert_eq!(kind, "notice"),
+            Record::Local { command, .. } => assert_eq!(command, "/fixture"),
             _ => {}
         }
     }

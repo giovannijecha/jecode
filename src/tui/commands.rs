@@ -1,4 +1,4 @@
-use super::{App, Feedback, Kind, Worker, activity::Activity, jobs::CatalogPurpose, state::Item};
+use super::{App, Feedback, Kind, Worker, activity::Activity, jobs::CatalogPurpose};
 use crate::{attachments::Prompt, effort::Effort, session::commands};
 
 mod catalog;
@@ -133,9 +133,8 @@ impl App {
                         "Saved {}",
                         path.file_name().unwrap_or_default().to_string_lossy()
                     ),
-                    vec![],
                 ),
-                Err(error) => self.local_finish(Kind::Error, &error, vec![]),
+                Err(error) => self.local_finish(Kind::Error, &error),
             },
             "/settings" if arguments.is_empty() => {
                 self.open_settings();
@@ -144,7 +143,7 @@ impl App {
                 if !arguments.is_empty()
                     && let Err(error) = crate::config::validate_model(arguments)
                 {
-                    self.local_finish(Kind::Error, &error, vec![]);
+                    self.local_finish(Kind::Error, &error);
                     return Ok(false);
                 }
                 if arguments.is_empty() {
@@ -159,7 +158,6 @@ impl App {
             "/effort" if !self.facts().has_model => self.local_finish(
                 Kind::Warning,
                 "No model · Choose a model with /model before setting effort",
-                vec![],
             ),
             "/effort" => match if arguments.is_empty() {
                 Ok(None)
@@ -182,103 +180,56 @@ impl App {
                         effort,
                     })
                 }
-                Err(error) => self.local_finish(Kind::Error, &error, vec![]),
+                Err(error) => self.local_finish(Kind::Error, &error),
             },
-            _ => self.local_finish(Kind::Error, &commands::unknown(&name), vec![]),
+            _ => self.local_finish(Kind::Error, &commands::unknown(&name)),
         }
         Ok(false)
     }
 
-    /// Opens a command row. A menu used during a turn reports through notices
-    /// instead, so the running turn keeps its rows.
+    /// Starts tracking a local command so its outcome is recorded in the
+    /// session. A menu used during a turn reports through notices instead.
     pub(super) fn local_start(&mut self, command: &str) {
         if self.held.is_some() {
             return;
         }
-        self.state.close_tools();
-        self.state.changed();
-        self.pending_command = Some(self.state.items.len());
-        self.state.items.push(Item::Local {
-            command: command.into(),
-            result: None,
-            kind: Kind::Notice,
-            details: vec![],
-        });
+        self.state.separate_trace();
+        self.pending_command = Some(command.into());
     }
 
-    pub(super) fn local_finish(
-        &mut self,
-        kind: Kind,
-        result: &str,
-        details: Vec<(String, String)>,
-    ) {
-        self.local_finish_with_change(kind, result, details, false);
+    pub(super) fn local_finish(&mut self, kind: Kind, result: &str) {
+        self.local_finish_with_change(kind, result, false);
     }
 
-    pub(super) fn local_finish_change(
-        &mut self,
-        kind: Kind,
-        result: &str,
-        details: Vec<(String, String)>,
-    ) {
-        self.local_finish_with_change(kind, result, details, true);
+    pub(super) fn local_finish_change(&mut self, kind: Kind, result: &str) {
+        self.local_finish_with_change(kind, result, true);
     }
 
-    fn local_finish_with_change(
-        &mut self,
-        kind: Kind,
-        result: &str,
-        details: Vec<(String, String)>,
-        change: bool,
-    ) {
+    fn local_finish_with_change(&mut self, kind: Kind, result: &str, change: bool) {
         let result = self.archive.redactor.text(result);
-        let details: Vec<_> = details
-            .into_iter()
-            .map(|(key, value)| {
-                (
-                    self.archive.redactor.text(&key),
-                    self.archive.redactor.text(&value),
-                )
-            })
-            .collect();
         let mut feedback = Feedback::result(kind, result.clone());
         if change {
             feedback = feedback.change();
         }
         self.state.notify(feedback);
-        self.local_finish_quiet(kind, &result, details);
+        self.local_finish_quiet(kind, &result);
     }
 
-    pub(super) fn local_finish_quiet(
-        &mut self,
-        kind: Kind,
-        result: &str,
-        details: Vec<(String, String)>,
-    ) {
+    pub(super) fn local_finish_quiet(&mut self, kind: Kind, result: &str) {
         let result = self.archive.redactor.text(result);
-        if let Some(index) = self.pending_command.take()
-            && let Some(Item::Local {
-                command,
-                result: value,
-                kind: current,
-                details: rows,
-            }) = self.state.items.get_mut(index)
+        if let Some(command) = self.pending_command.take()
+            && let Some(agent) = &self.agent
         {
-            if let Some(agent) = &self.agent {
-                agent.record_local_details(
-                    command,
-                    &result,
-                    match kind {
-                        Kind::Error => "error",
-                        Kind::Warning => "warning",
-                        _ => "notice",
-                    },
-                    &details,
-                );
-            }
-            *value = Some(result);
-            *current = kind;
-            *rows = details;
+            agent.record_local_details(
+                &command,
+                &result,
+                match kind {
+                    Kind::Error => "error",
+                    Kind::Warning => "warning",
+                    _ => "notice",
+                },
+                &[],
+            );
         }
         self.state.changed();
         if self.held.is_none() {

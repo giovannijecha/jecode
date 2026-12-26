@@ -144,7 +144,7 @@ fn request(url: &str, body: Option<&str>, cancel: &Cancellation) -> Result<Value
     if output.cancelled || cancel.requested() {
         return Err("Operation cancelled".into());
     }
-    if output.timed_out || output.exit_code != Some(0) || output.input_error.is_some() {
+    if output.timed_out || output.exit_code != Some(0) {
         return Err("Could not complete OpenAI identity request".into());
     }
     let body = String::from_utf8(response).map_err(|_| "OpenAI identity response was not UTF-8")?;

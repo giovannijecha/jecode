@@ -72,38 +72,6 @@ pub fn run_observed(
             spools: [None, None],
             observed: true,
             idle,
-            leaf: false,
-        },
-    )
-    .map_err(|error| error.message)
-}
-
-/// Like `run_observed`, for an executable that starts no child processes,
-/// such as an owned HTTP adapter. Windows launches it directly instead of through the Job
-/// Object supervisor; Unix keeps its process-group boundary.
-#[cfg(any(unix, test))]
-pub fn run_leaf(
-    command: &mut Command,
-    input: Option<Vec<u8>>,
-    timeout: impl Into<Option<Duration>>,
-    output_limit: usize,
-    cancellation: &Cancellation,
-    idle: Option<Duration>,
-    observer: &mut impl FnMut(&[u8]) -> Result<(), String>,
-) -> Result<Output, String> {
-    run_inner(
-        command,
-        input,
-        timeout.into(),
-        cancellation,
-        observer,
-        CaptureOptions {
-            limit: output_limit,
-            tail: false,
-            spools: [None, None],
-            observed: true,
-            idle,
-            leaf: true,
         },
     )
     .map_err(|error| error.message)
@@ -117,23 +85,10 @@ pub fn run_logged(
     cancellation: &Cancellation,
     spools: [crate::output::Spool; 2],
 ) -> Result<Output, RunError> {
-    run_logged_input(command, None, timeout, output_limit, cancellation, spools)
-}
-
-/// Runs a supervised command while saving both streams and sending optional stdin.
-#[cfg(test)]
-fn run_logged_input(
-    command: &mut Command,
-    input: Option<Vec<u8>>,
-    timeout: Option<Duration>,
-    output_limit: usize,
-    cancellation: &Cancellation,
-    spools: [crate::output::Spool; 2],
-) -> Result<Output, RunError> {
     let [stdout, stderr] = spools;
     run_inner(
         command,
-        input,
+        None,
         timeout,
         cancellation,
         &mut |_| Ok(()),
@@ -143,7 +98,6 @@ fn run_logged_input(
             spools: [Some(stdout), Some(stderr)],
             observed: false,
             idle: None,
-            leaf: false,
         },
     )
 }
@@ -154,8 +108,6 @@ struct CaptureOptions {
     spools: [Option<crate::output::Spool>; 2],
     observed: bool,
     idle: Option<Duration>,
-    /// Starts a childless executable directly on Windows.
-    leaf: bool,
 }
 
 fn run_inner(
@@ -199,7 +151,6 @@ pub fn start_logged_input(
             spools: [Some(stdout), Some(stderr)],
             observed: false,
             idle: None,
-            leaf: false,
         },
     )
 }
@@ -212,7 +163,7 @@ pub struct Started {
     events: Events,
     writer: Option<JoinHandle<std::io::Result<()>>>,
     #[cfg(windows)]
-    completion: Option<windows::Report>,
+    completion: windows::Report,
     #[cfg(windows)]
     control: Option<std::fs::File>,
     #[cfg(windows)]
@@ -252,9 +203,6 @@ fn start(
             message: "Operation cancelled".into(),
         });
     }
-    // Unix keeps its process-group boundary for every command.
-    #[cfg(unix)]
-    let _ = options.leaf;
     #[cfg(unix)]
     let unix::Spawned {
         mut child,
@@ -271,11 +219,7 @@ fn start(
         control,
         target_pid,
         watch,
-    } = if options.leaf {
-        windows::spawn_leaf(command, input)?
-    } else {
-        windows::spawn(command, input, cancellation)?
-    };
+    } = windows::spawn(command, input, cancellation)?;
     let started = Instant::now();
     let stdout = Arc::new(Mutex::new(Capture::default()));
     let stderr = Arc::new(Mutex::new(Capture::default()));
@@ -328,8 +272,6 @@ fn start(
 
 #[cfg(all(test, windows))]
 mod env_tests;
-#[cfg(all(test, windows))]
-mod leaf_tests;
 #[cfg(all(test, windows))]
 mod stop_tests;
 #[cfg(test)]

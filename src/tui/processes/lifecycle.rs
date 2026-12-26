@@ -1,5 +1,5 @@
-//! What the interface does as processes start and end: the wake, the footer's
-//! count, the completion row and the idle continuation.
+//! What the interface does as processes start and end: the wake, the
+//! completion row and the idle continuation.
 
 use crate::json::Value;
 use crate::tui::{App, PendingAlert, Worker, activity, state::Item};
@@ -21,7 +21,7 @@ impl App {
             }));
     }
 
-    /// Shows completions and the footer's count. Reads the observer's own
+    /// Shows completions and live updates. Reads the observer's own
     /// position, so it never takes anything from the model's delivery.
     pub(in crate::tui) fn poll_processes(&mut self) -> bool {
         self.sync_process_observer();
@@ -44,11 +44,6 @@ impl App {
             self.record_process_event(event);
         }
         dirty |= self.checkpoint_alerts();
-        let background = self.process_observer.background_count();
-        if self.state.background_processes != background {
-            self.state.background_processes = background;
-            dirty = true;
-        }
         dirty
     }
 
@@ -99,18 +94,13 @@ impl App {
 
     fn checkpoint_alerts(&mut self) -> bool {
         let mut dirty = false;
-        if let Some(alert) = self.pending_alerts.front() {
-            let end = self.state.items.len()
-                - usize::from(matches!(
-                    self.state.items.last(),
-                    Some(Item::Streaming { .. })
-                ));
-            if (Instant::now() >= alert.due || (!alert.retrying && end != alert.at + 1))
-                && let Err(error) = self.flush_alerts()
-            {
-                self.warn(&error);
-                dirty = true;
-            }
+        if let Some(alert) = self.pending_alerts.front()
+            && (Instant::now() >= alert.due
+                || (!alert.retrying && self.state.open_alert() != Some(alert.at)))
+            && let Err(error) = self.flush_alerts()
+        {
+            self.warn(&error);
+            dirty = true;
         }
         if let Some(alert) = self.pending_alerts.front() {
             self.process_update_due = Some(

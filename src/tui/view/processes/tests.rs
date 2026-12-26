@@ -9,8 +9,6 @@ fn process(status: &'static str) -> Process {
         error: None,
         started: std::time::Instant::now(),
         finished: None,
-        awaited: false,
-        alerts: None,
         root: None,
     }
 }
@@ -39,9 +37,7 @@ fn logs(stream: usize) -> Logs {
 
 #[test]
 fn manual_controls_are_limited_to_streams_and_confirmed_stop() {
-    let mut running = process("running");
-    running.alerts = Some(true);
-    running.awaited = true;
+    let running = process("running");
     let mut panel = Panel::new(vec![running]);
     let shown = plain(&panel, 80, 24);
     assert!(
@@ -65,7 +61,6 @@ fn a_legacy_app_keeps_manual_stop_without_background_or_input_controls() {
     let legacy = Process {
         id: "persistent-1-2-3".into(),
         command: "Legacy · app.exe".into(),
-        alerts: Some(true),
         ..process("running")
     };
     assert!(legacy.legacy());
@@ -89,7 +84,6 @@ fn a_legacy_app_keeps_manual_stop_without_background_or_input_controls() {
 fn a_root_exit_keeps_the_running_descendants_visible() {
     let mut output = logs(0);
     let running = output.process.as_mut().unwrap();
-    running.alerts = Some(false);
     running.root = Some(crate::process::RootExit {
         pid: 40,
         exit_code: Some(7),

@@ -1,7 +1,7 @@
 use super::*;
 use crate::tui::activity::Activity;
 fn shown(state: &State, columns: usize) -> Line {
-    row(state, columns, true)
+    row(state, columns)
 }
 #[test]
 fn results_do_not_replace_live_activity_and_errors_keep_their_action() {

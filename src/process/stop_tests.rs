@@ -18,7 +18,6 @@ fn captured(command: &mut Command) -> Started {
             spools: [None, None],
             observed: false,
             idle: None,
-            leaf: false,
         },
     )
     .unwrap()

@@ -179,7 +179,7 @@ fn clearing_changes_the_display_generation_without_discarding_an_unsent_draft() 
 }
 
 #[test]
-fn captured_file_diff_stays_available_when_the_next_tool_starts() {
+fn file_edit_trace_row_stays_compact_without_inline_diff_when_next_tool_starts() {
     let mut state = State::default();
     let before = "fn main() {\n    old();\n}\n";
     let after = "fn main() {\n    new();\n}\n";
@@ -191,7 +191,7 @@ fn captured_file_diff_stays_available_when_the_next_tool_starts() {
     let change = crate::file_change::Change::between(Some(before), after).unwrap();
     state.event(Event::ToolChanged {
         id: "edit".into(),
-        change: change.clone(),
+        change,
     });
     state.event(Event::ToolFinished {
         id: "edit".into(),
@@ -209,43 +209,22 @@ fn captured_file_diff_stays_available_when_the_next_tool_starts() {
     assert!(!text.contains("old();") && !text.contains("new();"));
     start(&mut state, "next");
     assert_eq!(state.rows()[0], original);
-    assert!(matches!(&state.items[0], Item::Tool { change: Some(saved), .. } if **saved == change));
     assert!(state.rows()[1].is_empty());
 }
 
 #[test]
-fn reused_tool_id_keeps_each_captured_diff_with_its_own_call() {
+fn compaction_separates_live_traces_without_ending_the_turn() {
     let mut state = State::default();
-    for (before, after) in [("one\n", "two\n"), ("two\n", "three\n")] {
-        state.event(Event::ToolStarted {
-            id: "reused".into(),
-            name: "edit".into(),
-            arguments: Value::object([("path", Value::string("fixture.txt"))]),
-        });
-        state.event(Event::ToolChanged {
-            id: "reused".into(),
-            change: crate::file_change::Change::between(Some(before), after).unwrap(),
-        });
-        state.event(Event::ToolFinished {
-            id: "reused".into(),
-            name: "edit".into(),
-            summary: "updated".into(),
-            result: Value::object([]),
-        });
-    }
-    for (item, (before, after)) in state
-        .items
-        .iter()
-        .zip([("one\n", "two\n"), ("two\n", "three\n")])
-    {
-        let Item::Tool { change, .. } = item else {
-            panic!("missing tool")
-        };
-        assert_eq!(
-            change.as_deref(),
-            crate::file_change::Change::between(Some(before), after).as_ref()
-        );
-    }
+    state.begin_tool_turn();
+    start(&mut state, "first");
+    finish(&mut state, "first", "before");
+    state.event(Event::ContextCompacted {
+        text: "Context compacted".into(),
+    });
+    assert!(state.tool_details.active);
+    start(&mut state, "second");
+    finish(&mut state, "second", "after");
+    assert_eq!(visible(&state).matches('↳').count(), 2);
 }
 
 #[test]

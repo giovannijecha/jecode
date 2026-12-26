@@ -101,8 +101,7 @@ fn late_watch_observes_only_masked_new_lines_on_independent_spools() {
         count.fetch_add(1, Ordering::Relaxed);
     }));
     let updates = registry.monitor_updates(&args).unwrap().unwrap();
-    assert_eq!(updates.enabled(), None);
-    assert!(updates.toggle().is_err());
+    assert!(!updates.enabled());
     let directory = Directory::new();
     let store = Store::new(
         directory.path().join("logs"),
@@ -151,27 +150,23 @@ fn a_filter_change_during_publication_skips_the_old_write_and_its_partial_line()
 }
 
 #[test]
-fn mute_survives_reconfiguration_and_unwatch_without_replaying_old_lines() {
+fn reconfiguration_and_unwatch_discard_pending_batches_without_replaying_old_lines() {
     let updates = configured(&prefix());
     let send = |source, bytes: &[u8]| updates.monitor.lock().unwrap().observe(source, bytes);
-    assert_eq!(updates.enabled(), Some(true));
+    assert!(updates.enabled());
     assert!(send(Stdout, b"MSG old\npartial"));
     assert!(updates.watch(&Value::Null).is_err());
     assert!(updates.monitor.lock().unwrap().pending.is_some());
-    assert!(!updates.toggle().unwrap());
-    assert!(updates.monitor.lock().unwrap().pending.is_none());
     updates.watch(&prefix()).unwrap();
-    assert_eq!(updates.enabled(), Some(false));
+    assert!(updates.enabled());
+    assert!(updates.monitor.lock().unwrap().pending.is_none());
+    assert!(!send(Stdout, b"MSG suffix\n"));
     updates.unwatch();
-    assert_eq!(updates.enabled(), None);
+    assert!(!updates.enabled());
     updates
         .watch(&parse(r#"{"prefix":"NEW","stream":"both"}"#).unwrap())
         .unwrap();
-    assert_eq!(updates.enabled(), Some(false));
-    assert!(!send(Stderr, b"NEW muted\npartial"));
-    assert!(updates.toggle().unwrap());
-    assert!(!send(Stdout, b"NEW suffix\n"));
-    assert!(!send(Stderr, b"NEW suffix\n"));
+    assert!(updates.enabled());
     assert!(send(Stderr, b"NEW live\npartial"));
     updates.watch(&prefix()).unwrap();
     assert!(updates.monitor.lock().unwrap().pending.is_none());
@@ -218,7 +213,7 @@ fn first_match_sets_a_fixed_deadline_and_duplicates_only_increase_the_count() {
 }
 
 #[test]
-fn a_withheld_secret_prefix_is_already_part_of_a_line_at_watch_and_unmute() {
+fn a_withheld_secret_prefix_is_already_part_of_a_line_at_watch() {
     let home = Directory::new();
     let store = Store::new(
         home.path().join("logs"),
@@ -234,10 +229,7 @@ fn a_withheld_secret_prefix_is_already_part_of_a_line_at_watch_and_unmute() {
         .unwrap();
     logs.stdout.write(b"error\n").unwrap();
     assert!(updates.monitor.lock().unwrap().pending.is_none());
-    assert!(!updates.toggle().unwrap());
-    logs.stderr.write(b"old\nfixture-").unwrap();
-    assert!(updates.toggle().unwrap());
-    logs.stderr.write(b"error\nnew error\n").unwrap();
+    logs.stderr.write(b"new error\n").unwrap();
     let batch = updates.monitor.lock().unwrap().pending.take().unwrap();
     assert_eq!(batch.messages, ["new error"]);
 }

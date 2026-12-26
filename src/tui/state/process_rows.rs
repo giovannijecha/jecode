@@ -5,6 +5,23 @@ use crate::{json::Value, tui::cards::Presentation};
 use std::time::Duration;
 
 impl State {
+    /// Streaming text follows the current receipt and does not close it.
+    pub(in crate::tui) fn open_alert(&self) -> Option<usize> {
+        let at = self.items.len().checked_sub(
+            1 + usize::from(matches!(self.items.last(), Some(Item::Streaming { .. }))),
+        )?;
+        match &self.items[at] {
+            Item::Tool {
+                id, presentation, ..
+            } if id.starts_with("process-update:")
+                && presentation.trace_group == self.tool_details.trace_group =>
+            {
+                Some(at)
+            }
+            _ => None,
+        }
+    }
+
     /// Only merge a live update into its immediate predecessor. Keep the
     /// original position, turn and receipt ID. Replay already has
     /// the final snapshots and never has to guess which groups were adjacent.
@@ -12,23 +29,16 @@ impl State {
         if next.get("type")?.as_str()? != "process_update" {
             return None;
         }
-        let at = self.items.len().checked_sub(
-            1 + usize::from(matches!(self.items.last(), Some(Item::Streaming { .. }))),
-        )?;
+        let at = self.open_alert()?;
         let Item::Tool {
-            id,
             result: Some(previous),
-            summary,
             presentation,
             ..
         } = &mut self.items[at]
         else {
             return None;
         };
-        if !id.starts_with("process-update:")
-            || previous.get("process_id") != next.get("process_id")
-            || presentation.turn_id != self.tool_details.turn_id
-        {
+        if previous.get("process_id") != next.get("process_id") {
             return None;
         }
         let count = previous
@@ -51,7 +61,6 @@ impl State {
         if let Some(reference) = next.get("stderr_file") {
             fields.insert("stderr_file".into(), reference.clone());
         }
-        *summary = crate::events::tool_summary("process", previous);
         let event = previous.clone();
         let start = presentation.trace_start;
         self.tool_changed(start..start + 1);
@@ -98,13 +107,11 @@ impl State {
                 ("command", Value::string(text("command"))),
                 ("process_id", Value::string(id)),
             ]),
-            summary: crate::events::tool_summary("process", &result),
             result: Some(result),
-            change: None,
             last: if open { None } else { Some(true) },
             presentation: Presentation {
                 elapsed,
-                turn_id: self.tool_details.turn_id,
+                trace_group: self.tool_details.trace_group,
                 ..Presentation::default()
             },
         };

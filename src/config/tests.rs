@@ -118,6 +118,28 @@ fn rejects_corrupt_incomplete_and_oversized_files_without_replacing_them() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn saving_a_mode_does_not_require_listing_the_config_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = Directory::new();
+    let home = directory.path();
+    let store = Store::new(home.to_path_buf());
+    let mut selection = settings("fixture/model");
+    selection.default_mode = Mode::Inspect;
+    store.save(&selection).unwrap();
+
+    let original = fs::metadata(home).unwrap().permissions();
+    fs::set_permissions(home, fs::Permissions::from_mode(0o300)).unwrap();
+    selection.default_mode = Mode::Full;
+    let saved = store.save(&selection);
+    fs::set_permissions(home, original).unwrap();
+
+    saved.unwrap();
+    assert_eq!(store.load().unwrap().unwrap().default_mode, Mode::Full);
+}
+
 #[test]
 fn readonly_configuration_is_preserved() {
     let directory = Directory::new();

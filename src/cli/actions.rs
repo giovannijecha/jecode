@@ -162,7 +162,7 @@ fn run(
 }
 
 /// `-h`/`--help` before `--` asks for the help of the deepest named command.
-pub(super) fn help_request(tokens: &[String]) -> Result<Option<Vec<&'static str>>, Usage> {
+pub(super) fn help_request(tokens: &[String]) -> Option<Vec<&'static str>> {
     let end = tokens
         .iter()
         .position(|token| token == "--")
@@ -171,7 +171,7 @@ pub(super) fn help_request(tokens: &[String]) -> Result<Option<Vec<&'static str>
         .iter()
         .any(|token| token == "-h" || token == "--help")
     {
-        return Ok(None);
+        return None;
     }
     let mut command: &'static Command = &grammar::ROOT;
     let mut path = Vec::new();
@@ -203,5 +203,5 @@ pub(super) fn help_request(tokens: &[String]) -> Result<Option<Vec<&'static str>
             None => break,
         }
     }
-    Ok(Some(path))
+    Some(path)
 }

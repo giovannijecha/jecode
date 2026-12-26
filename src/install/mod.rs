@@ -2,11 +2,11 @@
 //! Its owner comes from where the executable lives (see `provenance`); an
 //! unrecognized installation is reported, never guessed at.
 
-pub(crate) mod archive;
+mod archive;
 mod npm;
 pub(crate) mod provenance;
-pub(crate) mod registry;
-pub(crate) mod sha512;
+mod registry;
+mod sha512;
 mod standalone;
 mod system;
 

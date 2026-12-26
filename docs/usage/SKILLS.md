@@ -83,9 +83,8 @@ chat or open the TUI selector, and when a new message joins a running turn.
 Within a turn, the first read of each file stays fixed; the next turn reads the
 files from disk again. Skills support your current request; they do not override
 your instructions or grant permission for extra work. After compaction, the
-model is reminded of skill references retained from successful read requests.
-This includes references in saved batch results whose text it may not have
-opened yet; the model can read or reread the resource when relevant.
+model is reminded of skill references retained from successful read requests,
+so it can reread the resource when relevant.
 
 Skill references are read-only and cannot reach outside their skill directory.
 Each file can be up to 2 MiB, with 8 MiB of skill content per turn. A read also

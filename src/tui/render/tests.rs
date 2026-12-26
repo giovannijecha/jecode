@@ -8,7 +8,6 @@ use crate::{events::Event, json::Value};
 #[test]
 fn neither_palette_paints_a_background() {
     let frame = view::Frame {
-        header: vec![],
         history: vec![],
         live: vec![Line::new("A", crate::tui::theme::BODY), Line::default()],
         cursor: None,
@@ -163,7 +162,6 @@ fn full_width_rows_and_the_bottom_right_cell_never_scroll_or_leak_into_shell_his
             })
             .collect();
         let mut frame = view::Frame {
-            header: vec![],
             history: vec![],
             live: rows
                 .iter()

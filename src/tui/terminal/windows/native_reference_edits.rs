@@ -118,7 +118,7 @@ pub(super) fn edits(native: &mut Native, home: &Directory, project: &Directory, 
 }
 
 /// Incomplete quoted paths cannot capture attachments, and Unicode spaces never
-/// split sent reference cards while the same renderer changes its screen.
+/// split sent reference chips while the same renderer changes its screen.
 pub(super) fn edge_cases(
     native: &mut Native,
     home: &Directory,

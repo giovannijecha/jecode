@@ -125,16 +125,12 @@ fn process(id: &str, command: &str, status: &'static str, code: Option<i32>) -> 
         error: None,
         started,
         finished: (status != "running").then_some(started + Duration::from_secs(9)),
-        awaited: false,
-        alerts: None,
         root: None,
     }
 }
 
 fn list() -> Panel {
-    let mut running = process("process-1", "cargo test --locked", "running", None);
-    running.awaited = true;
-    running.alerts = Some(true);
+    let running = process("process-1", "cargo test --locked", "running", None);
     Panel::new(vec![
         running,
         process("process-2", "npm run dev", "running", None),
@@ -166,7 +162,6 @@ fn output() -> Panel {
 
 fn root_output() -> Panel {
     let mut process = process("process-5", "launcher.exe", "running", None);
-    process.alerts = Some(false);
     process.root = Some(RootExit {
         pid: 4123,
         exit_code: Some(0),
@@ -220,7 +215,6 @@ fn footer(columns: usize) -> State {
     State {
         width: columns,
         height: 30,
-        background_processes: 2,
         context: Some(Status {
             tokens: Some(61_000),
             capacity: Some(100_000),
@@ -287,7 +281,6 @@ fn finished(columns: usize, status: &'static str, exit_code: Option<i32>) -> Sta
             stderr_file: "output:s:1:stderr".into(),
             tails: [String::new(), String::new()],
             tty: false,
-            stop_requested: false,
             root: None,
         }
         .value(),

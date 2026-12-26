@@ -10,7 +10,7 @@ use crate::tui::{
     line::Line,
     state::State,
     text,
-    theme::{HAIRLINE, MUTED, STRONG, Style},
+    theme::{HAIRLINE, MUTED, Style},
 };
 
 type Dock = (Vec<Line>, Option<(usize, usize)>);
@@ -84,7 +84,7 @@ fn measured(state: &State, sheet: &Sheet, columns: usize, height: usize) -> (Row
     let mut field = Vec::new();
     let mut cursor = None;
     if sheet.draft_caret {
-        let input = editor::input(state, columns, STRONG, limit, true);
+        let input = editor::input(state, columns, limit);
         cursor = Some(input.cursor);
         field = input.lines;
     } else if let Some(filter) = &sheet.field {
@@ -216,7 +216,7 @@ fn draft(state: &State, columns: usize, height: usize) -> Dock {
     } else if let Some(line) = notice {
         upper.push(line);
     }
-    let live = status::row(state, columns, true);
+    let live = status::row(state, columns);
     if !live.spans.is_empty() {
         parts.push((live, Part::Keep));
     }
@@ -229,7 +229,7 @@ fn draft(state: &State, columns: usize, height: usize) -> Dock {
         }
     }
     let limit = height.saturating_sub(parts.len() + 2);
-    let input = editor::input(state, columns, STRONG, limit, true);
+    let input = editor::input(state, columns, limit);
     if hint.spans.is_empty() {
         hint = Line::new(&input.position, MUTED);
     }

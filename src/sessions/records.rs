@@ -36,12 +36,10 @@ pub enum Record {
         arguments: Value,
         summary: String,
         result: Value,
-        change: Option<crate::file_change::Change>,
     },
     Local {
         command: String,
         result: String,
-        kind: String,
         details: Vec<(String, String)>,
     },
 }
@@ -61,7 +59,6 @@ impl Document {
         }
         let mut calls = HashMap::new();
         let mut display_numbers = HashMap::new();
-        let mut latest_tool = None;
         let mut alerts = HashMap::new();
         for (index, events) in events.into_iter().enumerate() {
             for event in events {
@@ -100,7 +97,7 @@ impl Document {
                         continue;
                     }
                 }
-                append_event(&mut records, event, latest_tool);
+                append_event(&mut records, event);
             }
             let Some(message) = self.messages.get(index) else {
                 break;
@@ -134,18 +131,15 @@ impl Document {
                 numbered(name, &mut arguments, &display_numbers);
                 let result = json::parse(string(message, "content").unwrap()).unwrap();
                 if name == "steps" && result.get("steps").is_some() {
-                    latest_tool =
-                        step_records(&mut records, id, &arguments, &result, &display_numbers);
+                    step_records(&mut records, id, &arguments, &result, &display_numbers);
                     continue;
                 }
-                latest_tool = Some(records.len());
                 records.push(Record::Tool {
                     id: id.into(),
                     name: name.into(),
                     arguments,
                     summary: tool_summary(name, &result),
                     result,
-                    change: None,
                 });
             }
         }
@@ -178,10 +172,13 @@ fn step_records(
     arguments: &Value,
     result: &Value,
     numbers: &HashMap<String, usize>,
-) -> Option<usize> {
-    let calls = arguments.get("steps").and_then(Value::as_array)?;
-    let results = result.get("steps").and_then(Value::as_array)?;
-    let mut latest = None;
+) {
+    let (Some(calls), Some(results)) = (
+        arguments.get("steps").and_then(Value::as_array),
+        result.get("steps").and_then(Value::as_array),
+    ) else {
+        return;
+    };
     for (index, (call, entry)) in calls.iter().zip(results).enumerate() {
         let (Some(tool), Some(result)) = (
             entry.get("tool").and_then(Value::as_str),
@@ -198,17 +195,14 @@ fn step_records(
         };
         crate::tools::coerce::recorded(tool, &mut arguments);
         numbered(tool, &mut arguments, numbers);
-        latest = Some(records.len());
         records.push(Record::Tool {
             id: format!("{id}_s{}", index + 1),
             name: tool.into(),
             arguments,
             summary: tool_summary(tool, result),
             result: result.clone(),
-            change: None,
         });
     }
-    latest
 }
 
 fn hidden(event: &Value, index: usize, returned: &BTreeSet<usize>) -> bool {
@@ -232,7 +226,7 @@ fn hidden(event: &Value, index: usize, returned: &BTreeSet<usize>) -> bool {
     }
 }
 
-fn append_event(records: &mut Vec<Record>, event: &Value, latest_tool: Option<usize>) {
+fn append_event(records: &mut Vec<Record>, event: &Value) {
     match event.get("type").and_then(Value::as_str) {
         Some("user_question") => {
             if let Ok(request) = crate::ask::Request::from_event(event) {
@@ -255,11 +249,6 @@ fn append_event(records: &mut Vec<Record>, event: &Value, latest_tool: Option<us
         Some("local_command") => records.push(Record::Local {
             command: string(event, "command").unwrap().into(),
             result: string(event, "result").unwrap().into(),
-            kind: event
-                .get("kind")
-                .and_then(Value::as_str)
-                .unwrap_or("notice")
-                .into(),
             details: event
                 .get("details")
                 .and_then(Value::as_array)
@@ -295,31 +284,7 @@ fn append_event(records: &mut Vec<Record>, event: &Value, latest_tool: Option<us
                 text: string(event, "error").unwrap().into(),
             });
         }
-        Some("tool_change") => {
-            // A step's change names the step; validation ties the event itself
-            // to the one tool message of the call that ran it.
-            let Some(id) = event
-                .get("step")
-                .or_else(|| event.get("tool_call_id"))
-                .and_then(Value::as_str)
-            else {
-                return;
-            };
-            // Validation ties the event to the immediately preceding tool message.
-            // Local events may have appended other records at the same boundary.
-            let end = latest_tool.map_or(0, |latest| (latest + 1).min(records.len()));
-            let target = latest_tool.and_then(|_| {
-                records[..end]
-                    .iter_mut()
-                    .rev()
-                    .find(|record| matches!(record, Record::Tool { id: candidate, .. } if candidate == id))
-            });
-            if let Some(Record::Tool { change, .. }) = target {
-                *change = event
-                    .get("change")
-                    .and_then(|value| crate::file_change::Change::from_value(value).ok());
-            }
-        }
+        // File changes stay in the journal and are read on demand by `agent diff`.
         _ => {}
     }
 }

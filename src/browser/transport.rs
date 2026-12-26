@@ -227,12 +227,9 @@ impl Cdp {
                 self.usable = false;
                 return Err(format!("DevTools {method} timed out"));
             }
-            let message = match self.message(deadline, cancellation).inspect_err(|_| {
+            let message = self.message(deadline, cancellation).inspect_err(|_| {
                 self.usable = false;
-            })? {
-                Some(message) => message,
-                None => continue,
-            };
+            })?;
             if cancellation.requested() {
                 self.usable = false;
                 return Err("Operation cancelled".into());
@@ -320,14 +317,12 @@ impl Cdp {
         &mut self,
         deadline: Instant,
         cancellation: &Cancellation,
-    ) -> Result<Option<Vec<u8>>, String> {
+    ) -> Result<Vec<u8>, String> {
         let mut collected = Vec::new();
         let mut fragment = false;
         loop {
             let mut head = [0u8; 2];
-            if !self.read_exact(&mut head, deadline, cancellation)? {
-                return Ok(None);
-            }
+            self.read_exact(&mut head, deadline, cancellation)?;
             let length = match head[1] & 0x7f {
                 n @ 0..=125 => n as u64,
                 126 => {
@@ -364,10 +359,12 @@ impl Cdp {
             }
             match head[0] & 0x0f {
                 8 => return Err("DevTools connection closed".into()),
+                // A control frame never finishes a fragmented text message.
                 9 => {
                     self.frame(10, &body)?;
+                    continue;
                 }
-                10 => {}
+                10 => continue,
                 1 => {
                     collected = body;
                     fragment = true;
@@ -375,8 +372,8 @@ impl Cdp {
                 0 if fragment => collected.extend(body),
                 _ => return Err("Unexpected DevTools frame".into()),
             }
-            if fragment && head[0] & 0x80 != 0 {
-                return Ok(Some(collected));
+            if head[0] & 0x80 != 0 {
+                return Ok(collected);
             }
         }
     }
@@ -386,7 +383,7 @@ impl Cdp {
         buf: &mut [u8],
         deadline: Instant,
         cancellation: &Cancellation,
-    ) -> Result<bool, String> {
+    ) -> Result<(), String> {
         let mut done = 0;
         while done < buf.len() {
             if cancellation.requested() {
@@ -415,7 +412,7 @@ impl Cdp {
                 Err(e) => return Err(e.to_string()),
             }
         }
-        Ok(true)
+        Ok(())
     }
 }
 

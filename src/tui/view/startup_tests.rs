@@ -12,7 +12,6 @@ fn startup_opens_on_the_dock_and_the_first_message_uses_row_zero() {
                 ..State::default()
             };
             let empty = frame(&state, "fixture/model", "folder");
-            assert!(empty.header.is_empty());
             assert!(
                 empty.live[..empty.composer]
                     .iter()
@@ -21,7 +20,6 @@ fn startup_opens_on_the_dock_and_the_first_message_uses_row_zero() {
             assert!(empty.cursor.is_some());
             state.message(Kind::User, "First request");
             let started = frame(&state, "fixture/model", "folder");
-            assert!(started.header.is_empty());
             assert!(started.live[0].plain().contains("First request"));
         }
     }

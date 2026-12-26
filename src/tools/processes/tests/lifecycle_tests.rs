@@ -40,7 +40,6 @@ fn completion_is_announced_once_after_final_output_is_available() {
     );
     assert!(tools.outputs.resolve(&completion.stdout_file).is_ok());
     assert!(tools.outputs.resolve(&completion.stderr_file).is_ok());
-    assert!(!completion.stop_requested);
     // Saved output is complete by the time the event exists.
     assert_eq!(
         std::fs::read_to_string(tools.outputs.resolve(&completion.stdout_file).unwrap()).unwrap(),
@@ -93,7 +92,6 @@ fn a_signaled_command_reports_an_exit_without_an_exit_code() {
     assert_eq!(completion.id, id);
     assert_eq!(completion.status, "exited");
     assert_eq!(completion.exit_code, None);
-    assert!(!completion.stop_requested);
     assert_eq!(completion.value().get("exit_code"), Some(&Value::Null));
     assert!(completion.report().contains("exited with no exit code"));
 }
@@ -160,7 +158,6 @@ fn a_requested_stop_reaches_the_model_without_asking_it_to_run() {
     let completions = tools.process_completions(&Redactor::empty());
     assert_eq!(completions.len(), 1);
     assert_eq!(completions[0].status, "stopped");
-    assert!(completions[0].stop_requested);
 }
 
 #[test]
@@ -174,7 +171,6 @@ fn a_stop_requested_after_the_end_leaves_the_outcome_alone() {
     assert_eq!(observer.request_stop(&id).unwrap().exit_code, Some(3));
     // It still ended by itself, so it still gives the model a reason to run.
     assert!(tools.process_completion_waiting());
-    assert!(!tools.process_completions(&Redactor::empty())[0].stop_requested);
 }
 
 #[test]
@@ -427,7 +423,7 @@ fn ending_the_conversation_stops_processes_and_their_events() {
     tools.stop_processes();
     assert!(heartbeat_stopped(&directory));
     assert!(observer.processes().is_none());
-    assert_eq!(observer.background_count(), 0);
+    assert_eq!(observer.active_count(), 0);
     assert!(observer.completions_since(0).1.is_empty());
     assert!(!tools.process_completion_waiting());
     assert!(tools.process_completions(&Redactor::empty()).is_empty());

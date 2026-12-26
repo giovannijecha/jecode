@@ -184,14 +184,6 @@ pub(super) fn choice(content: Line, on: bool, columns: usize) -> (Line, Option<S
     )
 }
 
-/// `› ` on the focused row, in `bad` for a pending delete.
-pub(super) fn marker(on: bool, deleting: bool) -> Line {
-    Line::new(
-        if on { "› " } else { "  " },
-        if deleting { BAD } else { ACCENT }.bold(),
-    )
-}
-
 /// One key hint. Scrolling keys show only when content overflows; optional
 /// keys leave first when the row is too narrow.
 #[derive(Clone, Copy)]
@@ -223,7 +215,7 @@ impl Key<'_> {
 }
 
 /// A key as text: bold strong, its label dim. Fill is kept for what means something, so
-/// routine keys never compete with the cards.
+/// routine keys stay quiet.
 pub(super) fn keycap(key: &str) -> Line {
     Line::new(key, STRONG.bold())
 }
@@ -280,7 +272,7 @@ pub(super) fn keys(keys: &[Key], width: usize, overflow: bool) -> Vec<Line> {
 /// not a movement hint, and the last key never leave: a row too narrow for
 /// them is cut by `shortened` instead.
 fn trim_keys(shown: &mut Vec<Key<'_>>, width: usize, single_row: bool) {
-    let moves = |key: &Key<'_>| matches!(key.label, "move" | "scroll" | "questions");
+    let moves = |key: &Key<'_>| matches!(key.label, "move" | "scroll");
     while shown.len() > 1 && cells(&caps(shown, DIM)) > width {
         let has_escape = shown.iter().any(|key| key.key == "Esc");
         let primary = shown.iter().position(|key| !moves(key));
@@ -321,12 +313,11 @@ pub(super) fn confirm(question: &str, keys: &[Key], width: usize) -> Vec<Line> {
 
 /// Text typed in a sheet: it names itself on its own row and holds the only caret.
 pub(super) struct Field {
-    pub label: String,
     /// The visible value, one dot per character for a secret.
     pub value: String,
     /// The caret's cell within `value`.
     pub caret: usize,
-    pub placeholder: &'static str,
+    pub placeholder: String,
     /// Muted text after the value, such as a unit.
     pub suffix: &'static str,
 }

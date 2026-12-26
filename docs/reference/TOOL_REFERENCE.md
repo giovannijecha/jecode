@@ -64,8 +64,10 @@ A missing predecessor, refusal, error, partial edit failure, timeout,
 cancellation, nonzero exit, Unix signal exit (`exit_code: null`), skipped or
 unknown outcome cannot satisfy a dependency. A successful poll can report a
 failed process. An unfinished process is not a confirmed success, even after
-an explicit `wait_ms: 0`. A yielded or released wait does not stop independent
-calls. Check readiness separately before using a service.
+an explicit `wait_ms: 0`. Independent calls can run after `yielded: true`.
+On interruption, `wait_cancelled: true` means the wait ended without stopping
+its process; the interrupted turn skips calls it has not started. Check
+readiness separately before using a service.
 
 - `list`, `search` and `web crawl` report partial failures in `errors_count`.
   A nonzero count blocks dependent work. Pagination alone does not.
@@ -294,8 +296,7 @@ confirming cleanup fails after launch, the result is `outcome: "unknown"`.
 One still running after those 10 seconds returns `yielded: true` and the fields of
 a `process` result, and keeps running. Interrupting the turn during that wait stops
 the command; interrupting a wait the model chose returns `wait_cancelled: true` and
-leaves it running. `moved_to_background: true` means the user released the wait
-from `/process`. See [Scheduling](#scheduling) for how waits affect dependencies.
+leaves it running. See [Scheduling](#scheduling) for how waits affect dependencies.
 
 A command includes its root and [supervised descendants](../usage/PLATFORMS.md).
 The root can exit first, for example when a launcher starts an application.

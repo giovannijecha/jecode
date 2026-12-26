@@ -26,7 +26,7 @@ pub struct Entries {
 }
 
 /// Local commands start with a slash and have no attachments.
-pub fn ordinary(prompt: &Prompt) -> bool {
+fn ordinary(prompt: &Prompt) -> bool {
     !prompt.attachments.is_empty() || !prompt.text.trim_start().starts_with('/')
 }
 
@@ -56,7 +56,7 @@ impl Entries {
         self.items.iter().map(|(_, prompt)| prompt)
     }
 
-    pub fn push(&mut self, prompt: Prompt) -> Result<u64, String> {
+    pub fn push(&mut self, prompt: Prompt) -> Result<(), String> {
         if self.items.len() >= LIMIT {
             return Err(format!(
                 "Queue is full ({LIMIT} messages). Your draft was kept."
@@ -65,7 +65,7 @@ impl Entries {
         let id = self.next;
         self.next += 1;
         self.items.push_back((id, prompt));
-        Ok(id)
+        Ok(())
     }
 
     pub fn pop_front(&mut self) -> Option<Prompt> {

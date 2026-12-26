@@ -102,7 +102,7 @@ export function json(file, value) {
 }
 
 // Call the npm CLI directly on Windows, avoiding cmd.exe quoting and shims.
-export function npmCommand(args) {
+function npmCommand(args) {
   const candidate = process.env.npm_execpath ||
     path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
   if (fs.existsSync(candidate)) return [process.execPath, candidate, ...args];

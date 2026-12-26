@@ -332,8 +332,7 @@ fn run_once(
             body: options.body.as_ref().map(|body| body.as_bytes()),
             timeout: Some(timeout),
             idle: None,
-            // The body streams to the file; this keeps the failure's reason.
-            output_limit: 4 * 1024,
+            output_limit: 0,
         },
         cancellation,
         &mut |bytes| {
@@ -356,9 +355,6 @@ fn run_once(
     if output.exit_code != Some(0) {
         let detail = String::from_utf8_lossy(&output.stderr);
         return Err(interrupted(detail.trim(), started, &decoder, size));
-    }
-    if let Some(error) = output.input_error {
-        return Err(error.into());
     }
     let status = decoder.status.ok_or("Could not read HTTP status")?;
     let mime = decoder.header("content-type").map(str::to_string);

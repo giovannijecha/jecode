@@ -13,7 +13,6 @@ impl Default for Stream {
     fn default() -> Self {
         Self {
             pages: VecDeque::new(),
-            offset: 0,
             anchor: 0,
             follow: true,
             error: None,
@@ -57,7 +56,6 @@ impl Stream {
     }
 
     pub(super) fn select_row(&mut self, starts: &[usize], row: usize) {
-        self.offset = row;
         self.anchor = starts.get(row).copied().unwrap_or(0);
     }
 

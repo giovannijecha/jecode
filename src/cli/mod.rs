@@ -161,7 +161,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Invocation
                 .map_err(|_| Usage::new("arguments must be valid UTF-8", &[]))
         })
         .collect::<Result<_, _>>()?;
-    if let Some(path) = help_request(&tokens)? {
+    if let Some(path) = help_request(&tokens) {
         return Ok(Invocation {
             directory: None,
             action: Action::Help(path),

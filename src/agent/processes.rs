@@ -103,28 +103,16 @@ impl Agent {
     }
 
     fn save_root_notice(&self, process: &RootNotice, in_turn: bool) {
-        let mut event = process.value();
-        if let Value::Object(fields) = &mut event {
-            fields.insert("type".into(), Value::string("process_root_exited"));
-            fields.insert("in_turn".into(), Value::Bool(in_turn));
-            fields.insert(
-                "after_message".into(),
-                Value::number(self.messages.lock().unwrap().len()),
-            );
-        }
-        let mut events = self.events.lock().unwrap();
-        if !events.iter().any(|saved| {
-            saved.get("type").and_then(Value::as_str) == Some("process_root_exited")
-                && saved.get("process_id").and_then(Value::as_str) == Some(process.id.as_str())
-        }) {
-            events.push(event);
-        }
+        self.save_process_event("process_root_exited", &process.id, process.value(), in_turn);
     }
 
     fn save_completion(&self, process: &Completion, in_turn: bool) {
-        let mut event = process.value();
+        self.save_process_event("process_finished", &process.id, process.value(), in_turn);
+    }
+
+    fn save_process_event(&self, kind: &str, id: &str, mut event: Value, in_turn: bool) {
         if let Value::Object(fields) = &mut event {
-            fields.insert("type".into(), Value::string("process_finished"));
+            fields.insert("type".into(), Value::string(kind));
             fields.insert("in_turn".into(), Value::Bool(in_turn));
             fields.insert(
                 "after_message".into(),
@@ -133,8 +121,8 @@ impl Agent {
         }
         let mut events = self.events.lock().unwrap();
         if !events.iter().any(|saved| {
-            saved.get("type").and_then(Value::as_str) == Some("process_finished")
-                && saved.get("process_id").and_then(Value::as_str) == Some(process.id.as_str())
+            saved.get("type").and_then(Value::as_str) == Some(kind)
+                && saved.get("process_id").and_then(Value::as_str) == Some(id)
         }) {
             events.push(event);
         }

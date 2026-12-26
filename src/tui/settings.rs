@@ -105,40 +105,24 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn finish_setting(
-        &mut self,
-        kind: Kind,
-        result: &str,
-        details: Vec<(String, String)>,
-    ) {
-        self.finish_setting_with_change(kind, result, details, false);
+    pub(super) fn finish_setting(&mut self, kind: Kind, result: &str) {
+        self.finish_setting_with_change(kind, result, false);
     }
 
-    pub(super) fn finish_setting_change(
-        &mut self,
-        kind: Kind,
-        result: &str,
-        details: Vec<(String, String)>,
-    ) {
-        self.finish_setting_with_change(kind, result, details, true);
+    pub(super) fn finish_setting_change(&mut self, kind: Kind, result: &str) {
+        self.finish_setting_with_change(kind, result, true);
     }
 
-    fn finish_setting_with_change(
-        &mut self,
-        kind: Kind,
-        result: &str,
-        details: Vec<(String, String)>,
-        change: bool,
-    ) {
+    fn finish_setting_with_change(&mut self, kind: Kind, result: &str, change: bool) {
         // A finished setting ends any provider-scoped model selection.
         self.catalog_services = None;
         if self.settings_parent.is_some() && self.pending_command.is_none() {
             self.local_start("/settings");
         }
         if change {
-            self.local_finish_change(kind, result, details);
+            self.local_finish_change(kind, result);
         } else {
-            self.local_finish(kind, result, details);
+            self.local_finish(kind, result);
         }
         self.return_to_settings();
     }
@@ -171,7 +155,6 @@ impl App {
         self.local_finish_quiet(
             Kind::Warning,
             "Selection cancelled · previous settings kept",
-            vec![],
         );
         self.return_to_settings();
     }
@@ -212,7 +195,7 @@ impl App {
                     .unwrap_or("")
                     .to_owned();
                 if let Err(error) = settings.select_backend(services.id(), key) {
-                    self.finish_setting(Kind::Error, &error, vec![]);
+                    self.finish_setting(Kind::Error, &error);
                     return;
                 }
             }
@@ -231,7 +214,7 @@ impl App {
                             });
                             if let Err(error) = result {
                                 self.config.settings = settings;
-                                self.finish_setting(Kind::Error, &error, vec![]);
+                                self.finish_setting(Kind::Error, &error);
                                 return;
                             }
                             self.state.effort = effort.name().into();
@@ -260,7 +243,6 @@ impl App {
                                 "Configuration saved · {model} ({}) · ready for this conversation",
                                 effort.name()
                             ),
-                            vec![],
                         );
                         return;
                     }
@@ -275,10 +257,9 @@ impl App {
                             "Default model: {previous} → {next} ({}) · new conversations",
                             effort.name()
                         ),
-                        vec![],
                     );
                 }
-                Err(error) => self.finish_setting(Kind::Error, &error, vec![]),
+                Err(error) => self.finish_setting(Kind::Error, &error),
             }
         } else if self.agent.is_none() {
             let facts = self.facts();
@@ -301,11 +282,11 @@ impl App {
                 effort,
                 services: selected,
             });
-            self.finish_setting_change(Kind::Notice, &notice, vec![]);
+            self.finish_setting_change(Kind::Notice, &notice);
         } else {
             match self.switch_model(model, effort, selected) {
-                Ok(notice) => self.finish_setting_change(Kind::Notice, &notice, vec![]),
-                Err(error) => self.finish_setting(Kind::Error, &error, vec![]),
+                Ok(notice) => self.finish_setting_change(Kind::Notice, &notice),
+                Err(error) => self.finish_setting(Kind::Error, &error),
             }
         }
     }
@@ -374,7 +355,7 @@ impl App {
                     CatalogPurpose::Models { defaults, id: None } => {
                         self.model_catalog_failed(defaults, &error)
                     }
-                    _ => self.finish_setting(Kind::Error, &error, vec![]),
+                    _ => self.finish_setting(Kind::Error, &error),
                 },
                 Ok(models) => {
                     self.catalog = models;
@@ -429,7 +410,6 @@ impl App {
                                                 model.id,
                                                 effort.name()
                                             ),
-                                            vec![],
                                         );
                                     }
                                 } else {
@@ -444,7 +424,6 @@ impl App {
                                 self.finish_setting(
                                     Kind::Error,
                                     "Current model is not available in this catalog",
-                                    vec![],
                                 );
                             }
                         }

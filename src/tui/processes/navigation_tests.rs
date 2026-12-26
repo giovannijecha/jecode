@@ -45,8 +45,6 @@ fn open_output(app: &mut App, output: &str) {
         error: None,
         started: std::time::Instant::now(),
         finished: None,
-        awaited: false,
-        alerts: None,
         root: None,
     };
     let mut panel = Panel::new(vec![]);
@@ -105,18 +103,18 @@ fn page_down_advances_by_the_visible_log_rows() {
         character: 0,
     })
     .unwrap();
-    assert_eq!(
-        app.state
-            .processes
-            .as_ref()
-            .unwrap()
-            .logs
-            .as_ref()
-            .unwrap()
-            .views[0]
-            .offset,
-        visible
-    );
+    let stream = &app
+        .state
+        .processes
+        .as_ref()
+        .unwrap()
+        .logs
+        .as_ref()
+        .unwrap()
+        .views[0];
+    let starts =
+        view::processes::row_starts(&stream.display_text(false), view::process_width(&app.state));
+    assert_eq!(view::processes::row_at(&starts, stream.anchor), visible);
 }
 
 #[test]
@@ -168,18 +166,18 @@ fn resizing_paused_output_preserves_the_reading_position() {
         .collect::<String>();
     open_output(&mut app, &output);
     app.scroll_logs(20);
-    assert_eq!(
-        app.state
-            .processes
-            .as_ref()
-            .unwrap()
-            .logs
-            .as_ref()
-            .unwrap()
-            .views[0]
-            .offset,
-        20
-    );
+    let stream = &app
+        .state
+        .processes
+        .as_ref()
+        .unwrap()
+        .logs
+        .as_ref()
+        .unwrap()
+        .views[0];
+    let starts =
+        view::processes::row_starts(&stream.display_text(false), view::process_width(&app.state));
+    assert_eq!(view::processes::row_at(&starts, stream.anchor), 20);
     app.state.width = 40;
     assert!(frame(&app).join("\n").contains("0380"));
 }
@@ -244,7 +242,6 @@ fn prepending_a_page_uses_rows_of_the_joined_output() {
             .unwrap()
             .views[0];
         stream.follow = false;
-        stream.offset = 0;
         stream.anchor = 0;
     }
     app.scroll_logs(-1);
@@ -259,7 +256,8 @@ fn prepending_a_page_uses_rows_of_the_joined_output() {
         .views[0];
     let width = view::process_width(&app.state);
     let expected = ((old_start - stream.start()) as usize / width).saturating_sub(1);
-    assert_eq!(stream.offset, expected);
+    let starts = view::processes::row_starts(&stream.display_text(false), width);
+    assert_eq!(view::processes::row_at(&starts, stream.anchor), expected);
     assert_eq!(fixture.finish().len(), 3);
 }
 

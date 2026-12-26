@@ -252,7 +252,6 @@ fn missing_invalid_and_unrelated_ids_leave_files_untouched() {
     assert!(store.read(&neighbor.id).is_ok());
 }
 
-#[cfg(any(unix, windows))]
 #[test]
 fn linked_session_folder_is_rejected_before_anything_is_removed() {
     let (_home, project, store, document) = fixture();
@@ -283,7 +282,6 @@ fn invalid_bucket_is_rejected_before_creating_a_lock() {
     );
 }
 
-#[cfg(any(unix, windows))]
 #[test]
 fn linked_bucket_is_rejected_before_writing_to_its_target() {
     let (_home, _project, store, document) = fixture();
@@ -291,18 +289,7 @@ fn linked_bucket_is_rejected_before_writing_to_its_target() {
     let protected = target.path().join("outside.txt");
     fs::write(&protected, "outside").unwrap();
     fs::create_dir_all(store.bucket.parent().unwrap()).unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(target.path(), &store.bucket).unwrap();
-    #[cfg(windows)]
-    {
-        let junction = std::process::Command::new("cmd.exe")
-            .args(["/c", "mklink", "/J"])
-            .arg(store.bucket.to_string_lossy().replace('/', "\\"))
-            .arg(target.path().to_string_lossy().replace('/', "\\"))
-            .output()
-            .unwrap();
-        assert!(junction.status.success(), "{junction:?}");
-    }
+    crate::test_support::link_directory(target.path(), &store.bucket);
     assert!(store.delete(&document.id).is_err());
     assert!(!target.path().join(&document.id).exists());
     assert_eq!(fs::read_to_string(protected).unwrap(), "outside");

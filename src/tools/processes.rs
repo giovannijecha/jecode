@@ -89,10 +89,6 @@ struct State {
     /// Calls that will report this process's state when they stop waiting.
     /// While there are any, a completion needs no announcement.
     waiters: usize,
-    /// Advances when the user moves the current waits into the background.
-    released: usize,
-    /// The launching call has returned without a final result.
-    returned: bool,
     /// Set when no call reported the terminal transition; orders completions.
     sequence: Option<usize>,
     /// The model has seen the terminal transition.
@@ -149,8 +145,6 @@ enum WaitEnd {
     RootExited,
     /// `cancellation` interrupted the wait.
     Cancelled,
-    /// The user moved this wait into the background.
-    Released,
 }
 
 impl Registry {
@@ -267,16 +261,16 @@ impl Registry {
             owner.notify();
         });
         *entry.monitor.lock().unwrap() = Some(monitor);
-        // The launching waiter was registered with the entry at generation 0,
-        // before the root could have been seen to exit.
-        let end = entry.wait_held(wait, cancellation, Some(0), false);
+        // The launching waiter was registered with the entry before the root
+        // could have been seen to exit.
+        let end = entry.wait_held(wait, cancellation, false);
         if !foreground {
             return Launched::Report(entry.report(end, output_limit, OutputMode::Next));
         }
         if end == WaitEnd::Cancelled {
             // Interrupting a foreground wait ends the command it was waiting for.
             entry.stop.cancel();
-            entry.wait_held(STOP_WAIT, &Cancellation::default(), None, true);
+            entry.wait_held(STOP_WAIT, &Cancellation::default(), true);
         }
         if let Some(outcome) = entry.final_outcome() {
             return Launched::Finished(outcome);
@@ -354,7 +348,14 @@ impl Registry {
             })?;
             return Ok(Value::object([
                 ("process_id", Value::string(id)),
-                ("alerts", enabled.map_or(Value::Null, Value::Bool)),
+                (
+                    "alerts",
+                    if enabled {
+                        Value::Bool(true)
+                    } else {
+                        Value::Null
+                    },
+                ),
             ]));
         }
         if matches!(action, "write" | "resize" | "interrupt") {

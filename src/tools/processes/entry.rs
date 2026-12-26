@@ -23,20 +23,15 @@ impl Entry {
         cancellation: &Cancellation,
         ignore_root: bool,
     ) -> WaitEnd {
-        let (released, root_known) = self.begin_wait();
-        self.wait_held(
-            wait,
-            cancellation,
-            Some(released),
-            ignore_root || root_known,
-        )
+        let root_known = self.begin_wait();
+        self.wait_held(wait, cancellation, ignore_root || root_known)
     }
 
-    /// Register the waiter and its release generation as one state change.
-    pub(super) fn begin_wait(&self) -> (usize, bool) {
+    /// Register the waiter and report whether a root exit was already seen.
+    pub(super) fn begin_wait(&self) -> bool {
         let mut state = self.state.lock().unwrap();
         state.waiters += 1;
-        (state.released, state.root.is_some())
+        state.root.is_some()
     }
 
     /// Waits as a call already counted in `waiters`, which stays counted until
@@ -47,7 +42,6 @@ impl Entry {
         &self,
         wait: Duration,
         cancellation: &Cancellation,
-        released: Option<usize>,
         root_known: bool,
     ) -> WaitEnd {
         // An unrepresentable deadline waits until completion or cancellation.
@@ -56,9 +50,6 @@ impl Entry {
         while state.outcome.is_none() {
             if cancellation.requested() {
                 return WaitEnd::Cancelled;
-            }
-            if released.is_some_and(|released| state.released != released) {
-                return WaitEnd::Released;
             }
             let mut slice = deadline.map_or(Duration::from_millis(20), |deadline| {
                 deadline
@@ -111,7 +102,6 @@ impl Entry {
             || state
                 .root_seen
                 .is_none_or(|seen| seen.elapsed() < ROOT_SETTLE)
-            || !state.returned
             || state.waiters > 0
             || state.root_reported
             || state.root_notice.is_some()
@@ -167,8 +157,8 @@ impl Entry {
         let mut fields = BTreeMap::new();
         fields.insert("process_id".into(), Value::string(&self.id));
         fields.insert("status".into(), Value::string(self.status_name(state)));
-        if let Some(enabled) = state.alerts() {
-            fields.insert("alerts".into(), Value::Bool(enabled));
+        if state.alerts() {
+            fields.insert("alerts".into(), Value::Bool(true));
         }
         if let Some(terminal) = &self.terminal {
             let (cols, rows) = terminal.size();
@@ -211,7 +201,6 @@ impl Entry {
     ) -> Result<Value, String> {
         let mut state = self.state.lock().unwrap();
         state.waiters -= 1;
-        state.returned = true;
         let mut fields = self.status(&state);
         let finished = state.outcome.is_some();
         let mut cursors = state.cursors;
@@ -264,9 +253,6 @@ impl Entry {
             WaitEnd::Cancelled => {
                 fields.insert("wait_cancelled".into(), Value::Bool(true));
             }
-            WaitEnd::Released => {
-                fields.insert("moved_to_background".into(), Value::Bool(true));
-            }
         }
         Ok(Value::Object(fields))
     }
@@ -312,11 +298,12 @@ impl From<Result<crate::process::Output, RunError>> for Outcome {
 }
 
 impl State {
-    pub(super) fn alerts(&self) -> Option<bool> {
-        if self.outcome.is_some() {
-            return None;
-        }
-        self.updates.as_ref()?.enabled()
+    pub(super) fn alerts(&self) -> bool {
+        self.outcome.is_none()
+            && self
+                .updates
+                .as_ref()
+                .is_some_and(super::monitor::Updates::enabled)
     }
 }
 

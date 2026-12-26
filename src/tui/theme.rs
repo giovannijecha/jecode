@@ -130,8 +130,7 @@ pub const DIFF_REMOVED_SURFACE: Surface = Surface::ink(0x312026, 0xFFE4E4);
 pub const DIFF_ADDED_STRONG: Surface = Surface::ink(0x2C4A33, 0xC8ECCE);
 pub const DIFF_REMOVED_STRONG: Surface = Surface::ink(0x523039, 0xFFD5D5);
 
-// Tool badges: the family colour when finished, the state otherwise. Family surfaces
-// and their labels stay the same on either terminal; the quiet one follows the theme.
+// Chip surface for attachments, references and folded pastes.
 pub const BADGE_IDLE: Surface = Surface::ink(0x3A3B42, 0xD8DBE0);
 
 // The software caret carries its own fill, even inside a shaded row.

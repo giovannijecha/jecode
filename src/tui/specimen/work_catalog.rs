@@ -3,7 +3,6 @@ use std::{fs, time::Duration};
 
 use crate::{
     events::{Event, tool_summary},
-    file_change::Change,
     json::{self, Value},
     tui::{
         line::Line,
@@ -47,14 +46,6 @@ fn add_tool(state: &mut State, item: &Value) {
             .cloned()
             .unwrap_or_else(|| Value::object([])),
     });
-    if let Some(after) = item.get("after").and_then(Value::as_str)
-        && let Some(change) = Change::between(item.get("before").and_then(Value::as_str), after)
-    {
-        state.event(Event::ToolChanged {
-            id: id.into(),
-            change,
-        });
-    }
     if let Some(result) = item.get("result").filter(|value| **value != Value::Null) {
         state.event(Event::ToolFinished {
             id: id.into(),

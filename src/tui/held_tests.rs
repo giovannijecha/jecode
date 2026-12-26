@@ -44,16 +44,16 @@ fn gated() -> (HttpFixture, std::sync::mpsc::Sender<()>) {
 }
 
 fn local_rows(app: &App) -> Vec<String> {
-    app.state
-        .items
+    app.archive
+        .events
+        .lock()
+        .unwrap()
         .iter()
-        .filter_map(|item| match item {
-            state::Item::Local {
-                command,
-                result: Some(result),
-                ..
-            } => Some(format!("{command}: {result}")),
-            _ => None,
+        .filter(|event| event.get("type").and_then(Value::as_str) == Some("local_command"))
+        .filter_map(|event| {
+            let command = event.get("command").and_then(Value::as_str)?;
+            let result = event.get("result").and_then(Value::as_str)?;
+            Some(format!("{command}: {result}"))
         })
         .collect()
 }

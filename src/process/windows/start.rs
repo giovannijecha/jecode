@@ -89,7 +89,7 @@ pub(in crate::process) fn spawn(
                     child,
                     stdout,
                     writer,
-                    completion: Some(completion),
+                    completion,
                     control: Some(control),
                     target_pid,
                     watch,

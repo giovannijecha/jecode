@@ -33,9 +33,9 @@ fn recorded(mut event: Value, in_turn: bool, in_call: bool) -> Value {
     event
 }
 
-/// Calls and receipts in order, with turns numbered by first appearance.
+/// Calls and receipts in order, with Trace groups numbered by first appearance.
 fn placement(items: &[Item]) -> Vec<(String, usize)> {
-    let mut turns = Vec::new();
+    let mut groups = Vec::new();
     items
         .iter()
         .filter_map(|item| {
@@ -45,14 +45,14 @@ fn placement(items: &[Item]) -> Vec<(String, usize)> {
             else {
                 return None;
             };
-            let turn = turns
+            let group = groups
                 .iter()
-                .position(|turn| *turn == presentation.turn_id)
+                .position(|group| *group == presentation.trace_group)
                 .unwrap_or_else(|| {
-                    turns.push(presentation.turn_id);
-                    turns.len() - 1
+                    groups.push(presentation.trace_group);
+                    groups.len() - 1
                 });
-            Some((name.clone(), turn))
+            Some((name.clone(), group))
         })
         .collect()
 }
@@ -98,6 +98,84 @@ fn a_receipt_polled_before_its_call_starts_still_joins_that_call() {
         "{rows}"
     );
     assert_eq!(rows.matches('↳').count(), 1, "{rows}");
+}
+
+#[test]
+fn process_receipts_keep_their_order_while_a_question_is_open() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let current = super::replay_tests::replay_app(&home, &directory);
+    current.archive.events.lock().unwrap().push(Value::object([
+        ("type", Value::string("turn_start")),
+        ("after_message", Value::number(1)),
+    ]));
+    // All three receipts arrive between the saved question and its answer.
+    let mut question = crate::json::parse(
+        r#"{"questions":[{"id":"format","title":"Format","question":"Which format?"}]}"#,
+    )
+    .unwrap();
+    let call = stored_tool_call("ask", "ask_user", question.clone());
+    current.archive.messages.lock().unwrap().extend([
+        Value::object([
+            ("role", Value::string("user")),
+            ("content", Value::string("Export")),
+        ]),
+        Value::object([
+            ("role", Value::string("assistant")),
+            ("tool_calls", Value::Array(vec![call])),
+        ]),
+        Value::object([
+            ("role", Value::string("tool")),
+            ("tool_call_id", Value::string("ask")),
+            ("content", Value::string(r#"{"outcome":"dismissed"}"#)),
+        ]),
+    ]);
+    set(&mut question, "type", Value::string("user_question"));
+    set(&mut question, "tool_call_id", Value::string("ask"));
+    let done = |id: &str, after: &str| {
+        Value::object([
+            ("type", Value::string("process_finished")),
+            ("process_id", Value::string(id)),
+            ("command", Value::string("build")),
+            ("status", Value::string("exited")),
+            ("exit_code", Value::number(0)),
+            ("after_tool", Value::string(after)),
+            ("in_turn", Value::Bool(true)),
+        ])
+    };
+    let returned = recorded(
+        event(1, "returned", 1, vec![record(1, "returned")]),
+        true,
+        true,
+    );
+    for mut receipt in [
+        question,
+        done("first", "ask"),
+        returned,
+        done("second", "collaboration:1"),
+    ] {
+        set(&mut receipt, "after_message", Value::number(3));
+        current.archive.events.lock().unwrap().push(receipt);
+    }
+    current.agent.as_ref().unwrap().save_session().unwrap();
+    let id = current.persistence.as_ref().unwrap().id();
+    drop(current);
+    let mut resumed = super::replay_tests::replay_app(&home, &directory);
+    resumed.resume_session(&id);
+    assert_eq!(resumed.persistence.as_ref().unwrap().id(), id);
+    let ids: Vec<_> = resumed
+        .state
+        .items
+        .iter()
+        .filter_map(|row| match row {
+            Item::Tool { id, .. } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        ids,
+        ["ask", "process:first", "collaboration:1", "process:second"]
+    );
 }
 
 #[test]

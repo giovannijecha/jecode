@@ -104,7 +104,7 @@ fn json_text_files_from_the_model_run_and_are_stored_decoded() {
             "after\n"
         );
     }
-    // History keeps the decoded call, so later requests and cards agree.
+    // History keeps the decoded call, so later requests and trace rows agree.
     let archive = agent.archive();
     let messages = archive.messages.lock().unwrap();
     let call = messages

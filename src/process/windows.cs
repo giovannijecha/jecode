@@ -7,7 +7,6 @@ using System.Threading;
 
 // This owned Windows boundary keeps the job handle outside the target process tree.
 public static class JecodeProcess {
-    // Add-Type can compile this owned source once as a console executable.
     public static int Main() { return Run(); }
 
     const uint CreateSuspended = 0x00000004;

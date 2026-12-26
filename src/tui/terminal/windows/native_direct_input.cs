@@ -49,6 +49,11 @@ public sealed partial class JecodeTestPty {
             Command("check the stopped process");
         }
         Wait("Native terminal finished.", finished);
+        // The reply can render before the worker returns. Force a fresh
+        // composer frame, then wait for idle rather than its busy placeholder.
+        int idle = Mark();
+        Resize(81, 24);
+        Wait("Write a message", idle);
         Send("kept draft"); Wait("kept draft");
         Send("\x11");
         Wait("NATIVE_DIRECT_INPUT_RESTORED");

@@ -476,8 +476,13 @@ fn saved_output_stays_read_only_and_searchable_at_every_level() {
             "edit",
             Value::object([
                 ("path", Value::string(&stdout)),
-                ("old_text", Value::string("needle")),
-                ("new_text", Value::string("x")),
+                (
+                    "edits",
+                    Value::Array(vec![Value::object([
+                        ("old_text", Value::string("needle")),
+                        ("new_text", Value::string("x")),
+                    ])]),
+                ),
             ]),
         ),
     ] {

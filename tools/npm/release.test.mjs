@@ -158,8 +158,8 @@ test('every Windows P/Invoke an adapter declares was reviewed against the floor'
     for (const entry of fs.readdirSync(folder, {withFileTypes: true})) {
       const file = path.join(folder, entry.name);
       if (entry.isDirectory()) visit(file);
-      // The terminal fixtures under src/tui/terminal/windows never ship.
-      else if (entry.name.endsWith('.cs') && !entry.name.startsWith('native_')) {
+      // Test fixtures (native_* terminal fixtures and *_tests.cs) never ship.
+      else if (entry.name.endsWith('.cs') && !entry.name.startsWith('native_') && !entry.name.endsWith('_tests.cs')) {
         for (const item of pInvokes(fs.readFileSync(file, 'utf8'))) declared.add(item);
       }
     }

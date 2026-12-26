@@ -5,18 +5,35 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn feedback_and_information_panels_are_erased_and_never_return_in_resized_history() {
+    use crate::{test_support::Directory, tui::delete_tests};
+
+    let home = Directory::new();
+    let project = Directory::new();
+    let mut first = delete_tests::app(&home, &project);
+    delete_tests::seed(&mut first, "Check restored history");
+    let agent = first.agent.as_ref().unwrap();
+    agent.record_local_details(
+        "/help",
+        "Historical help output",
+        "notice",
+        &[("old key".into(), "old detail".into())],
+    );
+    agent.save_session().unwrap();
+    let id = first.persistence.as_ref().unwrap().id();
+    drop(first);
+    let mut resumed = delete_tests::app(&home, &project);
+    resumed.resume_session(&id);
+    let restored = resumed.persistence.as_ref().unwrap().snapshot();
+    assert_eq!(restored.id, id);
+    assert!(restored.records().iter().any(|record| matches!(record,
+        crate::sessions::Record::Local { command, result, details }
+            if command == "/help" && result == "Historical help output"
+                && details.iter().any(|(_, v)| v == "old detail")
+    )));
+    let mut state = std::mem::take(&mut resumed.state);
+    state.height = 12;
     let now = Instant::now();
-    let mut state = State {
-        height: 12,
-        ..State::default()
-    };
     state.message(Kind::Assistant, &"Saved conversation row  \n".repeat(30));
-    state.items.push(Item::Local {
-        command: "/help".into(),
-        result: Some("Historical help output".into()),
-        kind: Kind::Notice,
-        details: vec![("old key".into(), "old detail".into())],
-    });
     state.items.push(Item::Text {
         kind: Kind::Error,
         text: "Historical UI error".into(),

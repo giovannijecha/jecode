@@ -42,8 +42,6 @@ pub struct Completion {
     pub tails: [String; 2],
     /// It ran in an interactive terminal, so its output holds terminal controls.
     pub tty: bool,
-    /// Stopped on request rather than ending by itself.
-    pub stop_requested: bool,
     /// The root's earlier exit when the timeout or a stop ended its descendants.
     pub root: Option<crate::process::RootExit>,
 }
@@ -336,7 +334,6 @@ impl Entry {
             stderr_file: self.streams[1].reference.clone(),
             tails: [tail(0), tail(1)],
             tty: self.terminal.is_some(),
-            stop_requested: self.stop.requested(),
             root: outcome
                 .filter(|outcome| outcome.status != "exited")
                 .and_then(|outcome| outcome.root.clone()),
@@ -428,7 +425,6 @@ mod tests {
             stderr_file: "output:s:1:stderr".into(),
             tails: ["passed\n".into(), String::new()],
             tty: false,
-            stop_requested: false,
             root: None,
         }
     }

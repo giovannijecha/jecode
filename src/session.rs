@@ -9,7 +9,7 @@ mod mode;
 mod persistence;
 mod processes;
 mod settings;
-pub(crate) mod temporary;
+mod temporary;
 mod todo;
 pub use settings::SessionConfig;
 
@@ -238,20 +238,16 @@ fn chat_inner(
                 Ok(())
             }),
             ("/copy", "") => copy::print(agent, input, output),
-            ("/resume", "") => {
+            ("/resume", _) => {
                 let previous = agent.sessions();
-                persistence::resume(agent, config, None, input, output, status)
+                let target = (!arguments.is_empty()).then_some(arguments);
+                persistence::resume(agent, config, target, input, output, status)
                     .and_then(|()| attach::transfer(agent, previous.as_ref(), &mut staged))
             }
             ("/process", _) => processes::print(agent, process_arguments, output),
             ("/agents", _) => agents::print(agent, arguments, output),
             ("/todo", "") => todo::print(agent, output),
             ("/tmp", _) => temporary::print(agent, arguments, output),
-            ("/resume", _) => {
-                let previous = agent.sessions();
-                persistence::resume(agent, config, Some(arguments), input, output, status)
-                    .and_then(|()| attach::transfer(agent, previous.as_ref(), &mut staged))
-            }
             ("/export", "") => agent.archive().save().and_then(|path| {
                 agent.record_local(
                     "/export",

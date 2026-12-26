@@ -128,11 +128,6 @@ impl Api {
                 Failure::from(message)
             });
         }
-        if let Some(error) = output.input_error {
-            return Err(Failure::from(format!(
-                "Could not send OpenAI HTTP request: {error}"
-            )));
-        }
         let status = decoder
             .status
             .ok_or_else(|| Failure::temporary("OpenAI returned no HTTP status"))?;

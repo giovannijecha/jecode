@@ -304,17 +304,13 @@ impl Services {
             "openai" => Ok(Self::from_service(openai::Api::new(
                 credential
                     .openai_session()
-                    .ok_or(
-                        "OpenAI needs a ChatGPT account; open Settings > Providers > Credentials",
-                    )?
+                    .ok_or("OpenAI needs a ChatGPT account; open Settings > Providers")?
                     .clone(),
             )?)),
             "anthropic" => Ok(Self::from_service(anthropic::Api::new(
                 credential
                     .anthropic_session()
-                    .ok_or(
-                        "Anthropic needs a Claude account; open Settings > Providers > Credentials",
-                    )?
+                    .ok_or("Anthropic needs a Claude account; open Settings > Providers")?
                     .clone(),
             )?)),
             id => Err(format!("Unknown backend: {id}")),

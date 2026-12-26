@@ -1,9 +1,5 @@
 use super::Agent;
-use crate::{
-    events::{Event, EventSink},
-    json::Value,
-    sessions::Stage,
-};
+use crate::{events::EventSink, json::Value, sessions::Stage};
 
 /// A continuation sends no new user message, but providers treat a request
 /// that ends with an assistant answer as a prefix to extend, or reject it.
@@ -69,50 +65,10 @@ impl Agent {
         self.refresh_project_instructions()?;
         self.refresh_skills();
         self.checkpoint(Stage::Continue)?;
-        let observer = self.collaboration();
-        let _turn = observer.turn();
-        let mut cursor = observer.events_since(0).0;
-        let mut partial = String::new();
-        let mut forward = |event| {
-            let (next, receipts) = observer.events_since(cursor);
-            cursor = next;
-            for receipt in receipts {
-                events.emit(Event::Collaboration { event: receipt })?;
-            }
-            match &event {
-                Event::Streaming { text } => partial = text.clone(),
-                Event::Message { .. }
-                | Event::Waiting { .. }
-                | Event::Recovering { .. }
-                | Event::RequestDiscarded => partial.clear(),
-                _ => {}
-            }
-            events.emit(event)
-        };
-        let mut result = self.drive_requests(&mut forward);
-        let (_, receipts) = observer.events_since(cursor);
-        for receipt in receipts {
-            if let Err(error) = events.emit(Event::Collaboration { event: receipt }) {
-                if result.is_ok() {
-                    result = Err(error);
-                }
-                break;
-            }
-        }
-        if self.questions.is_suspended() {
-            return self.checkpoint(Stage::Preserve).map(|()| true);
-        }
-        if let Err(error) = &result {
-            self.record_turn_error(error, &partial);
-        }
-        let saved = self.checkpoint(Stage::Ready);
-        if result.is_ok()
-            && let Err(error) = &saved
-        {
-            self.record_turn_error(error, "");
-            let _ = self.checkpoint(Stage::Ready);
-        }
-        result.and(saved).map(|()| true)
+        self.drive_turn(events, |agent, mut forward| {
+            agent.drive_requests(&mut forward)
+        })
+        .map(|()| true)
     }
 }
 

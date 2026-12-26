@@ -42,7 +42,7 @@ impl App {
         let services = match result {
             Ok(services) => services,
             Err(error) => {
-                self.finish_setting(Kind::Error, &error, vec![]);
+                self.finish_setting(Kind::Error, &error);
                 return Ok(());
             }
         };
@@ -55,7 +55,7 @@ impl App {
         }
         let first_setup = !settings.has_model();
         if !first_setup && let Err(error) = self.config.store.save(&settings) {
-            self.finish_setting(Kind::Error, &error, vec![]);
+            self.finish_setting(Kind::Error, &error);
             return Ok(());
         }
         let facts = self.facts();
@@ -77,7 +77,6 @@ impl App {
             } else {
                 "API key validated and saved"
             },
-            vec![],
         );
         if unconfigured && !reuse_model {
             self.offer_connected_models(services);
@@ -103,7 +102,7 @@ impl App {
         let removed = match removed {
             Ok(removed) => removed,
             Err(error) => {
-                self.finish_setting(Kind::Error, &error, vec![]);
+                self.finish_setting(Kind::Error, &error);
                 return;
             }
         };
@@ -115,7 +114,7 @@ impl App {
             // Nothing on disk: the key came from the environment or another edit.
             format!("{label} cleared for this session · config.json had no saved copy")
         };
-        self.local_finish_change(Kind::Notice, &text, vec![]);
+        self.local_finish_change(Kind::Notice, &text);
         // Removing the key doesn't remove its row. Preserve filter and focus.
         if let Some(menu) = &mut self.state.selector
             && let Some(row) = menu

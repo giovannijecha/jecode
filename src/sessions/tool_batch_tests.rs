@@ -115,10 +115,17 @@ fn mirrored_batch_recovers_in_source_order_with_timing_and_change() {
         results[2].get("outcome").and_then(Value::as_str),
         Some("not_executed")
     );
-    assert!(recovered.records().iter().any(|record| matches!(
-        record,
-        Record::Tool { id, change: Some(actual), .. } if id == "fast" && actual == &change
-    )));
+    let saved_change = recovered
+        .events
+        .iter()
+        .find(|event| event.get("type").and_then(Value::as_str) == Some("tool_change"))
+        .unwrap();
+    assert_eq!(
+        saved_change.get("tool_call_id").and_then(Value::as_str),
+        Some("fast")
+    );
+    assert_eq!(saved_change.get("after_message"), Some(&Value::number(5)));
+    assert_eq!(saved_change.get("change"), Some(&change.value()));
     let timing = recovered
         .events
         .iter()

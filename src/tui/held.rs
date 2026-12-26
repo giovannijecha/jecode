@@ -136,8 +136,8 @@ impl App {
     fn record(&mut self, command: &str, result: Result<String, String>) {
         self.local_start(command);
         match result {
-            Ok(message) => self.local_finish_change(Kind::Notice, &message, vec![]),
-            Err(error) => self.local_finish(Kind::Error, &error, vec![]),
+            Ok(message) => self.local_finish_change(Kind::Notice, &message),
+            Err(error) => self.local_finish(Kind::Error, &error),
         }
     }
 }
