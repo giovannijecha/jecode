@@ -193,8 +193,8 @@ fn work_tools_windows_smoke() {
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(directory.path()).unwrap(),
     );
-    // Send a prompt, leave Ask with Esc, inspect /todo, reopen with /ask,
-    // then choose or type an answer and submit explicitly with Enter.
+    // Send a prompt, choose Visible rows in the first question, then select
+    // CSV in the second and submit. Inspect /todo and quit with Ctrl+Q.
     launch(
         agent,
         config(&directory),
@@ -204,5 +204,21 @@ fn work_tools_windows_smoke() {
         Default::default(),
     )
     .unwrap();
-    assert_eq!(fixture.finish().len(), 3);
+    let requests = fixture.finish();
+    assert_eq!(requests.len(), 3);
+    let answer = requests[2]
+        .body
+        .get("messages")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .find(|message| message.get("tool_call_id").and_then(Value::as_str) == Some("ask-1"))
+        .and_then(|message| message.get("content"))
+        .and_then(Value::as_str)
+        .expect("the final request must contain the Ask result");
+    let expected = json::parse(
+        r#"{"outcome":"answered","answers":[{"id":"scope","choices":["visible"],"text":""},{"id":"formats","choices":["csv"],"text":""}]}"#,
+    )
+    .unwrap();
+    assert_eq!(json::parse(answer).unwrap(), expected);
 }
