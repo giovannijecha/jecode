@@ -99,8 +99,6 @@ fn automatic_success_and_progress_cannot_replace_an_unread_error() {
     state.clear();
     assert_eq!(state.notice.as_ref().unwrap().text, "Autosave failed");
     assert_eq!(state.copy_notice.as_ref().unwrap().text, "Copy failed");
-    state.feedback_input(false);
-    assert!(state.notice.is_some() && state.copy_notice.is_some());
     state.sent();
     state.notify(Feedback::result(Kind::Notice, "Complete"));
     state.notify_copy(Feedback::result(Kind::Notice, "Copied"));
@@ -116,9 +114,6 @@ fn brief_results_expire_at_five_seconds_or_when_editing_starts() {
         copy_notice: Some(Feedback::at(Kind::Notice, "Copied", now)),
         ..State::default()
     };
-    state.feedback_input(false);
-    assert!(state.notice.is_some());
-    assert!(state.copy_notice.is_some());
     assert_eq!(state.feedback_wait(now, Duration::from_secs(30)), BRIEF);
     assert!(!state.expire_feedback(now + BRIEF - Duration::from_millis(1)));
     assert!(state.expire_feedback(now + BRIEF));
@@ -127,7 +122,7 @@ fn brief_results_expire_at_five_seconds_or_when_editing_starts() {
     assert!(!state.expire_feedback(now + BRIEF));
     state.notice = Some(Feedback::at(Kind::Notice, "Defaults saved", now));
     state.copy_notice = Some(Feedback::at(Kind::Notice, "Copied", now));
-    state.feedback_input(true);
+    state.dismiss_on_edit();
     assert!(state.notice.is_none());
     assert!(state.copy_notice.is_none());
 }
@@ -145,7 +140,7 @@ fn errors_wait_for_the_next_send_and_progress_waits_for_its_operation() {
         state.feedback_wait(now, Duration::from_secs(30)),
         Duration::from_secs(30)
     );
-    state.feedback_input(true);
+    state.dismiss_on_edit();
     assert!(state.notice.is_some());
     state.sent();
     assert!(state.notice.is_none());
@@ -157,6 +152,10 @@ fn copy_warning_expires_at_ten_seconds_even_without_input() {
     let now = Instant::now();
     let mut state = State::default();
     state.notify_copy(Feedback::at(Kind::Warning, "Copy sent to terminal", now));
+    state.notify(Feedback::at(Kind::Notice, "Complete", now));
+    state.discard_brief();
+    assert!(state.notice.is_none());
+    assert!(state.copy_notice.is_some());
     let deadline = now + Duration::from_secs(10);
     let before = deadline - Duration::from_millis(1);
     assert!(!state.expire_feedback(before));
@@ -180,13 +179,10 @@ fn warnings_yield_only_to_equal_or_greater_severity() {
     state.notify(Feedback::result(Kind::Error, "HTTP 401"));
     state.notify(Feedback::result(Kind::Warning, "Interrupted"));
     assert_eq!(state.notice.as_ref().unwrap().text, "HTTP 401");
-    state.feedback_input(false);
-    assert_eq!(state.notice.as_ref().unwrap().text, "HTTP 401");
-    state.notify(Feedback::result(Kind::Warning, "Rate limited"));
     state.sent();
     assert!(state.notice.is_none());
     state.notify(Feedback::result(Kind::Warning, "Rate limited"));
-    state.feedback_input(true);
+    state.dismiss_on_edit();
     assert!(state.notice.is_none());
 }
 
@@ -197,7 +193,7 @@ fn progress_has_its_own_slot_beside_a_result_and_ends_with_its_operation() {
     state.notify(Feedback::progress(Kind::Notice, "Compacting context"));
     assert_eq!(state.notice.as_ref().unwrap().text, "Attached 1 item");
     assert_eq!(state.current_progress().unwrap().text, "Compacting context");
-    state.feedback_input(true);
+    state.dismiss_on_edit();
     assert!(state.notice.is_none());
     assert!(state.current_progress().is_some());
     state.clear_progress();

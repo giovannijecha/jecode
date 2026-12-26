@@ -367,6 +367,21 @@ fn keyboard_help_closes_without_sending_or_losing_a_preserved_draft() {
 }
 
 #[test]
+fn ignored_input_in_a_loading_selector_keeps_the_warning() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let mut app = app(&home, &project, "http://127.0.0.1:1/chat/completions");
+    app.state.selector = Some(selector::Selector::loading("Models", "Loading", false));
+    app.warn("Insertion rejected");
+    app.input(Decoded::Text("ignored".into())).unwrap();
+    key(&mut app, 13, 0);
+    assert_eq!(
+        app.state.notice.as_ref().unwrap().text,
+        "Insertion rejected"
+    );
+}
+
+#[test]
 fn expired_feedback_is_redrawn_while_idle_and_typing_dismisses_both_result_slots() {
     let home = Directory::new();
     let project = Directory::new();
@@ -377,9 +392,12 @@ fn expired_feedback_is_redrawn_while_idle_and_typing_dismisses_both_result_slots
     assert!(app.state.notice.is_none());
     app.state.notice = Some(Feedback::result(Kind::Notice, "Defaults saved"));
     app.state.copy_notice = Some(Feedback::result(Kind::Warning, "Copy sent to terminal"));
-    key(&mut app, 37, 0);
+    app.state.editor.replace("raft".into());
+    key(&mut app, 36, 0);
+    assert_eq!(app.state.editor.cursor, 0);
+    assert!(app.state.notice.is_some());
     assert!(app.state.copy_notice.is_some());
-    app.input(Decoded::Text("draft".into())).unwrap();
+    app.input(Decoded::Text("d".into())).unwrap();
     assert!(app.state.notice.is_none());
     assert!(app.state.copy_notice.is_none());
     app.dispatch("/unknown".into()).unwrap();

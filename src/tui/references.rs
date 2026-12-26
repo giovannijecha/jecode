@@ -191,7 +191,7 @@ impl App {
             editor.cursor += 1;
         }
         self.typed = Some(std::time::Instant::now());
-        self.state.feedback_input(true);
+        self.state.dismiss_on_edit();
         self.edited();
     }
 

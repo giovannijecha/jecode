@@ -348,6 +348,30 @@ fn resumed_copy_uses_completed_session_source_and_new_does_not_reuse_it() {
 }
 
 #[test]
+fn copy_completion_replaces_the_duplicate_request_warning() {
+    let directory = Directory::new();
+    let fixture = HttpFixture::new(vec![]);
+    let mut app = app(&directory, &fixture);
+    source(&mut app, "Answer");
+    app.open_copy();
+    key(&mut app, 13, 0);
+    app.open_copy();
+    assert_eq!(
+        app.state.copy_notice.as_ref().unwrap().text,
+        "Copy already in progress"
+    );
+    assert!(app.poll_copy());
+    assert!(
+        app.state
+            .copy_notice
+            .as_ref()
+            .unwrap()
+            .text
+            .starts_with("Copied ")
+    );
+}
+
+#[test]
 fn clipboard_failure_is_visible_masked_and_keeps_the_session_warning() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
@@ -367,7 +391,7 @@ fn clipboard_failure_is_visible_masked_and_keeps_the_session_warning() {
     assert_eq!(app.state.notice.as_ref().unwrap().text, warning);
     assert!(!app.state.expire_feedback(Instant::now()));
     // Editing clears the warning; the error waits for the next send.
-    app.state.feedback_input(true);
+    app.state.dismiss_on_edit();
     assert!(app.state.copy_notice.is_some());
     assert!(app.state.notice.is_none());
     app.state.sent();

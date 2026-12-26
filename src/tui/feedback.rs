@@ -159,12 +159,12 @@ impl State {
             .filter(|notice| notice.in_progress()))
     }
 
-    pub fn feedback_input(&mut self, editing: bool) {
+    pub fn dismiss_on_edit(&mut self) {
         for slot in [&mut self.notice, &mut self.copy_notice] {
-            if slot.as_ref().is_some_and(|notice| match notice.lifetime {
-                Lifetime::Brief(_) => editing,
-                Lifetime::Send | Lifetime::Progress | Lifetime::Turn => false,
-            }) {
+            if slot
+                .as_ref()
+                .is_some_and(|notice| matches!(notice.lifetime, Lifetime::Brief(_)))
+            {
                 *slot = None;
             }
         }

@@ -76,7 +76,7 @@ fn feedback_and_information_panels_are_erased_and_never_return_in_resized_histor
     state.information = None;
     state.copy_notice = Some(Feedback::at(Kind::Notice, "Temporary copy result", now));
     step(&mut display, &mut screen, &state, now);
-    state.feedback_input(true);
+    state.dismiss_on_edit();
     step(&mut display, &mut screen, &state, now);
     for (width, height) in [(40, 9), (80, 24)] {
         geometry(&mut screen, &mut state, &mut display, width, height, now);
