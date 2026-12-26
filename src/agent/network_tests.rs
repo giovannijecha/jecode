@@ -104,9 +104,7 @@ fn web_tool_acquires_locally_and_returns_provenance_without_provider_web_plugins
     assert!(encoded.contains("tmp:web/"));
     assert!(encoded.contains(&url));
     assert_eq!(std::fs::read_dir(project.path()).unwrap().count(), 0);
-    assert!(agent.temporary_info().unwrap().files > 0);
-    agent.clean_temporary().unwrap();
-    assert_eq!(agent.temporary_info().unwrap().files, 0);
+    assert!(agent.temporary_path().join("web").is_dir());
 }
 
 #[test]

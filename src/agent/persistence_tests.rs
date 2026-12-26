@@ -334,7 +334,6 @@ fn failed_preparation_restores_ready_state_and_retry_submits_the_prompt_once() {
     assert_eq!(handle.snapshot().messages.len(), 3);
     assert_eq!(std::fs::read(&path).unwrap(), before);
     current.save_session().unwrap();
-    current.clean_temporary().unwrap();
     current
         .run_turn("Retry this request", &mut |_| Ok(()))
         .unwrap();

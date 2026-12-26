@@ -81,15 +81,14 @@ fn resumed_and_new_sessions_keep_their_own_working_files_and_complete_outputs() 
         .run_turn("Make a temporary working file", &mut |_| Ok(()))
         .unwrap();
     let id = first.sessions().unwrap().id();
-    let path = first.temporary_info().unwrap().path;
+    let path = first.temporary_path();
     let saved_history = first.archive().document();
     drop(first);
     let mut foreign = agent(&home, &other_folder, &fixture.endpoint);
     assert!(foreign.resume(&id).is_err());
     let mut resumed = agent(&home, &project, &fixture.endpoint);
     resumed.resume(&id).unwrap();
-    assert_eq!(resumed.temporary_info().unwrap().path, path);
-    assert_eq!(resumed.temporary_info().unwrap().files, 1);
+    assert_eq!(resumed.temporary_path(), path);
     assert_eq!(
         resumed.archive().document().get("messages"),
         saved_history.get("messages")
@@ -97,21 +96,10 @@ fn resumed_and_new_sessions_keep_their_own_working_files_and_complete_outputs() 
     resumed
         .run_turn("Reuse that file", &mut |_| Ok(()))
         .unwrap();
-    let before = resumed.archive().messages.lock().unwrap().len();
-    let removed = resumed.clean_temporary().unwrap();
-    assert_eq!(removed.files, 1);
-    assert!(
-        !std::path::Path::new(&path)
-            .join("probes/check.txt")
-            .exists()
+    assert_eq!(
+        fs::read_to_string(path.join("probes/check.txt")).unwrap(),
+        "before\n"
     );
-    assert_eq!(resumed.archive().messages.lock().unwrap().len(), before);
-    assert!(resumed.transport_messages().iter().any(|message| {
-        message
-            .get("content")
-            .and_then(Value::as_str)
-            .is_some_and(|text| text.contains("Earlier tmp: file references no longer exist"))
-    }));
     let original_stdout = saved_history
         .get("messages")
         .unwrap()
@@ -140,8 +128,7 @@ fn resumed_and_new_sessions_keep_their_own_working_files_and_complete_outputs() 
     resumed
         .start_new("fixture/model".into(), Effort::Default)
         .unwrap();
-    assert_ne!(resumed.temporary_info().unwrap().path, path);
-    assert_eq!(resumed.temporary_info().unwrap().files, 0);
+    assert_ne!(resumed.temporary_path(), path);
     assert!(
         resumed
             .tools
@@ -153,7 +140,8 @@ fn resumed_and_new_sessions_keep_their_own_working_files_and_complete_outputs() 
             .is_some()
     );
     resumed.resume(&id).unwrap();
-    assert_eq!(resumed.temporary_info().unwrap().path, path);
+    assert_eq!(resumed.temporary_path(), path);
+    assert!(path.join("probes/check.txt").is_file());
     assert_eq!(fs::read_dir(project.path()).unwrap().count(), 0);
     let requests = fixture.finish();
     assert_eq!(requests.len(), 4);
@@ -161,7 +149,7 @@ fn resumed_and_new_sessions_keep_their_own_working_files_and_complete_outputs() 
         let state = crate::test_support::latest_state(&request.body);
         assert!(state.contains("tmp:relative/path"));
         assert!(state.contains("JECODE_TMP"));
-        assert!(state.contains(path.as_str()));
+        assert!(state.contains(path.to_str().unwrap()));
     }
 }
 
@@ -184,12 +172,12 @@ fn interruption_retains_temporary_files_without_automatically_repeating_tools() 
         })
         .unwrap_err();
     let id = first.sessions().unwrap().id();
-    let path = first.temporary_info().unwrap().path;
+    let path = first.temporary_path();
     drop(first);
     let mut resumed = agent(&home, &project, &fixture.endpoint);
     resumed.resume(&id).unwrap();
-    assert_eq!(resumed.temporary_info().unwrap().path, path);
-    assert_eq!(resumed.temporary_info().unwrap().files, 1);
+    assert_eq!(resumed.temporary_path(), path);
+    assert!(path.join("probes/check.txt").is_file());
     assert_eq!(fixture.finish().len(), 1);
 }
 
@@ -245,53 +233,20 @@ fn legacy_system_messages_get_current_tool_paths_without_rewriting_saved_evidenc
 }
 
 #[test]
-fn cleanup_waits_for_ready_state_and_durable_save_before_removing_any_file() {
-    let home = Directory::new();
-    let project = Directory::new();
-    let mut current = agent(&home, &project, "http://127.0.0.1:1/chat/completions");
-    let result = current.tools.execute(
-        "write",
-        &Value::object([
-            ("path", Value::string("tmp:keep.txt")),
-            ("content", Value::string("keep")),
-        ])
-        .encode(),
-    );
-    assert!(result.get("error").is_none());
-    current.prepare_turn("Prepared but not run").unwrap();
-    assert!(current.clean_temporary().unwrap_err().contains("ready"));
-    assert_eq!(current.temporary_info().unwrap().files, 1);
-    current.prepared = None;
-    current.checkpoint(crate::sessions::Stage::Ready).unwrap();
-    let id = current.sessions().unwrap().id();
-    let bucket = fs::read_dir(home.path().join("sessions"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let journal = bucket.join(&id).join("session.jsonl");
-    let original = fs::metadata(&journal).unwrap().permissions();
-    let mut readonly = original.clone();
-    readonly.set_readonly(true);
-    fs::set_permissions(&journal, readonly).unwrap();
-    current.record_local("fixture", "Unsaved state");
-    let result = current.clean_temporary();
-    fs::set_permissions(journal, original).unwrap();
-    assert!(result.is_err());
-    assert_eq!(current.temporary_info().unwrap().files, 1);
-}
-
-#[test]
 fn an_unfinished_cleanup_record_survives_restart_and_warns_the_next_model_request() {
     let home = Directory::new();
     let project = Directory::new();
-    let mut current = agent(&home, &project, "http://127.0.0.1:1/chat/completions");
+    let current = agent(&home, &project, "http://127.0.0.1:1/chat/completions");
     saved_exchange(&current);
-    let path = current.temporary_info().unwrap().path;
-    let file = std::path::Path::new(&path).join("probe.txt");
+    let path = current.temporary_path();
+    let file = path.join("probe.txt");
     fs::write(&file, "scratch").unwrap();
-    current.record_temporary_cleanup("Cleanup started and may be incomplete; inspect tmp: files before relying on earlier references.");
+    // Older versions recorded cleanup in the journal before removing files.
+    current.events.lock().unwrap().push(Value::object([
+        ("type", Value::string("temporary_cleanup")),
+        ("result", Value::string("Cleanup started and may be incomplete; inspect tmp: files before relying on earlier references.")),
+        ("after_message", Value::number(current.messages.lock().unwrap().len())),
+    ]));
     current.save_session().unwrap();
     let id = current.sessions().unwrap().id();
     // Simulate shutdown after removal and before recording completion.
@@ -299,7 +254,7 @@ fn an_unfinished_cleanup_record_survives_restart_and_warns_the_next_model_reques
     drop(current);
     let mut resumed = agent(&home, &project, "http://127.0.0.1:1/chat/completions");
     resumed.resume(&id).unwrap();
-    assert_eq!(resumed.temporary_info().unwrap().files, 0);
+    assert!(!resumed.temporary_path().join("probe.txt").exists());
     assert!(
         resumed
             .transport_messages()
@@ -333,10 +288,7 @@ fn listed(store: &crate::sessions::Store) -> Vec<String> {
 }
 
 #[test]
-fn each_session_folder_owns_its_area_across_new_cleanup_and_deletion() {
-    use crate::scratch::environment_path;
-    use std::path::Path;
-
+fn each_session_folder_owns_its_area_across_new_and_deletion() {
     let home = Directory::new();
     let project = Directory::new();
     let outside = Directory::new();
@@ -352,11 +304,8 @@ fn each_session_folder_owns_its_area_across_new_cleanup_and_deletion() {
     let other_id = other.sessions().unwrap().id();
     write(&first, "tmp:old.txt", "first");
     write(&other, "tmp:other.txt", "other");
-    let old = first.temporary_info().unwrap().path;
-    assert_eq!(
-        Path::new(&old),
-        environment_path(&store.session_directory(&first_id).join("tmp"))
-    );
+    let old = first.temporary_path();
+    assert_eq!(old, store.session_directory(&first_id).join("tmp"));
     fs::write(outside.path().join("note.txt"), "attached").unwrap();
     let attachment = first
         .import_attachments(&[outside.path().join("note.txt")])
@@ -368,26 +317,15 @@ fn each_session_folder_owns_its_area_across_new_cleanup_and_deletion() {
         .start_new("fixture/model".into(), Effort::Default)
         .unwrap();
     let second_id = first.sessions().unwrap().id();
-    let fresh = first.temporary_info().unwrap();
-    assert_eq!(
-        Path::new(&fresh.path),
-        environment_path(&store.session_directory(&second_id).join("tmp"))
-    );
-    assert_eq!(fresh.files, 0);
-    assert_eq!(
-        fs::read_to_string(Path::new(&old).join("old.txt")).unwrap(),
-        "first"
-    );
+    let fresh = first.temporary_path();
+    assert_eq!(fresh, store.session_directory(&second_id).join("tmp"));
+    assert_eq!(fs::read_to_string(old.join("old.txt")).unwrap(), "first");
     // A fresh conversation's existing area does not make it resumable.
     let saved = listed(&store);
     assert!(!saved.contains(&second_id), "{saved:?}");
     assert!(saved.contains(&first_id) && saved.contains(&other_id));
 
-    // Cleanup clears only the current agent's area.
     write(&first, "tmp:new.txt", "second");
-    assert_eq!(first.clean_temporary().unwrap().files, 1);
-    assert!(Path::new(&old).join("old.txt").exists());
-    assert_eq!(other.temporary_info().unwrap().files, 1);
     assert!(store.attachments().load(&attachment.id).is_ok());
 
     // Deleting the first conversation removes its own area only.
@@ -397,7 +335,8 @@ fn each_session_folder_owns_its_area_across_new_cleanup_and_deletion() {
         .unwrap();
     assert!(replaced);
     assert!(report.kept.is_empty() && report.retained_collaboration.is_none());
-    assert!(!Path::new(&old).exists());
+    assert!(!old.exists());
+    assert!(fresh.join("new.txt").is_file());
     assert!(
         store
             .session_directory(&first_id)

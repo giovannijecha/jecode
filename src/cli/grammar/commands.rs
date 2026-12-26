@@ -158,13 +158,11 @@ pub(super) static COMMANDS: [Command; 12] = [
     },
     Command {
         name: "sessions",
-        summary: "Manage saved conversations and their temporary files",
+        summary: "Manage saved conversations",
         usage: &[
             "sessions [list] [--json]",
             "sessions show SESSION_ID [--json]",
             "sessions export SESSION_ID [--output PATH]",
-            "sessions tmp [TARGET] [--json]",
-            "sessions clean-tmp TARGET [--yes] [--json]",
             "sessions delete SESSION_ID [--yes]",
         ],
         options: JSON_ONLY,
@@ -191,20 +189,6 @@ pub(super) static COMMANDS: [Command; 12] = [
                 (1, 1),
             ),
             leaf(
-                "tmp",
-                "List temporary sizes or preview one SESSION_ID or PARENT_ID/CHILD_ID",
-                &["sessions tmp [TARGET] [--json]"],
-                JSON_ONLY,
-                (0, 1),
-            ),
-            leaf(
-                "clean-tmp",
-                "Clear only the temporary files of one inactive SESSION_ID or PARENT_ID/CHILD_ID",
-                &["sessions clean-tmp TARGET [--yes] [--json]"],
-                &[&YES, &JSON],
-                (1, 1),
-            ),
-            leaf(
                 "delete",
                 "Delete a conversation and its owned files",
                 &["sessions delete SESSION_ID [--yes]"],
@@ -215,7 +199,7 @@ pub(super) static COMMANDS: [Command; 12] = [
         default: Some("list"),
         operands: (0, 0),
         prompt: false,
-        details: "Conversations belong to the folder they started in; use -C to choose another.\nResume, show or export by short code or full ID. Use full IDs for deletion\nand temporary files.",
+        details: "Conversations belong to the folder they started in; use -C to choose another.\nResume, show or export by short code or full ID. Use full IDs for deletion.",
     },
     Command {
         name: "skills",

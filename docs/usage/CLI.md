@@ -14,7 +14,7 @@ jecode providers  [list | accounts PROVIDER | use PROVIDER ACCOUNT_ID]
 jecode providers  login PROVIDER
 jecode providers  logout PROVIDER [--account ACCOUNT_ID] [--yes]
 jecode models     [list | show ID]
-jecode sessions   [list | show ID | export ID | tmp [TARGET] | clean-tmp TARGET | delete ID]
+jecode sessions   [list | show ID | export ID | delete ID]
 jecode skills     [list | show NAME]
 jecode doctor
 jecode completions bash|zsh|fish|powershell
@@ -191,7 +191,7 @@ piped stdin, the message is sent and Jecode exits; the same stdin rules apply.
 Without them, the TUI or plain chat opens on the conversation. `jecode sessions
 list` shows [short codes and full IDs](SESSIONS.md#session-codes). Either works
 with `resume`, `sessions show` and `sessions export`. Use the code without `#`
-in shell commands. For deletion and temporary files use the full ID.
+in shell commands. Use the full ID for deletion.
 
 ## Structured output
 
@@ -221,7 +221,7 @@ Jecode masks saved API keys and account tokens in both forms, as in the TUI.
 | `jecode settings` | Show or change saved defaults; `settings path` prints the configuration file. | `/settings` |
 | `jecode providers` | Provider status, account listing and selection, `login` and `logout`. | Settings → Providers |
 | `jecode models` | List or show a provider's models. | `/model` |
-| `jecode sessions` | Manage this folder's conversations and [temporary files](TEMPORARY.md#find-large-areas-without-resuming). | `/resume`, `/export` |
+| `jecode sessions` | Manage this folder's conversations. | `/resume`, `/export` |
 | `jecode skills` | List or show personal skills. | `$` in the TUI, `/skills` in plain chat |
 | `jecode doctor` | Read-only diagnostics. | — |
 | `jecode update`, `jecode uninstall` | Update or remove this installation. | — |
@@ -286,7 +286,6 @@ commands:
 | `/skills` | List personal skills. |
 | `/copy` | Copy part of the latest answer through a numbered menu. |
 | `/export` | Save the conversation as JSON. |
-| `/tmp [clean]` | Show or clear the conversation's temporary files. |
 | `/process [ID]` | List running and recent processes, or show one's status and last output. |
 | `/process stop ID` | Stop a process. |
 | `/process write ID TEXT`, `/process interrupt ID`, `/process resize ID COLS ROWS` | Type a line into, interrupt or resize an interactive process. |

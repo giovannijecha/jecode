@@ -265,8 +265,7 @@ fn native_browser_tool_delivers_images_and_preserves_only_named_profile_state() 
         &Value::object([("action", Value::string("snapshot"))]).encode(),
     );
     assert!(recovered.get("error").is_none(), "{recovered:?}");
-    agent.clean_temporary().unwrap();
-    assert_eq!(agent.temporary_info().unwrap().files, 0);
+    agent.tools.stop_browsers();
     assert!(
         home.path()
             .join("browser/profiles/fixture-profile")
@@ -287,11 +286,11 @@ fn native_browser_tool_delivers_images_and_preserves_only_named_profile_state() 
         .encode(),
     );
     assert!(ephemeral.get("error").is_none(), "{ephemeral:?}");
-    let old_temporary = agent.temporary_info().unwrap().path;
+    let old_temporary = agent.temporary_path();
     let id = agent.sessions().unwrap().id();
     let model = agent.model().to_owned();
     agent.delete_session(&id, model, agent.effort()).unwrap();
-    assert!(!std::path::Path::new(&old_temporary).exists());
+    assert!(!old_temporary.exists());
     let stopped = agent.tools.execute(
         "browser",
         &Value::object([("action", Value::string("snapshot"))]).encode(),

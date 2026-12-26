@@ -1,8 +1,7 @@
 # Temporary files
 
-Each conversation has its own working area for disposable files: one-off
-scripts, probes, logs, reports, screenshots and browser data. Using it keeps
-throwaway files out of your project.
+Each conversation gives the model a working area for one-off scripts, probes,
+logs, reports, screenshots and browser data outside the project tree.
 
 ```text
 ~/.jecode/sessions/<project>/<session>/tmp/
@@ -24,9 +23,12 @@ use `write`, `edit` or commands, even inside this area.
 
 - File tools accept `tmp:relative/path`, for example
   `{"path": "tmp:probes/check.sh", "content": "printf 'ok\\n'\n"}`. `write`
-  creates missing parent directories inside the area.
+  creates missing parent directories inside the area. The colon matters:
+  `tmp:probes/check.sh` is in the session's working area, while
+  `tmp/probes/check.sh` is relative to the project directory.
 - Commands start in the project directory with `JECODE_TMP` and `TMPDIR`
-  pointing to the area, so a command can write `"$JECODE_TMP/report.txt"`.
+  pointing to the area. In a command, the same session file is
+  `"$JECODE_TMP/probes/check.sh"`.
   `TEMP` and `TMP` point there too, except on Windows when the area's path is
   260 characters or longer, as can happen for a collaborator's area under a long
   home path; then they keep their inherited values. Programs that ignore those
@@ -47,62 +49,14 @@ use `write`, `edit` or commands, even inside this area.
 The model is told the area's location in every request, including after
 compaction and resume. Links, junctions and paths that escape the area are
 rejected. Images and PDFs read from the area are copied into
-[attachment storage](ATTACHMENTS.md), so their `attachment:ID` survives cleanup.
+[attachment storage](ATTACHMENTS.md) so the model can read the stored copy
+even if the original changes or disappears.
 
-## Inspect and clean up
+## Lifetime
 
-Use these commands in [plain chat](CLI.md#plain-chat). For an inactive
-conversation, use the [shell commands](#find-large-areas-without-resuming).
+Working files survive interruptions and quitting. Resuming the conversation
+reconnects the model to the same area without rerunning tools. Starting a new
+conversation leaves the previous area intact. An area alone does not make a
+conversation resumable.
 
-| Command | Effect |
-| --- | --- |
-| `/tmp` | Show the area's path, file and directory counts and total size. |
-| `/tmp clean` | Delete this conversation's temporary files. |
-
-Temporary files are never deleted automatically: they survive finished turns,
-interruptions and quitting, and resume reconnects the conversation to the same
-area without running any tool again. `/new` starts a new conversation with a new
-area and keeps the previous one. Deleting a conversation from `/resume` removes its area
-entirely. An area alone does not make a conversation resumable.
-
-`/tmp clean` first stops browsers the conversation is using. It never touches
-project files, saved conversations, complete command output or named browser
-profiles under `~/.jecode/browser/profiles/`. Run it when the conversation is idle.
-
-`/tmp clean` rejects links and special files, and records its intent and result in
-the conversation. If it fails or Jecode stops during it, some files may already
-be gone: run `/tmp` and check before retrying or relying on old `tmp:` paths.
-
-## Find large areas without resuming
-
-Run `jecode sessions tmp` in the project folder (or use `jecode -C DIR sessions tmp`).
-It lists existing areas by logical size, largest first. Each collaborator has a
-separate row, not included in its parent's size. The total excludes ownership
-records, links and special files. It is not a prediction of free disk space.
-An area without a saved session can be measured but cannot be cleared here.
-
-Copy one target from the list: `SESSION_ID` for a main conversation or
-`PARENT_ID/CHILD_ID` for one collaborator. Replace `TARGET` below with that value.
-
-```text
-jecode sessions tmp TARGET
-jecode sessions tmp TARGET --json
-jecode sessions clean-tmp TARGET
-```
-
-The first two commands only preview. Text shows the first ten affected `tmp:`
-paths in name order; JSON lists all of them. These are paths in the selected
-area, not a search of the transcript. References to the removed files,
-including `tmp:AGENT:path` for a collaborator, can no longer retrieve them. A
-different area may still supply a file with the same name.
-
-`clean-tmp` checks the saved session and takes its writer lock (also the parent's
-for a collaborator). Close the conversation first. It shows the impact on stderr;
-type `clean` to confirm or press Enter to cancel. Without a terminal, explicit
-`--yes` is required. An already empty area needs no confirmation and reports
-`"cleaned": false` in JSON. Empty directories and zero-byte files still count
-as entries to remove.
-Links and special files block cleanup. Only the selected area's contents are
-removed. Its ownership record, journal, saved `output:`, attachments, other
-areas and persistent state stay unchanged. If interrupted, preview the
-remaining files again before retrying.
+[Deleting a conversation](SESSIONS.md) removes its own working area.

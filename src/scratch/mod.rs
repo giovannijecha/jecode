@@ -22,22 +22,10 @@ pub struct Area {
     establishment: std::sync::Arc<std::sync::Mutex<()>>,
 }
 
-#[derive(Debug)]
-pub struct Info {
-    pub path: String,
-    pub files: usize,
-    pub directories: usize,
-    pub bytes: u64,
-    pub skipped: usize,
-}
-
 mod delegated;
 #[cfg(test)]
 mod delegated_tests;
-mod removal;
 pub use delegated::find;
-pub(crate) use delegated::recorded_project;
-pub(crate) use removal::Removal;
 
 impl Area {
     /// The area at `path`, owned by the home `boundary` that contains it.
@@ -144,10 +132,6 @@ impl Area {
             ),
             ("lifetime", Value::string("session_including_resume")),
             (
-                "cleanup",
-                Value::string("explicit_tmp_clean_or_session_deletion"),
-            ),
-            (
                 "saved_outputs_and_history",
                 Value::string("separate_storage"),
             ),
@@ -172,6 +156,11 @@ impl Area {
             .map_err(|error| format!("Could not resolve temporary area: {error}"))?;
         self.owned_directory(root.clone()).ensure()?;
         Ok(root)
+    }
+
+    /// Inspect without creating a missing area. Removal includes the marker and root.
+    pub(crate) fn prepare_removal(&self) -> Result<Option<owned::Removal>, String> {
+        self.owned_directory(self.path.clone()).prepare_removal()
     }
 
     fn identity(&self) -> Value {
@@ -211,81 +200,6 @@ impl Area {
             }
         }
         Ok((root, path))
-    }
-
-    pub fn info(&self) -> Result<Info, String> {
-        let root = self.ensure()?;
-        self.inventory(&root)
-    }
-
-    /// The caller has checked the path and read its ownership record.
-    pub(crate) fn existing_inventory(&self) -> Result<Info, String> {
-        self.inventory(&self.path)
-    }
-
-    fn inventory(&self, root: &Path) -> Result<Info, String> {
-        let mut info = Info {
-            path: environment_path(&self.path).to_string_lossy().into_owned(),
-            files: 0,
-            directories: 0,
-            bytes: 0,
-            skipped: 0,
-        };
-        let mut pending = vec![root.to_path_buf()];
-        while let Some(directory) = pending.pop() {
-            let entries = match fs::read_dir(&directory) {
-                Ok(entries) => entries,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error.to_string()),
-            };
-            for entry in entries {
-                let path = entry.map_err(|error| error.to_string())?.path();
-                if path == root.join(MARKER) {
-                    continue;
-                }
-                let metadata = match fs::symlink_metadata(&path) {
-                    Ok(metadata) => metadata,
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        continue;
-                    }
-                    Err(error) => return Err(error.to_string()),
-                };
-                if crate::disk::linked(&metadata) {
-                    info.skipped += 1;
-                    continue;
-                }
-                if metadata.is_dir() {
-                    info.directories += 1;
-                    pending.push(path);
-                } else if metadata.is_file() {
-                    info.files += 1;
-                    info.bytes = info
-                        .bytes
-                        .checked_add(metadata.len())
-                        .ok_or("Temporary byte count overflow")?;
-                } else {
-                    info.skipped += 1;
-                }
-            }
-        }
-        Ok(info)
-    }
-
-    pub fn clean(&self) -> Result<Info, String> {
-        let root = self.ensure()?;
-        let removal = self
-            .owned_directory(root)
-            .prepare_removal()?
-            .ok_or("Temporary area disappeared before cleanup")?;
-        let (files, directories, bytes) = removal.contents()?;
-        removal.clean()?;
-        Ok(Info {
-            path: environment_path(&self.path).to_string_lossy().into_owned(),
-            files,
-            directories,
-            bytes,
-            skipped: 0,
-        })
     }
 }
 

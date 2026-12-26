@@ -79,7 +79,7 @@ Use the full ID for a permanent reference or if a code cannot be distinguished.
 The preview normalizes whitespace and shows up to 100 characters of the first
 request, falling back to the draft if there is no request. Treat it as
 conversation content when sharing output. `sessions show` and `sessions export`
-also accept codes. Use full IDs for `sessions delete` and temporary file commands.
+also accept codes. Use the full ID for `sessions delete`.
 
 ## When a conversation is saved
 

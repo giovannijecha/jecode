@@ -9,7 +9,6 @@ mod mode;
 mod persistence;
 mod processes;
 mod settings;
-mod temporary;
 mod todo;
 pub use settings::SessionConfig;
 
@@ -247,7 +246,6 @@ fn chat_inner(
             ("/process", _) => processes::print(agent, process_arguments, output),
             ("/agents", _) => agents::print(agent, arguments, output),
             ("/todo", "") => todo::print(agent, output),
-            ("/tmp", _) => temporary::print(agent, arguments, output),
             ("/export", "") => agent.archive().save().and_then(|path| {
                 agent.record_local(
                     "/export",
@@ -384,8 +382,6 @@ fn run_plain(
 mod ask_tests;
 #[cfg(test)]
 mod persistence_tests;
-#[cfg(test)]
-mod temporary_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

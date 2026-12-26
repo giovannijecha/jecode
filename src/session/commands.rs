@@ -77,7 +77,7 @@ pub const COMMANDS: [Command; 12] = [
     },
 ];
 
-const PLAIN_ONLY: [Command; 3] = [
+const PLAIN_ONLY: [Command; 2] = [
     Command {
         name: "/help",
         description: "Show commands",
@@ -87,11 +87,6 @@ const PLAIN_ONLY: [Command; 3] = [
         name: "/skills",
         description: "List available personal skills",
         usage: "/skills",
-    },
-    Command {
-        name: "/tmp",
-        description: "Show session temporary files; /tmp clean clears them",
-        usage: "/tmp [clean]",
     },
 ];
 
@@ -281,12 +276,12 @@ mod tests {
         for command in plain() {
             assert!(help().contains(command.usage));
         }
-        for name in ["/skills", "/help", "/tmp"] {
+        for name in ["/skills", "/help"] {
             assert!(help().contains(name));
             assert!(suggestions(name).is_empty());
         }
         for hidden in [
-            "/ask", "/init", "/quit", "/clear", "/setup", "/goal", "/routing",
+            "/tmp", "/ask", "/init", "/quit", "/clear", "/setup", "/goal", "/routing",
         ] {
             assert!(!COMMANDS.iter().any(|command| command.name == hidden));
             assert!(!help().contains(hidden));

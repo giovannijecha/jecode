@@ -1,6 +1,6 @@
 use super::{Document, Store, generated_id, layout, same_directory, valid_id};
 use crate::tools::legacy;
-use crate::{json::Value, output, scratch};
+use crate::{disk::owned, json::Value, output};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::ErrorKind;
@@ -29,7 +29,7 @@ pub(crate) struct Removal {
     launches: Vec<legacy::Application>,
     durable: Option<PathBuf>,
     output: output::Removal,
-    scratch: Option<scratch::Removal>,
+    scratch: Option<owned::Removal>,
     collaboration: Option<RetainedCollaboration>,
     kept: Vec<PathBuf>,
     /// Attachments the deleted conversation sent; no grace period applies.
@@ -187,9 +187,9 @@ impl Removal {
             report.retained_collaboration = Some(collaboration.directory.clone());
         }
         if let Some(scratch) = self.scratch {
-            let (files, directories) = scratch.remove().map_err(incomplete)?;
-            report.files += files;
-            report.directories += directories;
+            let removed = scratch.remove().map_err(incomplete)?;
+            report.files += removed.files;
+            report.directories += removed.directories;
         }
         let output = self.output.remove().map_err(incomplete)?;
         report.files += output.files;

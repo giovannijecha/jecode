@@ -117,7 +117,7 @@ outside the launch directory requires Full.
 
 Images and PDFs are recognized from their contents. The result returns an
 `attachment:ID` reference to a stored copy, which stays readable after the
-original changes or the temporary area is cleared. Other binary files and
+original changes or disappears. Other binary files and
 invalid UTF-8 fail.
 
 `path` also accepts these references:
@@ -549,7 +549,7 @@ Actions: `open`, `tabs`, `navigate`, `snapshot`, `click`, `fill`, `press`, `type
 - `scroll` takes `delta_y` and optional `x` and `y`. `evaluate` runs a
   JavaScript `expression`. `cdp` sends a raw DevTools `method` with `params`.
 - `screenshot` saves a PNG under `tmp:browser/` and returns a `reference`
-  (`attachment:ID`) that outlives temporary cleanup. The model sees the image
+  (`attachment:ID`) to a separate copy. The model sees the image
   on the next request. Pass the reference to `read` to view the same PNG again.
 - `logs` pages through the tab's console, exception and network events, kept
   from Jecode's first connection to the tab (newest 1,000). `filter` is

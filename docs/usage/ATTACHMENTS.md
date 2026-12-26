@@ -68,8 +68,7 @@ Anthropic routes, where signed thinking depends on them, while their tool
 results remain in the active context. On
 the OpenAI and OpenRouter routes they are sent with the next request only;
 afterwards the model can read the `attachment:ID` again to see them, or read
-several together to compare. References stay valid after compaction, resume and
-temporary cleanup.
+several together to compare. References stay valid after compaction and resume.
 
 Collaborators share the project's attachments. They can read an
 `attachment:ID` passed in an assignment, and the main agent can read files
