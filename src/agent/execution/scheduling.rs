@@ -79,11 +79,7 @@ pub(super) fn fill_wave<'a>(
 fn schedule(call: &ToolCall, args: &Value) -> Result<Schedule, String> {
     let option = crate::tools::execution_option(&call.name, args)?;
     // These references need agent state that direct tool workers do not have.
-    let local = call.name == "read"
-        && args
-            .get("path")
-            .and_then(Value::as_str)
-            .is_some_and(|p| p.starts_with("history:") || p.starts_with("skill:"));
+    let local = call.name == "read" && crate::tools::AgentReference::from_args(args).is_some();
     Ok(match option {
         Some("after_success") => Schedule::AfterSuccess,
         Some("parallel") if !local => Schedule::Group(Batch::Declared),
