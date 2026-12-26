@@ -22,6 +22,51 @@ fn dev_null_discards_and_supplies_nothing_on_every_platform() {
 }
 
 #[test]
+fn unsupported_file_options_fail_before_any_operand_changes() {
+    let (directory, mut shell) = shell();
+    let root = directory.path();
+    assert_eq!(
+        shell.run("mkdir tree out; echo source > a; echo old > b; echo leaf > tree/file"),
+        0
+    );
+    for command in [
+        "mv -n a b",
+        "mv a --no-clobber b",
+        "mv -fn a b",
+        "cp -i a b",
+        "mv -n tree out",
+        "cp -ri tree out",
+        "mv -n a tree out",
+        "cp -ri a tree out",
+        "rm a -i",
+        "rm -r tree a --interactive",
+        "mkdir folder -m 700",
+        "touch missing -c",
+        "mktemp -uXXXXXX",
+    ] {
+        assert_eq!(shell.run(&format!("{command} 2> error")), 1, "{command}");
+        assert!(
+            read(&directory, "error").contains("unsupported option"),
+            "{command}"
+        );
+        assert_eq!(read(&directory, "a"), "source\n");
+        assert_eq!(read(&directory, "b"), "old\n");
+        assert_eq!(read(&directory, "tree/file"), "leaf\n");
+        assert_eq!(root.join("out").read_dir().unwrap().count(), 0);
+        assert_eq!(root.read_dir().unwrap().count(), 5);
+    }
+}
+
+#[test]
+fn file_options_end_at_double_dash() {
+    let (directory, mut shell) = shell();
+    let script = "mkdir -- -p && touch -- -f && echo kept > -n && cp -f -- -n -f && \
+                  mv --force -- -f -p && rm -- -n && rm -rf -- -p && rm -f missing";
+    assert_eq!(shell.run(script), 0);
+    assert_eq!(directory.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
 fn recursive_copy_refuses_a_destination_inside_the_source() {
     let (directory, mut shell) = shell();
     assert_eq!(

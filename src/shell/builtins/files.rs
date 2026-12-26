@@ -86,17 +86,38 @@ fn listing_metadata(output: &mut String, metadata: &fs::Metadata) {
     write!(output, "{}\t", metadata.len()).unwrap();
 }
 
+/// Parse the entire invocation before touching the first path. Never silently
+/// drop an unsupported safeguard, even inside a short option cluster.
+pub(super) fn operands(
+    args: &[String],
+    mut accept: impl FnMut(&str) -> bool,
+) -> Result<Vec<&String>, String> {
+    let mut paths = Vec::new();
+    let mut literal = false;
+    for arg in &args[1..] {
+        if literal || !arg.starts_with('-') || arg == "-" {
+            paths.push(arg);
+        } else if arg == "--" {
+            literal = true;
+        } else if !accept(arg) {
+            return Err(format!("{}: unsupported option '{arg}'", args[0]));
+        }
+    }
+    Ok(paths)
+}
+
 pub(super) fn remove(shell: &Shell, args: &[String]) -> Outcome {
-    let recursive = args
-        .iter()
-        .any(|arg| arg == "-r" || arg == "-R" || arg == "-rf" || arg == "-fr");
-    let force = args
-        .iter()
-        .any(|arg| arg == "-f" || arg == "-rf" || arg == "-fr");
-    let paths: Vec<_> = args[1..]
-        .iter()
-        .filter(|arg| !arg.starts_with('-'))
-        .collect();
+    let mut recursive = false;
+    let mut force = false;
+    let paths = operands(args, |option| {
+        match option {
+            "-r" | "-R" => recursive = true,
+            "-f" => force = true,
+            "-rf" | "-fr" => (recursive, force) = (true, true),
+            _ => return false,
+        }
+        true
+    })?;
     if paths.is_empty() {
         return Err("rm: missing operand".into());
     }
@@ -123,40 +144,29 @@ pub(super) fn remove(shell: &Shell, args: &[String]) -> Outcome {
 pub(super) fn copy_move(shell: &Shell, args: &[String]) -> Outcome {
     let command = args[0].as_str();
     let moving = command == "mv";
-    let mut options = args[1..]
-        .iter()
-        .map(String::as_str)
-        .take_while(|arg| *arg != "--")
-        .filter(|arg| arg.starts_with('-'));
-    // Short clusters such as -rf and -a imply a recursive copy, as in GNU cp.
-    let recursive_option = |option: &str| match option.strip_prefix("--") {
-        Some(long) => matches!(long, "recursive" | "archive"),
-        None => option[1..].contains(['r', 'R', 'a']),
-    };
-    let recursive = options.clone().any(recursive_option);
-    let no_clobber = !moving
-        && options
-            .clone()
-            .any(|option| match option.strip_prefix("--") {
-                Some(long) => long == "no-clobber",
-                None => option[1..].contains('n'),
-            });
-    let copy_mode = if no_clobber {
-        CopyMode::KeepExisting
-    } else {
-        CopyMode::Replace
-    };
-    let mut literal = false;
-    let operands: Vec<_> = args[1..]
-        .iter()
-        .filter(|arg| {
-            if !literal && arg.as_str() == "--" {
-                literal = true;
-                return false;
+    let mut recursive = false;
+    let mut copy_mode = CopyMode::Replace;
+    let operands = operands(args, |option| {
+        if moving {
+            return matches!(option, "-f" | "--force");
+        }
+        match option {
+            "--recursive" | "--archive" => recursive = true,
+            "--no-clobber" => copy_mode = CopyMode::KeepExisting,
+            "--force" => {}
+            _ => {
+                for flag in option[1..].bytes() {
+                    match flag {
+                        b'r' | b'R' | b'a' => recursive = true,
+                        b'n' => copy_mode = CopyMode::KeepExisting,
+                        b'f' => {}
+                        _ => return false,
+                    }
+                }
             }
-            literal || !arg.starts_with('-')
-        })
-        .collect();
+        }
+        true
+    })?;
     let transfer = |source: &Path, destination: &Path, operand: &str| {
         if moving {
             move_path(source, destination, operand)
@@ -165,16 +175,6 @@ pub(super) fn copy_move(shell: &Shell, args: &[String]) -> Outcome {
         }
     };
     if operands.len() > 2 {
-        let allowed = |option: &str| match (moving, option.strip_prefix("--")) {
-            (true, _) => matches!(option, "-f" | "--force"),
-            (false, Some(long)) => matches!(long, "recursive" | "archive" | "force" | "no-clobber"),
-            (false, None) => option[1..].bytes().all(|flag| b"rRafn".contains(&flag)),
-        };
-        if let Some(option) = options.find(|option| !allowed(option)) {
-            return Err(format!(
-                "{command}: unsupported option '{option}' with multiple sources"
-            ));
-        }
         return transfer_many(shell, command, &operands, transfer);
     }
     if operands.len() != 2 {
@@ -380,8 +380,11 @@ fn copy_new_file(source: &Path, destination: &Path) -> io::Result<()> {
 }
 
 pub(super) fn mktemp(shell: &Shell, args: &[String]) -> Outcome {
-    let directory = args.iter().any(|arg| arg == "-d");
-    let templates: Vec<_> = args[1..].iter().filter(|arg| *arg != "-d").collect();
+    let mut directory = false;
+    let templates = operands(args, |option| {
+        directory = option == "-d";
+        directory
+    })?;
     if templates.len() > 1 {
         return Err("mktemp: expected one template".into());
     }
