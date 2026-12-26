@@ -90,7 +90,7 @@ impl App {
                     && self.deletion_job.is_none()
                     && let Some(paths) = crate::attachments::paths::dropped(&text)
                 {
-                    self.state.feedback_input(true);
+                    self.state.dismiss_on_edit();
                     self.attach(super::attach::Source::Paths(paths));
                     return Ok(false);
                 }
@@ -104,7 +104,7 @@ impl App {
                 return Ok(false);
             }
             Decoded::Error => {
-                self.state.feedback_input(true);
+                self.state.dismiss_on_edit();
                 self.warn("Input exceeds 1 MiB · insertion rejected, your draft was kept");
                 return Ok(false);
             }
@@ -113,7 +113,6 @@ impl App {
                 {
                     return Ok(false);
                 }
-                self.state.feedback_input(true);
                 if let Some(selector) = &mut self.state.selector {
                     selector.cancel_delete();
                     if !pasted
@@ -123,13 +122,15 @@ impl App {
                     {
                         selector.selected = usize::from(*digit - b'1');
                         if let Some(choice) = selector.chosen() {
+                            self.state.clear_notice();
                             self.choose(choice)?;
                         }
                     } else if selector.accepts_text() {
                         if !selector.editor.insert(&text) {
                             self.warn("Input exceeds 1 MiB · insertion rejected");
                         } else {
-                            self.state.selector.as_mut().unwrap().refresh();
+                            selector.refresh();
+                            self.state.dismiss_on_edit();
                         }
                     }
                 } else if pasted || !self.type_reference(&text) {
@@ -139,7 +140,6 @@ impl App {
             }
             Decoded::Key(key) => key,
         };
-        self.state.feedback_input(false);
         if key.ctrl() && key.code == 81 {
             return Ok(self.quit());
         }
@@ -193,8 +193,6 @@ impl App {
                 self.state.suggestions.dismiss();
             } else if self.worker.is_some() {
                 self.stop();
-            } else {
-                self.state.feedback_input(false);
             }
             return Ok(false);
         }
@@ -226,7 +224,7 @@ impl App {
         let image_key = key.alt() != key.ctrl() && (key.alt() || cfg!(unix));
         if image_key && key.code == 86 {
             // The clipboard is read only for this explicit shortcut.
-            self.state.feedback_input(true);
+            self.state.dismiss_on_edit();
             #[cfg(not(test))]
             let source = super::attach::Source::Clipboard;
             #[cfg(test)]
@@ -247,7 +245,7 @@ impl App {
                 9 => {
                     if let Some(chosen) = self.state.suggestions.chosen() {
                         self.state.editor.replace(chosen.into());
-                        self.state.feedback_input(true);
+                        self.state.dismiss_on_edit();
                         self.edited();
                     }
                     return Ok(false);
@@ -292,6 +290,7 @@ impl App {
         if !self.state.editor.compose(text, typed) {
             self.warn("Input exceeds 1 MiB · insertion rejected, your draft was kept");
         } else {
+            self.state.dismiss_on_edit();
             self.typed = Some(std::time::Instant::now());
             self.edited();
         }
@@ -305,7 +304,7 @@ impl App {
         }
         if self.state.editor.text != before {
             self.typed = Some(std::time::Instant::now());
-            self.state.feedback_input(true);
+            self.state.dismiss_on_edit();
             self.edited();
         }
     }
@@ -381,10 +380,13 @@ impl App {
                 if matches!(menu.purpose, Purpose::Key(_)) {
                     self.save_key();
                 } else if matches!(menu.purpose, Purpose::AutoCompact) {
+                    self.state.clear_notice();
                     self.save_auto_compact();
-                } else if let Some(Choice::Command(index)) = menu.chosen() {
-                    return self.run_command(index);
                 } else if let Some(choice) = menu.chosen() {
+                    if let Choice::Command(index) = choice {
+                        return self.run_command(index);
+                    }
+                    self.state.clear_notice();
                     self.choose(choice)?;
                 }
             }
@@ -393,7 +395,7 @@ impl App {
                 menu.editor.key(key);
                 if before != menu.editor.text {
                     menu.refresh();
-                    self.state.feedback_input(true);
+                    self.state.dismiss_on_edit();
                 }
             }
             _ => {}
@@ -410,7 +412,7 @@ impl App {
     fn take_draft(&mut self) {
         if let Some(draft) = self.state.queue.take() {
             self.state.editor = draft;
-            self.state.feedback_input(true);
+            self.state.dismiss_on_edit();
             self.edited();
             self.capture_input();
         }

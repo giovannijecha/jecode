@@ -2,6 +2,7 @@ use super::state::{Kind, State};
 use std::time::{Duration, Instant};
 
 const BRIEF: Duration = Duration::from_secs(5);
+const WARNING: Duration = Duration::from_secs(10);
 
 /// The outcome fact naming a draft the turn's end paused; shown only while
 /// that draft is still paused.
@@ -11,8 +12,6 @@ pub(super) const DRAFT_PAUSED: &str = "draft paused";
 enum Lifetime {
     /// Results fade.
     Brief(Instant),
-    /// Warnings stay until the next key.
-    Action,
     /// Errors stay until the next submission.
     Send,
     /// Progress runs beside the caret until its operation ends.
@@ -56,7 +55,7 @@ impl Feedback {
             until: None,
             lifetime: match kind {
                 Kind::Error => Lifetime::Send,
-                Kind::Warning => Lifetime::Action,
+                Kind::Warning => Lifetime::Brief(now + WARNING),
                 _ => Lifetime::Brief(now + BRIEF),
             },
         }
@@ -160,13 +159,12 @@ impl State {
             .filter(|notice| notice.in_progress()))
     }
 
-    pub fn feedback_input(&mut self, editing: bool) {
+    pub fn dismiss_on_edit(&mut self) {
         for slot in [&mut self.notice, &mut self.copy_notice] {
-            if slot.as_ref().is_some_and(|notice| match notice.lifetime {
-                Lifetime::Brief(_) => editing,
-                Lifetime::Action => true,
-                Lifetime::Send | Lifetime::Progress | Lifetime::Turn => false,
-            }) {
+            if slot
+                .as_ref()
+                .is_some_and(|notice| matches!(notice.lifetime, Lifetime::Brief(_)))
+            {
                 *slot = None;
             }
         }
@@ -176,10 +174,9 @@ impl State {
     /// when the user jumps back to the bottom.
     pub fn discard_brief(&mut self) {
         for slot in [&mut self.notice, &mut self.copy_notice] {
-            if slot
-                .as_ref()
-                .is_some_and(|n| matches!(n.lifetime, Lifetime::Brief(_)))
-            {
+            if slot.as_ref().is_some_and(|n| {
+                matches!(n.lifetime, Lifetime::Brief(_)) && !matches!(n.kind, Kind::Warning)
+            }) {
                 *slot = None;
             }
         }

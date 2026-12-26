@@ -87,6 +87,8 @@ impl App {
                     ))
                 }
             });
+            // Completion supersedes a duplicate request's “already in progress” warning.
+            self.state.clear_copy_notice();
             match result {
                 Ok((kind, text)) => self.copy_feedback(kind, text),
                 Err(error) => self.copy_feedback(Kind::Error, format!("Copy failed: {error}")),
