@@ -14,6 +14,8 @@ pub(crate) enum AgentReference<'a> {
 }
 
 impl<'a> AgentReference<'a> {
+    /// Classifies the string `path` by namespace only. This does not validate
+    /// the reference suffix or check for the retired `paths` argument.
     pub(crate) fn from_args(args: &'a Value) -> Option<Self> {
         Self::parse(args.get("path")?.as_str()?)
     }

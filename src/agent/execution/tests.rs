@@ -7,6 +7,8 @@ use crate::{
 };
 use std::{fs, time::Duration};
 
+mod read_routing;
+
 #[test]
 fn started_agent_call_captures_reused_number_without_changing_model_arguments() {
     let project = Directory::new();
