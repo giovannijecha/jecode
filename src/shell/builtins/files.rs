@@ -95,6 +95,10 @@ pub(super) fn operands(
     let mut paths = Vec::new();
     let mut literal = false;
     for arg in &args[1..] {
+        // Joining an empty operand to the shell cwd would select the cwd itself.
+        if arg.is_empty() {
+            return Err(format!("{}: empty path", args[0]));
+        }
         if literal || !arg.starts_with('-') || arg == "-" {
             paths.push(arg);
         } else if arg == "--" {
@@ -121,19 +125,21 @@ pub(super) fn remove(shell: &Shell, args: &[String]) -> Outcome {
     if paths.is_empty() {
         return Err("rm: missing operand".into());
     }
+    for path in &paths {
+        // Path::file_name normalizes away a trailing `/.`.
+        if Path::new(path).file_name().is_none() || ends_in_dot(path) {
+            return Err(format!("rm: refusing to remove '{path}'"));
+        }
+    }
     for path in paths {
         let full = shell.path(path);
-        let result = if full.is_dir() {
-            if recursive {
-                fs::remove_dir_all(&full)
-            } else {
-                fs::remove_dir(&full)
-            }
+        let result = if recursive && full.is_dir() {
+            fs::remove_dir_all(&full)
         } else {
             fs::remove_file(&full)
         };
         if let Err(error) = result
-            && (!force || full.exists())
+            && !(force && error.kind() == io::ErrorKind::NotFound)
         {
             return Err(format!("rm: {path}: {error}"));
         }
@@ -189,18 +195,20 @@ pub(super) fn copy_move(shell: &Shell, args: &[String]) -> Outcome {
     ok(Vec::new())
 }
 
+fn ends_in_dot(operand: &str) -> bool {
+    operand
+        .trim_end_matches(std::path::is_separator)
+        .rsplit(std::path::is_separator)
+        .next()
+        == Some(".")
+}
+
 fn destination_name<'a>(
     source: &'a Path,
     operand: &str,
     moving: bool,
 ) -> Option<&'a std::ffi::OsStr> {
-    if !moving
-        && operand
-            .trim_end_matches(std::path::is_separator)
-            .rsplit(std::path::is_separator)
-            .next()
-            == Some(".")
-    {
+    if !moving && ends_in_dot(operand) {
         Some(std::ffi::OsStr::new("."))
     } else {
         source.file_name()

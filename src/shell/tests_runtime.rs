@@ -58,6 +58,41 @@ fn unsupported_file_options_fail_before_any_operand_changes() {
 }
 
 #[test]
+fn empty_file_operands_never_select_the_working_directory() {
+    let (directory, mut shell) = shell();
+    assert_eq!(shell.run("mkdir dest; echo kept > dest/a"), 0);
+    for command in [
+        "cp dest/a ''",
+        "mv dest/a ''",
+        "touch other ''",
+        "rm dest/a ''",
+    ] {
+        assert_eq!(shell.run(command), 1, "{command}");
+        assert_eq!(read(&directory, "dest/a"), "kept\n");
+        assert_eq!(directory.path().read_dir().unwrap().count(), 1);
+    }
+}
+
+#[test]
+fn removal_requires_recursion_and_rejects_dot_operands_up_front() {
+    let (directory, mut shell) = shell();
+    assert_eq!(
+        shell.run("mkdir -- -dir tree tree/sub; touch first tree/file"),
+        0
+    );
+    for command in [
+        "rm -f -- -dir",
+        "rm -rf first tree/./",
+        "rm -r first tree/sub/..",
+    ] {
+        assert_eq!(shell.run(command), 1, "{command}");
+        for path in ["-dir", "first", "tree/file"] {
+            assert!(directory.path().join(path).exists(), "{command}: {path}");
+        }
+    }
+}
+
+#[test]
 fn file_options_end_at_double_dash() {
     let (directory, mut shell) = shell();
     let script = "mkdir -- -p && touch -- -f && echo kept > -n && cp -f -- -n -f && \

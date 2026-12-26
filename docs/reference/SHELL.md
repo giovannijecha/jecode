@@ -139,9 +139,11 @@ only `-d`. A few behaviors to know:
   `cp -r source/. destination/` copies the contents into an existing
   destination. `cp -r` refuses to copy a directory into itself.
 - `cp`, `mv`, `rm`, `mkdir`, `touch` and `mktemp` reject unsupported options
-  before acting on any paths. Use `--` before names starting with `-`.
+  and empty operands before changing any files. Use `--` before names starting with `-`.
   `mv` accepts only `-f` and `--force`, not `-n` or `--no-clobber`.
   `rm` accepts `-r`, `-R`, `-f`, `-rf` and `-fr`; it cannot prompt for confirmation.
+  Directories require recursive removal. `rm` rejects roots and paths ending in
+  `.` or `..`; `-f` ignores missing paths, not other errors.
   `mkdir` supports `-p`; `touch` takes paths only.
 - `mv` falls back to copy and delete when moving across volumes.
 - `mktemp` accepts `-d` and a template ending in at least six `X` characters,
