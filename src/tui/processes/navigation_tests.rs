@@ -216,7 +216,7 @@ fn prepending_a_page_uses_rows_of_the_joined_output() {
                 .rows()
                 .iter()
                 .flatten()
-                .any(|row| row.plain() == "  Ended.")
+                .any(|row| row.plain() == "● Ended.")
     });
     let id = app.process_observer.processes().unwrap()[0].id.clone();
     app.open_processes(&id);

@@ -108,11 +108,13 @@ after the first one is closed.
 ## Watch in the TUI
 
 Use `/agents` to see open assignments and their states while work continues.
-Type to filter the list and move with Up/Down. Press Enter to read the result
-or the reason an assignment is waiting. The list doesn't show a collaborator's
-conversation or [tool trace](TOOL_ACTIVITY.md#collaborators).
+Type to filter the list and move with Up/Down. Press Enter to show the result
+or reason for waiting directly below the selected assignment. While it is
+open, Up/Down and the mouse wheel scroll the report. The list doesn't show
+a collaborator's conversation or [tool trace](TOOL_ACTIVITY.md#collaborators).
 
-Esc returns to the list, then to your draft, without stopping the main turn.
+Press Enter or Esc to fold the report. Esc from the list closes the panel
+without stopping the main turn.
 Opening a result does not mark it reviewed. Only the main agent reviews it.
 
 In `--plain`, `/agents` prints the list and `/agents NUMBER` prints one record.

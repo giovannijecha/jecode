@@ -1,4 +1,4 @@
-//! Assistant replies share one two-cell inset, without a marker or filled gutter.
+//! Only the opening row uses the reply's two-cell inset for a dot.
 use super::{line::Line, markdown, theme::BODY};
 
 // Leave room for a wide glyph even at the smallest terminal widths.
@@ -10,10 +10,11 @@ fn width(columns: usize) -> usize {
     }
 }
 
-fn inset(lines: &mut [Line], columns: usize) {
+fn inset(lines: &mut [Line], columns: usize, first: bool) {
     if columns >= 4 {
-        for line in lines {
-            *line = std::mem::take(line).indent("  ", BODY);
+        for (index, line) in lines.iter_mut().enumerate() {
+            let prefix = if first && index == 0 { "● " } else { "  " };
+            *line = std::mem::take(line).indent(prefix, BODY);
         }
     }
 }
@@ -25,6 +26,7 @@ pub(super) fn render(value: &str, columns: usize) -> Vec<Line> {
 pub(super) struct Rows {
     markdown: markdown::Rows,
     columns: usize,
+    first: bool,
 }
 
 impl Rows {
@@ -32,6 +34,7 @@ impl Rows {
         Self {
             markdown: markdown::Rows::new(value, width(columns)),
             columns,
+            first: true,
         }
     }
 }
@@ -40,7 +43,8 @@ impl Iterator for Rows {
     type Item = Vec<Line>;
     fn next(&mut self) -> Option<Self::Item> {
         let mut lines = self.markdown.next()?;
-        inset(&mut lines, self.columns);
+        inset(&mut lines, self.columns, self.first);
+        self.first &= lines.is_empty();
         Some(lines)
     }
 }
@@ -66,10 +70,10 @@ impl Stream {
         self.columns = columns;
         self.markdown.update(value, width(columns))
     }
-    pub fn advance(&mut self, lines: &mut Vec<Line>, max_rows: usize) {
+    pub fn advance(&mut self, lines: &mut Vec<Line>, prefix: usize, max_rows: usize) {
         let start = lines.len();
         self.markdown.advance(lines, max_rows);
-        inset(&mut lines[start..], self.columns);
+        inset(&mut lines[start..], self.columns, start == prefix);
     }
     pub fn ready(&self) -> bool {
         self.markdown.ready()
@@ -81,14 +85,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_paragraph_hangs_two_cells_without_a_marker() {
+    fn only_the_first_line_has_a_dot_and_all_paragraphs_hang_two_cells() {
         for columns in [40, 80] {
             let lines = render(
                 "A long assistant paragraph that wraps onto another line at narrow widths.\n\nThe second paragraph keeps the same indent.",
                 columns,
             );
-            assert!(lines[0].plain().starts_with("  A long"));
-            assert!(lines.iter().all(|line| line.plain().starts_with("  ")));
+            assert!(lines[0].plain().starts_with("● A long"));
+            assert!(lines[1..].iter().all(|line| line.plain().starts_with("  ")));
             assert!(lines.iter().all(|line| line.spans[0].background.is_none()));
             assert!(
                 lines
@@ -112,7 +116,7 @@ mod tests {
                 lines.truncate(keep.max(1));
             }
             for _ in 0..100 {
-                stream.advance(&mut lines, 1);
+                stream.advance(&mut lines, 1, 1);
                 if stream.ready() {
                     break;
                 }

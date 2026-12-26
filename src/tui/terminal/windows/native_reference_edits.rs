@@ -220,6 +220,6 @@ pub(super) fn sent(native: &mut Native, app: &mut App, columns: usize) {
         .iter()
         .find(|line| line.plain().starts_with("Check"))
         .expect("the request row");
-    assert!(user.background.is_none());
-    assert_eq!(user.spans[0].background, Some(theme::USER_SURFACE));
+    assert_eq!(user.background, Some(theme::USER_SURFACE));
+    assert_eq!(user.spans[0].style, theme::MUTED.italic());
 }

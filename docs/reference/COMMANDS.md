@@ -97,7 +97,7 @@ message also returns to the latest output.
 | `1`–`5` | Choose a row in unfiltered **Settings**. |
 | Backspace | In **Files**, with an empty filter, go to the parent folder. |
 | Tab | In the model list, choose a provider. On **Model & effort** in Settings, choose the default effort. On a saved account row, open the provider's [usage page](../usage/PROVIDERS.md#manage-accounts). Check which account is signed in to your browser. |
-| Enter | In `/todo`, toggle a task note. In `/agents`, see a result or reason for waiting. In `/process`, show output. |
+| Enter | In `/todo`, toggle a note (blocked tasks show it automatically). In `/agents`, toggle a result or reason for waiting. In `/process`, show output. |
 | Esc, Ctrl+C | Go back or close. **Skills** and **Files** restore the draft as it was when they opened. |
 | Ctrl+D | In `/resume`, mark a conversation for deletion; in `/process`, request a stop. Enter confirms and Esc cancels. **In Providers this is immediate:** remove the selected key or sign out of the selected account [without confirmation](../usage/PROVIDERS.md#manage-accounts). |
 

@@ -8,6 +8,42 @@ fn blocks(count: usize) -> Vec<Vec<Line>> {
 }
 
 #[test]
+fn following_and_explicit_end_agree_across_pending_and_empty_blocks() {
+    let mut history = blocks(5);
+    history.push(vec![]);
+    let pending = [
+        vec![],
+        vec![Line::new("first", BODY), Line::new("second", BODY)],
+    ];
+    for height in [1, 2, 4, 20] {
+        let mut view = Viewport::default();
+        let tail = view.view(&history, &pending, height);
+        view.scroll(Scroll::End);
+        let end = view.view(&history, &pending, height);
+        assert_eq!(tail.lines, end.lines);
+        assert!(!tail.reading && !tail.fresh && tail.below == 0);
+    }
+}
+
+#[test]
+fn partial_scroll_keeps_the_unapplied_moves_in_order_until_an_absolute_jump() {
+    let source = blocks(40);
+    // Keep block indices stable while earlier slots are filled.
+    let mut loading = source.clone();
+    loading[..25].iter_mut().for_each(Vec::clear);
+    let mut view = Viewport::default();
+    view.scroll(Scroll::Rows(-3));
+    view.scroll(Scroll::Page(true));
+    assert_eq!(view.page(&loading, &[], 10, 10, true).below, 3);
+    assert_eq!(view.page(&source, &[], 10, 10, false).below, 12);
+    view.scroll(Scroll::Start);
+    assert_eq!(view.page(&source, &[], 10, 10, true).below, 12);
+    view.scroll(Scroll::End);
+    assert!(!view.page(&source, &[], 10, 10, true).reading);
+    assert!(!view.page(&source, &[], 10, 10, false).reading);
+}
+
+#[test]
 fn reading_does_not_follow_new_output_and_paging_to_the_bottom_resumes_following() {
     let mut view = Viewport::default();
     let mut source = blocks(30);

@@ -147,8 +147,8 @@ impl Display {
         self.output_revision = Some(state.output_revision);
         let columns = state.width;
         let chrome = view::chrome(state, model, directory);
-        let capacity = chrome.capacity(state.height);
-        let mut reading = false;
+        let reading_capacity = chrome.capacity(state.height, true);
+        let mut reading = self.reading();
         let dragging = self.resize.pending() && !self.resize.take_due(now);
         if !dragging {
             self.layout.prepare(state, columns, LAYOUT_BLOCKS);
@@ -160,10 +160,12 @@ impl Display {
             if !held {
                 self.layout.prepare_pending(state, 256);
                 self.working |= !self.layout.pending_ready(state);
-                let slice = self.viewport.view(
+                let slice = self.viewport.page(
                     self.layout.settled_blocks(),
                     self.layout.pending_blocks(),
-                    capacity,
+                    reading_capacity,
+                    chrome.capacity(state.height, false),
+                    self.layout.filling_history,
                 );
                 self.visible = slice.lines;
                 reading = slice.reading;
@@ -177,11 +179,11 @@ impl Display {
             .iter()
             .map(|line| line.shortened(columns))
             .collect();
-        if !self.viewport.following() {
-            lines.truncate(capacity);
+        if reading {
+            lines.truncate(reading_capacity);
         }
         let mut frame = view::lower_with_chrome(lines, state.height, chrome);
-        if reading || !self.viewport.following() {
+        if reading {
             view::reading(&mut frame, state, self.below, self.fresh);
         }
         self.renderer.paint(&frame, state.width, state.height)

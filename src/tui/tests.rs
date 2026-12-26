@@ -176,7 +176,7 @@ fn worker_results_previews_export_and_local_commands_use_the_same_conversation()
             .rows()
             .iter()
             .flatten()
-            .any(|row| row.plain() == "  Finished, with exit 7.")
+            .any(|row| row.plain() == "● Finished, with exit 7.")
     );
     let rows = app.state.rows();
     let trace = rows
@@ -364,7 +364,7 @@ fn cancellation_keeps_matching_results_stops_pending_writes_and_allows_another_t
             .rows()
             .iter()
             .flatten()
-            .any(|row| row.plain() == "  Recovered.")
+            .any(|row| row.plain() == "● Recovered.")
     );
     assert_eq!(fixture.finish().len(), 2);
 }

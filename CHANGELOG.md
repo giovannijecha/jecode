@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Terminal conversation.** Sent messages have a full-width background and
+  muted italic text. A `●` marks the first line of each reply, with turn
+  statistics directly below the answer. When you [resume a long conversation](docs/usage/INTERFACE.md#reading-and-scrolling),
+  Jecode lays out the newest messages first and keeps scroll requests for
+  older rows until they are ready.
+
+- **Panel details.** `/process`, `/agents` and `/todo` now show output,
+  reports and notes directly below the selected item instead of at the end
+  of the list.
+
 - **Tool scheduling.** Use individual calls with optional `execution` instead of
   the `steps` tool and `parallel` flag. `after_success` requires the entire
   preceding group in this response to succeed. See [Scheduling](docs/reference/TOOL_REFERENCE.md#scheduling).

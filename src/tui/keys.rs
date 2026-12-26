@@ -3,11 +3,10 @@ use std::time::{Duration, Instant};
 #[cfg(any(unix, test))]
 mod vt;
 
-const ESCAPE_TIMEOUT: Duration = Duration::from_millis(150);
-
-fn escape_wait(at: Option<Instant>) -> Option<Duration> {
-    at.map(|at| ESCAPE_TIMEOUT.saturating_sub(at.elapsed()))
-}
+// ConPTY can deliver the first byte of a paste or OSC reply as VK_ESCAPE.
+// Keep the full prefix window until the input is unambiguous. A resolved
+// Escape (code 27, character 0) bypasses prefix handling entirely.
+pub(super) const ESCAPE_TIMEOUT: Duration = Duration::from_millis(150);
 
 pub enum Decoded {
     Key(Key),
@@ -23,7 +22,7 @@ pub struct Decoder {
     prefix: String,
     paste: Option<String>,
     surrogate: Option<u16>,
-    escaped_at: Option<Instant>,
+    escape_deadline: Option<Instant>,
     #[cfg(any(windows, test))]
     paste_cr: bool,
     overflow: bool,
@@ -74,7 +73,7 @@ impl Decoder {
         if key.character == 27 || !self.prefix.is_empty() {
             let character = char::from_u32(key.character.into()).unwrap_or('\u{fffd}');
             self.prefix.push(character);
-            self.escaped_at = Some(Instant::now());
+            self.escape_deadline = Some(Instant::now() + ESCAPE_TIMEOUT);
             let marker = if self.paste.is_some() {
                 "\x1b[201~"
             } else {
@@ -82,7 +81,7 @@ impl Decoder {
             };
             if self.prefix == marker {
                 self.prefix.clear();
-                self.escaped_at = None;
+                self.escape_deadline = None;
                 return if let Some(text) = self.paste.take() {
                     if std::mem::take(&mut self.overflow) {
                         vec![Decoded::Error]
@@ -148,14 +147,17 @@ impl Decoder {
             vec![Decoded::Key(key)]
         }
     }
+    fn prefix_wait(&self) -> Option<Duration> {
+        if self.paste.is_some() || self.prefix.is_empty() {
+            return None;
+        }
+        self.escape_deadline
+            .map(|end| end.saturating_duration_since(Instant::now()))
+    }
     /// Pending escape input has its own deadline, independent of animation or
     /// background work. An active paste must not make the idle loop spin.
     pub fn wait(&self) -> Option<Duration> {
-        let prefix = if self.paste.is_none() && !self.prefix.is_empty() {
-            escape_wait(self.escaped_at)
-        } else {
-            None
-        };
+        let prefix = self.prefix_wait();
         #[cfg(any(unix, test))]
         {
             match (prefix, self.vt.wait()) {
@@ -172,12 +174,9 @@ impl Decoder {
         if let Some(key) = self.vt.idle() {
             return Some(Decoded::Key(key));
         }
-        if self.paste.is_none()
-            && escape_wait(self.escaped_at).is_some_and(|wait| wait.is_zero())
-            && !self.prefix.is_empty()
-        {
+        if self.prefix_wait() == Some(Duration::ZERO) {
             self.prefix.clear();
-            self.escaped_at = None;
+            self.escape_deadline = None;
             Some(Decoded::Key(Key {
                 code: 27,
                 modifiers: 0,
@@ -206,7 +205,7 @@ mod tests {
                 .is_empty()
         );
         assert!(decoder.wait().is_some_and(|wait| wait <= ESCAPE_TIMEOUT));
-        decoder.escaped_at = Some(Instant::now() - ESCAPE_TIMEOUT);
+        decoder.escape_deadline = Some(Instant::now());
         assert_eq!(decoder.wait(), Some(Duration::ZERO));
         assert!(matches!(decoder.idle(), Some(Decoded::Key(key)) if key.code == 27));
         assert!(decoder.wait().is_none());
@@ -218,6 +217,26 @@ mod tests {
         );
         assert!(decoder.wait().is_none());
     }
+    #[test]
+    fn console_escape_before_a_delayed_paste_is_not_a_focus_command() {
+        let mut decoder = Decoder::default();
+        assert!(
+            decoder
+                .key(Key {
+                    code: 27,
+                    modifiers: 0,
+                    character: 27
+                })
+                .is_empty()
+        );
+        // The console reader can deliver the rest of the opener in a later batch.
+        *decoder.escape_deadline.as_mut().unwrap() -= Duration::from_millis(100);
+        assert!(decoder.idle().is_none());
+        let units: Vec<_> = "[200~alpha\r\nbeta\x1b[201~".encode_utf16().collect();
+        assert_eq!(decoder.paste(&units).unwrap(), "alpha\rbeta");
+        assert!(decoder.wait().is_none());
+    }
+
     #[test]
     fn bracketed_paste_is_one_insert_and_never_an_enter_command() {
         let mut decoder = Decoder::default();

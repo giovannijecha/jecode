@@ -92,11 +92,10 @@ fn returned_collaborator_already_reviewed_does_not_replace_completion_statistics
     assert!(app.state.ending.is_none());
     let rows = app.state.rows();
     let block = rows.last().unwrap();
-    assert_eq!(block.len(), 2);
-    assert_eq!(block[0].plain(), "");
-    assert_eq!(block[1].plain(), summary);
-    assert_eq!(block[1].spans[0].style, theme::MUTED);
-    assert_eq!(block[1].spans[1].style, theme::DIM);
+    assert_eq!(block.len(), 1);
+    assert_eq!(block[0].plain(), summary);
+    assert_eq!(block[0].spans[0].style, theme::MUTED);
+    assert_eq!(block[0].spans[1].style, theme::DIM);
     for light in [false, true] {
         let changed = theme::set_light(light);
         for width in [44, 100] {
@@ -114,7 +113,7 @@ fn returned_collaborator_already_reviewed_does_not_replace_completion_statistics
     }
     app.state.width = 23;
     assert_eq!(
-        app.state.rows().last().unwrap()[1].plain(),
+        app.state.rows().last().unwrap()[0].plain(),
         "  1m 04s · ↑ 40k · ↓ 4k"
     );
     app.state.width = 100;
@@ -123,7 +122,7 @@ fn returned_collaborator_already_reviewed_does_not_replace_completion_statistics
     for _ in 0..4 {
         app.poll().unwrap();
         assert!(app.worker.is_none());
-        assert_eq!(app.state.rows().last().unwrap()[1].plain(), summary);
+        assert_eq!(app.state.rows().last().unwrap()[0].plain(), summary);
     }
     assert!(!app.agent.as_ref().unwrap().can_continue_collaboration());
     assert_eq!(fixture.finish().len(), 3);

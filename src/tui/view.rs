@@ -25,14 +25,15 @@ pub struct Frame {
 }
 
 pub(super) struct Chrome {
+    separate: bool,
     lines: Vec<Line>,
     cursor: Option<(usize, usize)>,
 }
 
 impl Chrome {
-    pub fn capacity(&self, height: usize) -> usize {
+    pub fn capacity(&self, height: usize, reading: bool) -> usize {
         let available = height.saturating_sub(self.lines.len());
-        available.saturating_sub(usize::from(available >= 2))
+        available.saturating_sub(usize::from((reading || self.separate) && available >= 2))
     }
 }
 
@@ -44,13 +45,28 @@ pub(super) fn chrome(state: &State, model: &str, directory: &str) -> Chrome {
         state.width.max(1),
         chrome_height(state).min(state.height),
     );
-    opening::with_error(state, Chrome { lines, cursor })
+    // Only join the summary to a draft rule. A live status, a panel or a
+    // queued draft (which may need the gap for a warning) keeps its space.
+    let separate = !matches!(
+        state.items.last(),
+        Some(super::state::Item::TurnSummary { .. })
+    ) || panel_open(state)
+        || !state.queue.is_empty()
+        || !lines.first().is_some_and(is_rule);
+    opening::with_error(
+        state,
+        Chrome {
+            separate,
+            lines,
+            cursor,
+        },
+    )
 }
 
 #[cfg(test)]
 pub fn frame(state: &State, model: &str, directory: &str) -> Frame {
     let mut history = state.rows();
-    let end = state.settled_len();
+    let end = state.settled_len(0);
     let pending = history.split_off(end);
     let mut frame = lower(
         state,
@@ -98,18 +114,12 @@ pub(super) fn lower(
 }
 
 pub(super) fn lower_with_chrome(mut live: Vec<Line>, height: usize, mut chrome: Chrome) -> Frame {
-    let available = height.saturating_sub(chrome.lines.len());
-    // Keep room for a content row as well as the gap. The gap belongs to the
-    // temporary input area, so it never becomes saved history on its own.
-    let separated = available >= 2;
-    let capacity = available.saturating_sub(usize::from(separated));
+    let capacity = chrome.capacity(height, false);
     if live.len() > capacity {
         live.drain(..live.len() - capacity);
     }
-    live.resize(capacity, Line::default());
-    if separated {
-        live.push(Line::default());
-    }
+    // Any reserved gap belongs to the dock, never to saved history.
+    live.resize(height.saturating_sub(chrome.lines.len()), Line::default());
     let composer = live.len();
     let cursor = chrome.cursor.map(|(row, column)| (composer + row, column));
     live.append(&mut chrome.lines);
@@ -172,7 +182,7 @@ pub(super) fn chrome_height(state: &State) -> usize {
 
 #[cfg(test)]
 pub(super) fn capacity(state: &State, model: &str, directory: &str) -> usize {
-    chrome(state, model, directory).capacity(state.height)
+    chrome(state, model, directory).capacity(state.height, false)
 }
 
 /// The draft's wrapping width in the composer.
@@ -210,6 +220,12 @@ pub(super) fn process_log_rows(state: &State) -> usize {
     })
 }
 
+fn is_rule(line: &Line) -> bool {
+    line.spans
+        .first()
+        .is_some_and(|s| s.style == super::theme::HAIRLINE && s.text.starts_with('─'))
+}
+
 /// Keep scroll position on the lower rule, never in the transcript. A
 /// warning on that rule gets the available gap instead of disappearing.
 pub(super) fn reading(frame: &mut Frame, state: &State, below: usize, fresh: bool) {
@@ -219,12 +235,10 @@ pub(super) fn reading(frame: &mut Frame, state: &State, below: usize, fresh: boo
     let Some((caret, _)) = frame.cursor else {
         return;
     };
-    let Some(index) = (caret + 1..frame.live.len()).rev().find(|&i| {
-        frame.live[i]
-            .spans
-            .first()
-            .is_some_and(|s| s.style == super::theme::HAIRLINE && s.text.starts_with('─'))
-    }) else {
+    let Some(index) = (caret + 1..frame.live.len())
+        .rev()
+        .find(|&i| is_rule(&frame.live[i]))
+    else {
         return;
     };
     let columns = state.width;

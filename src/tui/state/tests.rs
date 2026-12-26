@@ -103,19 +103,18 @@ fn messages_are_distinguished_by_presentation_and_keep_their_original_content() 
             .any(|row| matches!(row.plain().as_str(), "You" | "Jecode"))
     );
     assert!(rows[0].iter().any(|row| row.plain() == "my request"
-        && row.background.is_none()
-        && row.spans[0].background == Some(crate::tui::theme::USER_SURFACE)));
+        && row.background == Some(crate::tui::theme::USER_SURFACE)));
     assert!(
         rows[1]
             .iter()
-            .any(|row| row.plain() == "  response" && row.background.is_none())
+            .any(|row| row.plain() == "● response" && row.background.is_none())
     );
     assert!(matches!(&state.items[1], Item::Text { text, .. } if text == "**response**"));
 }
 
 #[test]
-fn requests_highlight_only_text_and_draw_attachment_labels_as_chips() {
-    use crate::tui::theme::{BADGE_IDLE, LIT, STRONG, USER_SURFACE};
+fn requests_keep_attachment_chips_distinct_on_the_full_surface() {
+    use crate::tui::theme::{BADGE_IDLE, LIT, MUTED, USER_SURFACE};
     let mut state = State {
         width: 24,
         ..State::default()
@@ -133,10 +132,9 @@ fn requests_highlight_only_text_and_draw_attachment_labels_as_chips() {
         plain,
         ["see  Image  and", " wake.log  near [docs]", "[3# ]"]
     );
-    assert!(rows.iter().all(|row| row.background.is_none()));
+    assert!(rows.iter().all(|row| row.background == Some(USER_SURFACE)));
     assert_eq!(rows[0].spans[0].text, "see ");
-    assert_eq!(rows[0].spans[0].style, STRONG);
-    assert_eq!(rows[0].spans[0].background, Some(USER_SURFACE));
+    assert_eq!(rows[0].spans[0].style, MUTED.italic());
     let chips: Vec<_> = rows
         .iter()
         .flat_map(|row| &row.spans)

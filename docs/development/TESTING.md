@@ -295,7 +295,9 @@ needs the util-linux `script` tool. Do not run the private `native_pty_fixture`
 child directly. Other Windows fixtures cover the inks chosen
 on light terminals, with no background painted (`native_tests::native_background::`). The fullscreen
 fixture checks native Trace rows, selection surfaces, reference labels and
-question panels at several widths. The process tests switch output streams,
+question panels at several widths. It also splits the opening and closing
+markers of a bracketed paste across console reads. Only the pasted text
+should reach the draft. The process tests switch output streams,
 cancel and confirm a stop, and compare explicit stop with natural completion.
 The fixture supplies private input through the process observer, not a
 fullscreen typing mode. It checks that the secret stays out of the transcript.
@@ -439,7 +441,11 @@ version, architecture and terminal with the result.
 | --- | --- |
 | Compare the command list and a fenced diff on light and dark terminals | The selected row is readable and added and removed lines retain their markers. |
 | Paste multiline Unicode text, then press Ctrl+J | The text stays in the composer until you send it. Shift+Enter and Alt+Enter work only if the terminal reports them. |
+| Send a request with two paragraphs and watch a reply stream | The request background spans both paragraphs and the blank row. Only the first line of the reply has a dot. |
 | Scroll up during a response, then resize wide and narrow | The reading position stays anchored; Alt+End returns to following new output. |
+| Resume a long conversation and use the wheel or Page Up while older rows load | The movement takes effect once the rows are ready. Alt+End cancels any pending movement. |
+| Scroll up from a completed turn that fills the screen, then press Alt+End | A blank row separates older content from the composer. At the end, the summary sits directly above the idle draft rule. |
+| Expand a non-final row in `/process`, `/agents` or `/todo` | The output, report or note appears between the selection and the next item, not at the end of the list. |
 | Open Ctrl+G, `/settings` and `/model` with a draft | Each panel keeps the draft and caret; Esc returns to the previous state. |
 | Queue a message, interrupt, quit and resume | Drafts and pending messages are restored without an interrupted command running again. |
 | Delete a disposable conversation from `/resume` | Ctrl+D marks it, Enter confirms, the list stays open and the content stays gone after a resize. |

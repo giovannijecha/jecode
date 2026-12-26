@@ -81,7 +81,9 @@ impl<'a> Iterator for Glyphs<'a> {
         let first = tail.chars().next()?;
         let start = self.offset;
         self.offset += first.len_utf8();
-        if first == '\n' {
+        // Two consecutive ASCII bytes cannot belong to one glyph. Keep the
+        // full check when a combining mark or variation selector could follow.
+        if first == '\n' || first.is_ascii() && tail.as_bytes().get(1).is_none_or(u8::is_ascii) {
             return Some(Glyph {
                 text: &self.source[start..self.offset],
                 cells: width(first),
@@ -155,6 +157,9 @@ pub fn clip(text: &str, columns: usize) -> String {
     result
 }
 pub fn cells(value: &str) -> usize {
+    if value.is_ascii() {
+        return value.len();
+    }
     glyphs(value).map(|glyph| glyph.cells).sum()
 }
 /// `1 call`, `3 calls`: a count with its regular plural.

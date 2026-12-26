@@ -9,8 +9,10 @@ working while you read, type or open menus. Every key is listed in
 
 From top to bottom:
 
-- **The conversation.** Your messages start at the left edge. Replies are
-  indented two cells. [Trace rows](TOOL_ACTIVITY.md) show tool activity.
+- **The conversation.** Your sent messages start at the left edge, in muted
+  italics on a full-width background. A `●` marks the first line of each
+  reply. The text starts two cells in, including on wrapped lines.
+  [Trace rows](TOOL_ACTIVITY.md) start with `↳`.
 - **The composer.** Your draft between two horizontal rules. Menus open here.
 - **The footer.** The active [mode](MODES.md) and working directory on the
   left; the model, effort and context on the right.
@@ -163,8 +165,9 @@ appear on the right when space permits. You can keep editing the draft.
   waiting commands too, in dim text marked `after this turn`; they
   cannot be selected there and are never queued.
 
-For example, `2.0s · ↑ 18.4k · ↓ 842 · 94% cache`
-means two seconds, about 18,400 input tokens, 842 output tokens and 94%
+When a turn finishes, its statistics appear directly below the reply.
+For example, `2.0s · ↑ 18.4k · ↓ 842 · 94% cache` means two seconds,
+about 18,400 input tokens, 842 output tokens and 94%
 of input reused from cache. The totals cover the turn's requests, not just the
 final answer. Missing counters or limited space can leave out a figure.
 The footer's [context percentage](LONG_WORK.md#context-and-compaction)
@@ -231,11 +234,11 @@ it.
 `/process` lists running processes first, then recent ones. It opens even
 during a turn. Use Ctrl+G to reach it without disturbing a draft.
 
-- Type to filter the list. Select a process and press Enter to view its saved
-  output, or use `/process ID` directly. Tab switches between **Output** and
-  **Errors**. Scroll with the arrows, page keys or mouse wheel. Home jumps to
-  the start and End follows new output. Reading a log never advances the
-  model's output cursors.
+- Type to filter the list. Press Enter to open the saved output directly
+  below the selected command, or use `/process ID` directly. Tab switches
+  between **Output** and **Errors**. Scroll with Up/Down, the page keys or
+  the mouse wheel. Home jumps to the start and End follows new output.
+  Reading a log never advances the model's output cursors.
 - Press Ctrl+D on a running process or enter `/process stop ID` to request a
   stop. Enter confirms; Esc or Ctrl+C cancels. Esc then goes back from the
   output to the list and from the list to your draft.
@@ -280,9 +283,13 @@ agent. Until each block is wrapped again it stays on the page, shortened to the
 new width; rewrapping starts from the end of the conversation. If you were
 reading older content, the view stays anchored to the same text.
 
-Long completed responses are laid out incrementally alongside
-new streaming output. Below two rows or columns, drawing pauses until the
-terminal grows again.
+When you resume a long conversation, Jecode lays out the newest messages
+first. If you scroll back to rows that aren't ready yet, the view moves
+when they become available. You don't need to scroll again. Alt+End cancels
+pending scroll requests and returns to the latest output.
+
+Long completed responses are laid out incrementally alongside new streaming
+output. Below two rows or columns, drawing pauses until the terminal grows again.
 
 ## Quit
 

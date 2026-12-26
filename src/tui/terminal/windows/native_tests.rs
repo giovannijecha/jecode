@@ -143,6 +143,7 @@ fn native_windows_startup_minimal() {
 fn native_windows_fullscreen_controls_and_terminal_lifetime() {
     for scenario in [
         "interactive",
+        "split-paste",
         "delete-current",
         "input-recovery",
         "owner-death",
@@ -199,6 +200,14 @@ fn native_windows_fullscreen_controls_and_terminal_lifetime() {
 #[ignore = "requires Windows ConPTY; explicit native input-to-VT latency measurement"]
 fn native_windows_input_to_vt_latency() {
     measure("latency-idle", native_pty_source(), "Run");
+}
+
+#[test]
+#[ignore = "requires Windows ConPTY; explicit menu-to-VT timings with fresh and resumed sessions"]
+fn native_windows_menu_latency() {
+    for scenario in ["menu-fresh", "menu-resumed"] {
+        measure(scenario, native_pty_source(), "Run");
+    }
 }
 
 #[test]
@@ -380,13 +389,16 @@ fn native_console_fixture() {
         restored(&path);
         return;
     }
-    if scenario.starts_with("scroll-latency-") {
+    if scenario.starts_with("scroll-latency-") || scenario == "menu-resumed" {
         super::measurement_tests::scroll_fixture(&path);
         restored(&path);
         println!("NATIVE_LATENCY_RESTORED");
         return;
     }
-    if scenario == "latency-idle" {
+    if matches!(
+        scenario.as_str(),
+        "latency-idle" | "menu-fresh" | "split-paste"
+    ) {
         super::measurement_tests::fixture(&path);
         restored(&path);
         println!("NATIVE_LATENCY_RESTORED");
