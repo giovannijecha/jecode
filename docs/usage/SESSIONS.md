@@ -156,7 +156,8 @@ The files Jecode removes are checked before deletion, and the history goes
 last. Inside the temporary area, Jecode removes symbolic links and Windows
 junctions without following them. A link in the area's root, its ownership
 record, an ancestor or saved outputs still blocks deletion. Check the named
-entry and restore the original directory or record before retrying. Entries of
+entry and restore the original directory or record, including the exact spelling
+and capitalization of the record's filename, before retrying. Entries of
 the conversation's folder that Jecode does not recognize are left in place and
 named in the result. The empty `session.lock` and its folder stay, because
 another Jecode process may hold or wait on that lock; they are not a

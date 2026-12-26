@@ -42,6 +42,23 @@ fn missing_or_foreign_marker_blocks_removal() {
 }
 
 #[test]
+fn differently_cased_marker_blocks_removal_before_any_unlink() {
+    let (_home, project, area) = area();
+    area.ensure().unwrap();
+    let marker = area.path().join(MARKER.to_ascii_uppercase());
+    fs::rename(area.path().join(MARKER), &marker).unwrap();
+    let link = area.path().join("linked");
+    crate::test_support::link_directory(project.path(), &link);
+    let error = area
+        .prepare_removal()
+        .err()
+        .expect("marker must be listed exactly once");
+    assert!(error.contains(MARKER) && error.contains("retry"), "{error}");
+    assert!(marker.is_file());
+    assert!(fs::read_link(link).is_ok());
+}
+
+#[test]
 fn a_dangling_directory_link_is_removed_without_its_target() {
     let (_home, project, area) = area();
     area.ensure().unwrap();
@@ -90,6 +107,18 @@ fn a_linked_root_is_identified_and_never_unlinked() {
     assert!(fs::read_link(area.path()).is_ok());
 }
 
+fn link_file(target: &Path, link: &Path) -> bool {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    if let Err(error) = std::os::windows::fs::symlink_file(target, link) {
+        // Only skip when Developer Mode or the symlink privilege is missing.
+        assert_eq!(error.raw_os_error(), Some(1314), "{error}");
+        return false;
+    }
+    true
+}
+
 #[test]
 fn a_file_link_is_removed_without_deleting_the_target() {
     let (_home, project, area) = area();
@@ -97,11 +126,8 @@ fn a_file_link_is_removed_without_deleting_the_target() {
     let file = project.path().join("keep.txt");
     fs::write(&file, "keep").unwrap();
     let link = area.path().join("linked");
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&file, &link).unwrap();
-    #[cfg(windows)]
-    if std::os::windows::fs::symlink_file(&file, &link).is_err() {
-        return; // Windows requires Developer Mode or the symlink privilege.
+    if !link_file(&file, &link) {
+        return;
     }
     area.prepare_removal().unwrap().unwrap().remove().unwrap();
     assert_eq!(fs::read_to_string(file).unwrap(), "keep");
@@ -166,18 +192,7 @@ fn a_parent_replaced_after_preflight_does_not_redirect_removal() {
     let original = parent.with_file_name("original-bucket");
     assert!(parent.starts_with(home.path()) && original.starts_with(home.path()));
     fs::rename(parent, &original).unwrap();
-    #[cfg(windows)]
-    {
-        let created = std::process::Command::new("cmd.exe")
-            .args(["/c", "mklink", "/J"])
-            .arg(parent.to_string_lossy().replace('/', "\\"))
-            .arg(outside.path().to_string_lossy().replace('/', "\\"))
-            .output()
-            .unwrap();
-        assert!(created.status.success(), "{created:?}");
-    }
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(outside.path(), parent).unwrap();
+    crate::test_support::link_directory(outside.path(), parent);
     let result = removal.remove();
     // Remove the replacement before restoring the original fixture directory.
     #[cfg(windows)]
@@ -202,7 +217,8 @@ fn a_changed_owner_blocks_prepared_removal() {
     fs::write(&file, "keep").unwrap();
     let removal = area.prepare_removal().unwrap().unwrap();
     fs::write(area.path().join(MARKER), "{}").unwrap();
-    assert!(removal.remove().is_err());
+    let error = removal.remove().unwrap_err();
+    assert!(error.contains(MARKER) && error.contains("retry"), "{error}");
     assert_eq!(fs::read_to_string(&file).unwrap(), "keep");
 }
 
@@ -217,13 +233,11 @@ fn a_linked_marker_blocks_prepared_removal() {
     let original = outside.path().join("owner.json");
     let marker = area.path().join(MARKER);
     fs::rename(&marker, &original).unwrap();
-    #[cfg(windows)]
-    if std::os::windows::fs::symlink_file(&original, &marker).is_err() {
-        return; // Windows requires Developer Mode or the symlink privilege.
+    if !link_file(&original, &marker) {
+        return;
     }
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&original, &marker).unwrap();
-    assert!(removal.remove().is_err());
+    let error = removal.remove().unwrap_err();
+    assert!(error.contains(MARKER) && error.contains("retry"), "{error}");
     assert_eq!(fs::read_to_string(&file).unwrap(), "keep");
     assert_eq!(
         fs::read_to_string(original).unwrap(),

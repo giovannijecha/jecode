@@ -46,7 +46,7 @@ impl Marker {
             .map_err(|error| format!("Could not inspect {} path: {error}", self.label))?;
         if super::linked(&metadata) {
             return Err(format!(
-                "{} path contains a link or junction; files were left unchanged",
+                "{} ownership record is a link or junction",
                 self.label
             ));
         }
@@ -99,11 +99,20 @@ impl Directory {
     fn validate(&self) -> Result<(), String> {
         if self.marker.read(&self.path)? != self.identity {
             return Err(format!(
-                "{} directory belongs to another folder or session; files were left unchanged",
+                "{} directory belongs to another folder or session",
                 self.marker.label
             ));
         }
         Ok(())
+    }
+
+    fn validate_for_removal(&self) -> Result<(), String> {
+        self.validate().map_err(|error| {
+            format!(
+                "{error}. Check {} and retry deletion.",
+                self.display(&self.path.join(self.marker.name))
+            )
+        })
     }
 
     fn write_marker(&self) -> Result<(), String> {
@@ -215,12 +224,7 @@ impl Directory {
         if !self.ancestors_present(&self.path)? {
             return Ok(None);
         }
-        self.validate().map_err(|error| {
-            format!(
-                "{error}. Check {} and retry deletion.",
-                self.display(&self.path.join(self.marker.name))
-            )
-        })?;
+        self.validate_for_removal()?;
         let marker = self.path.join(self.marker.name);
         let mut entries = Vec::new();
         let mut pending = vec![(self.path.clone(), false)];
@@ -253,11 +257,22 @@ impl Directory {
                         self.display(&path)
                     )
                 };
+                let mut marker_found = false;
                 for entry in fs::read_dir(&path).map_err(failed)? {
                     let entry = entry.map_err(failed)?.path();
-                    if entry != marker {
+                    if entry == marker {
+                        marker_found = true;
+                    } else {
                         pending.push((entry, false));
                     }
+                }
+                // A case-insensitive lookup can validate a differently named file.
+                // Never schedule it as both ordinary content and the final marker.
+                if path == self.path && !marker_found {
+                    return Err(format!(
+                        "Expected ownership record {} was not listed. Restore its exact name and retry deletion.",
+                        self.display(&marker)
+                    ));
                 }
             }
         }
@@ -335,7 +350,7 @@ impl Removal {
                 // or using a prepared path; a parent may have been replaced.
                 owner.require_ancestors(&owner.path)?;
                 if path != &owner.path {
-                    owner.validate()?;
+                    owner.validate_for_removal()?;
                 }
                 owner.require_ancestors(path.parent().ok_or("Invalid owned path")?)?;
                 let links = match kind {
