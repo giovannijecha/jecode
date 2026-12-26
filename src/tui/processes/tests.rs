@@ -161,7 +161,7 @@ fn the_panel_opens_and_follows_output_while_the_worker_owns_the_agent() {
     assert!(app.state.editor.prompt().text.is_empty());
     assert_eq!(panel(&app).processes.len(), 2);
     assert_eq!(panel(&app).processes[0].label(), "running");
-    assert!(panel(&app).processes[1].awaited);
+    assert_eq!(panel(&app).processes[1].label(), "running");
     assert!(frame(&app).iter().any(|line| line.contains("seq 1 30000")));
 
     // Both typed and pasted input filter the list without touching the draft.
@@ -183,7 +183,7 @@ fn the_panel_opens_and_follows_output_while_the_worker_owns_the_agent() {
 
     // Scrolling back pauses following; new output does not move the view.
     key(&mut app, UP, 0);
-    let paused = stream(&app).offset;
+    let paused = stream(&app).anchor;
     assert!(!stream(&app).follow);
     create(&directory, "more");
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -197,7 +197,7 @@ fn the_panel_opens_and_follows_output_while_the_worker_owns_the_agent() {
         thread::sleep(Duration::from_millis(10));
     }
     app.refresh_processes(true);
-    assert_eq!(stream(&app).offset, paused);
+    assert_eq!(stream(&app).anchor, paused);
     assert!(!stream(&app).text().contains("tail-line"));
     key(&mut app, 35, 0);
     assert!(stream(&app).follow);
@@ -344,7 +344,7 @@ fn scrolling_loads_bounded_older_and_newer_pages() {
         app.scroll_logs(-100_000);
     }
     let top = stream(&app);
-    assert_eq!((top.start(), top.offset), (0, 0));
+    assert_eq!((top.start(), top.anchor), (0, 0));
     assert!(top.end() - top.start() <= RETAINED);
     assert!(top.text().starts_with("1\n2\n3\n"));
     assert!(!top.follow);
@@ -359,7 +359,7 @@ fn scrolling_loads_bounded_older_and_newer_pages() {
     assert!(bottom.follow);
 
     key(&mut app, 36, 0);
-    assert_eq!((stream(&app).start(), stream(&app).offset), (0, 0));
+    assert_eq!((stream(&app).start(), stream(&app).anchor), (0, 0));
     assert!(
         frame(&app)
             .iter()

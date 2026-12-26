@@ -88,10 +88,6 @@ pub struct Process {
     pub root: Option<crate::process::RootExit>,
     pub started: Instant,
     pub finished: Option<Instant>,
-    /// A tool call is waiting for it, and can be released into the background.
-    pub awaited: bool,
-    /// None for ordinary processes, otherwise true unless the user muted alerts.
-    pub alerts: Option<bool>,
 }
 
 impl Process {
@@ -270,21 +266,6 @@ impl Observer {
         })
     }
 
-    /// Processes still running after their launching call returned.
-    pub fn background_count(&self) -> usize {
-        let Some(scope) = self.scope.upgrade() else {
-            return 0;
-        };
-        let entries = scope.entries.lock().unwrap();
-        entries
-            .iter()
-            .filter(|entry| {
-                let state = entry.state.lock().unwrap();
-                state.outcome.is_none() && state.returned
-            })
-            .count()
-    }
-
     /// Terminal transitions no call reported, after this reader's own
     /// `cursor`; independent of what the model has received.
     #[cfg(test)]
@@ -313,49 +294,6 @@ impl Observer {
         if let Some(scope) = self.scope.upgrade() {
             scope.set_listener(listener);
         }
-    }
-
-    /// The local UI can mute or resume an existing filter, never edit it.
-    #[cfg(test)]
-    pub fn toggle_alerts(&self, id: &str) -> Result<bool, String> {
-        let scope = self.scope.upgrade().ok_or(ENDED)?;
-        let entry = scope
-            .entries
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|entry| entry.id == id)
-            .cloned()
-            .ok_or("Process is no longer available")?;
-        entry.change_alerts(|updates| updates.toggle())
-    }
-
-    /// Returns control from any call waiting for this process, leaving the
-    /// process running; nothing restarts and no output is consumed.
-    #[cfg(test)]
-    pub fn move_to_background(&self, id: &str) -> Result<Process, String> {
-        let scope = self.scope.upgrade().ok_or(ENDED)?;
-        let entry = scope
-            .entries
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|entry| entry.id == id)
-            .cloned()
-            .ok_or_else(|| {
-                self.redactor.text(&format!(
-                    "No process {id} belongs to this conversation runtime"
-                ))
-            })?;
-        {
-            let mut state = entry.state.lock().unwrap();
-            if state.outcome.is_some() || state.waiters == 0 {
-                return Err("No call is waiting for this process".into());
-            }
-            state.released = state.released.wrapping_add(1);
-        }
-        entry.changed.notify_all();
-        Ok(self.process(&entry))
     }
 
     /// Requests a stop without waiting for supervision or reading model output.
@@ -444,8 +382,6 @@ impl Observer {
                 .map(|root| super::root::redacted(root, &self.redactor)),
             started: entry.started,
             finished: state.finished,
-            alerts: state.alerts(),
-            awaited: state.outcome.is_none() && state.waiters > 0,
         }
     }
 }

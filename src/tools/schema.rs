@@ -65,11 +65,11 @@ fn encoded_size() -> usize {
     catalog(true, true, Mode::Full).1
 }
 
-fn string() -> Value {
+pub(super) fn string() -> Value {
     Value::object([("type", Value::string("string"))])
 }
 
-fn integer(min: usize, max: Option<usize>) -> Value {
+pub(super) fn integer(min: usize, max: Option<usize>) -> Value {
     let mut value = Value::object([
         ("type", Value::string("integer")),
         ("minimum", Value::number(min)),
@@ -116,7 +116,7 @@ fn choices(items: &[&str]) -> Value {
     ])
 }
 
-fn boolean() -> Value {
+pub(super) fn boolean() -> Value {
     Value::object([("type", Value::string("boolean"))])
 }
 
@@ -318,7 +318,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
             concat!(
                 "Manage conversation processes. For bash, exec and process, output_limit_bytes defaults to 16 KiB per stream (max 256 KiB); full logs stay saved. list: IDs, status, elapsed time, commands and output refs. poll waits up to wait_ms (default 0) for the next unread window; root exit also ends the wait. ",
                 "output_mode:tail skips to newest unread bytes and reports skipped bytes. Poll until drained or read saved refs with byte_offset. exit_code only after exit. ",
-                "wait_cancelled or moved_to_background ends the wait, not execution. stop terminates the tree; poll if stopping. ",
+                "wait_cancelled ends the wait, not execution. stop terminates the tree; poll if stopping. ",
                 "watch with notify adds or replaces a live filter; unwatch removes it. ",
                 "TTY: write text or one key, resize cols/rows, interrupt for Ctrl+C. Text segments are confirmed in order by the control pipe, not the command. Unconfirmed input may arrive; later bytes are withheld, no retries. Inspect before resending.",
             ),

@@ -52,10 +52,9 @@ pub(super) fn sheet(panel: &Panel, columns: usize) -> Sheet<'_> {
             )
         },
         field: Some(Field {
-            label: String::new(),
             value,
             caret,
-            placeholder: "Find a process",
+            placeholder: "Find a process".into(),
             suffix: "",
         }),
         draft_caret: false,

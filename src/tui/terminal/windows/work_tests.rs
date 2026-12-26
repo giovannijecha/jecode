@@ -31,7 +31,6 @@ pub(super) fn paint(
         })
         .collect();
     let frame = Frame {
-        header: vec![],
         history: vec![],
         live: rows,
         cursor: None,

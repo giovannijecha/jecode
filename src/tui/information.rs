@@ -4,7 +4,6 @@ use crate::session::commands::COMMANDS;
 /// empty value starts a group.
 pub(super) struct Information {
     pub title: String,
-    pub context: String,
     pub sections: Vec<Section>,
     pub section: usize,
     pub offset: usize,
@@ -77,7 +76,6 @@ impl Information {
     pub fn new(title: String, details: Vec<(String, String)>) -> Self {
         Self {
             title,
-            context: String::new(),
             sections: vec![Section {
                 name: String::new(),
                 aside: String::new(),
@@ -109,7 +107,6 @@ impl Information {
         let shell = crate::cli::help::command_summaries();
         Self {
             title: "Help".into(),
-            context: String::new(),
             sections: vec![
                 Section {
                     name: "Commands".into(),

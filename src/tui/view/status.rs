@@ -15,7 +15,7 @@ use crate::{
 };
 use std::time::Instant;
 
-pub(super) fn row(state: &State, columns: usize, escape: bool) -> Line {
+pub(super) fn row(state: &State, columns: usize) -> Line {
     let progress = state.current_progress();
     let stopping = state
         .activity
@@ -56,7 +56,7 @@ pub(super) fn row(state: &State, columns: usize, escape: bool) -> Line {
         return left.shortened(columns);
     };
     let mut time = activity::duration(activity.elapsed());
-    if escape && !stopping {
+    if !stopping {
         time.push_str(if columns < 60 {
             " · Esc stop"
         } else {

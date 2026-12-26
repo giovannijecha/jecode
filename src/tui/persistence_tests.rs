@@ -146,26 +146,23 @@ fn failed_queued_preparation_returns_unsent_work_in_order() {
 fn fresh_launch_is_empty_and_filtered_resume_restores_tools_local_details_and_unsent_work() {
     let home = Directory::new();
     let directory = Directory::new();
-    let fixture = HttpFixture::with_wait(
-        vec![
-            (
-                200,
-                completion(
-                    "Inspecting",
-                    vec![tool_call(
-                        "write",
-                        "write",
-                        Value::object([
-                            ("path", Value::string("file.txt")),
-                            ("content", Value::string("original")),
-                        ]),
-                    )],
-                ),
+    let fixture = HttpFixture::new(vec![
+        (
+            200,
+            completion(
+                "Inspecting",
+                vec![tool_call(
+                    "write",
+                    "write",
+                    Value::object([
+                        ("path", Value::string("file.txt")),
+                        ("content", Value::string("original")),
+                    ]),
+                )],
             ),
-            (200, completion("Answer preserved", vec![])),
-        ],
-        FIXTURE_WAIT,
-    );
+        ),
+        (200, completion("Answer preserved", vec![])),
+    ]);
     let mut first = app(&home, &directory, &fixture.endpoint);
     submit(&mut first, "First saved request");
     finish(&mut first);
@@ -178,7 +175,7 @@ fn fresh_launch_is_empty_and_filtered_resume_restores_tools_local_details_and_un
     first.state.editor.cursor = 5;
     first.state.queue.push("queued").unwrap();
     first.persist_input(true);
-    assert!(first.state.items.iter().any(|item| matches!(item, state::Item::Tool { name, change: Some(change), .. } if name == "write" && change.created && change.added == 1)));
+    assert!(first.persistence.as_ref().unwrap().snapshot().records().iter().any(|record| matches!(record, crate::sessions::Record::Tool { name, change: Some(change), .. } if name == "write" && change.created && change.added == 1)));
     let id = first.persistence.as_ref().unwrap().id();
     drop(first);
     assert_eq!(fixture.finish().len(), 2);
@@ -219,7 +216,7 @@ fn fresh_launch_is_empty_and_filtered_resume_restores_tools_local_details_and_un
         "changed after save"
     );
     assert!(resumed.state.items.iter().any(|item| matches!(item, state::Item::Tool { name, result: Some(_), last: Some(true), .. } if name == "write")));
-    assert!(resumed.state.items.iter().any(|item| matches!(item, state::Item::Local { command, result: Some(_), .. } if command == "/export")));
+    assert!(resumed.persistence.as_ref().unwrap().snapshot().records().iter().any(|record| matches!(record, crate::sessions::Record::Local { command, .. } if command == "/export")));
     let rows = resumed
         .state
         .rows()
@@ -230,7 +227,7 @@ fn fresh_launch_is_empty_and_filtered_resume_restores_tools_local_details_and_un
         .join("\n");
     assert!(rows.contains("Answer preserved"));
     assert!(rows.contains("file.txt"), "{rows}");
-    assert!(resumed.state.items.iter().any(|item| matches!(item, state::Item::Tool { name, change: Some(change), .. } if name == "write" && change.created && change.added == 1)));
+    assert!(resumed.persistence.as_ref().unwrap().snapshot().records().iter().any(|record| matches!(record, crate::sessions::Record::Tool { name, change: Some(change), .. } if name == "write" && change.created && change.added == 1)));
     assert!(
         resumed
             .state
@@ -332,13 +329,10 @@ fn resume_rejects_another_folder_and_new_transfers_only_unsent_input() {
     assert!(other.saved_sessions.is_empty());
     other.resume_session(&id);
     assert_eq!(other.archive.messages.lock().unwrap().len(), 1);
-    assert!(other.state.items.iter().any(|item| matches!(
-        item,
-        state::Item::Local {
-            kind: Kind::Error,
-            ..
-        }
-    )));
+    assert!(matches!(
+        other.state.notice.as_ref(),
+        Some(notice) if matches!(notice.kind, Kind::Error)
+    ));
     other.state.editor.replace("saved draft".into());
     other.state.queue.push("next request").unwrap();
     other.capture_input();
@@ -423,7 +417,15 @@ fn a_failed_new_checkpoint_keeps_the_current_model_context_and_input() {
     assert_eq!(current.archive.model, "fixture/current");
     assert_eq!(current.state.effort, "high");
     assert_eq!(current.state.editor.text, "keep this draft");
-    assert!(current.state.items.iter().any(|item| matches!(item, state::Item::Local { command, kind: Kind::Error, .. } if command == "/new")));
+    assert!(matches!(
+        current.state.notice.as_ref(),
+        Some(notice) if matches!(notice.kind, Kind::Error)
+    ));
+    assert!(current.archive.events.lock().unwrap().iter().any(|event| {
+        event.get("type").and_then(Value::as_str) == Some("local_command")
+            && event.get("command").and_then(Value::as_str) == Some("/new")
+            && event.get("kind").and_then(Value::as_str) == Some("error")
+    }));
     std::fs::set_permissions(&path, original).unwrap();
     current.persist_input(true);
     assert!(current.save_error.is_none());

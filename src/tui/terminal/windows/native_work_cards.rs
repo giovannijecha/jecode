@@ -105,7 +105,6 @@ fn paint(renderer: &mut Renderer, rows: &[Line], columns: usize) {
         })
         .collect();
     let frame = Frame {
-        header: vec![],
         history: vec![],
         live: rows.to_vec(),
         cursor: None,

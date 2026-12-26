@@ -70,7 +70,6 @@ fn paint(rows: Vec<Line>, width: usize, height: usize) {
         })
         .collect();
     let frame = Frame {
-        header: vec![],
         history: vec![],
         live: rows,
         cursor: None,

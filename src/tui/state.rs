@@ -31,12 +31,6 @@ pub enum Item {
     Streaming {
         text: String,
     },
-    Local {
-        command: String,
-        result: Option<String>,
-        kind: Kind,
-        details: Vec<(String, String)>,
-    },
     Text {
         kind: Kind,
         text: String,
@@ -45,9 +39,7 @@ pub enum Item {
         id: String,
         name: String,
         arguments: Value,
-        summary: String,
         result: Option<Value>,
-        change: Option<Box<crate::file_change::Change>>,
         last: Option<bool>,
         presentation: Presentation,
     },
@@ -61,8 +53,7 @@ impl Item {
                 text,
             } => !text.trim().is_empty(),
             Self::Tool { name, result, .. } => name != "ask_user" || result.is_some(),
-            Self::Local { .. }
-            | Self::Text {
+            Self::Text {
                 kind: Kind::Notice | Kind::Warning,
                 ..
             } => false,
@@ -99,11 +90,7 @@ pub struct State {
     pub selector: Option<super::selector::Selector>,
     pub setup_error: Option<String>,
     pub processes: Option<super::processes::Panel>,
-    /// Processes still running after their launching call returned.
-    pub background_processes: usize,
     pub collaboration: Vec<Value>,
-    /// When each running collaborator was first seen running, for `/agents`.
-    pub agent_clocks: std::collections::HashMap<String, std::time::Instant>,
     pub agents_panel: Option<super::agents::Panel>,
     pub question: Option<crate::ask::Request>,
     pub ask_panel: Option<super::ask::Panel>,
@@ -147,9 +134,7 @@ impl Default for State {
             selector: None,
             setup_error: None,
             processes: None,
-            background_processes: 0,
             collaboration: Vec::new(),
-            agent_clocks: std::collections::HashMap::new(),
             agents_panel: None,
             question: None,
             ask_panel: None,
@@ -230,7 +215,6 @@ impl State {
         self.todo_panel = None;
         self.todo_calls = Default::default();
         self.collaboration.clear();
-        self.agent_clocks.clear();
     }
     pub fn settled_len(&self) -> usize {
         self.items
@@ -239,7 +223,6 @@ impl State {
                 matches!(
                     item,
                     Item::Streaming { .. }
-                        | Item::Local { result: None, .. }
                         | Item::Tool { result: None, .. }
                         | Item::Tool { last: None, .. }
                 )
@@ -263,8 +246,6 @@ impl State {
         for (index, item) in self.items.iter_mut().enumerate() {
             if let Item::Tool {
                 id,
-                name,
-                summary,
                 result,
                 presentation,
                 ..
@@ -289,9 +270,6 @@ impl State {
                             Value::string("Turn ended before a result was received"),
                         )])
                     });
-                *summary = archive
-                    .redactor
-                    .text(&crate::events::tool_summary(name, &captured));
                 *result = Some(archive.redactor.value(&captured));
                 presentation.finish();
                 settled.push(index);

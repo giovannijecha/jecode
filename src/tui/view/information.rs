@@ -6,7 +6,7 @@ use crate::tui::{
     information::{Information, Section},
     line::Line,
     text,
-    theme::{DIM, MUTED, STRONG, WARNING},
+    theme::{DIM, MUTED, STRONG},
 };
 
 /// A label as drawn: keycaps, a command with muted arguments, or a word.
@@ -32,14 +32,7 @@ fn label(section: &Section, label: &str) -> Line {
             line.push(&format!(" {arguments}"), MUTED);
         }
     } else {
-        line.push(
-            trimmed,
-            if trimmed == "Skipped" {
-                WARNING
-            } else {
-                STRONG
-            },
-        );
+        line.push(trimmed, STRONG);
     }
     line
 }
@@ -110,7 +103,7 @@ pub(super) fn sheet(info: &Information, columns: usize) -> Sheet<'_> {
     };
     let total = rows(info, width).len();
     Sheet {
-        title: panel::title(None, &info.title, &info.context),
+        title: panel::title(None, &info.title, ""),
         aside: Line::new(&info.current().aside, MUTED),
         field: None,
         draft_caret: false,
@@ -150,14 +143,5 @@ pub(in crate::tui) fn scroll(info: &mut Information, code: u16, columns: usize, 
     let end = rows(info, panel::text_width(columns))
         .len()
         .saturating_sub(room);
-    info.offset = info.offset.min(end);
-    info.offset = match code {
-        38 => info.offset.saturating_sub(1),
-        40 => info.offset.saturating_add(1).min(end),
-        33 => info.offset.saturating_sub(room),
-        34 => info.offset.saturating_add(room).min(end),
-        36 => 0,
-        35 => end,
-        _ => info.offset,
-    };
+    info.offset = crate::tui::agents::position(info.offset.min(end), code, room, end);
 }

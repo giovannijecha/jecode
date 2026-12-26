@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 pub struct Presentation {
     pub started: Option<Instant>,
     pub elapsed: Option<Duration>,
-    /// Rebuilt execution-turn identity; keeps adjacent resumed turns separate.
-    pub turn_id: u64,
+    /// Turns and local commands separate groups, even after reindexing.
+    pub trace_group: u64,
     /// Index of the one block that draws this group, rebuilt after removal.
     pub trace_start: usize,
     pub trace: super::Trace,

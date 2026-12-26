@@ -106,11 +106,6 @@ public static class JecodeConsole {
             ((key.Controls & 16) != 0 ? 2 : 0) |
             ((key.Controls & 12) != 0 || inferredCtrl ? 4 : 0);
     }
-    public static List<Record> Keys(Record[] records, uint count) {
-        var keys = new List<Record>();
-        for (int index = 0; index < count; index++) AddKey(records[index], keys);
-        return keys;
-    }
     static bool KeyEvent(Record key) {
         // Unicode input may arrive on Alt release (including UTF-16 surrogate pairs).
         bool unicodeRelease = key.Down == 0 && key.Character != 0 && (key.Key == 18 || key.Key == 231);
@@ -119,20 +114,6 @@ public static class JecodeConsole {
             // ConPTY may synthesize a pasted character as Alt+numpad digits,
             // then deliver the character on Alt release. Digits are not keys.
             !(key.Character == 0 && (key.Controls & 3) != 0 && key.Key >= 96 && key.Key <= 105);
-    }
-    static void AddKey(Record key, List<Record> keys) {
-        if (!KeyEvent(key)) return;
-        for (int repeat = 0; repeat < Math.Max(1, (int)key.Repeat); repeat++) keys.Add(key);
-    }
-    public static bool BufferedText(List<Record> keys, bool recentBurst) {
-        int printable = 0;
-        foreach (Record key in keys) {
-            int modifiers = Modifiers(key) & 5;
-            bool altGrText = modifiers == 5 && key.Character >= 32;
-            if (key.Character == 0 || (modifiers != 0 && !altGrText)) return false;
-            if (key.Character >= 32) printable++;
-        }
-        return keys.Count > 0 && (recentBurst || (keys.Count > 1 && printable > 0));
     }
     public static int Wheel(Record record) {
         return record.Type == 2 && record.MouseFlags == 4 ? (short)(record.MouseButtons >> 16) : 0;
@@ -145,31 +126,6 @@ public static class JecodeConsole {
         int rows = -(wheel / 120) * 3;
         wheel %= 120;
         return rows;
-    }
-    static void WriteKeys(List<Record> keys, TextWriter writer, ref bool pasteBurst, ref long lastText, long now) {
-        if (pasteBurst && now - lastText > 50) pasteBurst = false;
-        if (BufferedText(keys, pasteBurst)) {
-            // Some consoles discard paste markers; insert buffered text rather
-            // than execute its newlines as prompts.
-            var units = new List<string>();
-            foreach (Record key in keys) units.Add(key.Character.ToString());
-            writer.WriteLine("P|" + string.Join(",", units));
-            pasteBurst = true; lastText = now;
-        } else {
-            foreach (Record key in keys) writer.WriteLine("K|" + key.Key + "|" + Modifiers(key) + "|" + key.Character);
-        }
-    }
-    public static void Emit(Record[] records, uint count, TextWriter writer, ref bool pasteBurst, ref long lastText, ref int wheel, long now) {
-        var keys = new List<Record>();
-        for (int index = 0; index < count; index++) {
-            int delta = Wheel(records[index]);
-            if (delta != 0) {
-                WriteKeys(keys, writer, ref pasteBurst, ref lastText, now); keys.Clear();
-                int rows = WheelRows(ref wheel, delta);
-                if (rows != 0) writer.WriteLine("W|" + rows);
-            } else { AddKey(records[index], keys); }
-        }
-        WriteKeys(keys, writer, ref pasteBurst, ref lastText, now);
     }
     // A multi-character console read indicates bulk input. Hold only bulk
     // records across reads so a pasted path or overflow remains one event.

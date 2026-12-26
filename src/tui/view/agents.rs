@@ -58,10 +58,9 @@ pub(super) fn sheet<'a>(state: &'a State, panel_state: &'a Panel, columns: usize
         title: panel::title(None, "Agents", ""),
         aside: Line::new(&format!("{open} open"), MUTED),
         field: Some(Field {
-            label: String::new(),
             value: value_text,
             caret,
-            placeholder: "Find an agent",
+            placeholder: "Find an agent".into(),
             suffix: "",
         }),
         draft_caret: false,

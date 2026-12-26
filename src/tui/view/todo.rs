@@ -54,10 +54,9 @@ pub(super) fn sheet<'a>(state: &'a State, panel_state: &'a Panel, columns: usize
             Line::new(&format!("{done}/{count} done"), MUTED)
         },
         field: Some(Field {
-            label: String::new(),
             value,
             caret,
-            placeholder: "Filter tasks",
+            placeholder: "Filter tasks".into(),
             suffix: "",
         }),
         draft_caret: false,

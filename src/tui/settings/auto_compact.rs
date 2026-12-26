@@ -47,10 +47,9 @@ impl App {
                             "this and new conversations"
                         }
                     ),
-                    vec![],
                 );
             }
-            Err(error) => self.finish_setting(Kind::Error, &error, vec![]),
+            Err(error) => self.finish_setting(Kind::Error, &error),
         }
     }
 }

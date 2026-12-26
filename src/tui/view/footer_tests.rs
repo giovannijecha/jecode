@@ -54,9 +54,9 @@ fn context_marks_unknown_estimated_and_near_threshold_values() {
     assert!(row.spans.iter().any(|s| s.style == WARNING));
 }
 #[test]
-fn panels_and_background_work_do_not_replace_session_facts() {
+fn opening_a_panel_during_a_turn_keeps_session_facts() {
     let mut state = with_status(200, Some(1000));
-    state.background_processes = 2;
+    state.activity = Some(crate::tui::activity::Activity::new());
     state.selector = Some(Selector::commands(|_| false));
     for width in [44, 80, 100] {
         state.width = width;

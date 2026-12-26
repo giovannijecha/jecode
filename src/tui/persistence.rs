@@ -114,7 +114,7 @@ impl App {
             }
             Err(error) => {
                 self.local_start("/resume");
-                self.local_finish(Kind::Error, &error, vec![]);
+                self.local_finish(Kind::Error, &error);
             }
         }
     }
@@ -122,7 +122,7 @@ impl App {
     pub(super) fn resume_session(&mut self, id: &str) {
         if let Err(error) = self.resume_with_selection(id, &crate::cli::Selection::default()) {
             self.local_start(&format!("/resume {id}"));
-            self.local_finish(Kind::Error, &error, vec![]);
+            self.local_finish(Kind::Error, &error);
         }
     }
 
@@ -219,7 +219,7 @@ impl App {
                             arguments,
                             summary,
                             result,
-                            change,
+                            ..
                         } => {
                             if name == "agent" && super::agents::receipt_replaces_tool(&arguments) {
                                 if result
@@ -247,12 +247,6 @@ impl App {
                                     arguments,
                                 });
                             }
-                            if let Some(change) = change {
-                                self.state.event(Event::ToolChanged {
-                                    id: id.clone(),
-                                    change,
-                                });
-                            }
                             self.state.event(Event::ToolFinished {
                                 id: id.clone(),
                                 name,
@@ -270,24 +264,7 @@ impl App {
                             waiting_processes = remaining;
                             resume_collaboration(&mut self.state, &mut running, turn_recorded);
                         }
-                        Record::Local {
-                            command,
-                            result,
-                            kind,
-                            details,
-                        } => {
-                            self.state.close_tools();
-                            self.state.items.push(Item::Local {
-                                command,
-                                result: Some(result),
-                                details,
-                                kind: match kind.as_str() {
-                                    "error" => Kind::Error,
-                                    "warning" => Kind::Warning,
-                                    _ => Kind::Notice,
-                                },
-                            });
-                        }
+                        Record::Local { .. } => self.state.separate_trace(),
                         Record::ProcessUpdate { event }
                         | Record::ProcessFinished { event }
                         | Record::ProcessRootExited { event } => {
@@ -373,7 +350,6 @@ impl App {
                 self.local_finish(
                     Kind::Notice,
                     &format!("Resumed {label} · {status} · {mode}"),
-                    vec![],
                 );
                 self.refresh_context();
                 if pending_question {

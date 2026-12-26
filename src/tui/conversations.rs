@@ -38,7 +38,7 @@ impl App {
             Ok(selection) => selection,
             Err(notice) => {
                 self.local_start("/new");
-                self.local_finish_quiet(notice.kind, &notice.text, vec![]);
+                self.local_finish_quiet(notice.kind, &notice.text);
                 self.state.notify(notice);
                 return;
             }
@@ -54,7 +54,7 @@ impl App {
             .start_new_selection(&backend, model, effort);
         if let Err(error) = result {
             self.local_start("/new");
-            self.local_finish(Kind::Error, &error, vec![]);
+            self.local_finish(Kind::Error, &error);
             return;
         }
         let agent = self.agent.as_ref().unwrap();
@@ -78,7 +78,6 @@ impl App {
             } else {
                 "New conversation · current model kept"
             },
-            vec![],
         );
     }
 }

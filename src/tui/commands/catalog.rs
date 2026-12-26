@@ -29,7 +29,7 @@ impl App {
         drop(facts);
         match services {
             Ok(services) => self.load_catalog_for(purpose, services),
-            Err(error) => self.finish_setting(Kind::Error, &error, vec![]),
+            Err(error) => self.finish_setting(Kind::Error, &error),
         }
     }
 

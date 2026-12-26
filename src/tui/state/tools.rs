@@ -6,13 +6,17 @@ const RECENT_TOOL_CHANGES: usize = 64;
 #[derive(Default)]
 pub struct ToolDetails {
     pub active: bool,
-    pub(super) turn_id: u64,
+    pub(super) trace_group: u64,
     /// Changed item ranges; equal consecutive ranges share a record, even
     /// across a large read batch.
     changes: VecDeque<(Range<usize>, u64)>,
 }
 
 impl ToolDetails {
+    fn next_group(&mut self) {
+        self.trace_group = self.trace_group.wrapping_add(1);
+    }
+
     /// Returns the items affected by every unseen revision. Old records merge
     /// instead of expiring; a layout older than all of them rebuilds all rows.
     pub(in crate::tui) fn changed_since(&self, revisions: u64) -> Option<Range<usize>> {
@@ -38,7 +42,7 @@ impl State {
         let previous = index.checked_sub(1).and_then(|i| match &self.items[i] {
             Item::Tool {
                 name, presentation, ..
-            } if name != "ask_user" => Some((presentation.turn_id, presentation.trace_start)),
+            } if name != "ask_user" => Some((presentation.trace_group, presentation.trace_start)),
             _ => None,
         });
         if let Item::Tool {
@@ -46,7 +50,7 @@ impl State {
         } = &mut self.items[index]
         {
             presentation.trace_start = previous
-                .filter(|(turn, _)| *turn == presentation.turn_id && name != "ask_user")
+                .filter(|(group, _)| *group == presentation.trace_group && name != "ask_user")
                 .map_or(index, |(_, start)| start);
             presentation.trace = Default::default();
         }
@@ -108,8 +112,14 @@ impl State {
         self.tool_details.changes.push_back((items, 1));
     }
 
+    /// Local commands and compaction break adjacency without adding a row or ending a turn.
+    pub(in crate::tui) fn separate_trace(&mut self) {
+        self.close_tools();
+        self.tool_details.next_group();
+    }
+
     pub fn begin_tool_turn(&mut self) {
-        self.tool_details.turn_id = self.tool_details.turn_id.wrapping_add(1);
+        self.tool_details.next_group();
         self.tool_details.active = true;
     }
 

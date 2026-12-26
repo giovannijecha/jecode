@@ -217,15 +217,22 @@ pub struct Worker {
     cancellation: Cancellation,
 }
 impl Worker {
-    pub fn continue_question(mut agent: Agent) -> Self {
+    fn spawn(
+        mut agent: Agent,
+        reset: bool,
+        run: impl FnOnce(&mut Agent, &mut dyn FnMut(Event) -> Result<(), String>) -> Result<(), String>
+        + Send
+        + 'static,
+    ) -> Self {
         let cancellation = agent.cancellation();
-        cancellation.reset();
+        if reset {
+            cancellation.reset();
+        }
         let (sender, events) = event_channel();
         let token = cancellation.clone();
         let task = thread::spawn(move || {
-            let result = agent
-                .continue_question(&mut |event| sender.send(event, &token))
-                .map(|_| ());
+            let mut emit = |event| sender.send(event, &token);
+            let result = run(&mut agent, &mut emit);
             (agent, result)
         });
         Self {
@@ -234,52 +241,25 @@ impl Worker {
             cancellation,
         }
     }
-    pub fn continue_collaboration(mut agent: Agent) -> Self {
-        let cancellation = agent.cancellation();
-        let (sender, events) = event_channel();
-        let token = cancellation.clone();
-        let task = thread::spawn(move || {
-            let result = agent
-                .continue_collaboration(&mut |event| sender.send(event, &token))
-                .map(|_| ());
-            (agent, result)
-        });
-        Self {
-            events,
-            task: Some(task),
-            cancellation,
-        }
+    pub fn continue_question(agent: Agent) -> Self {
+        Self::spawn(agent, true, |agent, mut emit| {
+            agent.continue_question(&mut emit).map(|_| ())
+        })
     }
-    pub fn continue_processes(mut agent: Agent) -> Self {
-        let cancellation = agent.cancellation();
-        let (sender, events) = event_channel();
-        let token = cancellation.clone();
-        let task = thread::spawn(move || {
-            let result = agent
-                .continue_processes(&mut |event| sender.send(event, &token))
-                .map(|_| ());
-            (agent, result)
-        });
-        Self {
-            events,
-            task: Some(task),
-            cancellation,
-        }
+    pub fn continue_collaboration(agent: Agent) -> Self {
+        Self::spawn(agent, false, |agent, mut emit| {
+            agent.continue_collaboration(&mut emit).map(|_| ())
+        })
     }
-    pub fn start(mut agent: Agent, prompt: crate::attachments::Prompt) -> Self {
-        let cancellation = agent.cancellation();
-        cancellation.reset();
-        let (sender, events) = event_channel();
-        let token = cancellation.clone();
-        let task = thread::spawn(move || {
-            let result = agent.run_turn(&prompt, &mut |event| sender.send(event, &token));
-            (agent, result)
-        });
-        Self {
-            events,
-            task: Some(task),
-            cancellation,
-        }
+    pub fn continue_processes(agent: Agent) -> Self {
+        Self::spawn(agent, false, |agent, mut emit| {
+            agent.continue_processes(&mut emit).map(|_| ())
+        })
+    }
+    pub fn start(agent: Agent, prompt: crate::attachments::Prompt) -> Self {
+        Self::spawn(agent, true, move |agent, mut emit| {
+            agent.run_turn(&prompt, &mut emit)
+        })
     }
     pub fn finished(&self) -> bool {
         self.task.as_ref().unwrap().is_finished()

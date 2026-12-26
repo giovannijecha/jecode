@@ -24,7 +24,7 @@ fn root_and_final_notices_keep_their_cross_process_arrival_order() {
     let mut app = app(&directory, &fixture);
     submit(&mut app, "Start both commands.");
     wait_until(&mut app, |app| {
-        app.idle() && app.state.background_processes == 2
+        app.idle() && app.process_observer.active_count() == 2
     });
     let observer = app.process_observer.clone();
     let processes = observer.processes().unwrap();
@@ -103,7 +103,7 @@ fn a_root_notice_is_visible_saved_and_resumed_once_before_the_tree_ends() {
     let mut app = tests::full_app(app);
     submit(&mut app, "Build the fixture.");
     wait_until(&mut app, |app| {
-        app.idle() && app.state.background_processes == 1
+        app.idle() && app.process_observer.active_count() == 1
     });
     std::fs::write(directory.path().join("root_exit"), "").unwrap();
     let root_rows = |app: &App| {
@@ -119,7 +119,7 @@ fn a_root_notice_is_visible_saved_and_resumed_once_before_the_tree_ends() {
         thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(root_rows(&app), 1);
-    assert_eq!(app.state.background_processes, 1);
+    assert_eq!(app.process_observer.active_count(), 1);
     assert!(
         !app.state
             .items

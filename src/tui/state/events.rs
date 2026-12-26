@@ -11,7 +11,6 @@ impl State {
             Event::Streaming { .. }
                 | Event::Message { .. }
                 | Event::ToolStarted { .. }
-                | Event::ToolChanged { .. }
                 | Event::ToolFinished { .. }
                 | Event::Collaboration { .. }
                 | Event::UserQuestion { .. }
@@ -65,7 +64,8 @@ impl State {
             }
             Event::ContextCompacted { text } => {
                 self.clear_progress();
-                self.message(Kind::Notice, &text);
+                self.separate_trace();
+                self.notify(Feedback::result(Kind::Notice, text));
             }
             Event::Preparing => {
                 self.backend_failure = None;
@@ -81,8 +81,15 @@ impl State {
             // The application reads completions from its process observer.
             Event::ProcessFinished { .. } | Event::ProcessRootExited { .. } => {}
             Event::UserQuestion { request } => {
-                if self.question.as_ref().is_none_or(|current| current.id != request.id) {
-                    self.ask_panel = Some(crate::tui::ask::Panel::new(&request, self.ask_draft.as_ref()));
+                if self
+                    .question
+                    .as_ref()
+                    .is_none_or(|current| current.id != request.id)
+                {
+                    self.ask_panel = Some(crate::tui::ask::Panel::new(
+                        &request,
+                        self.ask_draft.as_ref(),
+                    ));
                 }
                 self.question = Some(request);
             }
@@ -138,27 +145,20 @@ impl State {
                     id,
                     name,
                     arguments,
-                    summary: "running".into(),
                     result: None,
-                    change: None,
                     last: None,
-                    presentation: Presentation { turn_id: self.tool_details.turn_id, ..Presentation::live() },
+                    presentation: Presentation {
+                        trace_group: self.tool_details.trace_group,
+                        ..Presentation::live()
+                    },
                 });
                 let index = self.items.len() - 1;
                 self.output_changed();
                 self.index_tool(index);
             }
-            Event::ToolChanged { id, change } => {
-                if let Some(Item::Tool { change: captured, .. }) = self.items.iter_mut().rev().find(|item| matches!(item, Item::Tool { id: current, result: None, .. } if *current == id)) {
-                    *captured = Some(Box::new(change));
-                    self.output_changed();
-                }
-            }
+            Event::ToolChanged { .. } => {}
             Event::ToolFinished {
-                id,
-                name,
-                summary,
-                result,
+                id, name, result, ..
             } => {
                 if name == "todo_list" {
                     self.todo_calls.finished(&result);
@@ -167,13 +167,11 @@ impl State {
                     matches!(item, Item::Tool { id: candidate, name: tool, result: None, .. }
                         if candidate == &id && tool == &name)
                 }) && let Item::Tool {
-                    summary: current,
                     result: captured,
                     presentation,
                     ..
                 } = &mut self.items[index]
                 {
-                    *current = summary;
                     *captured = Some(result);
                     presentation.finish();
                     self.output_changed();

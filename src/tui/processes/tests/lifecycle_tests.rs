@@ -1,5 +1,4 @@
-//! Completions in the conversation, the footer, idle continuation and moving
-//! a waiting command into the background.
+//! Process receipts, live alerts, footer state and idle continuation.
 
 use super::*;
 use crate::tui::state::Item;

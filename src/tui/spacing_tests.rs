@@ -14,7 +14,6 @@ enum Block {
     User,
     Assistant,
     Tool,
-    Local,
 }
 
 fn start(state: &mut State, label: &str) {
@@ -45,15 +44,6 @@ fn add(state: &mut State, block: Block, label: &str) {
             start(state, label);
             finish(state, label, "");
             state.close_tools();
-        }
-        Block::Local => {
-            state.close_tools();
-            state.items.push(Item::Local {
-                command: "/help".into(),
-                result: Some(label.into()),
-                kind: Kind::Notice,
-                details: vec![("key".into(), "value".into())],
-            });
         }
     }
 }
@@ -239,8 +229,6 @@ fn invisible_items_and_feedback_do_not_add_transcript_rows_or_separators() {
     assert_eq!(rows[3][0], Line::default());
     assert_eq!(rows.len(), 4);
     assert_eq!(state.notice.as_ref().unwrap().text, "local\n\n");
-    add(&mut state, Block::Local, "hidden help");
-    assert!(state.rows().last().unwrap().is_empty());
 }
 
 #[test]

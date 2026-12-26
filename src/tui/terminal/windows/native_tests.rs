@@ -282,7 +282,6 @@ fn full_width_console() {
         })
         .collect();
     let frame = crate::tui::view::Frame {
-        header: vec![],
         history: vec![],
         live: rows
             .iter()

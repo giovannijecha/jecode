@@ -205,7 +205,7 @@ impl Rows {
             Item::TurnSummary { elapsed, usage } => {
                 vec![crate::tui::activity::summary(*elapsed, *usage, columns)]
             }
-            Item::Local { .. } | Item::Text { .. } => Vec::new(),
+            Item::Text { .. } => Vec::new(),
             Item::Tool {
                 name,
                 arguments,

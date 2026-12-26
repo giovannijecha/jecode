@@ -151,8 +151,6 @@ fn a_legacy_confirmation_does_not_follow_a_missing_or_replaced_application() {
         exit_code: None,
         error: None,
         finished: None,
-        awaited: false,
-        alerts: None,
         root: None,
     };
     for id in ["persistent-4-5-6", "persistent-1-2-3"] {

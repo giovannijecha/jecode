@@ -61,7 +61,6 @@ impl App {
             self.finish_setting(
                 Kind::Error,
                 "No configured provider. Open Settings › Providers.",
-                vec![],
             );
             return;
         };
@@ -89,7 +88,7 @@ impl App {
                 crate::tui::jobs::CatalogPurpose::Models { defaults, id: None },
                 services,
             ),
-            Err(error) => self.finish_setting(Kind::Error, &error, vec![]),
+            Err(error) => self.finish_setting(Kind::Error, &error),
         }
     }
 
@@ -115,7 +114,7 @@ impl App {
     pub(in crate::tui) fn model_catalog_failed(&mut self, defaults: bool, error: &str) {
         let services = self.config.settings.configured_services(&self.home());
         if services.len() < 2 {
-            self.finish_setting(Kind::Error, error, vec![]);
+            self.finish_setting(Kind::Error, error);
             return;
         }
         // A failed catalog has no model list from which to Tab to another route.

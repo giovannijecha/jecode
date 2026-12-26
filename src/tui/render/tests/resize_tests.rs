@@ -1,5 +1,4 @@
 use super::*;
-use crate::tui::state::Item;
 use crate::tui::{activity::Activity, display::Display, selector::Selector};
 use std::time::{Duration, Instant};
 
@@ -199,7 +198,7 @@ fn a_second_resize_discards_unwritten_rows_and_a_large_replay_keeps_input_respon
 }
 
 #[test]
-fn hidden_local_commands_and_new_conversations_survive_later_reconstructions() {
+fn expired_feedback_and_previous_conversations_stay_hidden_after_resize() {
     let now = Instant::now();
     let mut state = State {
         height: 10,
@@ -210,30 +209,27 @@ fn hidden_local_commands_and_new_conversations_survive_later_reconstructions() {
     state.message(Kind::Assistant, &"previous conversation\n".repeat(30));
     step(&mut display, &mut screen, &state, now);
     state.clear();
-    state.items.push(Item::Local {
-        command: "/model fixture/new".into(),
-        result: None,
-        kind: Kind::Notice,
-        details: vec![],
-    });
+    state.notice = Some(crate::tui::Feedback::at(
+        Kind::Notice,
+        "Model set to fixture/new",
+        now,
+    ));
     step(&mut display, &mut screen, &state, now);
+    assert!(screen.visible().contains("Model set to fixture/new"));
     geometry(&mut screen, &mut state, &mut display, 44, 9, now);
     step(&mut display, &mut screen, &state, now);
-    if let Item::Local { result, .. } = &mut state.items[0] {
-        *result = Some("Model set to fixture/new".into());
-    }
     state.message(Kind::Assistant, "Current conversation.");
-    let deadline = now + Duration::from_millis(75);
+    let deadline = now + Duration::from_secs(5);
+    assert!(state.expire_feedback(deadline));
     step(&mut display, &mut screen, &state, deadline);
     drain(&mut display, &mut screen, &state, deadline);
     let text = transcript(&screen);
     assert!(!text.contains("previous conversation"));
-    assert!(!text.contains("/model fixture/new"));
     assert!(!text.contains("Model set to fixture/new"));
     assert_eq!(text.matches("Current conversation.").count(), 1);
     assert!(!text.contains(">_ jecode"));
     assert!(!text.contains("Applying selection"));
-    assert_eq!(state.items.len(), 2);
+    assert_eq!(state.items.len(), 1);
 }
 
 #[test]

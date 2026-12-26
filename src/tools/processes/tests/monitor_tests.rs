@@ -44,7 +44,6 @@ fn watch(id: &str, notify: Value) -> String {
 
 fn assert_alerts(tools: &Tools, observer: &Observer, expected: Option<bool>) {
     let process = only(observer);
-    assert_eq!(process.alerts, expected);
     let listed = tools.execute("process", r#"{"action":"list"}"#);
     let entry = &listed.get("processes").unwrap().as_array().unwrap()[0];
     assert_eq!(text(entry, "process_id"), process.id);
@@ -269,6 +268,7 @@ fn watch_replaces_the_filter_for_future_lines_without_consuming_either_poll_curs
     flush_line(&directory, &observer, &id, "ERROR old\n", "ready");
     let attached = tools.execute("process", &watch(&id, contains()));
     assert!(attached.get("error").is_none(), "{attached:?}");
+    assert_eq!(attached.get("alerts"), Some(&Value::Bool(true)));
     assert_alerts(&tools, &observer, Some(true));
     release(&directory, "first");
     wait_for_update(&observer, &id, "job Failed");
@@ -279,10 +279,12 @@ fn watch_replaces_the_filter_for_future_lines_without_consuming_either_poll_curs
     ]);
     let replaced = tools.execute("process", &watch(&id, stderr));
     assert!(replaced.get("error").is_none(), "{replaced:?}");
+    assert_eq!(replaced.get("alerts"), Some(&Value::Bool(true)));
     release(&directory, "next");
     wait_for_update(&observer, &id, "live");
     let removed = process(&tools, "unwatch", &id, None);
     assert!(removed.get("error").is_none(), "{removed:?}");
+    assert_eq!(removed.get("alerts"), Some(&Value::Null));
     assert_alerts(&tools, &observer, None);
     release(&directory, "off");
     wait_for(|| tools.process_completion_waiting());
@@ -297,54 +299,6 @@ fn watch_replaces_the_filter_for_future_lines_without_consuming_either_poll_curs
         text(&report, "stderr"),
         "job Failed\nCHANGE live\nCHANGE off\n"
     );
-}
-
-#[test]
-fn mute_discards_pending_updates_and_survives_reconfiguration_without_replay() {
-    let directory = Directory::new();
-    let tools = tools(&directory, Redactor::empty());
-    let observer = observer(&tools);
-    observer.on_change(Arc::new(|| {}));
-    let command = format!(
-        "{}; echo CHANGE queued; {}; echo ready; {}; echo ERROR muted; {}; echo done; \
-         {}; echo CHANGE obsolete; echo ERROR visible",
-        gate("go"),
-        gate("ready"),
-        gate("muted"),
-        gate("done"),
-        gate("resume")
-    );
-    let launched = bash(
-        &tools,
-        &command,
-        &[("notify", prefix()), ("wait_ms", Value::number(0))],
-    );
-    let id = text(&launched, "process_id");
-    assert_alerts(&tools, &observer, Some(true));
-    release(&directory, "go");
-    flush_line(&directory, &observer, &id, "CHANGE queued\n", "ready");
-    assert!(!observer.toggle_alerts(&id).unwrap());
-    assert_alerts(&tools, &observer, Some(false));
-    let muted = observer.notices_since(0);
-    assert!(muted.updates.is_empty() && muted.deadline.is_none());
-    let replaced = tools.execute("process", &watch(&id, contains()));
-    assert!(replaced.get("error").is_none(), "{replaced:?}");
-    assert_alerts(&tools, &observer, Some(false));
-    let removed = process(&tools, "unwatch", &id, None);
-    assert!(removed.get("error").is_none(), "{removed:?}");
-    assert_alerts(&tools, &observer, None);
-    assert!(observer.toggle_alerts(&id).is_err());
-    let reattached = tools.execute("process", &watch(&id, contains()));
-    assert!(reattached.get("error").is_none(), "{reattached:?}");
-    assert_alerts(&tools, &observer, Some(false));
-    release(&directory, "muted");
-    flush_line(&directory, &observer, &id, "ERROR muted\n", "done");
-    assert!(observer.toggle_alerts(&id).unwrap());
-    assert_alerts(&tools, &observer, Some(true));
-    release(&directory, "resume");
-    wait_for(|| tools.process_completion_waiting());
-    wait_for_update(&observer, &id, "ERROR visible");
-    assert!(text(&process(&tools, "poll", &id, None), "stdout").contains("ERROR muted\n"));
 }
 
 #[test]
@@ -411,7 +365,6 @@ fn cancelled_actions_leave_the_filter_intact_and_session_changes_drop_queued_ale
     tools.stop_processes();
     let current = observer(&tools);
     current.on_change(Arc::new(|| {}));
-    assert!(old.toggle_alerts(&id).is_err());
     assert!(old.notices_since(0).updates.is_empty());
     assert!(
         tools

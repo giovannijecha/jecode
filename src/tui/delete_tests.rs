@@ -286,15 +286,10 @@ fn empty_current_is_not_selectable_and_removed_command_is_local() {
     );
     current.dispatch("/delete ../config".into()).unwrap();
     assert_eq!(current.persistence.as_ref().unwrap().id(), fresh);
-    assert!(
-        current
-            .state
-            .items
-            .iter()
-            .any(|item| matches!(item, state::Item::Local {
-        kind: Kind::Error, result: Some(result), ..
-    } if result.contains("Unknown command")))
-    );
+    assert!(matches!(
+        current.state.notice.as_ref(),
+        Some(notice) if matches!(notice.kind, Kind::Error) && notice.text.contains("Unknown command")
+    ));
 }
 
 #[test]

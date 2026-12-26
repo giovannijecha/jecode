@@ -33,9 +33,9 @@ fn recorded(mut event: Value, in_turn: bool, in_call: bool) -> Value {
     event
 }
 
-/// Calls and receipts in order, with turns numbered by first appearance.
+/// Calls and receipts in order, with Trace groups numbered by first appearance.
 fn placement(items: &[Item]) -> Vec<(String, usize)> {
-    let mut turns = Vec::new();
+    let mut groups = Vec::new();
     items
         .iter()
         .filter_map(|item| {
@@ -45,14 +45,14 @@ fn placement(items: &[Item]) -> Vec<(String, usize)> {
             else {
                 return None;
             };
-            let turn = turns
+            let group = groups
                 .iter()
-                .position(|turn| *turn == presentation.turn_id)
+                .position(|group| *group == presentation.trace_group)
                 .unwrap_or_else(|| {
-                    turns.push(presentation.turn_id);
-                    turns.len() - 1
+                    groups.push(presentation.trace_group);
+                    groups.len() - 1
                 });
-            Some((name.clone(), turn))
+            Some((name.clone(), group))
         })
         .collect()
 }

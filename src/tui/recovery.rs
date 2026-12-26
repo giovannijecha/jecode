@@ -73,13 +73,6 @@ impl App {
             more.set(rest);
             self.state.editor = self.take_composer().join(more);
         }
-        if let Some(index) = &mut self.pending_command {
-            *index -= submission
-                .items
-                .iter()
-                .filter(|&&item| item < *index)
-                .count();
-        }
         let mut index = 0;
         self.state.items.retain(|_| {
             let keep = submission.items.binary_search(&index).is_err();

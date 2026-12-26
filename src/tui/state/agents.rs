@@ -25,7 +25,6 @@ impl State {
             self.begin_tool_turn();
         }
         let at = self.items.len() - usize::from(streaming);
-        let turn_id = self.tool_details.turn_id;
         let open = inside && !streaming;
         if open && let Some(last) = self.open_branch() {
             *last = Some(false);
@@ -37,12 +36,10 @@ impl State {
             ),
             name: "collaboration".into(),
             arguments: Value::object([("label", Value::string(label(&event)))]),
-            summary: String::new(),
             result: Some(event),
-            change: None,
             last: if open { None } else { Some(true) },
             presentation: Presentation {
-                turn_id,
+                trace_group: self.tool_details.trace_group,
                 ..Presentation::default()
             },
         };
