@@ -175,7 +175,6 @@ fn fresh_launch_is_empty_and_filtered_resume_restores_tools_local_details_and_un
     first.state.editor.cursor = 5;
     first.state.queue.push("queued").unwrap();
     first.persist_input(true);
-    assert!(first.persistence.as_ref().unwrap().snapshot().records().iter().any(|record| matches!(record, crate::sessions::Record::Tool { name, change: Some(change), .. } if name == "write" && change.created && change.added == 1)));
     let id = first.persistence.as_ref().unwrap().id();
     drop(first);
     assert_eq!(fixture.finish().len(), 2);
@@ -227,7 +226,18 @@ fn fresh_launch_is_empty_and_filtered_resume_restores_tools_local_details_and_un
         .join("\n");
     assert!(rows.contains("Answer preserved"));
     assert!(rows.contains("file.txt"), "{rows}");
-    assert!(resumed.persistence.as_ref().unwrap().snapshot().records().iter().any(|record| matches!(record, crate::sessions::Record::Tool { name, change: Some(change), .. } if name == "write" && change.created && change.added == 1)));
+    let document = resumed.persistence.as_ref().unwrap().snapshot();
+    let change = document
+        .events
+        .iter()
+        .find(|event| {
+            event.get("type").and_then(Value::as_str) == Some("tool_change")
+                && event.get("tool_call_id").and_then(Value::as_str) == Some("write")
+        })
+        .and_then(|event| event.get("change"))
+        .unwrap();
+    let original = crate::file_change::Change::between(None, "original").unwrap();
+    assert_eq!(change, &original.value());
     assert!(
         resumed
             .state

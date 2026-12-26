@@ -134,15 +134,17 @@ fn reused_tool_ids_keep_each_change_separate_from_the_result_after_reload() {
     let (handle, _) = Handle::open(store, &doc.id, Redactor::empty()).unwrap();
     let restored = handle.snapshot();
     assert_eq!(restored.messages, doc.messages);
-    let replayed: Vec<_> = restored
-        .records()
-        .into_iter()
-        .filter_map(|record| match record {
-            Record::Tool { change, .. } => Some(change.unwrap()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(replayed, changes);
+    assert_eq!(restored.events, doc.events);
+    for (event, after) in restored.events.iter().zip([4, 6]) {
+        assert_eq!(
+            event.get("after_message").and_then(Value::as_usize),
+            Some(after)
+        );
+        assert_eq!(
+            event.get("tool_call_id"),
+            restored.messages[after - 1].get("tool_call_id")
+        );
+    }
 }
 
 #[test]
