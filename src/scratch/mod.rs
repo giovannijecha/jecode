@@ -25,9 +25,7 @@ pub struct Area {
 mod delegated;
 #[cfg(test)]
 mod delegated_tests;
-mod removal;
 pub use delegated::find;
-pub(crate) use removal::Removal;
 
 impl Area {
     /// The area at `path`, owned by the home `boundary` that contains it.
@@ -158,6 +156,11 @@ impl Area {
             .map_err(|error| format!("Could not resolve temporary area: {error}"))?;
         self.owned_directory(root.clone()).ensure()?;
         Ok(root)
+    }
+
+    /// Inspect without creating a missing area. Removal includes the marker and root.
+    pub(crate) fn prepare_removal(&self) -> Result<Option<owned::Removal>, String> {
+        self.owned_directory(self.path.clone()).prepare_removal()
     }
 
     fn identity(&self) -> Value {

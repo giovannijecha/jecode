@@ -23,8 +23,8 @@ fn removal_includes_marker_root_and_orphaned_files() {
     let orphan = area.path().join("orphan").join("nested");
     fs::create_dir_all(&orphan).unwrap();
     fs::write(orphan.join("file.txt"), "owned").unwrap();
-    let (files, dirs) = area.prepare_removal().unwrap().unwrap().remove().unwrap();
-    assert_eq!((files, dirs), (2, 3));
+    let removed = area.prepare_removal().unwrap().unwrap().remove().unwrap();
+    assert_eq!((removed.files, removed.directories), (2, 3));
     assert!(!area.path().exists());
 }
 
@@ -92,8 +92,8 @@ fn a_late_file_keeps_the_owner_when_root_removal_fails() {
         error.contains("Temporary ownership was restored"),
         "{error}"
     );
-    let (files, directories) = area.prepare_removal().unwrap().unwrap().remove().unwrap();
-    assert_eq!((files, directories), (2, 1));
+    let removed = area.prepare_removal().unwrap().unwrap().remove().unwrap();
+    assert_eq!((removed.files, removed.directories), (2, 1));
     assert!(!area.path().exists());
 }
 
@@ -148,11 +148,7 @@ fn a_changed_owner_blocks_prepared_removal() {
     let root = area.ensure().unwrap();
     let file = root.join("keep.txt");
     fs::write(&file, "keep").unwrap();
-    let removal = area
-        .owned_directory(root)
-        .prepare_removal()
-        .unwrap()
-        .unwrap();
+    let removal = area.prepare_removal().unwrap().unwrap();
     fs::write(area.path().join(MARKER), "{}").unwrap();
     assert!(removal.remove().is_err());
     assert_eq!(fs::read_to_string(&file).unwrap(), "keep");
@@ -164,11 +160,7 @@ fn a_linked_marker_blocks_prepared_removal() {
     let root = area.ensure().unwrap();
     let file = root.join("keep.txt");
     fs::write(&file, "keep").unwrap();
-    let removal = area
-        .owned_directory(root)
-        .prepare_removal()
-        .unwrap()
-        .unwrap();
+    let removal = area.prepare_removal().unwrap().unwrap();
     let outside = Directory::new();
     let original = outside.path().join("owner.json");
     let marker = area.path().join(MARKER);

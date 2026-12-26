@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- **Breaking change: temporary files.** Remove `jecode sessions tmp` and
+  `jecode sessions clean-tmp` from scripts. Plain chat no longer accepts `/tmp`
+  or `/tmp clean`. [Working files](docs/usage/TEMPORARY.md) still survive
+  restarts and have no automatic expiry. `sessions delete` removes the entire
+  conversation, not just its temporary files.
+
 ## 0.15.0
 
 Changes since 0.11.2. Before upgrading, review the breaking changes below,

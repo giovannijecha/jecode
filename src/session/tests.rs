@@ -352,7 +352,7 @@ fn model_command_preserves_context_and_does_not_change_saved_defaults() {
 }
 
 #[test]
-fn retired_routing_command_stays_local_and_does_not_change_defaults() {
+fn retired_commands_stay_local_and_preserve_defaults_and_working_files() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
     let mut agent = Agent::new(
@@ -363,7 +363,12 @@ fn retired_routing_command_stays_local_and_does_not_change_defaults() {
         store: Store::new(directory.path().join(".jecode")),
         settings: Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap(),
     };
-    let mut input = Cursor::new("/routing\n/routing auto\n/exit\n");
+    agent
+        .enable_sessions(&directory.path().join(".jecode"))
+        .unwrap();
+    let file = agent.temporary_path().join("keep.txt");
+    std::fs::write(&file, "keep").unwrap();
+    let mut input = Cursor::new("/routing\n/routing auto\n/tmp\n/tmp clean\n/exit\n");
     let mut output = Vec::new();
     chat(
         &mut agent,
@@ -375,7 +380,8 @@ fn retired_routing_command_stays_local_and_does_not_change_defaults() {
     )
     .unwrap();
     let output = String::from_utf8(output).unwrap();
-    assert_eq!(output.matches("Unknown command").count(), 2, "{output}");
+    assert_eq!(output.matches("Unknown command").count(), 4, "{output}");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "keep");
     assert!(fixture.finish().is_empty());
     assert!(config.store.load().unwrap().is_none());
 }
