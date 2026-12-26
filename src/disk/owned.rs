@@ -46,7 +46,7 @@ impl Marker {
             .map_err(|error| format!("Could not inspect {} path: {error}", self.label))?;
         if super::linked(&metadata) {
             return Err(format!(
-                "{} path contains a link or junction; files were left unchanged",
+                "{} ownership record is a link or junction",
                 self.label
             ));
         }
@@ -99,11 +99,20 @@ impl Directory {
     fn validate(&self) -> Result<(), String> {
         if self.marker.read(&self.path)? != self.identity {
             return Err(format!(
-                "{} directory belongs to another folder or session; files were left unchanged",
+                "{} directory belongs to another folder or session",
                 self.marker.label
             ));
         }
         Ok(())
+    }
+
+    fn validate_for_removal(&self) -> Result<(), String> {
+        self.validate().map_err(|error| {
+            format!(
+                "{error}. Check {} and retry deletion.",
+                self.display(&self.path.join(self.marker.name))
+            )
+        })
     }
 
     fn write_marker(&self) -> Result<(), String> {
@@ -142,15 +151,20 @@ impl Directory {
             .collect();
         for parent in ancestors.into_iter().rev() {
             let Some(metadata) = super::metadata_if_present(parent).map_err(|error| {
-                format!("Could not inspect {} directory: {error}", self.marker.label)
+                format!(
+                    "Could not inspect {} directory {}: {error}. Check access and retry.",
+                    self.marker.label,
+                    self.display(parent)
+                )
             })?
             else {
                 return Ok(false);
             };
             if !super::ordinary_directory(&metadata) {
                 return Err(format!(
-                    "{} path contains a link, junction or non-directory entry; files were left unchanged",
-                    self.marker.label
+                    "{} path contains a link, junction or non-directory entry at {}. Restore the original directory and retry.",
+                    self.marker.label,
+                    self.display(parent)
                 ));
             }
         }
@@ -164,13 +178,53 @@ impl Directory {
         Ok(())
     }
 
+    fn inspect_entry(&self, path: &Path, links: Links) -> Result<Entry, String> {
+        let blocked = |reason: &str| {
+            format!(
+                "{} entry {}: {reason}. Check this entry and retry deletion without following any links.",
+                self.marker.label,
+                self.display(path)
+            )
+        };
+        let metadata = fs::symlink_metadata(path).map_err(|error| blocked(&error.to_string()))?;
+        if super::linked(&metadata) {
+            if matches!(links, Links::Unlink) {
+                #[cfg(unix)]
+                return Ok(Entry::FileLink);
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::MetadataExt;
+                    // read_link only decodes symlinks and junctions. Never resolve
+                    // the target or infer link type from the destination.
+                    fs::read_link(path).map_err(|error| {
+                        blocked(&format!("unsupported or unreadable reparse point: {error}"))
+                    })?;
+                    return Ok(if metadata.file_attributes() & 0x10 != 0 {
+                        // FILE_ATTRIBUTE_DIRECTORY
+                        Entry::DirectoryLink
+                    } else {
+                        Entry::FileLink
+                    });
+                }
+            }
+            return Err(blocked("unexpected link or junction"));
+        }
+        if metadata.is_file() {
+            Ok(Entry::File)
+        } else if metadata.is_dir() {
+            Ok(Entry::Directory)
+        } else {
+            Err(blocked("special file"))
+        }
+    }
+
     /// Inspect the complete tree before removing anything. Contents precede
     /// their directories; the ownership marker and root are always last.
-    pub fn prepare_removal(self) -> Result<Option<Removal>, String> {
+    pub fn prepare_removal(self, links: Links) -> Result<Option<Removal>, String> {
         if !self.ancestors_present(&self.path)? {
             return Ok(None);
         }
-        self.validate()?;
+        self.validate_for_removal()?;
         let marker = self.path.join(self.marker.name);
         let mut entries = Vec::new();
         let mut pending = vec![(self.path.clone(), false)];
@@ -178,35 +232,48 @@ impl Directory {
         let mut directories = 0;
         while let Some((path, visited)) = pending.pop() {
             self.require_ancestors(path.parent().ok_or("Invalid owned path")?)?;
-            let metadata = self.marker.inspect(&path)?;
-            if (visited || path == self.path) && !metadata.is_dir() {
-                return Err("An owned directory changed during inspection".into());
+            let kind = self.inspect_entry(&path, links)?;
+            if (visited || path == self.path) && kind != Entry::Directory {
+                return Err(format!(
+                    "Owned directory {} changed during inspection. Check it and retry deletion.",
+                    self.display(&path)
+                ));
             }
-            if metadata.is_file() {
+            if kind != Entry::Directory {
                 files += 1;
-                entries.push((path, false));
-            } else if metadata.is_dir() {
-                if visited {
-                    if path == self.path {
-                        files += 1;
-                        entries.push((marker.clone(), false));
-                    }
-                    directories += 1;
-                    entries.push((path, true));
-                } else {
-                    pending.push((path.clone(), true));
-                    for entry in fs::read_dir(&path).map_err(|error| error.to_string())? {
-                        let entry = entry.map_err(|error| error.to_string())?.path();
-                        if entry != marker {
-                            pending.push((entry, false));
-                        }
+                entries.push((path, kind));
+            } else if visited {
+                if path == self.path {
+                    files += 1;
+                    entries.push((marker.clone(), Entry::File));
+                }
+                directories += 1;
+                entries.push((path, kind));
+            } else {
+                pending.push((path.clone(), true));
+                let failed = |error| {
+                    format!(
+                        "Could not list {}: {error}. Check access and retry deletion.",
+                        self.display(&path)
+                    )
+                };
+                let mut marker_found = false;
+                for entry in fs::read_dir(&path).map_err(failed)? {
+                    let entry = entry.map_err(failed)?.path();
+                    if entry == marker {
+                        marker_found = true;
+                    } else {
+                        pending.push((entry, false));
                     }
                 }
-            } else {
-                return Err(format!(
-                    "{} directory contains a special file; files were left unchanged",
-                    self.marker.label
-                ));
+                // A case-insensitive lookup can validate a differently named file.
+                // Never schedule it as both ordinary content and the final marker.
+                if path == self.path && !marker_found {
+                    return Err(format!(
+                        "Expected ownership record {} was not listed. Restore its exact name and retry deletion.",
+                        self.display(&marker)
+                    ));
+                }
             }
         }
         Ok(Some(Removal {
@@ -222,7 +289,17 @@ impl Directory {
     /// characters a filename could use to drive the terminal.
     fn display(&self, path: &Path) -> String {
         let base = self.path.parent().unwrap_or(&self.path);
-        let relative = path.strip_prefix(base).unwrap_or(path).to_string_lossy();
+        let Ok(relative) = path.strip_prefix(base) else {
+            return format!(
+                "ancestor {} levels above the session",
+                base.strip_prefix(path)
+                    .map_or(0, |p| p.components().count())
+            );
+        };
+        if relative.as_os_str().is_empty() {
+            return "the session folder".into();
+        }
+        let relative = relative.to_string_lossy();
         #[cfg(windows)]
         let relative = relative.replace('\\', "/");
         format!("{relative:?}")
@@ -236,9 +313,24 @@ impl Directory {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum Links {
+    Reject,
+    Unlink,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Entry {
+    File,
+    Directory,
+    FileLink,
+    #[cfg(windows)]
+    DirectoryLink,
+}
+
 pub struct Removal {
     owner: Directory,
-    entries: Vec<(PathBuf, bool)>,
+    entries: Vec<(PathBuf, Entry)>,
     files: usize,
     directories: usize,
 }
@@ -252,23 +344,27 @@ pub struct Removed {
 impl Removal {
     pub fn remove(self) -> Result<Removed, String> {
         let owner = &self.owner;
-        for (removed, (path, directory)) in self.entries.iter().enumerate() {
+        for (removed, (path, kind)) in self.entries.iter().enumerate() {
             let result = (|| {
                 // Recheck the entire owned ancestry before reading the marker
                 // or using a prepared path; a parent may have been replaced.
                 owner.require_ancestors(&owner.path)?;
                 if path != &owner.path {
-                    owner.validate()?;
+                    owner.validate_for_removal()?;
                 }
                 owner.require_ancestors(path.parent().ok_or("Invalid owned path")?)?;
-                let metadata = owner.marker.inspect(path)?;
-                if metadata.is_dir() != *directory || !(metadata.is_dir() || metadata.is_file()) {
-                    return Err("An owned entry changed during removal".into());
+                let links = match kind {
+                    Entry::File | Entry::Directory => Links::Reject,
+                    _ => Links::Unlink,
+                };
+                if owner.inspect_entry(path, links)? != *kind {
+                    return Err("Entry changed during removal. Check it and retry deletion.".into());
                 }
-                let result = if *directory {
-                    fs::remove_dir(path)
-                } else {
-                    fs::remove_file(path)
+                let result = match kind {
+                    Entry::Directory => fs::remove_dir(path),
+                    #[cfg(windows)]
+                    Entry::DirectoryLink => fs::remove_dir(path),
+                    Entry::File | Entry::FileLink => fs::remove_file(path),
                 };
                 if let Err(error) = result {
                     if path == &owner.path {
@@ -283,12 +379,21 @@ impl Removal {
                             )),
                         };
                     }
-                    return Err(error.to_string());
+                    return Err(match kind {
+                        Entry::File | Entry::Directory => error.to_string(),
+                        _ => format!(
+                            "{error}. Remove only the link, not its target, and retry deletion."
+                        ),
+                    });
                 }
                 Ok(())
             })();
             result.map_err(|error| {
-                let kind = if *directory { "directory" } else { "file" };
+                let kind = match kind {
+                    Entry::Directory => "directory",
+                    Entry::File => "file",
+                    _ => "link",
+                };
                 format!(
                     "{} {kind} removal failed at {} after removing {removed} entries: {error}",
                     owner.marker.label,

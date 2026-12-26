@@ -207,7 +207,11 @@ pub(crate) fn prepare_removal(
     if !sessions.is_absolute() {
         return Err("Output directory must be absolute".into());
     }
-    Ok(Removal(identity.directory(sessions).prepare_removal()?))
+    Ok(Removal(
+        identity
+            .directory(sessions)
+            .prepare_removal(owned::Links::Reject)?,
+    ))
 }
 
 impl Removal {

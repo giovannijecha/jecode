@@ -264,6 +264,35 @@ fn foreign_or_missing_marker_preserves_existing_output() {
     assert!(owned.exists());
 }
 
+#[test]
+fn directory_links_block_output_removal_even_when_temporary_links_are_allowed() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let root = home.path().join("outputs");
+    let selected = document(project.path());
+    let store = Store::for_session(
+        root.clone(),
+        project.path().to_path_buf(),
+        &selected.id,
+        Redactor::empty(),
+    )
+    .unwrap();
+    let logs = store.create().unwrap();
+    let target = store.resolve(&logs.stdout_ref).unwrap();
+    drop(logs);
+    let link = target.parent().unwrap().join("linked");
+    crate::test_support::link_directory(project.path(), &link);
+    let error = prepare_removal(&root, project.path(), &selected.id, &selected)
+        .err()
+        .unwrap();
+    assert!(
+        error.contains("linked") && error.contains("retry"),
+        "{error}"
+    );
+    assert!(target.is_file());
+    assert!(fs::read_link(link).is_ok());
+}
+
 #[cfg(windows)]
 #[test]
 fn linked_output_entry_blocks_removal_and_resolution_when_symlinks_are_available() {
