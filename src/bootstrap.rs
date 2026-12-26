@@ -130,7 +130,10 @@ pub fn run(run: Run) -> Result<(), Failure> {
     let mut status = io::stderr().lock();
     let mut input = io::stdin().lock();
     let needs_setup = settings.as_ref().is_none_or(|settings| {
-        !tui && interactive && !explicit_provider && startup::needs_setup(&store, settings)
+        single
+            && interactive
+            && !explicit_provider
+            && startup::needs_setup(&store, settings, &run.start)
     });
     let settings = if needs_setup {
         let Some(settings) = setup::configure(

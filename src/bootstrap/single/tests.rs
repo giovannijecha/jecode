@@ -33,13 +33,18 @@ fn only_an_interactive_text_run_suggests_the_saved_conversation_on_stderr() {
     .unwrap();
     drop(agent);
     let store = Store::new(home.path().to_path_buf(), project.path()).unwrap();
-    let code = store.code_for(&store.list().unwrap().sessions[0].id);
     assert_eq!(String::from_utf8(output).unwrap().trim(), "Report");
-    assert!(
-        String::from_utf8(status)
-            .unwrap()
-            .ends_with(&format!("jecode resume {code}\n"))
-    );
+    let status = String::from_utf8(status).unwrap();
+    let code = status
+        .lines()
+        .last()
+        .unwrap()
+        .strip_prefix("jecode resume ")
+        .unwrap();
+    let saved = store.list().unwrap().sessions;
+    assert_eq!(saved.len(), 1);
+    assert_eq!(code, saved[0].code);
+    assert_eq!(store.resolve(code).unwrap(), saved[0].id);
 }
 
 #[test]

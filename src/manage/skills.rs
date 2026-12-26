@@ -1,4 +1,4 @@
-//! `jecode skills`: the personal library `/skills` lists, scanned read-only.
+//! `jecode skills`: scan the personal skill library without changing it.
 //! A missing library is empty; nothing is created.
 
 use super::{Context, Report};

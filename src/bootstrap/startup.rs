@@ -7,7 +7,11 @@ use crate::{
 const SETUP_REQUIRED: &str = "Jecode needs provider credentials and a default model. \
                               Run jecode setup in a terminal, then retry your task.";
 
-pub(super) fn needs_setup(store: &Store, settings: &Settings) -> bool {
+pub(super) fn needs_setup(store: &Store, settings: &Settings, start: &Start) -> bool {
+    // Resume resolves the saved provider, not the default for new conversations.
+    if matches!(start, Start::Resume(_)) {
+        return false;
+    }
     !settings.has_model()
         || settings
             .service_status(

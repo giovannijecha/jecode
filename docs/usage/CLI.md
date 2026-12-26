@@ -174,8 +174,9 @@ You can name a skill as `$name` or a project file as `@path`; see
   model, it fails
   with `Jecode is not configured. Run jecode setup in a terminal, then retry your task.`
 
-In an interactive terminal, a single prompt whose default provider has no
-credentials starts setup first.
+In an interactive terminal, a new single prompt starts setup if the default
+provider has no credentials. With an existing configuration, `resume` uses the
+conversation's provider instead of asking you to repair an unrelated default.
 
 ## Continue a conversation
 

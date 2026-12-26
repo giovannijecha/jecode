@@ -207,9 +207,10 @@ If the default provider loses its credentials, the TUI uses another configured
 provider for the conversation, restores that provider's last saved model when
 there is one, and shows a warning with the reason. A `--model` override is
 skipped in that case, because model IDs differ between providers. Your saved
-defaults do not change. Single prompts in an interactive terminal
-start setup instead. Piped or redirected runs fail with an instruction to run
-`jecode setup`.
+defaults do not change. New single prompts in an interactive terminal
+start setup instead. With piped input, redirected stdout or `--json`, they
+fail with an instruction to run `jecode setup`. Resuming a conversation uses
+its saved provider unless you explicitly select another one.
 
 ## Troubleshooting
 

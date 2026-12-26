@@ -98,7 +98,7 @@ fn account_store_failures_reach_explicit_and_default_startup() {
             model: Some("fixture-model".into()),
             ..Selection::default()
         };
-        assert!(!needs_setup(&store, &settings));
+        assert!(!needs_setup(&store, &settings, &Start::New));
         for selection in [&explicit, &Selection::default()] {
             let error = client(&store, &settings, selection, false).err().unwrap();
             assert_eq!(error, message);
@@ -302,7 +302,10 @@ fn fallback_reports_the_cause_and_an_unused_model_override() {
     settings.select_backend("openai", String::new()).unwrap();
     settings.model = "chatgpt-model".into();
     store.save(&settings).unwrap();
-    assert!(needs_setup(&store, &settings));
+    assert!(needs_setup(&store, &settings, &Start::New));
+    for resume in [Resume::Last, Resume::Id("GJG3XS".into())] {
+        assert!(!needs_setup(&store, &settings, &Start::Resume(resume)));
+    }
     let (backend, notice) = client(&store, &settings, &model("requested-model"), true).unwrap();
     assert_eq!(backend.model(), "fixture/model");
     let text = notice.unwrap().text;
