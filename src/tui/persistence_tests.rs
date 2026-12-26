@@ -68,6 +68,38 @@ fn saved_exchange(app: &App) {
 }
 
 #[test]
+fn a_wheel_event_after_resume_targets_the_incoming_conversation_before_its_first_frame() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let new_app = || app(&home, &directory, "http://127.0.0.1:1/chat/completions");
+    let saved = new_app();
+    saved
+        .archive
+        .messages
+        .lock()
+        .unwrap()
+        .extend(measurement_tests::mixed_messages(5));
+    saved.agent.as_ref().unwrap().save_session().unwrap();
+    let id = saved.persistence.as_ref().unwrap().id();
+    drop(saved);
+    let mut resumed = new_app();
+    let draw = |app: &mut App| {
+        app.renderer
+            .update(&app.state, "fixture", "folder", Instant::now())
+    };
+    draw(&mut resumed);
+    resumed.resume_session(&id);
+    resumed.input(Decoded::Scroll(-3)).unwrap();
+    for _ in 0..100 {
+        draw(&mut resumed);
+        if !resumed.renderer.needs_draw(&resumed.state, Instant::now()) {
+            break;
+        }
+    }
+    assert!(resumed.renderer.reading());
+}
+
+#[test]
 fn failed_submit_keeps_the_turn_ready_and_retry_sends_the_request_once() {
     let home = Directory::new();
     let directory = Directory::new();

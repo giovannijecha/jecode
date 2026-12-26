@@ -51,6 +51,8 @@ impl Viewport {
         }
         if let Scroll::Rows(amount) = request
             && let Some(Scroll::Rows(previous)) = self.requests.last_mut()
+            // A reversal must apply after the first move hits a boundary.
+            && previous.signum() == amount.signum()
         {
             *previous = previous.saturating_add(amount);
         } else {
@@ -81,7 +83,9 @@ impl Viewport {
         }
         // Following the tail needs neither a row index nor the history length.
         let all = blocks.iter().chain(pending);
-        if self.following() && self.requests.is_empty() {
+        let waiting_for_start =
+            filling_history && matches!(self.requests.first(), Some(Scroll::Start));
+        if self.following() && (self.requests.is_empty() || waiting_for_start) {
             let mut lines: Vec<_> = all.flatten().rev().take(tail_height).cloned().collect();
             lines.reverse();
             return Slice {
@@ -128,8 +132,7 @@ impl Viewport {
                 });
                 starts[anchor.block] + row.min(block.len().saturating_sub(1))
             })
-            .min(total.saturating_sub(1));
-        let mut following = self.anchor.is_none();
+            .min(end);
         let mut applied = 0;
         let page = height.saturating_sub(1).max(1);
         for &request in &self.requests {
@@ -149,7 +152,6 @@ impl Viewport {
             match request {
                 Scroll::Rows(amount) => {
                     top = top.saturating_add_signed(amount).min(end);
-                    following = amount > 0 && top == end;
                 }
                 Scroll::Page(up) => {
                     top = if up {
@@ -157,24 +159,15 @@ impl Viewport {
                     } else {
                         top.saturating_add(page).min(end)
                     };
-                    following = !up && top == end;
                 }
-                Scroll::Start => {
-                    top = 0;
-                    following = false;
-                }
-                Scroll::End => {
-                    top = end;
-                    following = true;
-                }
+                Scroll::Start => top = 0,
+                Scroll::End => top = end,
             }
         }
         self.requests.drain(..applied);
         // A short conversation, a resize, or the last downward step can put
         // the anchored page at the actual bottom. Resume following there.
-        if top == end {
-            following = true;
-        }
+        let following = top == end;
         let height = if following {
             top = total.saturating_sub(tail_height);
             tail_height
@@ -193,7 +186,7 @@ impl Viewport {
                 break;
             }
         }
-        if height > 0 && !following && first < blocks.len() {
+        if !following {
             let row = top - starts[first];
             let shown = blocks[first].get(row).and_then(|line| line.origin);
             // Reflow keeps the reading position, so a row inside a long
@@ -207,21 +200,14 @@ impl Viewport {
                 row,
                 origin,
             });
-        } else if following {
+        } else {
             self.anchor = None;
-        }
-        let reading = self.anchor.is_some();
-        if !reading {
             self.fresh = false;
         }
         Slice {
             lines,
-            reading,
-            below: if reading {
-                total.saturating_sub(top + height)
-            } else {
-                0
-            },
+            reading: !following,
+            below: total.saturating_sub(top + height),
             fresh: self.fresh,
         }
     }

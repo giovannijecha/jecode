@@ -107,10 +107,11 @@ impl Layout {
             self.tools = state.tool_revision;
         }
         let end = state.settled_len(self.pending_from(state)) + 1;
-        if self.blocks.is_empty() && end.saturating_sub(1) > max_blocks && max_blocks > 0 {
-            // Reuse the bounded resize path. Give settled items their final
-            // indices now, but build the newest page first. The usual carry
-            // corrects separators if the first items turn out to be invisible.
+        if self.blocks.is_empty() && end > 2 && max_blocks > 0 {
+            // With more than one settled item, start at the tail even if the
+            // block count fits: one older reply can exhaust the row budget.
+            // Reserve stable indices and let reflow correct the separators if
+            // leading items turn out to be invisible.
             self.blocks.resize_with(end, Vec::new);
             self.contexts.resize(end, Rows { previous: true });
             self.contexts[0] = Rows::default();

@@ -44,6 +44,27 @@ fn partial_scroll_keeps_the_unapplied_moves_in_order_until_an_absolute_jump() {
 }
 
 #[test]
+fn reversing_a_deferred_wheel_move_respects_the_start_boundary() {
+    let source = blocks(40);
+    let mut view = Viewport::default();
+    view.scroll(Scroll::Rows(-60));
+    assert!(!view.page(&source, &[], 10, 10, true).reading);
+    view.scroll(Scroll::Rows(3));
+    assert_eq!(view.view(&source, &[], 10).lines[0].plain(), "line 3");
+}
+
+#[test]
+fn growing_past_the_anchor_restores_the_whole_conversation() {
+    let source = blocks(20);
+    let mut view = Viewport::default();
+    view.scroll(Scroll::Rows(-3));
+    assert!(view.page(&source, &[], 10, 11, false).reading);
+    let resized = view.page(&source, &[], 19, 20, false);
+    assert!(!resized.reading);
+    assert_eq!(resized.lines.len(), 20);
+}
+
+#[test]
 fn reading_does_not_follow_new_output_and_paging_to_the_bottom_resumes_following() {
     let mut view = Viewport::default();
     let mut source = blocks(30);

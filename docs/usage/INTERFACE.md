@@ -281,7 +281,8 @@ When you resize the terminal, the composer and panels adapt at once and the
 conversation reflows after a short pause, without interrupting typing or the
 agent. Until each block is wrapped again it stays on the page, shortened to the
 new width; rewrapping starts from the end of the conversation. If you were
-reading older content, the view stays anchored to the same text.
+reading older content, the view stays anchored to the same text until the
+last row fits on the page. Jecode then follows new output again.
 
 When you resume a long conversation, Jecode lays out the newest messages
 first. If you scroll back to rows that aren't ready yet, the view moves

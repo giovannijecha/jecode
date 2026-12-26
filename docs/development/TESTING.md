@@ -443,9 +443,10 @@ version, architecture and terminal with the result.
 | Paste multiline Unicode text, then press Ctrl+J | The text stays in the composer until you send it. Shift+Enter and Alt+Enter work only if the terminal reports them. |
 | Send a request with two paragraphs and watch a reply stream | The request background spans both paragraphs and the blank row. Only the first line of the reply has a dot. |
 | Scroll up during a response, then resize wide and narrow | The reading position stays anchored; Alt+End returns to following new output. |
-| Resume a long conversation and use the wheel or Page Up while older rows load | The movement takes effect once the rows are ready. Alt+End cancels any pending movement. |
+| Resume a conversation with a long earlier answer and immediately use the wheel or Page Up | The movement takes effect once the rows are ready, even with only two turns. Alt+End cancels any pending movement. |
 | Scroll up from a completed turn that fills the screen, then press Alt+End | A blank row separates older content from the composer. At the end, the summary sits directly above the idle draft rule. |
 | Expand a non-final row in `/process`, `/agents` or `/todo` | The output, report or note appears between the selection and the next item, not at the end of the list. |
+| Open a long note on the last task in `/todo` and keep pressing Page Down | The last page stays open. Page Up moves back through the note. |
 | Open Ctrl+G, `/settings` and `/model` with a draft | Each panel keeps the draft and caret; Esc returns to the previous state. |
 | Queue a message, interrupt, quit and resume | Drafts and pending messages are restored without an interrupted command running again. |
 | Delete a disposable conversation from `/resume` | Ctrl+D marks it, Enter confirms, the list stays open and the content stays gone after a resize. |

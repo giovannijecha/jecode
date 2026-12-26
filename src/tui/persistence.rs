@@ -159,6 +159,7 @@ impl App {
                 } else {
                     self.state.clear();
                 }
+                self.renderer.select(self.state.generation);
                 self.pending_command = None;
                 self.state.selector = None;
                 self.state.activity = None;

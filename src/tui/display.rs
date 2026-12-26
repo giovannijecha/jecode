@@ -57,6 +57,18 @@ impl Display {
     pub fn reset(&mut self, size: (usize, usize)) {
         *self = Self::new(size);
     }
+    /// Bind scroll input to the incoming conversation before its first draw.
+    pub fn select(&mut self, generation: u64) {
+        if self.generation == Some(generation) {
+            return;
+        }
+        if self.generation.is_some() {
+            self.viewport = Viewport::default();
+        }
+        self.visible.clear();
+        self.generation = Some(generation);
+        self.output_revision = None;
+    }
     pub fn repaint(&mut self) {
         self.renderer.repaint();
     }
@@ -132,12 +144,7 @@ impl Display {
         if state.width < 2 || state.height < 2 {
             return String::new();
         }
-        if self.generation != Some(state.generation) {
-            self.viewport = Viewport::default();
-            self.visible.clear();
-            self.generation = Some(state.generation);
-            self.output_revision = None;
-        }
+        self.select(state.generation);
         if self
             .output_revision
             .is_some_and(|previous| previous != state.output_revision)

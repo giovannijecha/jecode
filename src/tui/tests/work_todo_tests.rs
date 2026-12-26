@@ -366,6 +366,38 @@ fn notes_follow_the_selected_task_in_a_scrolled_list() {
 }
 
 #[test]
+fn paging_past_the_last_note_keeps_its_final_page_open() {
+    let directory = Directory::new();
+    let fixture = HttpFixture::new(vec![]);
+    let mut app = app(&directory, &fixture);
+    let mut plan = long_plan();
+    plan.tasks.truncate(1);
+    plan.tasks[0].note = "First line\n".repeat(16) + "Final line";
+    app.state.todo_plan = Some(plan);
+    app.state.height = 12;
+    app.open_todo();
+    app.input(Decoded::Key(key(13))).unwrap();
+    let last_page = |app: &App| {
+        view::composer_frame(&app.state, "fixture", "folder")
+            .live
+            .iter()
+            .any(|line| line.plain().contains("Final line"))
+    };
+    for _ in 0..17 {
+        if last_page(&app) {
+            break;
+        }
+        app.input(Decoded::Key(key(34))).unwrap();
+    }
+    assert!(last_page(&app));
+    app.input(Decoded::Key(key(34))).unwrap();
+    assert!(last_page(&app));
+    app.input(Decoded::Key(key(33))).unwrap();
+    assert!(!last_page(&app));
+    assert!(fixture.finish().is_empty());
+}
+
+#[test]
 fn the_menu_opens_on_the_first_unfinished_task_and_pages_by_visible_rows() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);

@@ -43,6 +43,42 @@ fn cold_history_shows_the_latest_page_and_honors_an_early_jump_to_start() {
 }
 
 #[test]
+fn cold_scroll_waits_for_a_long_answer_even_with_few_items() {
+    let mut state = State {
+        width: 80,
+        height: 20,
+        ..State::default()
+    };
+    state.message(Kind::User, "First question");
+    state.message(Kind::Assistant, &"Old row.  \n".repeat(1600));
+    state.message(Kind::User, "Next question");
+    state.message(Kind::Assistant, "Latest answer");
+    let mut display = Display::new((state.width, state.height));
+    let first = display.update(&state, "fixture", "project", Instant::now());
+    assert!(first.contains("Latest answer") && display.working);
+    display.scroll(Scroll::Rows(-3));
+    ready(&mut display, &state);
+    assert_eq!(display.below, 3);
+    assert_eq!(&display.layout.blocks[1..], state.rows());
+}
+
+#[test]
+fn cold_scroll_before_the_first_frame_belongs_to_the_new_display() {
+    let mut state = State::default();
+    for i in 0..200 {
+        state.message(Kind::Assistant, &format!("Answer {i}."));
+    }
+    let mut display = Display::new((state.width, state.height));
+    display.scroll(Scroll::Start);
+    ready(&mut display, &state);
+    assert_eq!(display.visible[0].plain(), "● Answer 0.");
+    state.clear();
+    state.message(Kind::Assistant, "Next conversation");
+    ready(&mut display, &state);
+    assert!(!display.reading());
+}
+
+#[test]
 fn cold_scroll_waits_for_rows_that_are_not_built_yet() {
     let mut state = State {
         width: 80,
