@@ -134,7 +134,9 @@ pub(super) fn remove(shell: &Shell, args: &[String]) -> Outcome {
     for path in paths {
         let full = shell.path(path);
         let result = if recursive && full.is_dir() {
-            fs::remove_dir_all(&full)
+            // A trailing separator can force the OS to follow a final symlink
+            // before remove_dir_all can recognize it and unlink only the link.
+            fs::remove_dir_all(shell.path(path.trim_end_matches(std::path::is_separator)))
         } else {
             fs::remove_file(&full)
         };

@@ -92,6 +92,21 @@ fn removal_requires_recursion_and_rejects_dot_operands_up_front() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn recursive_removal_never_descends_into_a_final_directory_link() {
+    let (directory, mut shell) = shell();
+    assert_eq!(shell.run("mkdir data; echo kept > data/file"), 0);
+    let link = directory.path().join("alias");
+    for operand in ["alias", "alias/", "alias///"] {
+        std::os::unix::fs::symlink("data", &link).unwrap();
+        let status = shell.run(&format!("rm -rf {operand}"));
+        assert_eq!(read(&directory, "data/file"), "kept\n", "{operand}");
+        assert_eq!(status, 0);
+        assert!(!link.is_symlink());
+    }
+}
+
 #[test]
 fn file_options_end_at_double_dash() {
     let (directory, mut shell) = shell();

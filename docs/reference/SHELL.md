@@ -143,7 +143,8 @@ only `-d`. A few behaviors to know:
   `mv` accepts only `-f` and `--force`, not `-n` or `--no-clobber`.
   `rm` accepts `-r`, `-R`, `-f`, `-rf` and `-fr`; it cannot prompt for confirmation.
   Directories require recursive removal. `rm` rejects roots and paths ending in
-  `.` or `..`; `-f` ignores missing paths, not other errors.
+  `.` or `..`; `-f` ignores missing paths, not other errors. On Linux, removing
+  a directory symlink with `rm -r link/` removes the link, not its target.
   `mkdir` supports `-p`; `touch` takes paths only.
 - `mv` falls back to copy and delete when moving across volumes.
 - `mktemp` accepts `-d` and a template ending in at least six `X` characters,
