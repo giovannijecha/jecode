@@ -23,9 +23,12 @@ use `write`, `edit` or commands, even inside this area.
 
 - File tools accept `tmp:relative/path`, for example
   `{"path": "tmp:probes/check.sh", "content": "printf 'ok\\n'\n"}`. `write`
-  creates missing parent directories inside the area.
+  creates missing parent directories inside the area. The colon matters:
+  `tmp:probes/check.sh` is in the session's working area, while
+  `tmp/probes/check.sh` is relative to the project directory.
 - Commands start in the project directory with `JECODE_TMP` and `TMPDIR`
-  pointing to the area, so a command can write `"$JECODE_TMP/report.txt"`.
+  pointing to the area. In a command, the same session file is
+  `"$JECODE_TMP/probes/check.sh"`.
   `TEMP` and `TMP` point there too, except on Windows when the area's path is
   260 characters or longer, as can happen for a collaborator's area under a long
   home path; then they keep their inherited values. Programs that ignore those

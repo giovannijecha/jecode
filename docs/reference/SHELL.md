@@ -108,14 +108,27 @@ only `-d`. A few behaviors to know:
   loading whole files.
 - `bash PATH [ARGS]` and `sh PATH [ARGS]` run a script with this same
   interpreter, in a fresh state with its own positional arguments.
-- `command -v NAME` prints the built-in command name or the path of an executable
-  found on `PATH`. Use its exit status to check whether the command is available.
+- `command -v [--] [NAME ...]` prints each built-in name or executable path it
+  finds, in argument order, skipping missing names. `--` ends option parsing.
+  For example, `command -v -- missing-fixture-tool printf` prints only `printf`
+  and exits with `0` if the first name is missing. Exit status is `1` only
+  when names were supplied and none were found.
 - `cat -n` and `cat --number` number lines, continuing across all inputs in the call.
 - `set -e` ignores a failure that a later `&&` or `||` handles, including
   failures inside a group or loop on its left, as in Bash.
 - `ls -d` and `ls --directory` list directory operands themselves. Combine `-d`
   with `-l` to see metadata for those operands. Other letters in a combined
-  option such as `-lah` do not change the listing.
+  option such as `-lah` do not change the listing. `--` ends option parsing:
+  `ls -l -- -executable regular` treats both names as paths.
+- `ls -l` separates four fields with tabs: type (`file`, `directory`, `link`
+  or `other`), octal permissions on Unix or the read-only attribute on Windows,
+  size in bytes and name. For example, a three-byte file named `regular`
+  might appear as follows on Unix and Windows, respectively:
+
+  ```text
+  file	mode=0644	3	regular
+  file	readonly=false	3	regular
+  ```
 - `cp` and `mv` accept multiple sources when the destination is an existing
   directory. `cp -r`, `-R`, `-a` and combinations such as `-rf` copy directories.
   The archive flags select the same recursive copy as `-r`. Use `cp -n` or
