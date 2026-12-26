@@ -6,16 +6,18 @@ use super::{
 };
 use crate::disk::private_options;
 use crate::json::{self, Value};
-use std::fs::{self, File};
+use std::fs::{self, File, Metadata};
 use std::io::{BufRead, BufReader, Read as _, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::time::SystemTime;
 
 mod state;
 
 #[derive(Default)]
 pub(super) struct Position {
     bytes: u64,
-    repair: bool,
+    damaged_len: Option<u64>,
+    replayed: Option<ReplayStamp>,
     messages: usize,
     events: usize,
     sequence: usize,
@@ -23,10 +25,39 @@ pub(super) struct Position {
     partial: String,
 }
 
+// A resume can spend time validating a provider after replay. Do not write
+// to a journal an external editor changed or replaced while we waited.
+#[derive(PartialEq, Eq)]
+struct ReplayStamp {
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    identity_and_change: (u64, u64, i64, i64),
+    #[cfg(windows)]
+    created: Option<SystemTime>,
+}
+
+impl ReplayStamp {
+    fn new(metadata: &Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            modified: metadata.modified().ok(),
+            #[cfg(unix)]
+            identity_and_change: (
+                metadata.dev(),
+                metadata.ino(),
+                metadata.ctime(),
+                metadata.ctime_nsec(),
+            ),
+            #[cfg(windows)]
+            created: metadata.created().ok(),
+        }
+    }
+}
+
 pub(super) struct Saved {
     pub document: Document,
-    pub damaged: bool,
-    position: Position,
+    pub position: Position,
 }
 
 pub(super) enum Read {
@@ -44,12 +75,15 @@ pub(super) fn read_matching(
     matches_directory: impl Fn(&Path) -> bool,
 ) -> Result<Read, String> {
     reject_special(path)?;
-    let mut reader = BufReader::new(
-        File::open(path).map_err(|error| format!("Could not read session journal: {error}"))?,
-    );
+    let file =
+        File::open(path).map_err(|error| format!("Could not read session journal: {error}"))?;
+    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    let mut reader = BufReader::new(file);
     let mut document: Option<Document> = None;
-    let mut position = Position::default();
-    let mut damaged = false;
+    let mut position = Position {
+        replayed: Some(ReplayStamp::new(&metadata)),
+        ..Position::default()
+    };
     let mut checked_directory = None;
     loop {
         let mut line = Vec::new();
@@ -60,7 +94,7 @@ pub(super) fn read_matching(
             break;
         }
         if line.last() != Some(&b'\n') {
-            damaged = true;
+            position.damaged_len = Some(position.bytes + length as u64);
             break;
         }
         let value =
@@ -113,14 +147,14 @@ pub(super) fn read_matching(
         return Ok(Read::NoCheckpoint);
     };
     context::validate(&document)?;
-    Ok(Read::Saved(Box::new(Saved {
-        document,
-        damaged,
-        position,
-    })))
+    Ok(Read::Saved(Box::new(Saved { document, position })))
 }
 
 impl Position {
+    pub(super) fn damaged(&self) -> bool {
+        self.damaged_len.is_some()
+    }
+
     /// Messages and events already in the journal.
     pub(super) fn history(&self) -> (usize, usize) {
         (self.messages, self.events)
@@ -168,14 +202,11 @@ pub(super) fn append(
     if position.is_none() {
         if path.exists() {
             match read(path, &document.id, &document.directory)? {
-                Read::Saved(saved) => {
-                    let mut saved = *saved;
-                    saved.position.repair = saved.damaged;
-                    *position = Some(saved.position);
-                }
+                Read::Saved(saved) => *position = Some(saved.position),
                 Read::NoCheckpoint => {
+                    let len = fs::metadata(path).map_err(|error| error.to_string())?.len();
                     *position = Some(Position {
-                        repair: fs::metadata(path).map_err(|error| error.to_string())?.len() > 0,
+                        damaged_len: (len > 0).then_some(len),
                         ..Position::default()
                     });
                 }
@@ -215,13 +246,14 @@ pub(super) fn append(
         ),
     ]);
     let bytes = format!("{}\n", record.encode()).into_bytes();
-    if current.repair {
-        repair(path, current.bytes, &bytes)?;
+    if let Some(expected_len) = current.damaged_len {
+        repair(path, current, expected_len, &bytes)?;
     } else {
-        append_record(path, current.bytes, &bytes, position)?;
+        append_record(path, &bytes, position)?;
     }
     let current = position.as_mut().unwrap();
-    current.repair = false;
+    current.damaged_len = None;
+    current.replayed = None;
     current.bytes += bytes.len() as u64;
     current.sequence += 1;
     current.messages = messages;
@@ -231,23 +263,16 @@ pub(super) fn append(
     Ok(())
 }
 
-fn append_record(
-    path: &Path,
-    length: u64,
-    bytes: &[u8],
-    position: &mut Option<Position>,
-) -> Result<(), String> {
+fn append_record(path: &Path, bytes: &[u8], position: &mut Option<Position>) -> Result<(), String> {
+    let current = position.as_ref().unwrap();
+    let length = current.bytes;
     let mut file = private_options()
         .read(true)
         .write(true)
         .create_new(length == 0 && !path.exists())
         .open(path)
         .map_err(|error| format!("Could not open session journal: {error}"))?;
-    if file.metadata().map_err(|error| error.to_string())?.len() != length {
-        return Err(
-            "Session journal changed outside this session; saved data left unchanged".into(),
-        );
-    }
+    check_opened(&file, length, current.replayed.as_ref())?;
     file.seek(SeekFrom::End(0))
         .map_err(|error| error.to_string())?;
     if let Err(error) = file.write_all(bytes).and_then(|_| file.sync_all()) {
@@ -259,15 +284,38 @@ fn append_record(
                 "Could not save session checkpoint: {error}; could not restore the preceding checkpoint: {rollback}. Reopen the session before continuing."
             ));
         }
+        // Our attempted append may have changed the initial replay stamp.
+        if current.replayed.is_some() {
+            *position = None;
+        }
         return Err(format!("Could not save session checkpoint: {error}"));
+    }
+    Ok(())
+}
+
+fn check_opened(file: &File, expected_len: u64, stamp: Option<&ReplayStamp>) -> Result<(), String> {
+    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    if metadata.len() != expected_len
+        || stamp.is_some_and(|stamp| *stamp != ReplayStamp::new(&metadata))
+    {
+        return Err(
+            "Session journal changed outside this session; saved data left unchanged".into(),
+        );
     }
     Ok(())
 }
 
 /// Never expose the last intact (possibly Full) checkpoint as a clean journal
 /// without its recovery record, even if the write fails or Jecode exits.
-fn repair(path: &Path, length: u64, record: &[u8]) -> Result<(), String> {
+fn repair(
+    path: &Path,
+    position: &Position,
+    expected_len: u64,
+    record: &[u8],
+) -> Result<(), String> {
+    let length = position.bytes;
     let mut source = File::open(path).map_err(|error| error.to_string())?;
+    check_opened(&source, expected_len, position.replayed.as_ref())?;
     source
         .seek(SeekFrom::Start(length))
         .map_err(|error| error.to_string())?;

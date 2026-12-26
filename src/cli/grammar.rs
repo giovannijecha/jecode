@@ -59,9 +59,6 @@ pub const PROVIDERS: &[&str] = &[
     "openai",
     "anthropic",
 ];
-pub const EFFORTS: &[&str] = &[
-    "default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
-];
 pub const MODES: &[&str] = &["inspect", "full"];
 pub const SHELLS: &[&str] = &["bash", "zsh", "fish", "powershell"];
 
@@ -112,7 +109,7 @@ pub static PROVIDER: Opt = Opt {
 };
 pub static MODEL: Opt = valued("model", "ID", "Model for this run");
 pub static EFFORT: Opt = Opt {
-    choices: EFFORTS,
+    choices: &crate::effort::Effort::NAMES,
     ..valued("effort", "NAME", "Reasoning effort for this run")
 };
 pub static MODE: Opt = Opt {

@@ -2,11 +2,12 @@
 //! runs, resumed conversations, plain chat and the TUI launch. Run options
 //! choose for one conversation; they never change saved defaults.
 
-use crate::agent::Agent;
+use crate::agent::{Agent, ResumeOptions};
 use crate::backend::{Backend, Services};
 use crate::cli::Selection;
 use crate::config::{Settings, Store};
 use crate::effort::Effort;
+use crate::sessions::Document;
 use std::path::Path;
 
 /// Refuses a level the model's catalog does not list where the provider
@@ -121,118 +122,103 @@ pub fn resume(
 ) -> Result<String, String> {
     let current = agent.sessions().ok_or("Session storage is unavailable")?;
     let id = current.store().resolve(id)?;
-    let replacement = if selection.provider.is_some() {
-        let saved = current.store().read(&id)?;
-        if let Some(model) = saved
-            .model
-            .as_ref()
-            .filter(|_| !agent.has_backend(&saved.backend))
-        {
-            let was = format!("{} / {model} · {}", saved.backend, saved.effort.name());
-            let mut prepared = selection.clone();
-            // Changing provider resets effort unless this run chooses one.
-            prepared.effort.get_or_insert(Effort::Default);
-            Some((explicit_backend(settings, store, &prepared)?, was))
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-    let (replacement, replaced) = replacement.unzip();
-    let status = agent.resume_with_backend(&id, replacement)?;
-    let summary = apply(agent, selection, settings, store, replaced)?;
+    let (status, summary) = agent.resume_with_options(&id, |saved, current| {
+        prepare_resume_options(saved, current, selection, settings, store)
+    })?;
     Ok(match summary {
-        Some(summary) => format!("{status} {summary}"),
+        Some(summary) => {
+            agent.record_local("Run options", &summary);
+            format!("{status} {summary}")
+        }
         None => status,
     })
 }
 
-/// Applies run options to an open conversation, typically a resumed one. Its
-/// own provider, model, effort and mode stay unless an option names them.
-/// Returns a description of the change for the conversation record.
-/// `replaced` describes the saved selection that a prepared replacement
-/// backend took over; that backend was validated when it was built.
-fn apply(
-    agent: &mut Agent,
+/// Resolve and validate overrides before recovery can write the target journal.
+fn prepare_resume_options(
+    saved: &Document,
+    current: Option<(&dyn Backend, Services)>,
     selection: &Selection,
     settings: &Settings,
     store: &Store,
-    replaced: Option<String>,
-) -> Result<Option<String>, String> {
-    if selection.is_empty() {
-        return Ok(None);
-    }
-    let home = store.path().parent().expect("configuration directory");
-    let prepared_replacement = replaced.is_some();
-    let previous = replaced.unwrap_or_else(|| {
-        format!(
-            "{} / {} · {}",
-            agent.backend_id(),
-            agent.model(),
-            agent.effort().name()
-        )
-    });
+) -> Result<ResumeOptions, String> {
+    let mut options = ResumeOptions {
+        mode: selection.mode,
+        ..ResumeOptions::default()
+    };
     let mut changes = Vec::new();
-    if selection.provider.is_some() || selection.model.is_some() {
-        let provider = selection
-            .provider
-            .clone()
-            .unwrap_or_else(|| agent.backend_id().to_owned());
-        let same_provider = provider == agent.backend_id();
-        let model = match &selection.model {
-            Some(model) => model.clone(),
-            None if same_provider => agent.model().to_owned(),
-            None => provider_model(settings, store, &provider)?,
-        };
-        let effort = selection
-            .effort
-            .unwrap_or(if same_provider && model == agent.model() {
-                agent.effort()
+    let chooses_model = selection.provider.is_some() || selection.model.is_some();
+    match current {
+        Some((current, current_services)) if chooses_model || selection.effort.is_some() => {
+            let home = store.path().parent().expect("configuration directory");
+            let provider = selection
+                .provider
+                .as_deref()
+                .unwrap_or_else(|| current.id());
+            let same_provider = provider == current.id();
+            let model = match &selection.model {
+                Some(model) => model.clone(),
+                None if same_provider && (current.has_model() || !chooses_model) => {
+                    current.model().to_owned()
+                }
+                None => provider_model(settings, store, provider)?,
+            };
+            let same_model = same_provider && model == current.model();
+            let effort = selection.effort.unwrap_or(if same_model {
+                current.effort()
             } else {
                 Effort::Default
             });
-        let services = if same_provider {
-            agent.services()
-        } else {
-            services(settings, home, &provider)?
-        };
-        if !prepared_replacement {
+            let services = if same_provider {
+                current_services
+            } else {
+                services(settings, home, provider)?
+            };
             check_effort(&services, &model, effort)?;
+            if chooses_model {
+                changes.push(format!(
+                    "Model set to {provider} / {model} · {} · was {} / {} · {}",
+                    effort.name(),
+                    current.id(),
+                    current.model(),
+                    current.effort().name()
+                ));
+            } else {
+                changes.push(format!(
+                    "Effort set to {} · was {}",
+                    effort.name(),
+                    current.effort().name()
+                ));
+            }
+            options.effort = Some(effort);
+            if !same_model || (chooses_model && current.needs_configuration()) {
+                options.client = Some(services.create(model)?);
+            }
         }
-        if same_provider {
-            agent.set_model(model)?;
-            agent.set_effort(effort);
-        } else {
-            let mut client = services.create(model)?;
-            client.set_effort(effort);
-            agent.register_backend(services);
-            agent.replace_backend(client)?;
+        None if selection.provider.is_some() => {
+            // Changing provider resets effort unless this run chooses one.
+            let mut replacement = selection.clone();
+            replacement.effort.get_or_insert(Effort::Default);
+            let client = explicit_backend(settings, store, &replacement)?;
+            changes.push(format!(
+                "Model set to {} / {} · {} · was {} / {} · {}",
+                client.id(),
+                client.model(),
+                client.effort().name(),
+                saved.backend,
+                saved.model_label(),
+                saved.effort.name()
+            ));
+            options.client = Some(client);
         }
-        changes.push(format!(
-            "Model set to {} / {} · {} · was {previous}",
-            agent.backend_id(),
-            agent.model(),
-            agent.effort().name()
-        ));
-    } else if let Some(effort) = selection.effort {
-        check_effort(&agent.services(), agent.model(), effort)?;
-        let was = agent.effort();
-        agent.set_effort(effort);
-        changes.push(format!(
-            "Effort set to {} · was {}",
-            effort.name(),
-            was.name()
-        ));
+        _ => {}
     }
     if let Some(mode) = selection.mode {
-        let was = agent.modes().current();
-        agent.modes().set(mode)?;
+        let was = saved.current_mode();
         changes.push(format!("Mode set to {} · was {}", mode.name(), was.name()));
     }
-    let summary = changes.join(" · ");
-    agent.record_local("Run options", &summary);
-    Ok(Some(summary))
+    options.summary = (!changes.is_empty()).then(|| changes.join(" · "));
+    Ok(options)
 }
 
 /// The most recent saved conversation of `directory`, read without opening it.

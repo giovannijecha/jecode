@@ -4,6 +4,7 @@ use crate::backend::ToolCall;
 use crate::{
     context,
     json::{self, Value},
+    tools::AgentReference,
 };
 
 impl Agent {
@@ -31,13 +32,12 @@ impl Agent {
         let result = match name {
             "agent" => self.agent_tool(args),
             "todo_list" => self.todo_tool(args),
-            "read" if args.get("paths").is_none() => match args.get("path").and_then(Value::as_str)
-            {
-                Some(path) if path.starts_with("history:") => self.read_history(path, args),
-                Some(path) if path.starts_with("skill:") => {
+            "read" if args.get("paths").is_none() => match AgentReference::from_args(args) {
+                Some(AgentReference::History(path)) => self.read_history(path, args),
+                Some(AgentReference::Skill(path)) => {
                     self.skills.read(path, args, &self.cancellation)
                 }
-                _ => return direct(),
+                None => return direct(),
             },
             _ => return direct(),
         };

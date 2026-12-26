@@ -211,6 +211,107 @@ fn interactive_session_recovers_from_api_errors_and_can_clear_history() {
 }
 
 #[test]
+fn plain_effort_only_confirms_a_saved_selection() {
+    use crate::effort::Effort;
+    use std::fs;
+
+    let directory = Directory::new();
+    let home = directory.path().join(".jecode");
+    let fixture = HttpFixture::new(vec![(200, response("Ready"))]);
+    let mut agent = Agent::new(
+        OpenRouter::fixture(fixture.endpoint.clone()),
+        Tools::new(directory.path()).unwrap(),
+    );
+    agent.set_effort(Effort::High);
+    agent.enable_sessions(&home).unwrap();
+    agent.run_turn("Start", &mut |_| Ok(())).unwrap();
+    let mut config = SessionConfig {
+        store: Store::new(home),
+        settings: Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap(),
+    };
+    let handle = agent.sessions().unwrap();
+    let path = handle.store().fixture_journal(&handle.id());
+    let permissions = fs::metadata(&path).unwrap().permissions();
+    let mut readonly = permissions.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&path, readonly).unwrap();
+    let mut output = Vec::new();
+    let mut change = |agent: &mut Agent, output: &mut Vec<u8>| {
+        config.change_effort(agent, Some("default"), &mut Cursor::new(""), output)
+    };
+    let before = agent.effort();
+    let result = change(&mut agent, &mut output);
+    fs::set_permissions(&path, permissions).unwrap();
+    let error = result.unwrap_err();
+    assert!(error.contains("read-only"), "{error}");
+    assert!(output.is_empty());
+    assert_eq!(agent.effort(), before);
+    assert_eq!(handle.snapshot().effort, before);
+
+    change(&mut agent, &mut output).unwrap();
+    assert!(
+        String::from_utf8(output)
+            .unwrap()
+            .contains("Effort set to default")
+    );
+    assert_eq!(
+        handle.store().read(&handle.id()).unwrap().effort,
+        Effort::Default
+    );
+    assert_eq!(fixture.finish().len(), 1);
+}
+
+#[test]
+fn plain_model_search_uses_catalog_efforts_or_default_when_unavailable() {
+    use crate::effort::Effort;
+    let catalog = |level: &str| {
+        Value::object([(
+            "data",
+            Value::Array(vec![Value::object([
+                ("id", Value::string("fixture/new")),
+                (
+                    "supported_parameters",
+                    Value::Array(vec![Value::string("tools")]),
+                ),
+                (
+                    "reasoning",
+                    Value::object([(
+                        "supported_efforts",
+                        Value::Array(vec![Value::string(level)]),
+                    )]),
+                ),
+            ])]),
+        )])
+    };
+    for (reply, expected) in [
+        ((200, catalog("high")), Effort::High),
+        ((400, Value::Null), Effort::Default),
+    ] {
+        let directory = Directory::new();
+        let fixture = HttpFixture::new(vec![(200, catalog("low")), reply]);
+        let mut agent = Agent::new(
+            OpenRouter::fixture(fixture.endpoint.clone()),
+            Tools::new(directory.path()).unwrap(),
+        );
+        let mut config = SessionConfig {
+            store: Store::new(directory.path().join(".jecode")),
+            settings: Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap(),
+        };
+        config
+            .change_model(
+                &mut agent,
+                None,
+                &mut Cursor::new("new\n1\n2\n"),
+                &mut Vec::new(),
+            )
+            .unwrap();
+        assert_eq!(agent.model(), "fixture/new");
+        assert_eq!(agent.effort(), expected);
+        assert_eq!(fixture.finish().len(), 2);
+    }
+}
+
+#[test]
 fn model_command_preserves_context_and_does_not_change_saved_defaults() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![(200, response("Before.")), (200, response("After."))]);

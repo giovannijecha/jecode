@@ -24,7 +24,18 @@ impl Effort {
         Self::None,
     ];
 
-    pub fn name(self) -> &'static str {
+    /// CLI order: default first, then explicit levels from lowest to highest.
+    pub const NAMES: [&'static str; Self::LEVELS.len() + 1] = {
+        let mut names = [Self::Default.name(); Self::LEVELS.len() + 1];
+        let mut i = 0;
+        while i < Self::LEVELS.len() {
+            names[Self::LEVELS.len() - i] = Self::LEVELS[i].name();
+            i += 1;
+        }
+        names
+    };
+
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Default => "default",
             Self::None => "none",
@@ -43,8 +54,8 @@ impl Effort {
             .chain(Self::LEVELS)
             .find(|effort| effort.name().eq_ignore_ascii_case(value.trim()))
             .ok_or_else(|| {
-                "Unknown effort. Use default, none, minimal, low, medium, high, xhigh, max or ultra."
-                    .into()
+                let (last, rest) = Self::NAMES.split_last().unwrap();
+                format!("Unknown effort. Use {} or {last}.", rest.join(", "))
             })
     }
 }

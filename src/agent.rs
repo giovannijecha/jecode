@@ -8,6 +8,7 @@ use crate::export::{Archive, Messages};
 use crate::json::Value;
 use crate::tools::Tools;
 pub(crate) use backend::TurnUsage;
+pub(crate) use lifecycle::ResumeOptions;
 pub(crate) use processes::Resume as ProcessResume;
 pub use retraction::TurnInput;
 use std::sync::{Arc, Mutex, atomic::AtomicU8};
@@ -68,12 +69,6 @@ impl Agent {
         self.modes.clone()
     }
 
-    fn bind_modes(&self) {
-        if !self.child {
-            self.modes.bind(self.archive(), self.persistence.clone());
-        }
-    }
-
     // The caller supplies the initial system message once the role is known.
     fn unbound(mut client: Box<dyn Backend>, tools: Tools) -> Self {
         let cancellation = Cancellation::default();
@@ -125,11 +120,9 @@ impl Agent {
         self.client.effort()
     }
 
+    #[cfg(test)]
     pub fn set_effort(&mut self, effort: Effort) {
-        if effort != self.effort() {
-            self.context.summary_output_tokens = 0;
-        }
-        self.client.set_effort(effort);
+        self.select_effort(effort).unwrap();
     }
 
     pub fn redact(&self, text: &str) -> String {
@@ -145,14 +138,9 @@ impl Agent {
         self.replace_backend(Box::new(client)).unwrap();
     }
 
-    /// Changing the model retains the active effort and conversation.
+    #[cfg(test)]
     pub fn set_model(&mut self, model: String) -> Result<(), String> {
-        if model != self.model() {
-            let mut next = self.services().create(model)?;
-            next.set_effort(self.effort());
-            self.install_backend(next, false)?;
-        }
-        Ok(())
+        self.select_model(model, self.effort(), None)
     }
 
     pub fn clear(&mut self) {
@@ -178,7 +166,7 @@ impl Agent {
             directory: self.tools.root().to_path_buf(),
             messages: Arc::clone(&self.messages),
             redactor: self.redactor.clone(),
-            effort: self.effort().name().into(),
+            effort: self.effort(),
             events: Arc::clone(&self.events),
         }
     }

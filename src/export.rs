@@ -19,7 +19,7 @@ pub struct Archive {
     pub directory: PathBuf,
     pub messages: Messages,
     pub redactor: Redactor,
-    pub effort: String,
+    pub effort: crate::effort::Effort,
     pub events: Messages,
 }
 
@@ -45,7 +45,7 @@ impl Archive {
             ("exported_at_unix_ms", Value::number(timestamp)),
             ("model", Value::string(&self.model)),
             ("backend", Value::string(&self.backend)),
-            ("effort", Value::string(&self.effort)),
+            ("effort", Value::string(self.effort.name())),
             ("events", Value::Array(events)),
             (
                 "working_directory",

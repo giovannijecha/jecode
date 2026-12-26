@@ -1,4 +1,4 @@
-use super::Agent;
+use super::{Agent, lifecycle::SessionResources};
 use crate::{
     json::Value,
     sessions::{Document, Handle, Stage, Store},
@@ -33,19 +33,12 @@ impl Agent {
             )?;
             document.mode = Some(self.new_session_mode());
             document.backend = self.backend_id().into();
-            self.tools
-                .configure_output_store(store.outputs(&document.id, self.redactor.clone())?);
-            self.tools
-                .configure_temporary(store.temporary_area(&document.id)?);
-            self.tools.configure_attachments(store.attachments());
+            let attachments = store.attachments();
+            let handle = Handle::new(store, document, self.redactor.clone());
+            let session = SessionResources::prepare(handle, self.redactor.clone())?;
+            self.tools.configure_attachments(attachments);
             self.context.reset_projection();
-            self.persistence = Some(Handle::new(store, document, self.redactor.clone()));
-            self.bind_modes();
-            self.sync_conversation();
-            self.collaboration
-                .bind(self.archive(), self.persistence.clone())?;
-            self.questions
-                .bind(self.archive(), self.persistence.clone());
+            self.bind_conversation(Some(session), None)?;
             self.checkpoint(Stage::Preserve)?;
         }
         Ok(())

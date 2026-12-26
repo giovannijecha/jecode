@@ -2,6 +2,7 @@ use super::Agent;
 use crate::{
     backend::{Backend, Charges, Services, Usage},
     conversation::Origin,
+    effort::Effort,
     json::Value,
     sessions::Stage,
 };
@@ -83,16 +84,56 @@ impl Agent {
         self.tools.include_credentials(self.redactor.clone());
     }
 
+    /// Apply model and effort in one checkpoint, without changing defaults.
+    pub fn select_model(
+        &mut self,
+        model: String,
+        effort: Effort,
+        selected: Option<Services>,
+    ) -> Result<(), String> {
+        if let Some(services) = selected
+            && (self.needs_configuration()
+                || services.id() != self.backend_id()
+                || services.account() != self.client.account())
+        {
+            let mut next = services.create(model)?;
+            next.set_effort(effort);
+            return self.replace_backend(next);
+        }
+        if model != self.model() {
+            let mut next = self.services().create(model)?;
+            next.set_effort(effort);
+            return self.install_backend(next, false);
+        }
+        self.select_effort(effort)
+    }
+
+    pub fn select_effort(&mut self, effort: Effort) -> Result<(), String> {
+        let previous_effort = self.effort();
+        if effort == previous_effort {
+            return Ok(());
+        }
+        let previous_budget = self.context.summary_output_tokens;
+        self.client.set_effort(effort);
+        self.context.summary_output_tokens = 0;
+        if let Err(error) = self.checkpoint(Stage::Selection) {
+            self.client.set_effort(previous_effort);
+            self.context.summary_output_tokens = previous_budget;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Commits a prepared model connection while retaining this conversation's
     /// tools, processes, attachments and complete history.
     pub fn replace_backend(&mut self, next: Box<dyn Backend>) -> Result<(), String> {
         self.install_backend(next, true)
     }
 
-    pub(super) fn install_backend(
+    fn install_backend(
         &mut self,
         mut next: Box<dyn Backend>,
-        prepare: bool,
+        switch_account: bool,
     ) -> Result<(), String> {
         let previous_identity = self.identity();
         let had_model = self.has_model();
@@ -106,7 +147,7 @@ impl Agent {
         next.set_cancellation(self.cancellation.clone());
         next.set_delegation(!self.child);
         next.set_conversation(self.conversation_key());
-        if prepare {
+        if switch_account {
             next.prepare().map_err(|error| self.redact(&error))?;
         }
         let previous_context = self.context.clone();
@@ -141,7 +182,9 @@ impl Agent {
             }
             return Err(error);
         }
-        self.register_backend(self.client.services());
+        if switch_account {
+            self.register_backend(self.client.services());
+        }
         Ok(())
     }
 
@@ -162,11 +205,6 @@ impl Agent {
     #[cfg(test)]
     pub fn charges(&self) -> crate::backend::Charges {
         self.accounting.lock().unwrap().charges.clone()
-    }
-
-    /// The OpenRouter `session_id` follows the saved conversation it belongs to.
-    pub(super) fn sync_conversation(&mut self) {
-        self.client.set_conversation(self.conversation_key());
     }
 
     /// Collaborators send the main conversation's key: they share most of its

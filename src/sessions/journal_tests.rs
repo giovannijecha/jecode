@@ -262,6 +262,60 @@ fn a_failed_repair_keeps_the_torn_tail_until_inspect_is_durable() {
 }
 
 #[test]
+fn a_prepared_resume_refuses_to_overwrite_a_changed_journal() {
+    for torn in [false, true] {
+        let (_directory, _home, store, doc) = fixture();
+        let lease = store.create(&doc.id).unwrap();
+        lease.save(&doc).unwrap();
+        drop(lease);
+        let path = store.journal_path(&doc.id);
+        let mut bytes = fs::read(&path).unwrap();
+        if torn {
+            bytes.extend_from_slice(b"{unfinished");
+            fs::write(&path, &bytes).unwrap();
+        }
+        let (handle, _) = Handle::prepare_resume(store, &doc.id, Redactor::empty()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        bytes.extend_from_slice(b" changed outside the session lease");
+        fs::write(&path, &bytes).unwrap();
+        assert!(
+            handle
+                .flush()
+                .unwrap_err()
+                .contains("changed outside this session")
+        );
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn a_prepared_resume_refuses_a_same_size_replacement() {
+    let (_directory, _home, store, doc) = fixture();
+    let lease = store.create(&doc.id).unwrap();
+    lease.save(&doc).unwrap();
+    drop(lease);
+    let path = store.journal_path(&doc.id);
+    let original = fs::read_to_string(&path).unwrap();
+    let (handle, _) = Handle::prepare_resume(store, &doc.id, Redactor::empty()).unwrap();
+
+    let replacement = original.replacen("\"format_version\":4", "\"format_version\":5", 1);
+    assert_ne!(replacement, original);
+    assert_eq!(replacement.len(), original.len());
+    crate::disk::atomic_write_with(&path, |file| {
+        file.write_all(replacement.as_bytes())?;
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(60))
+    })
+    .unwrap();
+    assert!(
+        handle
+            .flush()
+            .unwrap_err()
+            .contains("changed outside this session")
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), replacement);
+}
+
+#[test]
 fn a_torn_final_transaction_recovers_prior_work_and_preserves_the_uncommitted_bytes() {
     let (_directory, _home, store, mut doc) = fixture();
     doc.mode = Some(crate::mode::Mode::Full);

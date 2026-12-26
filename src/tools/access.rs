@@ -7,6 +7,28 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// References that require the agent's state, not a file worker.
+pub(crate) enum AgentReference<'a> {
+    History(&'a str),
+    Skill(&'a str),
+}
+
+impl<'a> AgentReference<'a> {
+    /// Classifies the string `path` by namespace only. This does not validate
+    /// the reference suffix or check for the retired `paths` argument.
+    pub(crate) fn from_args(args: &'a Value) -> Option<Self> {
+        Self::parse(args.get("path")?.as_str()?)
+    }
+
+    pub(super) fn parse(path: &'a str) -> Option<Self> {
+        match path.split_once(':')?.0 {
+            "history" => Some(Self::History(path)),
+            "skill" => Some(Self::Skill(path)),
+            _ => None,
+        }
+    }
+}
+
 impl Tools {
     /// A Full call may use an outside directory as its own file-tool root.
     pub(crate) fn outside_base(&self, path: &str, directory: bool) -> Option<PathBuf> {
@@ -44,7 +66,7 @@ impl Tools {
     /// storage. Their tools check them; edits there change no project.
     pub(super) fn own_area(&self, path: &str) -> bool {
         self.temporary_alias(path).is_some()
-            || ["history:", "skill:"].iter().any(|p| path.starts_with(p))
+            || AgentReference::parse(path).is_some()
             || attachment::is_reference(path)
             || crate::output::is_reference(path)
     }

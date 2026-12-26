@@ -33,11 +33,15 @@ impl Mode {
         Self::ALL.into_iter().find(|mode| mode.id() == id)
     }
 
-    pub(crate) fn event(self) -> Value {
-        Value::object([
-            ("type", Value::string("mode")),
-            ("mode", Value::string(self.id())),
-        ])
+    pub(crate) fn event(self, after_message: Option<usize>) -> Value {
+        let mut fields = std::collections::BTreeMap::from([
+            ("type".into(), Value::string("mode")),
+            ("mode".into(), Value::string(self.id())),
+        ]);
+        if let Some(after_message) = after_message {
+            fields.insert("after_message".into(), Value::number(after_message));
+        }
+        Value::Object(fields)
     }
 
     pub fn fact(self) -> &'static str {
@@ -85,7 +89,7 @@ impl Modes {
             return Ok(());
         }
         if let Some((archive, handle)) = &state.session {
-            handle.append_event(archive, mode.event())?;
+            handle.append_event(archive, mode.event(None))?;
         }
         self.full.store(mode == Mode::Full, Ordering::Release);
         Ok(())

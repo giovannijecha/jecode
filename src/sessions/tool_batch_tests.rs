@@ -62,7 +62,7 @@ fn archive(doc: &Document, redactor: Redactor) -> crate::export::Archive {
         directory: doc.directory.clone(),
         messages: Arc::new(Mutex::new(doc.messages.clone())),
         redactor,
-        effort: doc.effort.name().into(),
+        effort: doc.effort,
         events: Arc::new(Mutex::new(doc.events.clone())),
     }
 }

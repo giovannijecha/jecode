@@ -30,7 +30,7 @@ fn asynchronous_receipt_saves_before_unsaved_tool_result_without_corrupting_pend
         directory: project.path().to_path_buf(),
         messages: Arc::new(Mutex::new(document.messages.clone())),
         redactor: redactor.clone(),
-        effort: "high".into(),
+        effort: Effort::High,
         events: Arc::new(Mutex::new(vec![])),
     };
     let handle = Handle::new(store.clone(), document, redactor.clone());
@@ -128,7 +128,7 @@ fn closed_collaborator_receipt_survives_journal_reload() {
         directory: project.path().to_path_buf(),
         messages: Arc::new(Mutex::new(document.messages.clone())),
         redactor: redactor.clone(),
-        effort: "high".into(),
+        effort: Effort::High,
         events: Arc::new(Mutex::new(vec![])),
     };
     let handle = Handle::new(store.clone(), document, redactor.clone());

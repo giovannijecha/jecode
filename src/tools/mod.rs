@@ -16,6 +16,7 @@ mod shell;
 mod temporary;
 mod writes;
 
+pub(crate) use access::AgentReference;
 pub(crate) use files::read_text_page;
 #[cfg(test)]
 pub fn definitions() -> &'static Value {
@@ -107,11 +108,16 @@ impl Tools {
         create: bool,
     ) -> Result<(PathBuf, Cow<'a, Value>), String> {
         let path = required_string(arguments, "path")?;
-        if path.starts_with("history:") {
-            return Err("Session history is read-only and must be read through the agent".into());
-        }
-        if path.starts_with("skill:") {
-            return Err("Personal skills are read-only and must be read through the agent".into());
+        if let Some(reference) = AgentReference::parse(path) {
+            return Err(match reference {
+                AgentReference::History(_) => {
+                    "Session history is read-only and must be read through the agent"
+                }
+                AgentReference::Skill(_) => {
+                    "Personal skills are read-only and must be read through the agent"
+                }
+            }
+            .into());
         }
         let Some(alias) = self.temporary_alias(path) else {
             return Ok((self.root.clone(), Cow::Borrowed(arguments)));

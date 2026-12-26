@@ -3,14 +3,6 @@ use crate::backend::{Model, Services};
 use crate::config::validate_model;
 use crate::effort::Effort;
 
-pub fn choose_model(
-    services: &Services,
-    current: Option<&str>,
-    ui: &mut impl Prompter,
-) -> Result<Option<String>, String> {
-    Ok(select(services, current, ui)?.map(|(model, _)| model))
-}
-
 /// First setup chooses the effort from the search result itself. Keeping a
 /// saved selection or entering an exact ID never requires another request.
 pub(super) fn defaults(
@@ -22,7 +14,7 @@ pub(super) fn defaults(
     if initial {
         ui.message("3/5 · Model")?;
     }
-    let Some((id, levels)) = select(services, current, ui)? else {
+    let Some((id, levels)) = choose_model(services, current, ui)? else {
         return Ok(None);
     };
     if !initial {
@@ -60,7 +52,7 @@ pub(super) fn defaults(
     }
 }
 
-fn select(
+pub fn choose_model(
     services: &Services,
     current: Option<&str>,
     ui: &mut impl Prompter,
@@ -90,7 +82,7 @@ fn select(
             }
         }
         ui.message("Searching models...")?;
-        let models = match services.models(&query) {
+        let mut models = match services.models(&query) {
             Ok(models) => models,
             Err(error) => {
                 ui.message(
@@ -121,9 +113,10 @@ fn select(
                 break;
             }
             if let Ok(number) = selection.parse::<usize>()
-                && let Some(model) = number.checked_sub(1).and_then(|index| models.get(index))
+                && (1..=models.len()).contains(&number)
             {
-                return Ok(Some((model.id.clone(), model.efforts.clone())));
+                let model = models.swap_remove(number - 1);
+                return Ok(Some((model.id, model.efforts)));
             }
             ui.message("Choose one of the displayed numbers, or Enter to search again.")?;
         }

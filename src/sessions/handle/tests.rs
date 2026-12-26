@@ -231,7 +231,7 @@ fn a_checkpoint_waiting_for_disk_access_leaves_the_history_free() {
         directory: document.directory.clone(),
         messages: Arc::new(Mutex::new(document.messages.clone())),
         redactor: Redactor::new("fixture-key".into()),
-        effort: "high".into(),
+        effort: Effort::High,
         events: Arc::new(Mutex::new(vec![])),
     };
     let io = handle.0.io.lock().unwrap();

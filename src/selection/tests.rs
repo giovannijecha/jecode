@@ -100,11 +100,14 @@ fn explicit_provider_restores_history_when_saved_credentials_are_missing() {
     );
     saved.flush().unwrap();
     drop(saved);
+    let journal = agent.sessions().unwrap().store().fixture_journal(&id);
+    let saved_bytes = std::fs::read(&journal).unwrap();
     let error = agent.resume(&id).unwrap_err();
     assert!(
         error.contains("openai-api has no configured account"),
         "{error}"
     );
+    assert_eq!(std::fs::read(&journal).unwrap(), saved_bytes);
     let home = directory.path().join(".jecode");
     let store = Store::new(home);
     let settings = Settings::new("isolated-fixture-key".into(), "fixture/new".into()).unwrap();
@@ -124,6 +127,7 @@ fn explicit_provider_restores_history_when_saved_credentials_are_missing() {
     )
     .unwrap_err();
     assert!(incompatible.contains("OpenAI API"), "{incompatible}");
+    assert_eq!(std::fs::read(&journal).unwrap(), saved_bytes);
     assert_eq!(agent.sessions().unwrap().id(), before);
     assert_eq!(
         agent.sessions().unwrap().store().read(&id).unwrap().backend,
@@ -151,6 +155,186 @@ fn explicit_provider_restores_history_when_saved_credentials_are_missing() {
         message.get("content").and_then(crate::json::Value::as_str) == Some("Keep this history")
     }));
     assert_eq!(std::fs::read(store.path()).unwrap(), original);
+    assert_eq!(fixture.finish().len(), 0);
+}
+
+#[test]
+fn invalid_resume_overrides_leave_the_current_session_and_target_journal_intact() {
+    let directory = Directory::new();
+    let fixture = crate::test_support::HttpFixture::new(vec![(
+        200,
+        crate::test_support::completion("Saved answer.", vec![]),
+    )]);
+    let mut agent = fixture_agent(&directory, &fixture.endpoint);
+    agent
+        .run_turn("Keep this history", &mut |_| Ok(()))
+        .unwrap();
+    let saved = agent.sessions().unwrap();
+    let id = saved.id();
+    let journal = saved.store().fixture_journal(&id);
+    drop(saved);
+    agent
+        .start_new("fixture/current".into(), Effort::Low)
+        .unwrap();
+    let current_id = agent.sessions().unwrap().id();
+    let home = directory.path().join(".jecode");
+    let store = Store::new(home);
+    let settings = Settings::new("isolated-fixture-key".into(), "fixture/default".into()).unwrap();
+    // Rejection must not even repair an interrupted write on the target.
+    let mut saved_bytes = std::fs::read(&journal).unwrap();
+    saved_bytes.extend_from_slice(b"{\"partial\":");
+    std::fs::write(&journal, &saved_bytes).unwrap();
+
+    let error = resume(
+        &mut agent,
+        &id,
+        &Selection {
+            provider: Some("openai-api".into()),
+            model: Some("fixture/new".into()),
+            ..Selection::default()
+        },
+        &settings,
+        &store,
+    )
+    .unwrap_err();
+    assert!(error.contains("OpenAI API"), "{error}");
+    assert_eq!(agent.sessions().unwrap().id(), current_id);
+    assert_eq!(agent.model(), "fixture/current");
+    assert_eq!(agent.modes().current(), crate::mode::Mode::Full);
+    assert_eq!(std::fs::read(&journal).unwrap(), saved_bytes);
+
+    let status = resume(&mut agent, &id, &Selection::default(), &settings, &store).unwrap();
+    assert!(
+        status.contains("Recovered the last valid checkpoint in Inspect"),
+        "{status}"
+    );
+    assert_eq!(agent.sessions().unwrap().id(), id);
+    assert_eq!(agent.modes().current(), crate::mode::Mode::Inspect);
+    assert_eq!(fixture.finish().len(), 1);
+}
+
+#[test]
+fn resume_commits_collaborator_recovery_together_with_the_overrides() {
+    use crate::{json::Value, mode::Mode, sessions::Handle};
+
+    let directory = Directory::new();
+    let fixture = crate::test_support::HttpFixture::new(vec![]);
+    let mut agent = fixture_agent(&directory, &fixture.endpoint);
+    let (store, settings) = saved(&directory);
+    let sessions = agent.sessions().unwrap().store();
+    let mut document = Document::new(
+        directory.path().to_path_buf(),
+        "fixture/old".into(),
+        Effort::Default,
+    )
+    .unwrap();
+    document.mode = Some(Mode::Inspect);
+    document.messages = agent.sessions().unwrap().snapshot().messages;
+    document.events.push(Value::object([
+        ("type", Value::string("collaboration")),
+        ("kind", Value::string("created")),
+        ("sequence", Value::number(1)),
+        ("after_message", Value::number(document.messages.len())),
+        (
+            "records",
+            Value::Array(vec![Value::object([
+                ("id", Value::string("a1")),
+                ("number", Value::number(1)),
+                ("state", Value::string("running")),
+                ("log", Value::Array(vec![])),
+            ])]),
+        ),
+    ]));
+    let id = document.id.clone();
+    let handle = Handle::new(sessions.clone(), document, agent.redactor());
+    handle.flush().unwrap();
+    drop(handle);
+    let path = sessions.fixture_journal(&id);
+    let before = std::fs::read_to_string(&path).unwrap();
+
+    resume(
+        &mut agent,
+        &id,
+        &Selection {
+            model: Some("fixture/override".into()),
+            mode: Some(Mode::Full),
+            ..Selection::default()
+        },
+        &settings,
+        &store,
+    )
+    .unwrap();
+    let after = std::fs::read_to_string(path).unwrap();
+    assert!(after.starts_with(&before));
+    assert_eq!(after[before.len()..].lines().count(), 1);
+    let saved = sessions.read(&id).unwrap();
+    assert_eq!(saved.model.as_deref(), Some("fixture/override"));
+    assert_eq!(saved.current_mode(), Mode::Full);
+    assert_eq!(
+        saved
+            .events
+            .iter()
+            .filter(|event| event.get("kind").and_then(Value::as_str) == Some("unknown"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        agent.collaboration().snapshot()[0]
+            .get("state")
+            .and_then(Value::as_str),
+        Some("unknown")
+    );
+    assert_eq!(fixture.finish().len(), 0);
+}
+
+#[test]
+fn provider_only_resume_of_an_unselected_session_requires_a_real_model() {
+    use crate::{backend::unconfigured, sessions::Handle, tools::Tools};
+
+    let directory = Directory::new();
+    let home = directory.path().join(".jecode");
+    let store = Store::new(home.clone());
+    let settings = Settings::unconfigured();
+    let fixture = crate::test_support::HttpFixture::new(vec![]);
+    let services =
+        crate::backend::openrouter::OpenRouter::fixture(fixture.endpoint.clone()).services();
+    let client = unconfigured::client("openrouter", None, None, "Choose a model".into());
+    let mut agent = Agent::with_backend(client, Tools::new(directory.path()).unwrap());
+    agent.register_backend(services);
+    agent.enable_sessions(&home).unwrap();
+    let mut document = Document::new(
+        directory.path().to_path_buf(),
+        String::new(),
+        Effort::Default,
+    )
+    .unwrap();
+    document.messages = agent.sessions().unwrap().snapshot().messages;
+    let attachment = directory.path().join("draft.txt");
+    std::fs::write(&attachment, "Saved draft without a model").unwrap();
+    document.input.staged = agent.import_attachments(&[attachment]).unwrap();
+    let id = document.id.clone();
+    let handle = Handle::new(
+        agent.sessions().unwrap().store(),
+        document,
+        agent.redactor(),
+    );
+    handle.flush().unwrap();
+    drop(handle);
+
+    let mut selection = Selection {
+        provider: Some("openrouter".into()),
+        ..Selection::default()
+    };
+    let error = resume(&mut agent, &id, &selection, &settings, &store).unwrap_err();
+    assert!(error.contains("choose one with --model ID"), "{error}");
+    assert!(!agent.has_model());
+
+    selection.model = Some("fixture/selected".into());
+    let status = resume(&mut agent, &id, &selection, &settings, &store).unwrap();
+    assert!(status.contains("fixture/selected"), "{status}");
+    assert!(agent.has_model());
+    assert!(!agent.needs_configuration());
+    assert_eq!(agent.model(), "fixture/selected");
     assert_eq!(fixture.finish().len(), 0);
 }
 
@@ -209,11 +393,8 @@ fn resumed_conversations_keep_their_selection_unless_a_run_option_names_it() {
 
     // No run option: the saved conversation's own choices return.
     let mut resumed = fixture_agent(&directory, &fixture.endpoint);
-    resumed.resume(&id).unwrap();
-    assert_eq!(
-        apply(&mut resumed, &Selection::default(), &settings, &store, None).unwrap(),
-        None
-    );
+    let status = resume(&mut resumed, &id, &Selection::default(), &settings, &store).unwrap();
+    assert_eq!(status, "Ready for a new request.");
     assert_eq!(
         (resumed.model(), resumed.effort(), resumed.modes().current(),),
         ("fixture/saved", Effort::Low, crate::mode::Mode::Inspect,)

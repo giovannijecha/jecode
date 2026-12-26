@@ -10,7 +10,7 @@ fn archive(messages: Vec<Value>) -> Archive {
         messages: Arc::new(Mutex::new(messages)),
         events: Arc::new(Mutex::new(vec![])),
         redactor: Redactor::new("fixture-private-key".into()),
-        effort: "default".into(),
+        effort: crate::effort::Effort::Default,
     }
 }
 fn message(role: &str, text: &str) -> Value {
