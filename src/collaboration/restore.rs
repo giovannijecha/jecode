@@ -82,10 +82,16 @@ impl Observer {
 
     /// Keep existing UI and tool observers attached when committing a resume.
     /// Both sides have no running workers at this point.
-    pub(crate) fn adopt_restored(&self, restored: Self) {
+    pub(crate) fn adopt_restored(&self, restored: Self, handle: Option<Handle>) {
         let mut state = self.0.state.lock().unwrap();
         let mut parent = self.0.parent.lock().unwrap();
         *state = std::mem::take(&mut *restored.0.state.lock().unwrap());
-        *parent = restored.0.parent.lock().unwrap().take();
+        *parent = restored
+            .0
+            .parent
+            .lock()
+            .unwrap()
+            .take()
+            .map(|(archive, _)| (archive, handle));
     }
 }

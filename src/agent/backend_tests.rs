@@ -173,6 +173,57 @@ fn different_protocols_share_a_session_without_replaying_tools_or_foreign_native
 }
 
 #[test]
+fn selecting_on_the_same_account_saves_model_and_effort_together() {
+    let directory = Directory::new();
+    let account = Account::new("alpha", vec![Reply::text("Ready")]);
+    let mut agent = Agent::new(account.client(), Tools::new(directory.path()).unwrap());
+    agent.enable_sessions(directory.path()).unwrap();
+    agent
+        .run_turn("Start the conversation", &mut |_| Ok(()))
+        .unwrap();
+    let handle = agent.sessions().unwrap();
+    let store = handle.store();
+    let id = handle.id();
+
+    agent
+        .select_model("other-model".into(), Effort::High, None)
+        .unwrap();
+    let saved = store.read(&id).unwrap();
+    assert_eq!(saved.model.as_deref(), Some("other-model"));
+    assert_eq!(saved.effort, Effort::High);
+
+    agent
+        .select_model("other-model".into(), Effort::Low, None)
+        .unwrap();
+    let saved = store.read(&id).unwrap();
+    assert_eq!(saved.model.as_deref(), Some("other-model"));
+    assert_eq!(saved.effort, Effort::Low);
+}
+
+#[test]
+fn changing_models_keeps_the_account_registered_for_new_conversations() {
+    let directory = Directory::new();
+    let mut current = Account::new("alpha", vec![]);
+    current.scope = Some("current-account".into());
+    let mut registered = Account::new("alpha", vec![]);
+    registered.scope = Some("registered-account".into());
+    let mut agent = Agent::new(current.client(), Tools::new(directory.path()).unwrap());
+    agent.register_backend(registered.services());
+
+    agent
+        .select_model("other-model".into(), Effort::Default, None)
+        .unwrap();
+    assert_eq!(agent.identity().account.as_deref(), Some("current-account"));
+    agent
+        .start_new("default-model".into(), Effort::Default)
+        .unwrap();
+    assert_eq!(
+        agent.identity().account.as_deref(),
+        Some("registered-account")
+    );
+}
+
+#[test]
 fn a_failed_preparation_or_save_preserves_the_active_and_persisted_selection() {
     let directory = Directory::new();
     let home = Directory::new();
@@ -208,10 +259,17 @@ fn a_failed_preparation_or_save_preserves_the_active_and_persisted_selection() {
     readonly.set_readonly(true);
     fs::set_permissions(&path, readonly).unwrap();
     let result = agent.replace_backend(Box::new(beta.client()));
-    let model_result = agent.set_model("other-model".into());
+    let model_result = agent.select_model("other-model".into(), Effort::High, None);
+    let previous_effort = agent.effort();
+    let previous_budget = agent.context.summary_output_tokens;
+    let effort_result = agent.select_model(agent.model().into(), Effort::High, None);
     fs::set_permissions(&path, permissions).unwrap();
     assert!(result.is_err());
     assert!(model_result.is_err());
+    assert!(effort_result.is_err());
+    assert_eq!(agent.effort(), previous_effort);
+    assert_eq!(handle.snapshot().effort, previous_effort);
+    assert_eq!(agent.context.summary_output_tokens, previous_budget);
     assert_eq!(agent.backend_id(), "alpha");
     assert_eq!(agent.model(), "shared-model-name");
     assert_eq!(agent.context.input_tokens, Some(99));

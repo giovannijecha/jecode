@@ -2,6 +2,7 @@ use super::Agent;
 use crate::{
     backend::{Backend, Charges, Services, Usage},
     conversation::Origin,
+    effort::Effort,
     json::Value,
     sessions::Stage,
 };
@@ -83,12 +84,11 @@ impl Agent {
         self.tools.include_credentials(self.redactor.clone());
     }
 
-    /// Apply a conversation choice, not a saved default. A model change on
-    /// the current account does not require preparing another connection.
+    /// Apply model and effort in one checkpoint, without changing defaults.
     pub fn select_model(
         &mut self,
         model: String,
-        effort: crate::effort::Effort,
+        effort: Effort,
         selected: Option<Services>,
     ) -> Result<(), String> {
         if let Some(services) = selected
@@ -100,8 +100,21 @@ impl Agent {
             next.set_effort(effort);
             return self.replace_backend(next);
         }
-        self.set_model(model)?;
-        self.set_effort(effort);
+        if model != self.model() {
+            let mut next = self.services().create(model)?;
+            next.set_effort(effort);
+            return self.install_backend(next, false);
+        }
+        let previous_effort = self.effort();
+        if effort != previous_effort {
+            let previous_budget = self.context.summary_output_tokens;
+            self.set_effort(effort);
+            if let Err(error) = self.checkpoint(Stage::Selection) {
+                self.client.set_effort(previous_effort);
+                self.context.summary_output_tokens = previous_budget;
+                return Err(error);
+            }
+        }
         Ok(())
     }
 
@@ -114,7 +127,7 @@ impl Agent {
     pub(super) fn install_backend(
         &mut self,
         mut next: Box<dyn Backend>,
-        prepare: bool,
+        switch_account: bool,
     ) -> Result<(), String> {
         let previous_identity = self.identity();
         let had_model = self.has_model();
@@ -128,7 +141,7 @@ impl Agent {
         next.set_cancellation(self.cancellation.clone());
         next.set_delegation(!self.child);
         next.set_conversation(self.conversation_key());
-        if prepare {
+        if switch_account {
             next.prepare().map_err(|error| self.redact(&error))?;
         }
         let previous_context = self.context.clone();
@@ -163,7 +176,9 @@ impl Agent {
             }
             return Err(error);
         }
-        self.register_backend(self.client.services());
+        if switch_account {
+            self.register_backend(self.client.services());
+        }
         Ok(())
     }
 

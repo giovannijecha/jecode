@@ -95,19 +95,20 @@ impl Handle {
 
     #[cfg(test)]
     pub fn open(store: Store, id: &str, redactor: Redactor) -> Result<(Self, String), String> {
-        Self::open_checked(store, id, redactor, |_| Ok(()))
+        let (handle, status) = Self::prepare_resume(store, id, redactor)?;
+        handle.flush()?;
+        Ok((handle, status))
     }
 
-    /// Check the leased document before recovery can write a checkpoint.
-    pub(crate) fn open_checked(
+    /// Recover in memory under the session lease. Callers must checkpoint
+    /// before binding the conversation, but can reject it without a write.
+    pub(crate) fn prepare_resume(
         store: Store,
         id: &str,
         redactor: Redactor,
-        check: impl FnOnce(&Document) -> Result<(), String>,
     ) -> Result<(Self, String), String> {
         let lease = store.acquire(id)?;
-        let (mut document, damaged) = store.load(id)?;
-        check(&document)?;
+        let (mut document, damaged) = lease.load()?;
         document.input = document.input.redacted(&redactor);
         document.messages = document
             .messages
@@ -153,30 +154,21 @@ impl Handle {
         // The lost tail might have lowered authority. Persist a safe recovery
         // before any further calls, even if the previous checkpoint was Full.
         if damaged && document.current_mode() == crate::mode::Mode::Full {
-            let mut event = crate::mode::Mode::Inspect.event();
-            if let crate::json::Value::Object(fields) = &mut event {
-                fields.insert(
-                    "after_message".into(),
-                    crate::json::Value::number(document.messages.len()),
-                );
-            }
-            document.events.push(event);
+            document
+                .events
+                .push(crate::mode::Mode::Inspect.event(Some(document.messages.len())));
         }
         context::validate(&document)?;
-        let handle = Self::with_lease(store, document, redactor, Some(Arc::new(lease)));
-        handle.flush()?;
-        let awaiting_question = {
-            let saved = handle.snapshot();
-            saved.pending.tool.as_ref().is_some_and(|id| {
-                saved.events.iter().any(|event| {
-                    event.get("type").and_then(crate::json::Value::as_str) == Some("user_question")
-                        && event
-                            .get("tool_call_id")
-                            .and_then(crate::json::Value::as_str)
-                            == Some(id)
-                })
+        let awaiting_question = document.pending.tool.as_ref().is_some_and(|id| {
+            document.events.iter().any(|event| {
+                event.get("type").and_then(crate::json::Value::as_str) == Some("user_question")
+                    && event
+                        .get("tool_call_id")
+                        .and_then(crate::json::Value::as_str)
+                        == Some(id)
             })
-        };
+        });
+        let handle = Self::with_lease(store, document, redactor, Some(Arc::new(lease)));
         Ok((
             handle,
             format!(

@@ -1,11 +1,20 @@
 use super::{Agent, ProcessResume};
 use crate::{
-    backend::Backend,
+    backend::{Backend, Services},
     effort::Effort,
+    json::Value,
     mode::Mode,
-    sessions::{Document, Handle, Input},
+    sessions::{Document, Handle, Input, Stage},
     tools::Tools,
 };
+
+#[derive(Default)]
+pub(crate) struct ResumeOptions {
+    pub client: Option<Box<dyn Backend>>,
+    pub effort: Option<Effort>,
+    pub mode: Option<Mode>,
+    pub summary: Option<String>,
+}
 
 /// Resolve both tool stores against the same session before releasing the
 /// previous conversation's workers. No fallible path lookup during binding.
@@ -89,7 +98,8 @@ impl Agent {
         }
         self.client.set_conversation(self.conversation_key());
         if let Some(restored) = restored {
-            self.collaboration.adopt_restored(restored);
+            self.collaboration
+                .adopt_restored(restored, self.persistence.clone());
             self.collaboration_seen = if self.has_open_collaboration_report() {
                 0
             } else {
@@ -147,8 +157,9 @@ impl Agent {
             document.input = input.clone();
             document.input.question = None;
             document.messages = vec![system.clone()];
-            let next = Handle::new(old.store(), document, self.redactor.clone());
-            next.flush()?;
+            let next = Handle::new(old.store(), document, redactor.clone());
+            let session = SessionResources::prepare(next, redactor.clone())?;
+            session.handle.flush()?;
             old.input(Input {
                 history: input.history.clone(),
                 question: input.question.clone(),
@@ -158,7 +169,7 @@ impl Agent {
                 old.input(input);
                 return Err(error);
             }
-            Some(SessionResources::prepare(next, redactor.clone())?)
+            Some(session)
         } else {
             None
         };
@@ -173,15 +184,20 @@ impl Agent {
     }
 
     pub fn resume(&mut self, id: &str) -> Result<String, String> {
-        self.resume_with_backend(id, |_, _, _| Ok(None))
+        self.resume_with_options(id, |_, _| Ok(ResumeOptions::default()))
+            .map(|(status, _)| status)
     }
 
-    /// Ask for a replacement only if the saved provider is no longer configured.
-    pub fn resume_with_backend(
+    /// Resolve launch overrides against the same leased history that will be
+    /// installed. A rejected selection must not restore workers or save recovery.
+    pub(crate) fn resume_with_options(
         &mut self,
         id: &str,
-        fallback: impl FnOnce(&str, &str, Effort) -> Result<Option<Box<dyn Backend>>, String>,
-    ) -> Result<String, String> {
+        choose: impl FnOnce(
+            &Document,
+            Option<(&dyn Backend, Services)>,
+        ) -> Result<ResumeOptions, String>,
+    ) -> Result<(String, Option<String>), String> {
         let current = self
             .persistence
             .as_ref()
@@ -190,79 +206,129 @@ impl Agent {
             return Err("This session is already open".into());
         }
         self.save_session()?;
-        let mut replacement = None;
-        let (handle, status) =
-            Handle::open_checked(current.store(), id, self.redactor.clone(), |saved| {
-                if let Some(model) = &saved.model
-                    && !self.has_backend(&saved.backend)
-                {
-                    replacement = fallback(&saved.backend, model, saved.effort)?;
-                }
-                Ok(())
-            })?;
+        let (handle, status) = Handle::prepare_resume(current.store(), id, self.redactor.clone())?;
         let document = handle.snapshot();
         let unselected = document.model.is_none();
-        let used_replacement = replacement.is_some();
-        let saved_backend = document.backend.clone();
-        let saved_model = document.model.clone();
-        let client = if let Some(mut selected) = replacement {
-            selected.set_cancellation(self.cancellation.clone());
-            selected.set_delegation(!self.child);
-            Some(selected)
+        let saved = document
+            .model
+            .as_ref()
+            .filter(|_| self.has_backend(&document.backend))
+            .map(|model| self.connection(&document.backend, model.clone(), document.effort))
+            .transpose()?;
+        let previous = if unselected {
+            Some(self.client.as_ref())
         } else {
-            document
-                .model
-                .as_ref()
-                .map(|model| self.connection(&document.backend, model.clone(), document.effort))
-                .transpose()?
+            saved.as_deref()
         };
+        let ResumeOptions {
+            mut client,
+            effort,
+            mode,
+            summary,
+        } = choose(
+            &document,
+            previous.map(|client| {
+                let services = if unselected {
+                    self.services()
+                } else {
+                    client.services()
+                };
+                (client, services)
+            }),
+        )?;
+        let changed_account = client.as_ref().is_some_and(|next| {
+            previous.is_none_or(|old| old.id() != next.id() || old.account() != next.account())
+        });
+        if let Some(client) = &mut client {
+            if let Some(effort) = effort {
+                client.set_effort(effort);
+            }
+            client.set_cancellation(self.cancellation.clone());
+            client.set_delegation(!self.child);
+            client.set_conversation(
+                self.parent_conversation
+                    .clone()
+                    .or_else(|| Some(handle.id())),
+            );
+            if changed_account || previous.is_some_and(Backend::needs_configuration) {
+                let mut redactor = self.redactor.clone();
+                redactor.include(client.redactor());
+                client.prepare().map_err(|error| redactor.text(&error))?;
+            }
+        }
+        let selected = client
+            .as_deref()
+            .or(previous)
+            .ok_or_else(|| format!("Backend {} has no configured account", document.backend))?;
+        let effort = effort.unwrap_or_else(|| selected.effort());
+        let changed_model =
+            changed_account || previous.is_some_and(|old| old.model() != selected.model());
+        let changed_effort = previous.is_some_and(|old| old.effort() != effort);
+        let mode = mode.filter(|mode| *mode != document.current_mode());
+
         // Stage every fallible part of restore against the target's own history.
         // A failed resume must not replace the live session, mode or workers.
         let mut archive = self.archive();
-        let selected = client.as_deref().unwrap_or(self.client.as_ref());
         archive.backend = selected.id().into();
         archive.model = selected.model().into();
-        archive.effort = selected.effort();
+        archive.effort = effort;
         archive.redactor.include(selected.redactor());
         archive.messages = std::sync::Arc::new(std::sync::Mutex::new(document.messages));
         archive.events = std::sync::Arc::new(std::sync::Mutex::new(document.events));
         let session = SessionResources::prepare(handle.clone(), archive.redactor.clone())?;
         let restored = crate::collaboration::Observer::default();
-        restored.bind(archive.clone(), Some(handle.clone()))?;
+        // Stage interrupted collaborator receipts with the other recovery data.
+        restored.bind(archive.clone(), None)?;
         let mut context = document.context;
         let mut compatible_from = document.compatible_from;
-        if used_replacement {
-            compatible_from = archive.messages.lock().unwrap().len();
+        let after_message = archive.messages.lock().unwrap().len();
+        if changed_model {
+            compatible_from = after_message;
             context.reset_usage();
+            if previous.is_none_or(Backend::has_model) {
+                archive.events.lock().unwrap().push(Value::object([
+                    ("type", Value::string("backend_changed")),
+                    (
+                        "from_backend",
+                        Value::string(previous.map_or(document.backend.as_str(), |old| old.id())),
+                    ),
+                    (
+                        "from_model",
+                        Value::optional(previous.map(Backend::model).or(document.model.as_deref())),
+                    ),
+                    ("backend", Value::string(selected.id())),
+                    ("model", Value::string(selected.model())),
+                    ("after_message", Value::number(after_message)),
+                ]));
+            }
+        }
+        if changed_model || changed_effort {
             context.summary_output_tokens = 0;
+        }
+        if let Some(mode) = mode {
             archive
                 .events
                 .lock()
                 .unwrap()
-                .push(crate::json::Value::object([
-                    ("type", crate::json::Value::string("backend_changed")),
-                    ("from_backend", crate::json::Value::string(saved_backend)),
-                    ("from_model", crate::json::Value::optional(saved_model)),
-                    ("backend", crate::json::Value::string(selected.id())),
-                    ("model", crate::json::Value::string(selected.model())),
-                    ("after_message", crate::json::Value::number(compatible_from)),
-                ]));
+                .push(mode.event(Some(after_message)));
         }
-        if unselected || used_replacement {
-            handle.checkpoint(
-                &archive,
-                compatible_from,
-                &context,
-                selected.has_model(),
-                crate::sessions::Stage::Selection,
-            )?;
-        }
+        // Publish the recovery and its overrides together, before replacing
+        // any of the active conversation's state. Discard the handle on error.
+        handle.checkpoint(
+            &archive,
+            compatible_from,
+            &context,
+            selected.has_model(),
+            Stage::Preserve,
+        )?;
 
+        let client = client.or(saved);
         self.collaboration.stop_all();
         self.questions.bind(self.archive(), None);
         if let Some(client) = client {
             self.client = client;
         }
+        self.client.set_effort(effort);
         self.redactor = archive.redactor;
         self.tools.include_credentials(self.redactor.clone());
         *self.accounting.get_mut().unwrap() = super::backend::Accounting::default();
@@ -280,10 +346,10 @@ impl Agent {
         self.instruction_scope.reset();
         self.cancellation.reset();
         self.bind_conversation(Some(session), Some(restored))?;
-        if used_replacement {
+        if changed_account {
             self.register_backend(self.client.services());
         }
-        Ok(status)
+        Ok((status, summary))
     }
 
     #[cfg(test)]
@@ -323,13 +389,15 @@ impl Agent {
         document.input.history.clear();
         document.input.question = None;
         let live_attachments = document.input.attachment_ids();
-        let next = Handle::new(store, document, self.redactor.clone());
-        let session = SessionResources::prepare(next, self.redactor.clone())?;
+        let mut redactor = self.redactor.clone();
+        redactor.include(client.redactor());
+        let next = Handle::new(store, document, redactor.clone());
+        let session = SessionResources::prepare(next, redactor.clone())?;
         self.collaboration.stop_all();
         self.tools.stop_browsers();
         let report = current.delete(&live_attachments, || self.tools.stop_processes())?;
         self.client = client;
-        self.redactor.include(self.client.redactor());
+        self.redactor = redactor;
         self.tools.include_credentials(self.redactor.clone());
         self.clear_with_system(self.initial_system_message(mode));
         self.cancellation.reset();

@@ -8,6 +8,7 @@ use crate::export::{Archive, Messages};
 use crate::json::Value;
 use crate::tools::Tools;
 pub(crate) use backend::TurnUsage;
+pub(crate) use lifecycle::ResumeOptions;
 pub(crate) use processes::Resume as ProcessResume;
 pub use retraction::TurnInput;
 use std::sync::{Arc, Mutex, atomic::AtomicU8};
@@ -139,14 +140,9 @@ impl Agent {
         self.replace_backend(Box::new(client)).unwrap();
     }
 
-    /// Changing the model retains the active effort and conversation.
+    #[cfg(test)]
     pub fn set_model(&mut self, model: String) -> Result<(), String> {
-        if model != self.model() {
-            let mut next = self.services().create(model)?;
-            next.set_effort(self.effort());
-            self.install_backend(next, false)?;
-        }
-        Ok(())
+        self.select_model(model, self.effort(), None)
     }
 
     pub fn clear(&mut self) {

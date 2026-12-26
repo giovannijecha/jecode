@@ -367,6 +367,11 @@ impl Store {
 
     /// The saved document, and whether a damaged journal tail was set aside.
     pub(super) fn load(&self, id: &str) -> Result<(Document, bool), String> {
+        let saved = self.load_journal(id)?;
+        Ok((saved.document, saved.position.damaged()))
+    }
+
+    fn load_journal(&self, id: &str) -> Result<Box<super::journal::Saved>, String> {
         if !valid_id(id) {
             return Err("Invalid session identifier".into());
         }
@@ -384,7 +389,7 @@ impl Store {
             return Err("Session not found in this working directory".into());
         }
         match super::journal::read(&journal, id, &self.directory)? {
-            super::journal::Read::Saved(saved) => Ok((saved.document, saved.damaged)),
+            super::journal::Read::Saved(saved) => Ok(saved),
             super::journal::Read::NoCheckpoint => {
                 Err("Session journal contains no complete checkpoint; file left unchanged".into())
             }
@@ -408,6 +413,14 @@ fn legacy_id(name: &str) -> Option<&str> {
 }
 
 impl Lease {
+    /// Keep the replay position: recovery can append without rereading history.
+    pub(super) fn load(&self) -> Result<(Document, bool), String> {
+        let saved = self.store.load_journal(&self.id)?;
+        let damaged = saved.position.damaged();
+        *self.journal.lock().unwrap() = Some(saved.position);
+        Ok((saved.document, damaged))
+    }
+
     /// Saves a whole document, as fixtures and measurements do.
     #[cfg(test)]
     pub fn save(&self, document: &Document) -> Result<(), String> {
