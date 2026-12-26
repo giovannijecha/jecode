@@ -73,16 +73,16 @@ fn saved_completions(app: &App) -> usize {
         .count()
 }
 
-fn item_index(app: &App, id: &str) -> usize {
+fn last_item_index(app: &App, id: &str) -> usize {
     app.state
         .items
         .iter()
-        .position(|item| matches!(item, Item::Tool { id: current, .. } if current == id))
+        .rposition(|item| matches!(item, Item::Tool { id: current, .. } if current == id))
         .unwrap()
 }
 
 #[test]
-fn a_completion_during_another_call_restores_after_that_call() {
+fn a_completion_restores_after_the_active_call_even_if_its_id_was_reused() {
     let home = Directory::new();
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
@@ -91,9 +91,20 @@ fn a_completion_during_another_call_restores_after_that_call() {
             completion(
                 "",
                 vec![
+                    bash("hold", "printf earlier", false),
                     bash("start", GATED, true),
-                    bash("hold", "until [ -e release ]; do sleep 0.02; done", false),
                 ],
+            ),
+        ),
+        (
+            200,
+            completion(
+                "",
+                vec![bash(
+                    "hold",
+                    "until [ -e release ]; do sleep 0.02; done",
+                    false,
+                )],
             ),
         ),
         (200, completion("Done.", vec![])),
@@ -104,7 +115,9 @@ fn a_completion_during_another_call_restores_after_that_call() {
         app.state
             .items
             .iter()
-            .any(|item| matches!(item, Item::Tool { id, result: None, .. } if id == "hold"))
+            .filter(|item| matches!(item, Item::Tool { id, .. } if id == "hold"))
+            .count()
+            == 2
     });
     create(&directory, "go");
     wait_until(&mut app, |app| completion_rows(app) == 1);
@@ -120,7 +133,7 @@ fn a_completion_during_another_call_restores_after_that_call() {
             _ => None,
         })
         .unwrap();
-    assert!(item_index(&app, "hold") < item_index(&app, &process_row));
+    assert!(last_item_index(&app, "hold") < last_item_index(&app, &process_row));
     create(&directory, "release");
     wait_until(&mut app, |app| app.worker.is_none());
     let id = app.persistence.as_ref().unwrap().id();
@@ -128,8 +141,8 @@ fn a_completion_during_another_call_restores_after_that_call() {
 
     let mut resumed = session_app(&home, &directory, &fixture);
     resumed.resume_session(&id);
-    assert!(item_index(&resumed, "hold") < item_index(&resumed, &process_row));
-    assert_eq!(fixture.finish().len(), 2);
+    assert!(last_item_index(&resumed, "hold") < last_item_index(&resumed, &process_row));
+    assert_eq!(fixture.finish().len(), 3);
 }
 
 #[test]

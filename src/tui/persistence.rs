@@ -1,6 +1,7 @@
 use super::{App, Feedback, Kind, editor::Editor, selector::Selector, state::Item};
 use crate::{
     events::Event,
+    json::Value,
     sessions::{Input, Record},
 };
 
@@ -269,15 +270,14 @@ impl App {
                         | Record::ProcessFinished { event }
                         | Record::ProcessRootExited { event } => {
                             let event = self.archive.redactor.value(&event);
-                            if event.get("in_turn") == Some(&crate::json::Value::Bool(false)) {
+                            if event.get("in_turn") == Some(&Value::Bool(false)) {
                                 self.state.finish_tool_turn();
                             }
-                            let after =
-                                event.get("after_tool").and_then(crate::json::Value::as_str);
-                            if let Some(after) = after
-                                && !self.state.items.iter().any(
-                                    |item| matches!(item, Item::Tool { id, .. } if id == after),
-                                )
+                            if let Some(after) = event.get("after_tool").and_then(Value::as_str)
+                                && (call_was_pending(&document.messages, &event, after)
+                                    || !self.state.items.iter().any(
+                                        |item| matches!(item, Item::Tool { id, .. } if id == after),
+                                    ))
                             {
                                 waiting_processes.push((after.to_owned(), event));
                             } else {
@@ -371,6 +371,35 @@ impl App {
     }
 }
 
+/// A visible call can precede its durable result. Check the message prefix
+/// the receipt was saved against: an older row can have the same provider ID.
+fn call_was_pending(messages: &[Value], receipt: &Value, id: &str) -> bool {
+    let Some(prefix) = receipt
+        .get("after_message")
+        .and_then(Value::as_usize)
+        .and_then(|end| messages.get(..end))
+    else {
+        return false;
+    };
+    for message in prefix.iter().rev() {
+        if message.get("role").and_then(Value::as_str) != Some("tool") {
+            // A saved assistant call and its results are adjacent.
+            return message
+                .get("tool_calls")
+                .and_then(Value::as_array)
+                .is_some_and(|calls| {
+                    calls
+                        .iter()
+                        .any(|call| call.get("id").and_then(Value::as_str) == Some(id))
+                });
+        }
+        if message.get("tool_call_id").and_then(Value::as_str) == Some(id) {
+            return false;
+        }
+    }
+    false
+}
+
 /// Places resumed events as they were placed live.
 fn resume_collaboration(
     state: &mut super::state::State,
@@ -384,8 +413,7 @@ fn resume_collaboration(
 
 /// An event recorded by no agent call while a call ran: live it followed
 /// that call's row, whose result is the next message.
-fn follows_call(event: &crate::json::Value, messages: &[crate::json::Value]) -> bool {
-    use crate::json::Value;
+fn follows_call(event: &Value, messages: &[Value]) -> bool {
     event.get("in_call") == Some(&Value::Bool(true))
         && event.get("agent_call") != Some(&Value::Bool(true))
         && event
