@@ -69,7 +69,9 @@ pub(super) fn definition() -> Value {
             ),
             (
                 "id",
-                string("Omit for create/list. Optional for wait; otherwise required."),
+                string(
+                    "Omit for create/list. Optional for wait; otherwise required. inspect also retrieves closed reports by id.",
+                ),
             ),
             (
                 "instructions",

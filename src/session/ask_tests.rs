@@ -250,7 +250,18 @@ fn closed_input_saves_the_question_cancels_later_calls_and_resumes_in_place() {
         Some(r#"[{"choices":["csv"],"id":"format","text":""},{"choices":[],"id":"delivery","text":"Email the lead"}]"#.into())
     );
     assert!(!agent.has_pending_question());
-    assert_eq!(fixture.finish().len(), 2);
+    let requests = fixture.finish();
+    assert_eq!(requests.len(), 2);
+    for request in requests {
+        assert!(
+            request
+                .body
+                .get("tools")
+                .unwrap()
+                .encode()
+                .contains("ask_user")
+        );
+    }
 }
 
 #[test]

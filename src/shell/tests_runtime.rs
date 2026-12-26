@@ -22,6 +22,101 @@ fn dev_null_discards_and_supplies_nothing_on_every_platform() {
 }
 
 #[test]
+fn unsupported_file_options_fail_before_any_operand_changes() {
+    let (directory, mut shell) = shell();
+    let root = directory.path();
+    assert_eq!(
+        shell.run("mkdir tree out; echo source > a; echo old > b; echo leaf > tree/file"),
+        0
+    );
+    for command in [
+        "mv -n a b",
+        "mv a --no-clobber b",
+        "mv -fn a b",
+        "cp -i a b",
+        "mv -n tree out",
+        "cp -ri tree out",
+        "mv -n a tree out",
+        "cp -ri a tree out",
+        "rm a -i",
+        "rm -r tree a --interactive",
+        "mkdir folder -m 700",
+        "touch missing -c",
+        "mktemp -uXXXXXX",
+    ] {
+        assert_eq!(shell.run(&format!("{command} 2> error")), 1, "{command}");
+        assert!(
+            read(&directory, "error").contains("unsupported option"),
+            "{command}"
+        );
+        assert_eq!(read(&directory, "a"), "source\n");
+        assert_eq!(read(&directory, "b"), "old\n");
+        assert_eq!(read(&directory, "tree/file"), "leaf\n");
+        assert_eq!(root.join("out").read_dir().unwrap().count(), 0);
+        assert_eq!(root.read_dir().unwrap().count(), 5);
+    }
+}
+
+#[test]
+fn empty_file_operands_never_select_the_working_directory() {
+    let (directory, mut shell) = shell();
+    assert_eq!(shell.run("mkdir dest; echo kept > dest/a"), 0);
+    for command in [
+        "cp dest/a ''",
+        "mv dest/a ''",
+        "touch other ''",
+        "rm dest/a ''",
+    ] {
+        assert_eq!(shell.run(command), 1, "{command}");
+        assert_eq!(read(&directory, "dest/a"), "kept\n");
+        assert_eq!(directory.path().read_dir().unwrap().count(), 1);
+    }
+}
+
+#[test]
+fn removal_requires_recursion_and_rejects_dot_operands_up_front() {
+    let (directory, mut shell) = shell();
+    assert_eq!(
+        shell.run("mkdir -- -dir tree tree/sub; touch first tree/file"),
+        0
+    );
+    for command in [
+        "rm -f -- -dir",
+        "rm -rf first tree/./",
+        "rm -r first tree/sub/..",
+    ] {
+        assert_eq!(shell.run(command), 1, "{command}");
+        for path in ["-dir", "first", "tree/file"] {
+            assert!(directory.path().join(path).exists(), "{command}: {path}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn recursive_removal_never_descends_into_a_final_directory_link() {
+    let (directory, mut shell) = shell();
+    assert_eq!(shell.run("mkdir data; echo kept > data/file"), 0);
+    let link = directory.path().join("alias");
+    for operand in ["alias", "alias/", "alias///"] {
+        std::os::unix::fs::symlink("data", &link).unwrap();
+        let status = shell.run(&format!("rm -rf {operand}"));
+        assert_eq!(read(&directory, "data/file"), "kept\n", "{operand}");
+        assert_eq!(status, 0);
+        assert!(!link.is_symlink());
+    }
+}
+
+#[test]
+fn file_options_end_at_double_dash() {
+    let (directory, mut shell) = shell();
+    let script = "mkdir -- -p && touch -- -f && echo kept > -n && cp -f -- -n -f && \
+                  mv --force -- -f -p && rm -- -n && rm -rf -- -p && rm -f missing";
+    assert_eq!(shell.run(script), 0);
+    assert_eq!(directory.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
 fn recursive_copy_refuses_a_destination_inside_the_source() {
     let (directory, mut shell) = shell();
     assert_eq!(

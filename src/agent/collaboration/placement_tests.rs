@@ -192,6 +192,105 @@ fn review_keeps_report_text_until_the_complete_report_has_been_delivered() {
     }
 }
 
+#[test]
+fn inspect_recovers_closed_reports_after_compaction_and_resume() {
+    use super::{recovery_tests::action, tests::create};
+
+    const MARKER: &str = "Unique finding";
+    for (long, wait) in [(false, false), (true, false), (true, true)] {
+        let report = format!(
+            "{MARKER}: {}end",
+            "evidence ".repeat(if long { 300 } else { 1 })
+        );
+        let project = Directory::new();
+        let home = Directory::new();
+        let review = crate::json::parse(
+            r#"{"action":"review","id":"a1","report_version":1,"note":"Checked","close":true}"#,
+        )
+        .unwrap();
+        let mut responses = vec![(200, completion(&report, vec![]))];
+        if wait {
+            responses.push((
+                200,
+                completion("", vec![tool_call("wait", "agent", action("wait"))]),
+            ));
+        }
+        responses.extend([
+            (
+                200,
+                completion("", vec![tool_call("review", "agent", review)]),
+            ),
+            (200, completion("Reviewed", vec![])),
+            (200, completion("Work complete", vec![])),
+            (200, completion("Continuing", vec![])),
+        ]);
+        let fixture = HttpFixture::new(responses);
+        let new_parent = || {
+            let mut agent = Agent::new(
+                OpenRouter::fixture(fixture.endpoint.clone()),
+                Tools::new(project.path()).unwrap(),
+            );
+            agent.enable_sessions(home.path()).unwrap();
+            agent
+        };
+        let mut parent = new_parent();
+        parent.agent_tool(&create()).unwrap();
+        parent.agent_tool(&action("wait")).unwrap();
+        parent.run_turn("Review the work", &mut |_| Ok(())).unwrap();
+        let messages = parent.transport_request().messages;
+        let receipt = messages
+            .iter()
+            .rev()
+            .find(|m| m.get("role").and_then(Value::as_str) == Some("tool"))
+            .unwrap();
+        let content = receipt.get("content").unwrap().as_str().unwrap();
+        assert_eq!(content.contains("already_delivered"), !long || wait);
+        assert_eq!(content.contains(&report), long && !wait);
+
+        // Push both the original delivery and review outside the retained tail.
+        let capacity = 60_000;
+        parent.client.fixture_limits(capacity, Some(4096));
+        while parent.locked_estimate()
+            < crate::context::threshold(capacity, parent.auto_compact_percent()) + 2_000
+        {
+            parent.messages.lock().unwrap().push(Value::object([
+                ("role", Value::string("assistant")),
+                ("content", Value::string("progress ".repeat(400))),
+            ]));
+        }
+        parent.run_turn("Continue", &mut |_| Ok(())).unwrap();
+        assert_eq!(parent.context.summary, "Work complete");
+        let check = |agent: &Agent| {
+            let observer = agent.collaboration();
+            let sequence = observer.events_since(0).0;
+            let inspect = agent.agent_tool(&action("inspect")).unwrap();
+            assert_eq!(inspect.get("closed"), Some(&Value::Bool(true)));
+            assert_eq!(inspect.get("reviewed"), Some(&Value::Bool(true)));
+            assert_eq!(
+                inspect.get("report").unwrap().get("text"),
+                Some(&Value::string(&report))
+            );
+            assert!(observer.snapshot().is_empty());
+            assert!(observer.events_since(sequence).1.is_empty());
+            assert!(agent.agent_tool(&action("wait")).is_err());
+            assert!(agent.agent_tool(&action("diff")).is_err());
+            assert!(
+                !Value::Array(agent.transport_request().messages)
+                    .encode()
+                    .contains(MARKER)
+            );
+        };
+        check(&parent);
+        let id = parent.sessions().unwrap().id();
+        parent.save_session().unwrap();
+        drop(parent);
+        let mut resumed = new_parent();
+        resumed.resume(&id).unwrap();
+        check(&resumed);
+        assert_eq!(fixture.finish().len(), 5 + usize::from(wait));
+    }
+}
+
 type Stamps = (String, bool, Option<bool>, Option<bool>);
 
 /// A receipt's kind, whether it came from an agent call and whether a turn and a

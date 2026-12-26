@@ -73,6 +73,31 @@ fn a_conversation_reuses_one_connection_and_sends_full_requests() {
 }
 
 #[test]
+fn slow_observer_does_not_discard_a_completed_socket_response() {
+    let server = Server::start(|listener, stop| {
+        let mut peer = Peer::new(server::accept(&listener, &stop).unwrap());
+        peer.upgrade();
+        peer.message().unwrap();
+        peer.answer("Done");
+    });
+    let mut client = backend(&server.endpoint);
+    client.channel.get_mut().unwrap().fixture_silence_limit = Some(Duration::from_millis(500));
+    let mut observed = false;
+    let completion = client
+        .sample(&[], false, None, None, &mut |update| {
+            if let backend::Update::TextDelta(_) = update {
+                observed = true;
+                std::thread::sleep(Duration::from_millis(600));
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert!(observed);
+    assert_eq!(completion.text, "Done");
+    server.finish();
+}
+
+#[test]
 fn changing_conversation_closes_the_old_socket_and_uses_the_new_session_header() {
     let server = Server::start(|listener, stop| {
         let mut first = Peer::new(server::accept(&listener, &stop).unwrap());
@@ -439,6 +464,39 @@ fn an_expired_connection_is_replaced_within_the_same_request() {
     });
     let backend = backend(&server.endpoint);
     assert_eq!(sample(&backend, "prompt").unwrap().text, "Fresh");
+    server.finish();
+}
+
+#[test]
+fn cancellation_in_the_terminal_observer_wins_over_socket_completion() {
+    let server = Server::start(|listener, stop| {
+        let mut peer = Peer::new(server::accept(&listener, &stop).unwrap());
+        peer.upgrade();
+        peer.message().unwrap();
+        let mut events = reply("Done");
+        events[2] = concat!(
+            r#"{"type":"response.completed","response":{"status":"completed","output":[],"#,
+            r#""usage":{"input_tokens":30,"output_tokens":7,"total_tokens":37}}}"#,
+        )
+        .into();
+        for event in events {
+            peer.send(&event);
+        }
+    });
+    let mut client = backend(&server.endpoint);
+    let cancellation = Cancellation::default();
+    client.set_cancellation(cancellation.clone());
+    let result = client.sample(&[], false, None, None, &mut |update| {
+        if let backend::Update::Usage(_) = update {
+            cancellation.cancel();
+        }
+        Ok(())
+    });
+    assert!(cancellation.requested());
+    let failure = result
+        .err()
+        .expect("terminal callback cancellation was ignored");
+    assert_eq!(failure.message, "Operation cancelled");
     server.finish();
 }
 

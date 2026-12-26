@@ -112,7 +112,9 @@ only `-d`. A few behaviors to know:
   finds, in argument order, skipping missing names. `--` ends option parsing.
   For example, `command -v -- missing-fixture-tool printf` prints only `printf`
   and exits with `0` if the first name is missing. Exit status is `1` only
-  when names were supplied and none were found.
+  when names were supplied and none were found. On Linux, lookup checks execute
+  access for the current user without running the candidate. It skips inaccessible
+  files and continues searching `PATH`.
 - `cat -n` and `cat --number` number lines, continuing across all inputs in the call.
 - `set -e` ignores a failure that a later `&&` or `||` handles, including
   failures inside a group or loop on its left, as in Bash.
@@ -136,6 +138,14 @@ only `-d`. A few behaviors to know:
   copy or a copy with multiple sources.
   `cp -r source/. destination/` copies the contents into an existing
   destination. `cp -r` refuses to copy a directory into itself.
+- `cp`, `mv`, `rm`, `mkdir`, `touch` and `mktemp` reject unsupported options
+  and empty operands before changing any files. Use `--` before names starting with `-`.
+  `mv` accepts only `-f` and `--force`, not `-n` or `--no-clobber`.
+  `rm` accepts `-r`, `-R`, `-f`, `-rf` and `-fr`; it cannot prompt for confirmation.
+  Directories require recursive removal. `rm` rejects roots and paths ending in
+  `.` or `..`; `-f` ignores missing paths, not other errors. On Linux, removing
+  a directory symlink with `rm -r link/` removes the link, not its target.
+  `mkdir` supports `-p`; `touch` takes paths only.
 - `mv` falls back to copy and delete when moving across volumes.
 - `mktemp` accepts `-d` and a template ending in at least six `X` characters,
   and never replaces an existing path.

@@ -141,7 +141,7 @@ impl Agent {
                 "records",
                 Value::Array(observer.snapshot()),
             )])),
-            "inspect" => observer.snapshot_one(id()?),
+            "inspect" => observer.inspect(id()?),
             "wait" => {
                 let timeout = optional_number(arguments, "timeout_ms")?.unwrap_or(60_000);
                 if timeout > 60_000 {

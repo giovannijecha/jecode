@@ -238,16 +238,26 @@ impl Observer {
 
     /// Targeted calls should not clone and redact every other child's tool history.
     pub(crate) fn snapshot_one(&self, id: &str) -> Result<Value, String> {
-        let value = self
-            .0
-            .state
-            .lock()
-            .unwrap()
-            .records
-            .iter()
-            .find(|record| record.id == id)
-            .ok_or("Unknown collaborator")?
-            .value();
+        self.lookup(id, false)
+    }
+
+    pub(crate) fn inspect(&self, id: &str) -> Result<Value, String> {
+        self.lookup(id, true)
+    }
+
+    fn lookup(&self, id: &str, include_closed: bool) -> Result<Value, String> {
+        let state = self.0.state.lock().unwrap();
+        let value = if let Some(record) = state.records.iter().find(|record| record.id == id) {
+            record.value()
+        } else if include_closed {
+            state
+                .closed_record(id)
+                .ok_or("Unknown collaborator")?
+                .clone()
+        } else {
+            return Err("Unknown collaborator".into());
+        };
+        drop(state);
         Ok(match self.redactor() {
             Some(redactor) => redactor.value(&value),
             None => value,

@@ -99,7 +99,11 @@ Only the main agent can call the `agent` tool.
 
 A `review` receipt sets `report.already_delivered` when the full report is
 already in the conversation's visible context. Use `inspect` to fetch the full
-report and its current review state.
+report and its review state. After compaction or resume, the main agent can
+still use `{"action":"inspect","id":"a1"}` with the original collaborator ID.
+For a closed assignment this returns the saved snapshot at close (`closed: true`),
+including the report if one was available. It does not reopen the assignment
+or automatically add closed reports to future requests.
 
 Collaborator IDs are never reused within a conversation. The displayed number is
 the lowest one not held by an open collaborator, so `AGENT 1` can appear again

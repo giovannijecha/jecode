@@ -255,22 +255,27 @@ impl Connection {
         };
         let mut delivery = Some(delivery);
         let mut last_activity = Instant::now();
-        loop {
+        while !cancellation.requested() {
+            // A zero wait still gives queued frames priority over inactivity.
+            let wait = POLL.min(silence_limit.saturating_sub(last_activity.elapsed()));
+            let frame = self.adapter.frames.recv_timeout(wait);
             if cancellation.requested() {
-                return Round::Failed(Failure::from("Operation cancelled"));
+                break;
             }
-            if last_activity.elapsed() >= silence_limit {
-                return Round::Inactive;
-            }
-            match self.adapter.frames.recv_timeout(POLL) {
+            match frame {
+                Err(RecvTimeoutError::Timeout) if wait.is_zero() => return Round::Inactive,
                 Ok(Frame::Data(bytes)) => {
-                    last_activity = Instant::now();
                     let Ok(text) = std::str::from_utf8(&bytes) else {
                         return Round::Failed(Failure::temporary("OpenAI returned invalid UTF-8"));
                     };
                     if let Err(error) = stream.message(text, emit) {
                         return Round::Failed(Failure::from(error));
                     }
+                    // Even the terminal event can emit a usage update that cancels the request.
+                    if cancellation.requested() {
+                        break;
+                    }
+                    last_activity = Instant::now();
                     if stream.connection_expired() {
                         return Round::Stale;
                     }
@@ -296,5 +301,6 @@ impl Connection {
                 Ok(Frame::Accepted) | Err(RecvTimeoutError::Timeout) => {}
             }
         }
+        Round::Failed(Failure::from("Operation cancelled"))
     }
 }

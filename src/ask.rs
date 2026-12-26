@@ -25,6 +25,12 @@ struct State {
     handle: Option<Handle>,
 }
 
+impl State {
+    fn can_ask(&self) -> bool {
+        self.available && self.handle.is_some()
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Observer(Arc<(Mutex<State>, Condvar)>);
 
@@ -42,6 +48,11 @@ impl Observer {
         let state = self.0.0.lock().unwrap();
         state.suspended && state.request.is_some() && state.reply.is_none()
     }
+
+    pub(crate) fn can_ask(&self) -> bool {
+        self.0.0.lock().unwrap().can_ask()
+    }
+
     pub fn set_available(&self, available: bool) {
         let (state, ready) = &*self.0;
         state.lock().unwrap().available = available;
@@ -130,7 +141,7 @@ impl Observer {
 
     pub(crate) fn begin(&self, request: Request) -> Result<bool, String> {
         let mut state = self.0.0.lock().unwrap();
-        if !state.available || state.handle.is_none() {
+        if !state.can_ask() {
             return Ok(false);
         }
         if state.request.is_some() {

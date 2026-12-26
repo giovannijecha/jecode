@@ -186,11 +186,11 @@ pub(super) fn run(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
         "grep" => grep::grep(shell, args, io),
         "ls" => list(shell, args),
         "mkdir" => {
-            let recursive = args.iter().any(|arg| arg == "-p");
-            let paths: Vec<_> = args[1..]
-                .iter()
-                .filter(|arg| !arg.starts_with('-'))
-                .collect();
+            let mut recursive = false;
+            let paths = files::operands(args, |option| {
+                recursive = option == "-p";
+                recursive
+            })?;
             if paths.is_empty() {
                 Err("mkdir: missing operand".into())
             } else {
@@ -207,10 +207,11 @@ pub(super) fn run(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
             }
         }
         "touch" => {
-            if args.len() == 1 {
+            let paths = files::operands(args, |_| false)?;
+            if paths.is_empty() {
                 Err("touch: missing operand".into())
             } else {
-                for path in &args[1..] {
+                for path in paths {
                     OpenOptions::new()
                         .create(true)
                         .append(true)

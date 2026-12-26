@@ -58,7 +58,10 @@ fn native_http_sends_json_and_bearer_auth() {
             .as_array()
             .unwrap()
             .len(),
-        crate::tools::definitions().as_array().unwrap().len()
+        crate::tools::advertised_definitions(true, None)
+            .as_array()
+            .unwrap()
+            .len()
     );
     assert_eq!(
         requests[0]

@@ -28,6 +28,19 @@ pub(super) struct Limits {
     pub output: usize,
 }
 
+impl Limits {
+    pub(super) fn frame_wait(&self, elapsed: Duration, silent: Duration) -> Duration {
+        let mut wait = POLL;
+        if let Some(timeout) = self.timeout {
+            wait = wait.min(timeout.saturating_sub(elapsed));
+        }
+        if let Some(idle) = self.idle {
+            wait = wait.min(idle.saturating_sub(silent));
+        }
+        wait
+    }
+}
+
 enum Outcome {
     /// The adapter ended before it had the request, as an idle exit does.
     Unstarted,
@@ -151,29 +164,29 @@ fn exchange(
     let mut last_activity = started;
     let mut accepted = false;
     let mut report = Report::new(limits.output);
-    loop {
+    while !cancellation.requested() {
+        // A zero wait still receives queued frames. Only inactivity yields to
+        // them: cancellation and the overall deadline win even during a poll.
+        let wait = limits.frame_wait(started.elapsed(), last_activity.elapsed());
+        let frame = adapter.frames.recv_timeout(wait);
         if cancellation.requested() {
-            report.cancelled = true;
-            return Outcome::Discard(Ok(report.finish(None, Vec::new())));
+            break;
         }
         if limits
             .timeout
             .is_some_and(|limit| started.elapsed() >= limit)
-            || limits
-                .idle
-                .is_some_and(|limit| last_activity.elapsed() >= limit)
         {
             report.timed_out = true;
             return Outcome::Discard(Ok(report.finish(None, Vec::new())));
         }
-        match adapter.frames.recv_timeout(POLL) {
+        match frame {
             Ok(Frame::Accepted) => accepted = true,
             Ok(Frame::Data(bytes)) => {
-                last_activity = Instant::now();
                 report.keep(&bytes);
                 if let Err(error) = observer(&bytes) {
                     return Outcome::Discard(Err(error));
                 }
+                last_activity = Instant::now();
             }
             Ok(frame @ (Frame::End(_) | Frame::RetryableEnd(_))) => {
                 // The whole request arrived before `Accepted`, so its delivery
@@ -194,6 +207,10 @@ fn exchange(
                     Outcome::Discard(Ok(output))
                 };
             }
+            Err(RecvTimeoutError::Timeout) if wait.is_zero() => {
+                report.timed_out = true;
+                return Outcome::Discard(Ok(report.finish(None, Vec::new())));
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) if !accepted => return Outcome::Unstarted,
             Err(RecvTimeoutError::Disconnected) => {
@@ -202,6 +219,8 @@ fn exchange(
             }
         }
     }
+    report.cancelled = true;
+    Outcome::Discard(Ok(report.finish(None, Vec::new())))
 }
 
 /// The bounded `Output` of one exchange; the observer sees every byte.

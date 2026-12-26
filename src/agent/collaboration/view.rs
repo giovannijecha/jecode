@@ -104,6 +104,9 @@ pub(super) fn record(record: &Value, detail: bool) -> Value {
         ));
     }
     if detail {
+        if record.get("closed") == Some(&Value::Bool(true)) {
+            view.push(("closed", Value::Bool(true)));
+        }
         if let Some(text) = record.get("instructions").and_then(Value::as_str) {
             view.push(("instructions", Value::string(clip(text, TEXT))));
         }

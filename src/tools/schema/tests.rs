@@ -9,9 +9,9 @@ fn tool_catalog_and_encoded_size_are_reused() {
 #[test]
 fn catalog_guidance_matches_the_available_tools() {
     for mode in [Mode::Full, Mode::Inspect] {
-        for main in [true, false] {
+        for audience in [Audience::Child, Audience::Headless, Audience::Interactive] {
             for browser in [true, false] {
-                let (tools, size) = catalog(main, browser, mode);
+                let (tools, size) = catalog(audience, browser, mode);
                 assert_eq!(*size, tools.encode().len());
                 let tools = tools.as_array().unwrap();
                 for tool in tools {
@@ -36,8 +36,11 @@ fn catalog_guidance_matches_the_available_tools() {
                 );
                 assert!(read.get("properties").unwrap().get("paths").is_none());
                 assert!(help("steps").is_none());
-                assert_eq!(help("ask_user").is_some(), main);
-                assert_eq!(help("agent").is_some(), main);
+                assert_eq!(
+                    help("ask_user").is_some(),
+                    audience == Audience::Interactive
+                );
+                assert_eq!(help("agent").is_some(), audience != Audience::Child);
                 let rendered = mode == Mode::Full && browser;
                 assert_eq!(help("browser").is_some(), rendered);
                 assert_eq!(help("web").unwrap().contains("Use browser"), rendered);
@@ -444,10 +447,10 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
 
 #[test]
 fn alerts_are_explicit_and_never_advertised_in_inspect() {
-    for delegated in [false, true] {
-        let full = definitions_for(delegated);
-        let inspect = build_definitions(delegated, true, Mode::Inspect);
-        for (tools, enabled) in [(full, true), (&inspect, false)] {
+    for audience in [Audience::Child, Audience::Headless, Audience::Interactive] {
+        let full = &catalog(audience, true, Mode::Full).0;
+        let inspect = &catalog(audience, true, Mode::Inspect).0;
+        for (tools, enabled) in [(full, true), (inspect, false)] {
             let mut found = 0;
             for tool in tools.as_array().unwrap() {
                 let name = tool.get("name").unwrap().as_str().unwrap();
