@@ -78,7 +78,17 @@ fn piped_one_shots_make_one_provider_request_and_save_only_completion_usage() {
         let requests = fixture.finish_received();
         assert_eq!(requests.len(), 1);
         let request = &requests[0].body;
-        assert!(request.get("tools").is_some());
+        let tools = request.get("tools").unwrap().as_array().unwrap();
+        let offers = |name| {
+            tools.iter().any(|tool| {
+                tool.get("function")
+                    .and_then(|f| f.get("name"))
+                    .and_then(Value::as_str)
+                    == Some(name)
+            })
+        };
+        assert!(offers("agent"));
+        assert!(!offers("ask_user"));
         assert!(request.encode().contains("First request from stdin"));
 
         let id = store.list().unwrap().sessions[0].id.clone();

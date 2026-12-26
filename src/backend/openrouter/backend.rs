@@ -85,6 +85,7 @@ impl Backend for OpenRouter {
                     fields.remove("jecode_request_state");
                     fields.remove("jecode_cache_prefix");
                     fields.remove(crate::tools::schema::INSPECT);
+                    fields.remove(crate::tools::schema::ASK_USER);
                     fields.remove(crate::tools::NO_BROWSER);
                     fields.remove(backend::retention::MARKER);
                 }

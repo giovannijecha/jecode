@@ -37,13 +37,14 @@ fn response() -> Response {
 }
 
 #[test]
-fn both_native_backends_omit_delegation_from_child_requests() {
+fn providers_distinguish_child_headless_and_interactive_catalogs() {
+    let cases = [(false, true), (true, false), (true, true)];
     for provider in ["openrouter", "openai"] {
         let fixture = if provider == "openai" {
-            HttpFixture::streaming(vec![response(), response()])
+            HttpFixture::streaming(cases.iter().map(|_| response()).collect())
         } else {
             let reply = crate::test_support::completion("Complete.", vec![]);
-            HttpFixture::new(vec![(200, reply.clone()), (200, reply)])
+            HttpFixture::new(vec![(200, reply); cases.len()])
         };
         let mut client: Box<dyn Backend> = if provider == "openai" {
             Box::new(
@@ -65,14 +66,21 @@ fn both_native_backends_omit_delegation_from_child_requests() {
                 .unwrap(),
             )
         };
-        for enabled in [false, true] {
+        for (enabled, interactive) in cases {
             client.set_delegation(enabled);
             client
                 .sample(
-                    &[Value::object([
-                        ("role", Value::string("user")),
-                        ("content", Value::string("Inspect the assigned work.")),
-                    ])],
+                    &[
+                        Value::object([
+                            ("role", Value::string("system")),
+                            ("content", Value::string("Instructions")),
+                            (crate::tools::schema::ASK_USER, Value::Bool(interactive)),
+                        ]),
+                        Value::object([
+                            ("role", Value::string("user")),
+                            ("content", Value::string("Inspect the assigned work.")),
+                        ]),
+                    ],
                     true,
                     None,
                     None,
@@ -81,7 +89,14 @@ fn both_native_backends_omit_delegation_from_child_requests() {
                 .unwrap();
         }
         let requests = fixture.finish();
-        for (request, enabled) in requests.iter().zip([false, true]) {
+        assert_eq!(requests.len(), cases.len());
+        for (request, (enabled, interactive)) in requests.iter().zip(cases) {
+            assert!(
+                !request
+                    .body
+                    .encode()
+                    .contains(crate::tools::schema::ASK_USER)
+            );
             let outer = request.body.get("tools").and_then(Value::as_array).unwrap();
             let definitions = if provider == "openai" {
                 outer[0]
@@ -104,7 +119,9 @@ fn both_native_backends_omit_delegation_from_child_requests() {
                 .unwrap()
                 .iter()
                 .map(|t| t.get("name").and_then(Value::as_str).unwrap())
+                .filter(|name| interactive || *name != "ask_user")
                 .collect();
+            assert_eq!(names.contains(&"ask_user"), enabled && interactive);
             assert_eq!(names, expected, "{provider}, delegation={enabled}");
             assert_eq!(names.contains(&"agent"), enabled);
             let bash = definitions

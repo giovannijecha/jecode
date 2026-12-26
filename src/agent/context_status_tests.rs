@@ -114,9 +114,9 @@ fn a_summary_shows_its_estimate_without_ordinary_usage() {
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(directory.path()).unwrap(),
     );
-    // Room for one large exchange beside the summary, whether or not the
-    // native overhead lets the recent window keep it verbatim.
-    let capacity = agent.fixture_capacity(24_000, AUTO_COMPACT_DEFAULT);
+    // Cross the threshold but leave enough space for a single in-place
+    // summary with either browser catalog and no interactive question tool.
+    let capacity = agent.fixture_capacity(32_000, AUTO_COMPACT_DEFAULT);
     agent.client.fixture_limits(capacity, Some(4096));
     agent.messages.lock().unwrap().extend([
         Value::object([

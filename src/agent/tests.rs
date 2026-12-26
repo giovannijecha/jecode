@@ -200,7 +200,10 @@ fn completes_all_four_tools_and_keeps_context_for_the_next_turn() {
     let result = json::parse(third[7].get("content").unwrap().as_str().unwrap()).unwrap();
     assert_eq!(result.get("stdout").unwrap().as_str(), Some("after\n"));
     assert_eq!(result.get("exit_code").unwrap().as_usize(), Some(0));
-    let catalog_len = crate::tools::definitions().as_array().unwrap().len()
+    let catalog_len = crate::tools::advertised_definitions(true, None)
+        .as_array()
+        .unwrap()
+        .len()
         - usize::from(!crate::browser::executable_available());
     for request in &requests {
         let body = request.body.encode();

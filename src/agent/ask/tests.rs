@@ -228,6 +228,42 @@ fn only_an_answered_question_satisfies_a_conditional_read() {
 }
 
 #[test]
+fn question_catalog_and_estimate_follow_the_live_surface_not_history() {
+    let project = Directory::new();
+    let home = Directory::new();
+    let mut agent = Agent::new(
+        OpenRouter::fixture("http://127.0.0.1:1".into()),
+        Tools::new(project.path()).unwrap(),
+    );
+    agent.enable_sessions(home.path()).unwrap();
+    let snapshot = || {
+        let request = agent.transport_request();
+        let system = request.messages.first();
+        let tools = crate::tools::advertised_definitions(true, system);
+        assert_eq!(
+            tools.encode().len(),
+            crate::tools::encoded_size_for(true, system)
+        );
+        (
+            tools.encode().contains("ask_user"),
+            request.estimated_tokens,
+        )
+    };
+    let headless = snapshot();
+    assert!(!headless.0);
+    agent.questions().set_available(true);
+    let interactive = snapshot();
+    assert!(interactive.0 && interactive.1 > headless.1);
+    assert!(
+        agent.sessions().unwrap().snapshot().messages[0]
+            .get(crate::tools::schema::ASK_USER)
+            .is_none()
+    );
+    agent.questions().suspend();
+    assert_eq!(snapshot(), headless);
+}
+
+#[test]
 fn ask_headless_is_unavailable_and_child_has_no_question_channel() {
     for child in [false, true] {
         let project = Directory::new();

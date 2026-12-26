@@ -7,7 +7,7 @@ use crate::{
 };
 use std::{fs, time::Duration};
 
-const DISCOVERY_SUFFIX: &[&str] = &["list", "search", "agent", "todo_list", "ask_user"];
+const DISCOVERY_SUFFIX: &[&str] = &["list", "search", "agent", "todo_list"];
 
 fn receipt(messages: &[Value], id: &str) -> Value {
     let message = messages
@@ -123,6 +123,7 @@ fn openrouter_discovery_results_reach_the_next_request_and_survive_resume() {
         Tools::new(project.path()).unwrap(),
     );
     resumed.enable_sessions(home.path()).unwrap();
+    resumed.questions().set_available(true);
     resumed.resume(&id).unwrap();
     assert_eq!(
         receipt(&resumed.messages.lock().unwrap(), "list-source"),
@@ -136,6 +137,9 @@ fn openrouter_discovery_results_reach_the_next_request_and_survive_resume() {
         .run_turn("Use the previous result", &mut |_| Ok(()))
         .unwrap();
     let resumed_requests = second.finish();
+    let body = &resumed_requests[0].body;
+    assert!(!body.encode().contains(crate::tools::schema::ASK_USER));
+    assert!(body.get("tools").unwrap().encode().contains("ask_user"));
     let replay = resumed_requests[0]
         .body
         .get("messages")

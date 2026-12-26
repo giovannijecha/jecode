@@ -117,6 +117,10 @@ impl Agent {
                 retention::MARKER.into(),
                 Value::string(self.cache_retention().id()),
             );
+            // Input belongs to this run, not the archived conversation.
+            if !self.child && self.questions.can_ask() {
+                fields.insert(crate::tools::schema::ASK_USER.into(), Value::Bool(true));
+            }
             if mode == Mode::Inspect {
                 fields.insert(crate::tools::schema::INSPECT.into(), Value::Bool(true));
             }

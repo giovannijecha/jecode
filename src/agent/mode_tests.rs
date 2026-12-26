@@ -247,7 +247,16 @@ fn automatic_and_declared_batches_use_the_current_mode() {
 #[test]
 fn inspect_catalog_restricts_nested_actions_and_respects_delegation() {
     let project = Directory::new();
-    let agent = fixture(&project);
+    let home = Directory::new();
+    let mut agent = fixture(&project);
+    agent.questions().set_available(true);
+    assert!(
+        agent
+            .current_system_message()
+            .get(crate::tools::schema::ASK_USER)
+            .is_none()
+    );
+    agent.enable_sessions(home.path()).unwrap();
     let system = agent.current_system_message();
     for main in [true, false] {
         let tools = crate::tools::advertised_definitions(main, Some(&system));

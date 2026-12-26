@@ -8,10 +8,24 @@ mod work;
 
 pub(crate) const NO_BROWSER: &str = "jecode_no_browser";
 
+pub(crate) const ASK_USER: &str = "jecode_ask_user";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Audience {
+    Child,
+    Headless,
+    Interactive,
+}
+
 /// The Full catalog for a main agent or a collaborator with browser access.
 #[cfg(test)]
 pub fn definitions_for(delegation: bool) -> &'static Value {
-    &catalog(delegation, true, Mode::Full).0
+    let audience = if delegation {
+        Audience::Interactive
+    } else {
+        Audience::Child
+    };
+    &catalog(audience, true, Mode::Full).0
 }
 
 pub(crate) fn advertised_definitions(delegation: bool, system: Option<&Value>) -> &'static Value {
@@ -23,46 +37,47 @@ pub fn encoded_size_for(delegation: bool, system: Option<&Value>) -> usize {
 }
 
 fn advertised(delegation: bool, system: Option<&Value>) -> &'static (Value, usize) {
-    // An unmarked system message was created with the complete catalog. Keep
-    // its prefix stable even if the host's executable availability has changed.
+    // Browser availability is pinned at creation; questions require a live input surface.
+    let audience = if !delegation {
+        Audience::Child
+    } else if system.and_then(|s| s.get(ASK_USER)) == Some(&Value::Bool(true)) {
+        Audience::Interactive
+    } else {
+        Audience::Headless
+    };
     let browser = system.and_then(|value| value.get(NO_BROWSER)) != Some(&Value::Bool(true));
     let mode = if system.and_then(|s| s.get(INSPECT)) == Some(&Value::Bool(true)) {
         Mode::Inspect
     } else {
         Mode::Full
     };
-    catalog(delegation, browser, mode)
+    catalog(audience, browser, mode)
 }
 
-fn catalog(delegation: bool, browser: bool, mode: Mode) -> &'static (Value, usize) {
-    static FULL: OnceLock<(Value, usize)> = OnceLock::new();
-    static WITHOUT_BROWSER: OnceLock<(Value, usize)> = OnceLock::new();
-    static CHILD: OnceLock<(Value, usize)> = OnceLock::new();
-    static CHILD_WITHOUT_BROWSER: OnceLock<(Value, usize)> = OnceLock::new();
-    static ANALYSIS: OnceLock<(Value, usize)> = OnceLock::new();
-    static CHILD_ANALYSIS: OnceLock<(Value, usize)> = OnceLock::new();
-    let slot = match (mode, delegation, browser) {
-        (Mode::Inspect, true, _) => &ANALYSIS,
-        (Mode::Inspect, false, _) => &CHILD_ANALYSIS,
-        (Mode::Full, true, true) => &FULL,
-        (Mode::Full, true, false) => &WITHOUT_BROWSER,
-        (Mode::Full, false, true) => &CHILD,
-        (Mode::Full, false, false) => &CHILD_WITHOUT_BROWSER,
+fn catalog(audience: Audience, browser: bool, mode: Mode) -> &'static (Value, usize) {
+    type Slots = [OnceLock<(Value, usize)>; 3];
+    static FULL: Slots = [const { OnceLock::new() }; 3];
+    static WITHOUT_BROWSER: Slots = [const { OnceLock::new() }; 3];
+    static ANALYSIS: Slots = [const { OnceLock::new() }; 3];
+    let slots = match (mode, browser) {
+        (Mode::Inspect, _) => &ANALYSIS,
+        (Mode::Full, true) => &FULL,
+        (Mode::Full, false) => &WITHOUT_BROWSER,
     };
-    slot.get_or_init(|| {
-        let value = build_definitions(delegation, browser && mode == Mode::Full, mode);
+    slots[audience as usize].get_or_init(|| {
+        let value = build_definitions(audience, browser && mode == Mode::Full, mode);
         let size = value.encode().len();
         (value, size)
     })
 }
 
 pub(super) fn definitions() -> &'static Value {
-    &catalog(true, true, Mode::Full).0
+    &catalog(Audience::Interactive, true, Mode::Full).0
 }
 
 #[cfg(test)]
 fn encoded_size() -> usize {
-    catalog(true, true, Mode::Full).1
+    catalog(Audience::Interactive, true, Mode::Full).1
 }
 
 pub(super) fn string() -> Value {
@@ -147,17 +162,17 @@ fn replacements() -> Value {
     ])
 }
 
-fn build_definitions(delegation: bool, browser: bool, mode: Mode) -> Value {
+fn build_definitions(audience: Audience, browser: bool, mode: Mode) -> Value {
     let mut tools = base_definitions(browser);
     if !browser {
         tools.retain(|tool| tool.get("name").and_then(Value::as_str) != Some("browser"));
     }
     tools.extend(super::discovery::definitions());
-    if delegation {
+    if audience != Audience::Child {
         tools.push(collaboration::definition());
     }
     tools.push(work::todo());
-    if delegation {
+    if audience == Audience::Interactive {
         tools.push(work::ask_user());
     }
     if mode == Mode::Inspect {
