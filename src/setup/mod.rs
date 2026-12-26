@@ -2,7 +2,6 @@ mod accounts;
 mod models;
 mod terminal;
 
-pub use models::choose_model;
 pub use terminal::Terminal;
 #[cfg(test)]
 pub(crate) use terminal::native_sign_in_fixture;

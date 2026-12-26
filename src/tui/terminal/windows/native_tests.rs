@@ -159,7 +159,6 @@ fn native_windows_fullscreen_controls_and_terminal_lifetime() {
         "startup-fallback",
         "startup-fallback-new",
         "startup-key-removed",
-        "startup-plain",
         "startup-setup-empty",
         "startup-setup-fresh",
         "auth-panels",

@@ -20,7 +20,7 @@ function runtimeFor(platform = process.platform, arch = process.arch) {
   runtime.platform = platform;
   runtime.arch = arch;
   runtime.report = { getReport: () => ({ header: { glibcVersionRuntime: '2.28' } }) };
-  runtime.argv = ['node', 'jecode.cjs', '--plain', 'two words'];
+  runtime.argv = ['node', 'jecode.cjs', '--json', 'two words'];
   runtime.env = { JECODE_LAUNCHER_TEST: 'inherited' };
   runtime.execPath = path.join(os.tmpdir(), 'fixture-node');
   runtime.stderr = { write: (message) => errors.push(message) };
@@ -155,7 +155,7 @@ test('launcher passes executable, arguments and inherited terminal contract', ()
   });
   assert.deepEqual(spawned, [
     path.join(packageRoot, 'native', 'linux-x64', 'jecode'),
-    ['--plain', 'two words'],
+    ['--json', 'two words'],
     { stdio: 'inherit', shell: false, env: {
       JECODE_LAUNCHER_TEST: 'inherited', JECODE_LAUNCHER_NODE: path.join(os.tmpdir(), 'fixture-node'),
     } },
@@ -218,7 +218,7 @@ test('a real child inherits cwd and environment and returns its exit code', asyn
   });
   await once(child, 'close');
   assert.deepEqual(JSON.parse(fs.readFileSync(output, 'utf8')), {
-    args: ['--plain', 'two words'],
+    args: ['--json', 'two words'],
     cwd: process.cwd(),
     marker,
   });

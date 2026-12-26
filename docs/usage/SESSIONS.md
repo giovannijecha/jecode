@@ -19,7 +19,6 @@ folder with a saved history is a conversation you can resume.
 jecode resume
 jecode resume SESSION_ID
 jecode resume --last
-jecode --plain resume SESSION_ID
 jecode resume --last "Continue with the tests"
 ```
 
@@ -39,6 +38,12 @@ prints only the resume command for a conversation with messages:
 ```text
 jecode resume GJG3XS
 ```
+
+After a successful single prompt, Jecode prints the same command to stderr only
+if stdin, stdout and stderr are all terminals and `--json` is off. Pipes and
+redirection suppress the command. Run it in the same folder to switch from a
+single prompt to the TUI. To go the other way, quit the TUI and add a prompt
+to the command, for example `jecode resume GJG3XS "Continue with the tests"`.
 
 Resume restores the history, tool results, provider, model, effort,
 [mode](MODES.md) and any unsent input. A conversation without
@@ -131,10 +136,9 @@ refer to them.
 ## Delete a conversation
 
 In the TUI's `/resume` picker, select a conversation and press Ctrl+D to mark it,
-then Enter to confirm; Esc or Ctrl+C cancels. The picker stays open. In
-`--plain`, type `d NUMBER` or `d ID` in `/resume`, then type `delete` to
-confirm. From a terminal, `jecode sessions delete SESSION_ID` asks for the same
-confirmation; add `--yes` when there is no terminal.
+then Enter to confirm; Esc or Ctrl+C cancels. The picker stays open.
+From a terminal, `jecode sessions delete SESSION_ID` asks for confirmation;
+add `--yes` when there is no terminal.
 
 Save your work in any applications the conversation started before confirming.
 Deletion stops the conversation's processes and their supervised descendants.

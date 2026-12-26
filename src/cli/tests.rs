@@ -45,9 +45,9 @@ fn manage(values: &[&str]) -> Manage {
 
 #[test]
 fn default_prompt_and_literal_prompts_are_preserved() {
-    let plain = run(&["Explain", "this project"]);
-    assert_eq!(plain.prompt.as_deref(), Some("Explain this project"));
-    assert_eq!(plain.start, Start::New);
+    let task = run(&["Explain", "this project"]);
+    assert_eq!(task.prompt.as_deref(), Some("Explain this project"));
+    assert_eq!(task.start, Start::New);
     // A command name inside a quoted prompt, or after --, is prompt text.
     assert_eq!(
         run(&["resume the interrupted migration"]).prompt.as_deref(),
@@ -137,12 +137,11 @@ fn run_options_are_validated_before_anything_runs() {
     );
     assert!(error(&["--model", "a", "--model", "b", "task"]).contains("only be supplied once"));
     assert!(error(&["--model"]).contains("requires ID"));
-    assert!(error(&["--model", "--plain"]).contains("--model=VALUE"));
-    assert!(error(&["--json", "--plain", "task"]).contains("cannot be combined"));
+    assert!(error(&["--model", "--json"]).contains("--model=VALUE"));
     assert!(error(&["--goal=task"]).contains("unknown option --goal"));
     assert!(error(&["resume", "--last", "--resume-goal"]).contains("unknown option --resume-goal"));
     assert!(error(&["--unknown"]).contains("unknown option --unknown"));
-    assert!(error(&["--plain=yes"]).contains("does not take a value"));
+    assert!(error(&["--json=yes"]).contains("does not take a value"));
     assert!(error(&["-x"]).contains("unknown option -x"));
 }
 
@@ -172,9 +171,9 @@ fn resume_takes_an_id_or_last_and_an_optional_prompt() {
     assert!(error(&["resume", "K7M2AX", "--last"]).contains("cannot combine"));
     let picked = run(&["resume"]);
     assert_eq!(picked.start, Start::Resume(Resume::Pick));
-    let plain = run(&["--plain", "resume", "123-456"]);
-    assert_eq!(plain.start, Start::Resume(Resume::Id("123-456".into())));
-    assert!(plain.plain && plain.prompt.is_none());
+    let resumed = run(&["resume", "123-456"]);
+    assert_eq!(resumed.start, Start::Resume(Resume::Id("123-456".into())));
+    assert!(resumed.prompt.is_none());
     let continued = run(&["resume", "123-456", "--model", "fixture/m", "next step"]);
     assert_eq!(continued.prompt.as_deref(), Some("next step"));
     assert_eq!(continued.selection.model.as_deref(), Some("fixture/m"));
@@ -188,7 +187,7 @@ fn resume_takes_an_id_or_last_and_an_optional_prompt() {
     assert_eq!(attached.prompt.as_deref(), Some("compare"));
     assert!(error(&["resume", "not-an-id!"]).contains("not a session ID"));
     assert!(error(&["resume", "--json"]).contains("SESSION_ID or --last"));
-    assert!(error(&["resume", "1-2", "prompt", "--plain"]).contains("follows the prompt"));
+    assert!(error(&["resume", "1-2", "prompt", "--json"]).contains("follows the prompt"));
     assert!(error(&["resume", "1-2", "--last"]).contains("cannot combine"));
     assert!(error(&["resume", "1-2", "--last", "prompt"]).contains("cannot combine"));
     assert!(error(&["resume", "prompt", "--last"]).contains("follows the prompt"));
@@ -258,7 +257,7 @@ fn retired_routing_controls_are_usage_errors() {
 
 #[test]
 fn commands_reject_inapplicable_options_and_wrong_operands() {
-    assert!(error(&["--plain", "setup"]).contains("--plain does not apply to 'jecode setup'"));
+    assert!(error(&["--json", "setup"]).contains("--json does not apply to 'jecode setup'"));
     assert!(error(&["--model", "m", "sessions"]).contains("does not apply"));
     assert!(error(&["sessions", "show"]).contains("takes 1 argument"));
     assert!(error(&["sessions", "frobnicate"]).contains("unknown command 'frobnicate'"));

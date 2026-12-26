@@ -183,6 +183,7 @@ impl Agent {
         self.bind_conversation(next, None)
     }
 
+    #[cfg(test)]
     pub fn resume(&mut self, id: &str) -> Result<String, String> {
         self.resume_with_options(id, |_, _| Ok(ResumeOptions::default()))
             .map(|(status, _)| status)

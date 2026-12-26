@@ -22,7 +22,6 @@ use windows as platform;
 /// cancellation leaves at most one segment unconfirmed and sends nothing after.
 const SEGMENT: usize = 64 * 1024;
 const QUEUE_FULL: &str = "Terminal input queue is full; poll before sending more";
-const DIRECT_WAIT: Duration = Duration::from_millis(250);
 const DELIVERY: Duration = Duration::from_secs(2);
 
 struct Message {
@@ -223,16 +222,6 @@ fn frame(op: u8, bytes: &[u8]) -> Vec<u8> {
 }
 
 impl Control {
-    /// Each input frame carries the generation current when it was queued.
-    fn enqueue_input(
-        &self,
-        bytes: &[u8],
-        receipt: Option<mpsc::SyncSender<Result<(), String>>>,
-    ) -> Result<(), String> {
-        let generation = self.generation.lock().unwrap();
-        self.enqueue(Self::input_packet(bytes, *generation), false, receipt)
-    }
-
     fn input_packet(bytes: &[u8], generation: u64) -> Vec<u8> {
         let mut packet = Vec::new();
         for chunk in bytes.chunks(4096) {
@@ -385,34 +374,6 @@ impl Control {
         Ok(())
     }
 
-    /// Local user input is not a tool call or a conversation message. Each key is
-    /// one message, so a burst can outrun the writer for a moment. A direct
-    /// write waits only briefly for a tool write or a full queue.
-    pub fn write_direct(&self, bytes: &[u8]) -> Result<(), String> {
-        let deadline = Instant::now() + DIRECT_WAIT;
-        let _writing = loop {
-            match self.writing.try_lock() {
-                Ok(guard) => break guard,
-                Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
-                    thread::sleep(Duration::from_millis(1));
-                }
-                Err(TryLockError::WouldBlock) => {
-                    return Err("Terminal input is busy; poll before sending more".into());
-                }
-                Err(TryLockError::Poisoned(error)) => panic!("{error}"),
-            }
-        };
-        loop {
-            let result = self.enqueue_input(bytes, None);
-            match result {
-                Err(error) if error == QUEUE_FULL && Instant::now() < deadline => {
-                    thread::sleep(Duration::from_millis(1));
-                }
-                other => return other,
-            }
-        }
-    }
-
     pub fn resize(&self, size: (u16, u16), cancellation: &Cancellation) -> Result<(), String> {
         validate_size(size)?;
         let payload = [size.0.to_le_bytes(), size.1.to_le_bytes()].concat();
@@ -421,20 +382,8 @@ impl Control {
         Ok(())
     }
 
-    pub fn resize_direct(&self, size: (u16, u16)) -> Result<(), String> {
-        validate_size(size)?;
-        let payload = [size.0.to_le_bytes(), size.1.to_le_bytes()].concat();
-        self.enqueue(frame(2, &payload), true, None)?;
-        *self.size.lock().unwrap() = size;
-        Ok(())
-    }
-
     pub fn interrupt(&self, cancellation: &Cancellation) -> Result<(), String> {
         self.deliver_with(cancellation, |receipt| self.enqueue_interrupt(receipt))
-    }
-
-    pub fn interrupt_direct(&self) -> Result<(), String> {
-        self.enqueue_interrupt(None)
     }
 }
 

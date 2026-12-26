@@ -37,9 +37,7 @@ impl Terminal {
             .stderr(Stdio::null());
         let mut child = crate::auth::isolate_environment(&mut command)
             .spawn()
-            .map_err(|error| {
-                format!("Could not start Windows terminal input: {error}. Use jecode --plain.")
-            })?;
+            .map_err(|error| format!("Could not start Windows terminal input: {error}"))?;
         let started = Instant::now();
         let channel = loop {
             match OpenOptions::new()
@@ -58,9 +56,7 @@ impl Terminal {
                 Err(error) => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!(
-                        "Could not connect Windows terminal input: {error}. Use jecode --plain."
-                    ));
+                    return Err(format!("Could not connect Windows terminal input: {error}"));
                 }
             }
         };
@@ -93,23 +89,15 @@ impl Terminal {
             Ok(Input::Modes(input, output, code_page, title)) => {
                 terminal.modes = Some((input, output, code_page, title))
             }
-            Ok(Input::Error(error)) => return Err(format!("{error}. Use jecode --plain.")),
-            _ => {
-                return Err(
-                    "Windows terminal modes did not initialize. Use jecode --plain.".into(),
-                );
-            }
+            Ok(Input::Error(error)) => return Err(error),
+            _ => return Err("Windows terminal modes did not initialize".into()),
         }
         match terminal.input.recv_timeout(Duration::from_secs(5)) {
             Ok(Input::Size(size)) => {
                 terminal.size = (size.width, size.height);
             }
-            Ok(Input::Error(error)) => return Err(format!("{error}. Use jecode --plain.")),
-            _ => {
-                return Err(
-                    "Windows terminal input did not initialize. Use jecode --plain.".into(),
-                );
-            }
+            Ok(Input::Error(error)) => return Err(error),
+            _ => return Err("Windows terminal input did not initialize".into()),
         }
         Ok(terminal)
     }
@@ -125,7 +113,7 @@ impl Terminal {
     pub fn check(&mut self) -> Result<(), String> {
         match self.child.try_wait() {
             Ok(None) => Ok(()),
-            _ => Err("Windows terminal input closed. Use jecode --plain.".into()),
+            _ => Err("Windows terminal input closed".into()),
         }
     }
 

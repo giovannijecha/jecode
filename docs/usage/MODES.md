@@ -12,7 +12,7 @@ model cannot switch modes or obtain an exception.
 
 | Scope | How to choose |
 | --- | --- |
-| Current conversation | Use `/mode` in the TUI or plain chat, or set it directly with `/mode inspect` or `/mode full`. |
+| Current conversation | Use `/mode` in the TUI, or set it directly with `/mode inspect` or `/mode full`. |
 | Launch or resume | Pass `--mode inspect` or `--mode full`. This sets the conversation's mode, not the user default. |
 | New conversations | Use `/settings` → **Default mode**, or `jecode settings set mode inspect` or `jecode settings set mode full`. Check with `jecode settings get mode`. |
 | Configuration file | Set the top-level `mode` string in [config.json](../reference/CONFIGURATION.md#the-configuration-file) to `inspect` or `full`. |

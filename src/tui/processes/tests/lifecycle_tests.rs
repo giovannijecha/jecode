@@ -416,8 +416,6 @@ fn the_previous_command_name_is_gone() {
             .iter()
             .any(|command| command.name == "/terminal")
     );
-    assert!(commands::help().contains("/process write ID TEXT"));
-    assert!(!commands::help().contains("/terminal"));
 }
 
 mod outcome_tests;

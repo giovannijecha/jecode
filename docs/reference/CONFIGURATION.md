@@ -30,8 +30,7 @@ Most settings have two scopes:
 
 If no model is configured yet, choosing the first one in the TUI (even via
 `/model ID`) also asks for a default mode. Confirming saves the model, effort
-and mode as defaults. In `jecode --plain`, `/settings` runs the guided setup
-instead of a menu.
+and mode as defaults.
 
 ### From the command line
 
@@ -62,8 +61,8 @@ missing, resume uses Inspect unless you explicitly pass `--mode full`.
 
 | Action | Effect |
 | --- | --- |
-| `/model` | Choose a model and effort. The TUI starts on the current provider; press Tab in the model list to choose another. Plain chat asks for the provider first if several are configured. |
-| `/model ID` | Switch this conversation to model `ID` on the current provider. The TUI opens the effort selector when the catalog lists `ID`. An unlisted ID, a failed catalog load or `--plain` applies it at `default` effort. |
+| `/model` | Choose a model and effort. The TUI starts on the current provider; press Tab in the model list to choose another. |
+| `/model ID` | Switch this conversation to model `ID` on the current provider. The TUI opens the effort selector when the catalog lists `ID`. If the ID is unlisted or the catalog fails to load, Jecode uses `default` effort. |
 | `/effort` or `/effort NAME` | Change this conversation's reasoning effort. |
 | `jecode --model ID "task"` | Use model `ID` for this conversation without changing defaults. A different model starts at `default` effort unless `--effort` names one. |
 | `jecode settings set model ID` | Save model `ID` as the default; see [From the command line](#from-the-command-line). |
@@ -134,7 +133,7 @@ Choose OpenRouter, a model and a reasoning effort. OpenRouter chooses the
 serving endpoint and handles fallbacks according to your account settings.
 Jecode sends a conversation ID for cache affinity, not an endpoint preference.
 When OpenRouter reports the serving provider or a charge, the TUI includes
-those facts in the turn status. Plain chat and single prompts without `--json`
+those facts in the turn status. Single prompts without `--json`
 write them to standard error. This includes billed responses even if the turn fails.
 
 **Previous endpoint pins no longer apply**, even when you resume a conversation.

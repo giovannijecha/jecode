@@ -305,10 +305,7 @@ public sealed partial class JecodeTestPty : IDisposable {
     public static void Run(string executable, string directory, string scenario) {
         using (var pty = new JecodeTestPty()) {
             pty.Start(executable, directory, scenario);
-            if (scenario == "startup-plain") {
-                pty.Wait("Providers:"); pty.Send("/cancel\r");
-                pty.Wait("NATIVE_STARTUP_RESTORED"); pty.Finish(true);
-            } else if (scenario == "startup-setup-fresh") {
+            if (scenario == "startup-setup-fresh") {
                 pty.Wait("Providers:"); pty.Send("1\r");
                 pty.Wait("OpenRouter API key (hidden):");
                 pty.Send("/cancel\r"); pty.Wait("NATIVE_STARTUP_RESTORED"); pty.Finish(true);
@@ -523,7 +520,7 @@ public sealed partial class JecodeTestPty : IDisposable {
                 pty.Wait("NATIVE_GUARDIAN_RESTORED");
                 pty.Finish(true);
             }
-            if (scenario == "startup-plain" || scenario.StartsWith("startup-setup-") || scenario.StartsWith("setup-"))
+            if (scenario.StartsWith("startup-setup-") || scenario.StartsWith("setup-"))
                 pty.EnsureNoTitle(scenario);
             else if (scenario == "title-variants")
                 pty.EnsureTitleVariants();

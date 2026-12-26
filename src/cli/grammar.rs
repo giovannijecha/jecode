@@ -98,7 +98,6 @@ pub static CD: Opt = Opt {
     short: Some('C'),
     ..valued("cd", "DIR", "Work in DIR instead of the current directory")
 };
-pub static PLAIN: Opt = flag("plain", "Use the line-based chat instead of the TUI");
 pub static PROVIDER: Opt = Opt {
     choices: PROVIDERS,
     ..valued(
@@ -142,10 +141,8 @@ pub static SETTING_PROVIDER: Opt = Opt {
     )
 };
 
-const RUN: &[&Opt] = &[&PLAIN, &PROVIDER, &MODEL, &EFFORT, &MODE, &ATTACH, &JSON];
-const RESUME: &[&Opt] = &[
-    &LAST, &PLAIN, &PROVIDER, &MODEL, &EFFORT, &MODE, &ATTACH, &JSON,
-];
+const RUN: &[&Opt] = &[&PROVIDER, &MODEL, &EFFORT, &MODE, &ATTACH, &JSON];
+const RESUME: &[&Opt] = &[&LAST, &PROVIDER, &MODEL, &EFFORT, &MODE, &ATTACH, &JSON];
 const JSON_ONLY: &[&Opt] = &[&JSON];
 const NONE: &[&Opt] = &[];
 

@@ -98,18 +98,17 @@ impl Mode {
         };
         let line = receiver.recv_timeout(Duration::from_secs(5)).ok();
         let Some(measured) = line.as_deref().and_then(|line| line.strip_prefix("READY")) else {
-            return Err("Unix terminal input did not initialize. Use jecode --plain.".into());
+            return Err("Unix terminal input did not initialize".into());
         };
         mode.entered = true;
-        let size =
-            parse_size(measured).ok_or("Could not measure terminal size. Use jecode --plain.")?;
+        let size = parse_size(measured).ok_or("Could not measure terminal size")?;
         Ok((mode, size))
     }
 
     pub(super) fn check(&mut self) -> Result<(), String> {
         match self.child.try_wait() {
             Ok(None) => Ok(()),
-            _ => Err("Unix terminal input closed. Use jecode --plain.".into()),
+            _ => Err("Unix terminal input closed".into()),
         }
     }
 

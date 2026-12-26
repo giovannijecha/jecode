@@ -111,7 +111,9 @@ fn help_goes_to_stdout_and_never_runs_the_command() {
 fn invalid_usage_exits_2_with_stderr_only_before_any_side_effect() {
     let home = Home::new();
     for arguments in [
-        vec!["--plain", "setup"],
+        vec!["--json", "setup"],
+        vec!["--plain"],
+        vec!["resume", "--plain"],
         vec!["--frobnicate"],
         vec!["--goal", "task"],
         vec!["--goal=task", "--json"],
@@ -137,7 +139,7 @@ fn invalid_usage_exits_2_with_stderr_only_before_any_side_effect() {
         vec!["resume", "123-456", "--last", "prompt"],
         vec!["completions", "tcsh"],
         vec!["-C", "missing directory", "sessions"],
-        vec!["resume", "--last", "--plain", "--json"],
+        vec!["resume", "--json"],
     ] {
         let output = home.run(&arguments, "");
         assert_eq!(

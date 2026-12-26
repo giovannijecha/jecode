@@ -3,8 +3,7 @@
 Use `AGENTS.md` for decisions that should be the same on the next task: which
 module owns a change, how to verify it and what to leave alone. Put the file
 in the narrowest directory that covers the work. No setup command is needed.
-Jecode reads applicable rules in fullscreen chat, plain chat, single prompts
-and pipes.
+Jecode reads applicable rules in the TUI, single prompts and pipes.
 
 For example, a Rust project might have this file at its root:
 

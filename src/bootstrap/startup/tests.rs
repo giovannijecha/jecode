@@ -33,7 +33,7 @@ fn new_conversation_mode_overrides_apply_after_session_binding() {
             backend,
             Tools::new(project.path()).unwrap(),
             selection.mode.unwrap_or(settings.default_mode),
-            ProcessResume::OnInput,
+            ProcessResume::Automatic,
         );
         assert_eq!(agent.modes().current(), Inspect);
         bind(&mut agent, home.path(), &settings, &selection).unwrap();
@@ -45,7 +45,7 @@ fn new_conversation_mode_overrides_apply_after_session_binding() {
             content.contains("\"bash_access\":\"Full\""),
             expected == Full
         );
-        assert!(content.contains("\"background_resume\":\"on_input\""));
+        assert!(content.contains("\"background_resume\":\"automatic\""));
         assert!(!store.path().exists());
     }
 }

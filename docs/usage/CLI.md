@@ -33,25 +33,23 @@ never runs the command, starts setup or contacts a provider. See also
 | You run | You get |
 | --- | --- |
 | `jecode` in an interactive terminal | The fullscreen TUI. See [Terminal interface](INTERFACE.md). |
-| `jecode --plain` | A line-based chat in the same terminal. |
 | `jecode "PROMPT"` | One task. The answer goes to stdout and progress to stderr. |
 | `jecode < task.md`, `... \| jecode` | One task read from redirected or piped stdin. |
 | `jecode resume` | A picker of this directory's saved conversations; see [Saved conversations](SESSIONS.md). |
 | `jecode resume --last "PROMPT"` | One more message in the most recent conversation, then exit. |
 
 The TUI needs both stdin and stdout to be a terminal. With redirected stdout,
-or with `TERM=dumb`, use `--plain` or a single prompt instead.
-In plain chat and single prompts without `--json`, the serving provider and
+or with `TERM=dumb`, use a single prompt instead.
+In single prompts without `--json`, the serving provider and
 charges reported by OpenRouter go to stderr, even if the turn fails.
 
 ## Run options
 
-These apply to the TUI, plain chat, single prompts and `resume`.
+These apply to the TUI, single prompts and `resume`.
 
 | Option | Effect |
 | --- | --- |
 | `-C DIR`, `--cd DIR` | Work in `DIR` instead of the current directory. Works with every command. |
-| `--plain` | Use the line-based chat instead of the TUI. |
 | `--provider ID` | Use this provider for the conversation: `openrouter`, `openai-api` or `anthropic-api` (API keys, API billing), `openai` (ChatGPT plan) or `anthropic` (Claude plan). |
 | `--model ID` | Use model `ID` for the conversation. |
 | `--effort NAME` | Use this reasoning effort: `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `ultra`. |
@@ -167,8 +165,8 @@ When a script or tool leaves stdin open, redirect it from an empty source:
 `$null |` in PowerShell.
 
 A single prompt runs one complete turn, including any tool calls, then exits.
-It saves a conversation you can continue later. Because nobody is there to
-answer:
+You can name a skill as `$name` or a project file as `@path`; see
+[Reference skills and files](INTERFACE.md#what-a-reference-means).
 
 - [Questions](QUESTIONS_AND_PLANS.md) return to the model as unavailable.
 - A pipe or `--json` run never starts setup. Without configuration or an
@@ -180,7 +178,17 @@ credentials starts setup first.
 
 ## Continue a conversation
 
+After a successful single prompt, Jecode prints `jecode resume CODE` to stderr
+only when stdin, stdout and stderr are all terminals and you did not use
+`--json`. Piping or redirecting any stream suppresses the command, not the save.
+
+Run the printed command in the same working directory (or select that folder
+with `-C DIR`) to open the conversation in the TUI. To continue from the TUI
+with a single prompt, quit and append a message to the printed command.
+Replace `GJG3XS` below with your conversation's code.
+
 ```sh
+jecode resume GJG3XS
 jecode resume --last --mode full "Now add the missing test"
 jecode resume GJG3XS "Explain the failure"
 git log -5 | jecode resume --last "Summarize these commits"
@@ -188,7 +196,7 @@ git log -5 | jecode resume --last "Summarize these commits"
 
 `--last` picks the most recent conversation of this directory. With a prompt or
 piped stdin, the message is sent and Jecode exits; the same stdin rules apply.
-Without them, the TUI or plain chat opens on the conversation. `jecode sessions
+Without them, the TUI opens on the conversation. `jecode sessions
 list` shows [short codes and full IDs](SESSIONS.md#session-codes). Either works
 with `resume`, `sessions show` and `sessions export`. Use the code without `#`
 in shell commands. Use the full ID for deletion.
@@ -222,7 +230,7 @@ Jecode masks saved API keys and account tokens in both forms, as in the TUI.
 | `jecode providers` | Provider status, account listing and selection, `login` and `logout`. | Settings → Providers |
 | `jecode models` | List or show a provider's models. | `/model` |
 | `jecode sessions` | Manage this folder's conversations. | `/resume`, `/export` |
-| `jecode skills` | List or show personal skills. | `$` in the TUI, `/skills` in plain chat |
+| `jecode skills` | List or show personal skills. | `$` in the TUI |
 | `jecode doctor` | Read-only diagnostics. | — |
 | `jecode update`, `jecode uninstall` | Update or remove this installation. | — |
 
@@ -266,40 +274,3 @@ to your profile.
 | `0` | Success. |
 | `1` | The task or command failed. The error is printed on stderr. `jecode doctor` also exits 1 when a check fails. |
 | `2` | Invalid usage, for example an unknown option, a missing argument or a needed `--yes`. Nothing ran. |
-
-## Plain chat
-
-`jecode --plain` reads one message per line and prints answers as plain text.
-Enter on an empty line sends only staged attachments. Messages, here and in a
-single prompt, can name a skill as `$name` or a project file as `@path`, written
-as the TUI's selectors write them; see
-[Reference skills and files](INTERFACE.md#what-a-reference-means). It supports these
-commands:
-
-| Command | Purpose |
-| --- | --- |
-| `/new` | Start a new conversation. |
-| `/resume [CODE\|ID]` | Resume by code or full ID, or choose from the list and delete a saved conversation (`d NUMBER` or `d ID`, then type `delete`). |
-| `/model [ID]`, `/effort [NAME]` | Change the provider, model or effort for this conversation. |
-| `/mode [inspect\|full]` | Show or change this conversation's [mode](MODES.md). |
-| `/settings` | Run guided setup. Other saved defaults change with `jecode settings`. |
-| `/skills` | List personal skills. |
-| `/copy` | Copy part of the latest answer through a numbered menu. |
-| `/export` | Save the conversation as JSON. |
-| `/process [ID]` | List running and recent processes, or show one's status and last output. |
-| `/process stop ID` | Stop a process. |
-| `/process write ID TEXT`, `/process interrupt ID`, `/process resize ID COLS ROWS` | Type a line into, interrupt or resize an interactive process. |
-| `/agents [NUMBER]` | List collaborators, or show one. |
-| `/todo` | Show the current plan. |
-| `/help` | Show commands. |
-| `/exit` | Quit. |
-
-Differences from the TUI:
-
-- Only the main agent can ask questions. If a numbered prompt shows a
-  [reply prefix](QUESTIONS_AND_PLANS.md), use it so queued chat lines stay separate.
-- Plain chat does not watch collaborators while it waits for your input, so a
-  returned collaborator does not wake the main agent; live inspection and
-  automatic continuation are TUI features.
-- A process that ends while plain chat waits for input appears at the next line you
-  enter. Its outcome is saved by then, or when you leave the conversation.

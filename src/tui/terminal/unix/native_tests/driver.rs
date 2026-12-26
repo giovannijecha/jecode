@@ -24,7 +24,7 @@ pub(super) struct Pty {
     frames: Frames,
     owner: Option<u32>,
     tty: Option<PathBuf>,
-    /// The case asks for a line-based chat, which never enters the alternate screen.
+    /// Guided setup runs without entering the alternate screen.
     line_based: bool,
 }
 
@@ -148,10 +148,7 @@ impl Pty {
             frames: Frames::new(),
             owner: None,
             tty: None,
-            line_based: matches!(
-                case,
-                "startup-plain" | "startup-setup-empty" | "startup-setup-fresh"
-            ),
+            line_based: matches!(case, "startup-setup-empty" | "startup-setup-fresh"),
         }
     }
 

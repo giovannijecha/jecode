@@ -140,17 +140,10 @@ fn run(
             path,
         ));
     }
-    if flag("json") && flag("plain") {
-        return Err(Usage::new(
-            "--json and --plain cannot be combined: --json is for single runs",
-            path,
-        ));
-    }
     Ok(Run {
         start,
         prompt,
         attachments,
-        plain: flag("plain"),
         json: flag("json"),
         selection: Selection {
             provider: value("provider"),

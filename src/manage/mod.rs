@@ -1,6 +1,6 @@
 //! Management commands: the command-line face of Settings, providers,
 //! models, saved conversations and skills. Each uses the same
-//! stores, validation and redaction as the TUI and plain chat. Inspection
+//! stores, validation and redaction as the TUI. Inspection
 //! never opens a conversation, asks a model or signs in.
 
 pub mod doctor;

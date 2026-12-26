@@ -4,16 +4,6 @@ pub struct Command {
     pub usage: &'static str,
 }
 
-impl Command {
-    pub fn description(&self, tui: bool) -> &'static str {
-        match (tui, self.name) {
-            (false, "/process") => "List processes, inspect output or send local input",
-            (false, "/exit") => "Quit",
-            _ => self.description,
-        }
-    }
-}
-
 pub const COMMANDS: [Command; 12] = [
     Command {
         name: "/new",
@@ -76,34 +66,6 @@ pub const COMMANDS: [Command; 12] = [
         usage: "/exit",
     },
 ];
-
-const PLAIN_ONLY: [Command; 2] = [
-    Command {
-        name: "/help",
-        description: "Show commands",
-        usage: "/help",
-    },
-    Command {
-        name: "/skills",
-        description: "List available personal skills",
-        usage: "/skills",
-    },
-];
-
-pub fn plain() -> impl Iterator<Item = &'static Command> {
-    COMMANDS.iter().chain(&PLAIN_ONLY)
-}
-
-const PLAIN_CONTROLS: &str = "/process write ID TEXT    Send one line directly to an interactive process\n/process interrupt ID     Send Ctrl+C to an interactive process\n/process resize ID C R    Resize its terminal to C columns and R rows\n/process stop ID          Request a stop for a running process\n\nDo not enter passwords here. Plain input is visible.\nType a message and press Enter to send it. Type /exit to quit.\nIn /resume, type d NUMBER or d ID to delete a listed conversation.";
-
-pub fn help() -> String {
-    let mut rows = plain()
-        .map(|command| format!("{:<16} {}", command.usage, command.description(false)))
-        .collect::<Vec<_>>();
-    rows.push(String::new());
-    rows.push(PLAIN_CONTROLS.into());
-    rows.join("\n")
-}
 
 pub fn skills_catalog(
     skills: impl IntoIterator<Item = (String, String)>,
@@ -271,27 +233,21 @@ mod tests {
     }
 
     #[test]
-    fn visible_commands_share_catalog_and_help_without_hidden_aliases() {
+    fn visible_commands_exclude_hidden_aliases_and_retired_commands() {
         assert_eq!(suggestions("/").len(), 12);
-        for command in plain() {
-            assert!(help().contains(command.usage));
-        }
         for name in ["/skills", "/help"] {
-            assert!(help().contains(name));
             assert!(suggestions(name).is_empty());
         }
         for hidden in [
             "/tmp", "/ask", "/init", "/quit", "/clear", "/setup", "/goal", "/routing",
         ] {
             assert!(!COMMANDS.iter().any(|command| command.name == hidden));
-            assert!(!help().contains(hidden));
         }
         assert_eq!(canonical("/QUIT"), "/exit");
         assert_eq!(canonical("/CLEAR"), "/new");
         assert_eq!(canonical("/SETUP"), "/settings");
         assert_eq!(split("  /MoDe \t "), Some(("/MoDe", "")));
-        assert!(!help().contains("Alt+V"));
-        assert_eq!(help().matches("/todo ").count(), 1);
+        assert_eq!(suggestions("/todo").len(), 1);
     }
 
     #[test]

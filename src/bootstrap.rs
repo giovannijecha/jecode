@@ -2,7 +2,7 @@ use crate::agent::{Agent, ProcessResume};
 use crate::attachments::Prompt;
 use crate::cli::{Failure, Resume, Run, Selection, Start, usage};
 use crate::config::{self, Settings, Store};
-use crate::session::{self, SessionConfig};
+use crate::session::SessionConfig;
 use crate::{setup, tools::Tools};
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
@@ -26,7 +26,7 @@ pub fn configure() -> Result<(), String> {
     Ok(())
 }
 
-/// Opens the TUI or plain chat. A prompt argument, piped stdin or
+/// Opens the TUI. A prompt argument, piped stdin or
 /// `--json` instead run a single headless turn.
 pub fn run(run: Run) -> Result<(), Failure> {
     let store = Store::discover()?;
@@ -44,7 +44,12 @@ pub fn run(run: Run) -> Result<(), Failure> {
     }
     // Setup runs only when someone can answer it and stdout is not JSON.
     let interactive = stdin_terminal && !run.json;
-    let tui = !single && !run.plain && io::stdout().is_terminal();
+    let tui = !single;
+    if tui && !io::stdout().is_terminal() {
+        return Err(usage(
+            "The TUI needs terminal output. Supply a prompt or pipe a task to jecode.",
+        ));
+    }
     let explicit_provider = run.selection.provider.is_some();
     let (environment_key, environment_model) = if run
         .selection
@@ -140,10 +145,8 @@ pub fn run(run: Run) -> Result<(), Failure> {
     let notice = notice.filter(|_| resume.is_none());
     let process_resume = if single {
         ProcessResume::None
-    } else if tui {
-        ProcessResume::Automatic
     } else {
-        ProcessResume::OnInput
+        ProcessResume::Automatic
     };
     let mut agent = Agent::for_run(
         client,
@@ -177,36 +180,26 @@ pub fn run(run: Run) -> Result<(), Failure> {
         return Ok(single::run(
             &mut agent,
             prompt,
-            run.json,
+            single::Format::select(
+                run.json,
+                stdin_terminal,
+                output.is_terminal(),
+                status.is_terminal(),
+            ),
             &mut output,
             &mut status,
         )?);
     }
-    let mut session_config = SessionConfig { store, settings };
-    if tui {
-        drop(input);
-        drop(output);
-        drop(status);
-        return Ok(crate::tui::launch(
-            agent,
-            session_config,
-            resume,
-            Prompt::new(String::new(), attachments),
-            notice,
-            run.selection,
-        )?);
-    }
     drop(input);
-    Ok(session::chat_terminal(
-        &mut agent,
-        &mut session_config,
-        &mut output,
-        &mut status,
-        attachments,
-        session::ChatStart {
-            resume,
-            selection: run.selection,
-        },
+    drop(output);
+    drop(status);
+    Ok(crate::tui::launch(
+        agent,
+        SessionConfig { store, settings },
+        resume,
+        Prompt::new(String::new(), attachments),
+        notice,
+        run.selection,
     )?)
 }
 

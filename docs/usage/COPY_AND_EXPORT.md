@@ -22,9 +22,7 @@ it opens, so a newer answer does not change your choice. Incomplete or partially
 streamed answers are not offered; after `/new` there is nothing to copy until an
 answer completes.
 
-In `jecode --plain`, `/copy` shows a numbered menu. Enter picks the whole
-response; `0`, `/cancel` or end of input closes it. Single prompts and pipes do
-not run slash commands; redirect their stdout instead.
+Single prompts and pipes do not run slash commands; redirect their stdout instead.
 
 ### Platform requirements
 

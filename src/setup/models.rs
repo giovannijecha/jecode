@@ -52,7 +52,7 @@ pub(super) fn defaults(
     }
 }
 
-pub fn choose_model(
+fn choose_model(
     services: &Services,
     current: Option<&str>,
     ui: &mut impl Prompter,

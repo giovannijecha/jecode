@@ -43,11 +43,6 @@ impl<'a, O: Write, E: Write> Console<'a, O, E> {
             .and_then(|_| self.status.flush())
             .map_err(|error| format!("Could not display agent output: {error}"))
     }
-
-    /// Questions are asked through the chat's own input flow.
-    pub fn output(&mut self) -> &mut O {
-        self.output
-    }
 }
 
 impl<O: Write, E: Write> EventSink for Console<'_, O, E> {
@@ -171,27 +166,12 @@ pub(crate) fn collaboration_line(event: &crate::json::Value) -> String {
     clean(&format!("[{label}: {}] {}", text("title"), text("summary")))
 }
 
-pub(crate) fn restored_process_line(event: &crate::json::Value) -> String {
-    let field = |key| {
-        event
-            .get(key)
-            .and_then(crate::json::Value::as_str)
-            .unwrap_or("")
-    };
-    clean(&format!(
-        "[restored process: {}] {} · {}",
-        crate::events::tool_summary("process", event),
-        field("command"),
-        field("process_id")
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::json::Value;
     #[test]
-    fn tool_results_cannot_emit_control_sequences_in_plain_status() {
+    fn tool_results_cannot_emit_control_sequences_in_console_status() {
         let mut output = Vec::new();
         let mut status = Vec::new();
         Console::new(&mut output, &mut status)
@@ -235,21 +215,6 @@ mod tests {
             ("summary", Value::string("Returned")),
         ]);
         assert_eq!(collaboration_line(&event), "[AGENT 1: Review] Returned");
-    }
-
-    #[test]
-    fn a_restored_monitor_batch_shows_its_count_and_latest_clean_message() {
-        let event = Value::object([
-            ("type", Value::string("process_update")),
-            ("process_id", Value::string("process-1")),
-            ("command", Value::string("watch-board")),
-            ("count", Value::number(2)),
-            ("stdout", Value::string("Card added\nCard\x1b moved")),
-        ]);
-        assert_eq!(
-            restored_process_line(&event),
-            "[restored process: 2 updates · Card  moved] watch-board · process-1"
-        );
     }
 
     #[test]

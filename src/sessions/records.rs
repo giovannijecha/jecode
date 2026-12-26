@@ -40,7 +40,6 @@ pub enum Record {
     Local {
         command: String,
         result: String,
-        details: Vec<(String, String)>,
     },
 }
 
@@ -249,19 +248,6 @@ fn append_event(records: &mut Vec<Record>, event: &Value) {
         Some("local_command") => records.push(Record::Local {
             command: string(event, "command").unwrap().into(),
             result: string(event, "result").unwrap().into(),
-            details: event
-                .get("details")
-                .and_then(Value::as_array)
-                .unwrap_or(&[])
-                .iter()
-                .map(|row| {
-                    let row = row.as_array().unwrap();
-                    (
-                        row[0].as_str().unwrap().into(),
-                        row[1].as_str().unwrap().into(),
-                    )
-                })
-                .collect(),
         }),
         Some("turn_error") => {
             let partial = string(event, "partial_text").unwrap();

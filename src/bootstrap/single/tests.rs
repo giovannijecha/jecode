@@ -11,6 +11,42 @@ use crate::{
 use std::{process::Command, time::Duration};
 
 #[test]
+fn only_an_interactive_text_run_suggests_the_saved_conversation_on_stderr() {
+    assert_eq!(Format::select(true, true, true, true), Format::Json);
+    assert_eq!(Format::select(false, false, true, true), Format::Text);
+    assert_eq!(Format::select(false, true, false, true), Format::Text);
+    assert_eq!(Format::select(false, true, true, false), Format::Text);
+    let home = Directory::new();
+    let project = Directory::new();
+    let fixture = HttpFixture::new(vec![(200, completion("Report", vec![]))]);
+    let mut agent = Agent::for_run(
+        Box::new(OpenRouter::fixture(fixture.endpoint.clone())),
+        Tools::new(project.path()).unwrap(),
+        crate::mode::Mode::Inspect,
+        crate::agent::ProcessResume::None,
+    );
+    agent.enable_sessions(home.path()).unwrap();
+    let (mut output, mut status) = (Vec::new(), Vec::new());
+    run(
+        &mut agent,
+        Prompt::new("Analyze".into(), vec![]),
+        Format::select(false, true, true, true),
+        &mut output,
+        &mut status,
+    )
+    .unwrap();
+    drop(agent);
+    let store = Store::new(home.path().to_path_buf(), project.path()).unwrap();
+    let code = store.code_for(&store.list().unwrap().sessions[0].id);
+    assert_eq!(String::from_utf8(output).unwrap().trim(), "Report");
+    assert!(
+        String::from_utf8(status)
+            .unwrap()
+            .ends_with(&format!("jecode resume {code}\n"))
+    );
+}
+
+#[test]
 fn piped_one_shots_make_one_provider_request_and_save_only_completion_usage() {
     for (json, output_error) in [(true, false), (false, false), (true, true)] {
         let home = Directory::new();
@@ -70,6 +106,7 @@ fn piped_one_shots_make_one_provider_request_and_save_only_completion_usage() {
         assert!(stdout.contains("Main answer"), "{stdout}");
         assert!(!stdout.contains("FixtureHost"));
         let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stdout.contains("jecode resume") && !stderr.contains("jecode resume"));
         assert_eq!(
             stderr.contains("Served by FixtureHost · $0.003 charged"),
             !json,
@@ -209,7 +246,12 @@ fn single_process_fixture() {
     let result = run(
         &mut agent,
         Prompt::new(prompt, vec![]),
-        std::env::var("JECODE_SINGLE_JSON").unwrap() == "true",
+        Format::select(
+            std::env::var("JECODE_SINGLE_JSON").unwrap() == "true",
+            false,
+            false,
+            false,
+        ),
         &mut Output {
             inner: std::io::stdout().lock(),
             fail_once: output_error,

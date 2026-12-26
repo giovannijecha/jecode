@@ -2,7 +2,7 @@
 
 Jecode is one Cargo package built from the Rust standard library and original
 project code, with no external crates. The agent loop owns conversation state
-and tool execution. The TUI, plain chat and single-prompt CLI consume the
+and tool execution. The TUI and single-prompt CLI consume the
 agent's events; terminal rendering never runs inside the agent loop.
 
 This page is for contributors. For user-facing behavior, follow the links to
@@ -35,7 +35,7 @@ Paths are relative to `src/`.
 | Area | Modules |
 | --- | --- |
 | Entry and setup | `main.rs`, `cli/` (grammar, parser, help, completions), `bootstrap.rs`, `bootstrap/` (startup, piped input, JSON Lines), `setup/` |
-| Run selection | `selection.rs`: provider, model, effort and mode choices shared by single runs, resume, plain chat and the TUI launch |
+| Run selection | `selection.rs`: provider, model, effort and mode choices shared by single runs, resume and the TUI launch |
 | Management commands | `manage/`: `settings`, `providers`, `models`, `sessions`, `skills` and `doctor`, over the same stores as the interfaces |
 | Installation lifecycle | `install/`: provenance, registry metadata, gzip and tar reading, SHA-512, standalone and package-manager update and removal |
 | Settings, credentials and effort | `config/`, `auth/accounts.rs`, `auth/openai/`, `auth/anthropic/`, `auth/landing.rs`, `effort.rs`, `identity.rs` |
@@ -60,8 +60,8 @@ Paths are relative to `src/`.
 ## Request lifecycle
 
 1. `bootstrap.rs` resolves configuration, the working directory and the
-   interface. An interactive terminal on stdin and stdout selects the TUI; a
-   prompt argument, piped stdin or `--plain` selects the line-based CLI.
+   interface. A prompt argument or piped stdin selects a single turn.
+   Otherwise the TUI requires terminal stdin and stdout.
 2. Before recording a new request, the agent reads the `AGENTS.md` files of
    the launch directory and its enclosing directories, up to the user's home,
    from the filesystem alone. A file below the launch directory joins once
@@ -299,8 +299,8 @@ it before the interface observed it.
 when, through `can_continue_processes` and its own record of an explicit stop. The
 same check decides whether a turn continues past a final answer, so single prompts and
 collaborators end with theirs.
-The model receives `background_resume: automatic` in the TUI, `on_input` with the
-plain chat's blocking line reader, and `none` in single prompts and collaborators.
+The model receives `background_resume: automatic` in the TUI and `none`
+in single prompts and collaborators.
 Failed or explicitly stopped turns hold continuation until another model prompt;
 local process inspection does not restart them.
 
@@ -448,8 +448,7 @@ The TUI uses the alternate screen, changed-row painting and 24-bit color, or the
 Windows frames use `CONOUT$` to avoid the small writes made by standard output
 to a console. This reduces ConPTY frame delays; it does not bypass the host's
 own rendering or frame pacing. The terminal adapter selects UTF-8 output.
-`--plain` bypasses the terminal adapter entirely. Native fixtures and host
-checks are in [Development and testing](TESTING.md#native-terminal-fixtures).
+Native fixtures and host checks are in [Development and testing](TESTING.md#native-terminal-fixtures).
 
 ### Interactive terminal bridge
 

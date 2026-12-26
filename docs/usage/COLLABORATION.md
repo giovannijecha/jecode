@@ -121,10 +121,8 @@ Press Enter or Esc to fold the report. Esc from the list closes the panel
 without stopping the main turn.
 Opening a result does not mark it reviewed. Only the main agent reviews it.
 
-In `--plain`, `/agents` prints the list and `/agents NUMBER` prints one record.
-Plain chat does not watch collaborators while waiting for your input, so a
-returned collaborator does not wake the main agent there. In a single prompt,
-the main agent should wait for and review delegated work before it finishes.
+In a single prompt, the main agent should wait for and review delegated work
+before it finishes.
 
 ## Stop, close and recover
 

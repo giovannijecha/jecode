@@ -24,7 +24,7 @@ compare it with the expected behavior, fix the cause and run relevant checks.
 Report any verification that could not be run.
 ```
 
-Run `jecode skills` in a terminal or `/skills` in plain chat to list the skills
+Run `jecode skills` in a terminal to list the skills
 Jecode found, with warnings for invalid ones, without calling the model.
 `jecode skills show NAME` prints one skill. In the TUI, type `$` to browse.
 
@@ -39,8 +39,8 @@ Values can be plain or wrapped in matching single or double quotes. This is a
 small frontmatter format, not YAML: multi-line values and escape sequences are
 not supported. A directory whose name breaks the `name` rule, such as one containing
 a space or a dot, and plain files directly under `skills/` are ignored without a
-warning. Any other invalid skill is skipped with a warning shown in plain chat's
-`/skills` and to the model; the other skills still work. Jecode inspects the
+warning. Any other invalid skill is skipped with a warning shown by
+`jecode skills` and to the model; the other skills still work. Jecode inspects the
 first 128 entries in name order and stops adding skills once catalog metadata
 reaches 48 KiB, with a warning in both cases. The frontmatter must close within
 the first 8 KiB of `SKILL.md`.
@@ -67,8 +67,7 @@ To ask for a skill yourself, name it in your message as `$name`, such as
 choose from a **Skills** sheet that lists each skill with its description and
 filters as you type; Enter or Tab writes `$name` into your draft without sending
 it, and Esc keeps a literal `$`. See
-[Terminal interface](INTERFACE.md#reference-skills-and-files). In plain chat or a
-single prompt, type `$name` directly.
+[Terminal interface](INTERFACE.md#reference-skills-and-files). In a single prompt, type `$name` directly.
 
 The skill catalog the model receives says that `$name` is an explicit request
 for that skill. The model then reads `skill:name` and applies it to the
@@ -78,8 +77,8 @@ locally and without calling the model: an empty catalog, or one whose skills
 were all skipped, says so. Run `jecode skills` to see why entries were skipped.
 A `$` word that names no skill in the catalog is ordinary text.
 
-The list is refreshed at the start of each turn, when you run `/skills` in plain
-chat or open the TUI selector, and when a new message joins a running turn.
+The list is refreshed at the start of each turn, when you open the TUI
+selector, and when a new message joins a running turn.
 Within a turn, the first read of each file stays fixed; the next turn reads the
 files from disk again. Skills support your current request; they do not override
 your instructions or grant permission for extra work. After compaction, the

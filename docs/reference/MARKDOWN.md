@@ -3,7 +3,7 @@
 The TUI formats the Markdown in the agent's answers for the terminal. This is
 display only: the `●` at the start of a reply is not part of the Markdown.
 Jecode saves and exports the original text. [Copying the whole response](../usage/COPY_AND_EXPORT.md#copy)
-keeps that text, as do `--plain` and single prompts.
+keeps that text, as do single prompts.
 
 ## Supported syntax
 

@@ -194,7 +194,7 @@ fn checks(context: &Context) -> Vec<Check> {
         if terminal && !dumb {
             "interactive: jecode opens the TUI".to_owned()
         } else {
-            "not interactive: use a prompt, a pipe or --plain".to_owned()
+            "not interactive: pass a prompt or pipe input to jecode".to_owned()
         },
     ));
     checks

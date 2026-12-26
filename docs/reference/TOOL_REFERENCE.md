@@ -394,11 +394,10 @@ everything unread. A `poll`, `stop` or `list` that reports the final status repl
 this delivery. An idle main conversation continues when a process ends by itself,
 unless the turn was stopped or failed, or queued input, an open menu or a
 question comes first. The environment's `background_resume` is `automatic`
-for idle continuation, `on_input` when plain chat must wait for another entered line,
-and `none` for single prompts and collaborators, whose answer ends the run even if a
-process ended while it was written. With `on_input` or `none`, the model waits for an
-outcome needed by its answer rather than promising a follow-up that cannot start by
-itself. Saved outcomes stay readable through `history:processes`, and a compaction
+for idle continuation in the TUI and `none` for single prompts and collaborators,
+whose answer ends the run even if a process ended while it was written.
+With `none`, the model waits for any outcome it needs for its answer rather
+than promising a follow-up that cannot start by itself. Saved outcomes stay readable through `history:processes`, and a compaction
 keeps an outcome that has left the window in its summary. Resuming a saved session
 does not reattach processes or automatically replay an outcome the model never
 received; the model can read its recorded result from `history:processes` before

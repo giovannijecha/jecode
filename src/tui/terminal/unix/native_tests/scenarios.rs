@@ -430,11 +430,6 @@ fn native_unix_startup() {
         t.finish("NATIVE_STARTUP_RESTORED");
     }
 
-    let mut t = Pty::new("startup-plain");
-    t.wait("Providers:");
-    t.send(b"/cancel\r");
-    t.finish("NATIVE_STARTUP_RESTORED");
-
     let mut t = Pty::new("startup-setup-fresh");
     t.wait("Providers:");
     t.send(b"1\r");

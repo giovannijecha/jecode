@@ -8,20 +8,13 @@ use crate::tools::processes::{Completion, Notice, RootNotice};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Resume {
     Automatic,
-    OnInput,
     None,
 }
 
 impl Agent {
-    /// A blocking line reader can continue only after the next entered line.
-    pub fn set_process_resume_on_input(&mut self) {
-        self.process_resume = Resume::OnInput;
-    }
-
     pub(super) fn background_resume(&self) -> &'static str {
         match (self.child, self.process_resume) {
             (true, _) | (_, Resume::None) => "none",
-            (_, Resume::OnInput) => "on_input",
             (_, Resume::Automatic) => "automatic",
         }
     }

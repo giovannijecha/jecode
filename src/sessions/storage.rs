@@ -47,9 +47,6 @@ impl Summary {
         }
     }
 
-    pub fn description(&self) -> String {
-        format!("{} · {}", self.age(), self.origin())
-    }
     pub fn age(&self) -> String {
         match self.elapsed() {
             now if now == "just now" => now,
@@ -65,10 +62,6 @@ impl Summary {
             3600..86400 => format!("{}h", age / 3600),
             _ => format!("{}d", age / 86400),
         }
-    }
-    /// Backend, model and ID.
-    fn origin(&self) -> String {
-        format!("{} / {} · {}", self.backend, self.model, self.id)
     }
 }
 

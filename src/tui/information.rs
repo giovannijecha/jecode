@@ -91,7 +91,7 @@ impl Information {
     pub fn help() -> Self {
         let commands: Vec<_> = COMMANDS
             .iter()
-            .map(|command| (command.usage.into(), command.description(true).into()))
+            .map(|command| (command.usage.into(), command.description.into()))
             .collect();
         let mut keys = Vec::new();
         for (group, rows) in KEYS {
