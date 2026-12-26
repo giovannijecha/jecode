@@ -1,7 +1,7 @@
 // Owned Windows boundary for OpenAI crypto and private ACLs. Input is a small
 // newline-delimited protocol on stdin; every binary or path field is base64.
-// With "serve", requests repeat until stdin closes or the helper is idle, and
-// each answer is one line ("!" for a failed operation).
+// Invoked with "serve", requests repeat until stdin closes or the helper is
+// idle, and each answer is one line ("!" for a failed operation).
 using System;
 using System.IO;
 using System.Text;
@@ -15,15 +15,8 @@ public static class JecodeOpenAiNative {
 
     public static int Main(string[] args) {
         if (args.Length == 1 && args[0] == "serve") return Serve();
-        try {
-            string[] lines = Console.In.ReadToEnd().TrimEnd('\n', '\r').Split('\n');
-            for (int index = 0; index < lines.Length; index++) lines[index] = lines[index].TrimEnd('\r');
-            Console.WriteLine(Execute(lines));
-            return 0;
-        } catch {
-            Console.Error.WriteLine("Native OpenAI operation failed");
-            return 1;
-        }
+        Console.Error.WriteLine("Expected 'serve'");
+        return 1;
     }
 
     static int Fields(string op) {

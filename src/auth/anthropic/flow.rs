@@ -209,7 +209,7 @@ fn request(
     if output.cancelled || cancel.requested() {
         return Err("Operation cancelled".into());
     }
-    if output.timed_out || output.exit_code != Some(0) || output.input_error.is_some() {
+    if output.timed_out || output.exit_code != Some(0) {
         return Err("Could not complete Claude identity request".into());
     }
     let status = decoder

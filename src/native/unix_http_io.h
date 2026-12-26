@@ -1,4 +1,4 @@
-// Framed stdin/stdout shared by the owned Unix HTTP adapters.
+// Framed stdin/stdout for the owned Linux HTTP adapter.
 #include <poll.h>
 // What the current request's failure reports: 'T' when it may clear on retry.
 static const char *failure = "Native HTTP request failed";

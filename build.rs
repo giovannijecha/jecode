@@ -88,14 +88,11 @@ fn windows(out: &Path, assets: &mut Vec<(String, PathBuf)>) {
     let root = env::var_os("SystemRoot").expect("Windows builds need SystemRoot");
     let framework = PathBuf::from(root).join("Microsoft.NET/Framework64/v4.0.30319");
     let compiler = framework.join("csc.exe");
-    let mut compile = |name: &str, sources: &[&str], references: &[&str]| {
+    let mut compile = |name: &str, sources: &[&str]| {
         let binary = out.join(format!("jecode-{name}.exe"));
         let mut command = Command::new(&compiler);
         command.args(["/nologo", "/optimize+", "/target:exe", "/platform:anycpu"]);
         command.arg(format!("/out:{}", binary.display()));
-        for reference in references {
-            command.arg(format!("/reference:{reference}"));
-        }
         for source in sources {
             println!("cargo:rerun-if-changed={source}");
             let source = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join(source);
@@ -107,23 +104,19 @@ fn windows(out: &Path, assets: &mut Vec<(String, PathBuf)>) {
     compile(
         "supervisor",
         &["src/process/windows.cs", "src/process/windows_command.cs"],
-        &[],
     );
     compile(
         "pty",
         &["src/pty/windows.cs", "src/process/windows_command.cs"],
-        &[],
     );
     compile(
         "terminal",
         &["src/tui/terminal.cs", "src/native/terminal_entry.cs"],
-        &[],
     );
-    compile("openai_crypto", &["src/auth/openai/native.cs"], &[]);
+    compile("openai_crypto", &["src/auth/openai/native.cs"]);
     compile(
         "http",
         &["src/native/winhttp.cs", "src/native/winhttp_socket.cs"],
-        &[],
     );
 }
 

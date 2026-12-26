@@ -85,7 +85,6 @@ impl Api {
         if output.timed_out {
             return Err(Failure::temporary("OpenRouter connection became inactive"));
         }
-        let input_error = output.input_error.as_deref();
         if output.exit_code != Some(0) {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let message = format!(
@@ -95,46 +94,28 @@ impl Api {
                     .map_or_else(|| "unknown".into(), |code| code.to_string()),
                 stderr.trim(),
             );
-            let failure = if crate::http::retryable(&output) {
+            return Err(if crate::http::retryable(&output) {
                 Failure::temporary(message)
             } else {
                 Failure::from(message)
-            };
-            return Err(with_input_error(failure, input_error));
+            });
         }
-        let response = String::from_utf8(output.stdout).map_err(|_| {
-            with_input_error("OpenRouter returned invalid UTF-8".into(), input_error)
-        })?;
+        let response = String::from_utf8(output.stdout)
+            .map_err(|_| Failure::from("OpenRouter returned invalid UTF-8"))?;
         let (body, status) = response
             .rsplit_once('\n')
-            .ok_or_else(|| with_input_error("HTTP response had no status".into(), input_error))?;
-        let body = super::headers::body(body)
-            .map_err(|error| with_input_error(error.into(), input_error))?;
-        let status: u16 = status.trim().parse().map_err(|_| {
-            with_input_error("HTTP response had an invalid status".into(), input_error)
-        })?;
+            .ok_or_else(|| Failure::from("HTTP response had no status"))?;
+        let body = super::headers::body(body).map_err(Failure::from)?;
+        let status: u16 = status
+            .trim()
+            .parse()
+            .map_err(|_| Failure::from("HTTP response had an invalid status"))?;
         if !(200..300).contains(&status) {
             let parsed = json::parse(body).unwrap_or(Value::Null);
             let mut failure = self.failure(&parsed, status);
             failure.retry_after = retry_after;
-            return Err(with_input_error(failure, input_error));
-        }
-        if let Some(error) = input_error {
-            return Err(Failure::from(format!(
-                "Could not send OpenRouter HTTP request: {error}"
-            )));
+            return Err(failure);
         }
         Ok(body.into())
     }
-}
-
-fn with_input_error(mut failure: Failure, error: Option<&str>) -> Failure {
-    if let Some(error) = error {
-        let detail = format!("; {error}");
-        failure.message.push_str(&detail);
-        if let Some(diagnostic) = &mut failure.diagnostic {
-            diagnostic.push_str(&detail);
-        }
-    }
-    failure
 }

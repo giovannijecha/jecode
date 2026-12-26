@@ -165,11 +165,6 @@ impl Api {
                 Failure::from(message)
             });
         }
-        if let Some(error) = output.input_error {
-            return Err(Failure::from(format!(
-                "Could not send Anthropic HTTP request: {error}"
-            )));
-        }
         let status = decoder
             .status
             .ok_or_else(|| Failure::temporary("Anthropic returned no HTTP status"))?;

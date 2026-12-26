@@ -3,23 +3,6 @@ use crate::test_support::server::{self, Server};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::time::Duration;
 
-#[test]
-fn input_error_preserves_cli_hint_order_and_updates_diagnostic() {
-    let value = Value::object([(
-        "error",
-        Value::object([("message", Value::string("Key rejected"))]),
-    )]);
-    let failure = with_input_error(Failure::api(&value, 401), Some("input closed"));
-    assert_eq!(
-        failure.message,
-        "OpenRouter HTTP 401: Key rejected. Check your key with jecode setup.; input closed"
-    );
-    assert_eq!(
-        failure.diagnostic.as_deref(),
-        Some("OpenRouter HTTP 401: Key rejected.; input closed")
-    );
-}
-
 fn round_trip(body: &str) -> (Vec<String>, Vec<u8>) {
     let server = Server::start(move |listener, stop| {
         let mut stream = server::accept(&listener, &stop)?;
@@ -115,12 +98,12 @@ fn large_multimodal_request_preserves_image_data() {
     assert_eq!(received, body.as_bytes());
 }
 
-fn incomplete_output(stdout: &[u8], stderr: &[u8], exit: i32) -> process::Output {
+fn transport_output(stdout: &[u8], stderr: &[u8], exit: i32) -> process::Output {
     process::Output {
         stdout: stdout.to_vec(),
         stderr: stderr.to_vec(),
         exit_code: Some(exit),
-        input_error: Some("Could not send process input: pipe closed".into()),
+        input_error: None,
         timed_out: false,
         stdout_bytes: stdout.len(),
         stderr_bytes: stderr.len(),
@@ -130,18 +113,18 @@ fn incomplete_output(stdout: &[u8], stderr: &[u8], exit: i32) -> process::Output
 }
 
 #[test]
-fn request_failures_retain_native_http_and_input_diagnostics() {
+fn request_failures_retain_native_http_and_status_diagnostics() {
     let api = Api::fixture("http://127.0.0.1:1/chat/completions");
     let native = api
-        .response(incomplete_output(b"", b"native diagnostic", 26), None)
+        .response(transport_output(b"", b"native diagnostic", 26), None)
         .unwrap_err();
-    for detail in ["exit 26", "native diagnostic", "pipe closed"] {
+    for detail in ["exit 26", "native diagnostic"] {
         assert!(native.message.contains(detail));
     }
     let delay = Some(Duration::from_secs(2));
     let http = api
         .response(
-            incomplete_output(
+            transport_output(
                 b"HTTP/1.1 503 Unavailable\r\n\r\n{\"error\":{\"message\":\"overloaded\"}}\n503",
                 b"",
                 0,
@@ -153,26 +136,16 @@ fn request_failures_retain_native_http_and_input_diagnostics() {
     assert_eq!(http.retry_after, delay);
     assert!(http.message.contains("HTTP 503"));
     assert!(http.message.contains("overloaded"));
-    assert!(http.message.contains("pipe closed"));
     let invalid = api
-        .response(incomplete_output(&[0xff], b"", 0), None)
+        .response(transport_output(&[0xff], b"", 0), None)
         .unwrap_err();
     assert!(invalid.message.contains("invalid UTF-8"));
-    assert!(invalid.message.contains("pipe closed"));
-    let success = api
-        .response(
-            incomplete_output(b"HTTP/1.1 200 OK\r\n\r\n{}\n200", b"", 0),
-            None,
-        )
-        .unwrap_err();
-    assert!(success.message.contains("pipe closed"));
 }
 
 #[test]
 fn native_http_failure_preserves_safe_diagnostic() {
     let api = Api::fixture("http://127.0.0.1:1/chat/completions");
-    let mut output = incomplete_output(b"", b"Native HTTP request failed: SocketException", 1);
-    output.input_error = None;
+    let output = transport_output(b"", b"Native HTTP request failed: SocketException", 1);
     let error = api.response(output, None).unwrap_err();
     assert!(error.message.contains("native HTTP (exit 1)"));
     assert!(error.message.contains("SocketException"));
@@ -181,8 +154,7 @@ fn native_http_failure_preserves_safe_diagnostic() {
 #[test]
 fn invalid_native_request_is_terminal() {
     let api = Api::fixture("http://127.0.0.1:1/chat/completions");
-    let mut output = incomplete_output(b"", b"Native HTTP request header is invalid", 1);
-    output.input_error = None;
+    let output = transport_output(b"", b"Native HTTP request header is invalid", 1);
     assert_eq!(
         api.response(output, None).unwrap_err().kind,
         crate::backend::FailureKind::Terminal
@@ -192,8 +164,7 @@ fn invalid_native_request_is_terminal() {
 #[test]
 fn native_transport_failure_is_temporary() {
     let api = Api::fixture("http://127.0.0.1:1/chat/completions");
-    let mut output = incomplete_output(b"", b"Native HTTP receive failed", 2);
-    output.input_error = None;
+    let output = transport_output(b"", b"Native HTTP receive failed", 2);
     assert_eq!(
         api.response(output, None).unwrap_err().kind,
         crate::backend::FailureKind::Temporary

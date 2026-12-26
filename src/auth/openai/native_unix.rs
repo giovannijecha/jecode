@@ -15,7 +15,7 @@ fn operation(op: u8, fields: &[&[u8]], cancel: &Cancellation) -> Result<Vec<u8>,
     }
     let mut command = Command::new(crate::native::helper("openai_crypto")?);
     crate::auth::isolate_environment(&mut command);
-    let output = crate::process::run_leaf(
+    let output = crate::process::run_observed(
         &mut command,
         Some(input),
         Some(Duration::from_secs(15)),

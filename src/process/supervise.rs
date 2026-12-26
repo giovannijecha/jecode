@@ -210,10 +210,11 @@ impl Started {
         // A stopped run consumed the report while terminating; the
         // supervisor's exit code is not the command's then.
         #[cfg(windows)]
-        let native_exit_code = match completion {
-            _ if terminated => None,
-            Some(report) => Some(windows::completion(report).map_err(RunError::from)?),
-            None => status.and_then(|status| status.code()),
+        let native_exit_code = if terminated {
+            None
+        } else {
+            let report = completion.expect("Windows supervisor always provides completion report");
+            Some(windows::completion(report).map_err(RunError::from)?)
         };
 
         let input_error = if !timed_out && !cancelled {

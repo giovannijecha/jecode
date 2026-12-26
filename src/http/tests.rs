@@ -62,7 +62,7 @@ fn unsupported_https_proxy_is_a_terminal_native_failure() {
         idle: None,
         output_limit: 0,
     });
-    let output = crate::process::run_leaf(
+    let output = crate::process::run_observed(
         &mut command,
         Some(input),
         Some(Duration::from_secs(2)),

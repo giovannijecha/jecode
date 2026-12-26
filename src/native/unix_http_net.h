@@ -1,4 +1,4 @@
-// Unix OS sockets, platform TLS and a small cache of open connections. A connection is opened through the
+// Linux OS sockets, OpenSSL TLS and a small cache of open connections. A connection is opened through the
 // proxy variables once, then reused until it closes or a response ends it.
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -9,9 +9,6 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <time.h>
-#ifndef MSG_NOSIGNAL
-#define MSG_NOSIGNAL 0
-#endif
 
 // Line reads are served from a per-connection buffer; body reads drain it first.
 struct channel {
