@@ -5,7 +5,7 @@ mod vt;
 
 // ConPTY can deliver the first byte of a paste or OSC reply as VK_ESCAPE.
 // Keep the full prefix window until the input is unambiguous. A resolved
-// Escape (code 27, character 0) bypasses prefix handling entirely.
+// Escape (code 27, character 0) bypasses it outside a bracketed paste.
 pub(super) const ESCAPE_TIMEOUT: Duration = Duration::from_millis(150);
 
 pub enum Decoded {
@@ -19,7 +19,8 @@ pub enum Decoded {
 
 #[derive(Default)]
 pub struct Decoder {
-    prefix: String,
+    /// Matched bytes of the ASCII paste delimiter.
+    prefix: usize,
     paste: Option<String>,
     surrogate: Option<u16>,
     escape_deadline: Option<Instant>,
@@ -69,18 +70,27 @@ impl Decoder {
         }
         output
     }
-    pub fn key(&mut self, key: Key) -> Vec<Decoded> {
-        if key.character == 27 || !self.prefix.is_empty() {
-            let character = char::from_u32(key.character.into()).unwrap_or('\u{fffd}');
-            self.prefix.push(character);
-            self.escape_deadline = Some(Instant::now() + ESCAPE_TIMEOUT);
+    pub fn key(&mut self, mut key: Key) -> Vec<Decoded> {
+        // The background probe may have timed out a lone Escape. Inside a
+        // paste it is still data, possibly the start of the closing marker.
+        if self.paste.is_some() && key.code == 27 && key.character == 0 {
+            key.character = 27;
+        }
+        if key.character == 27 || self.prefix != 0 {
             let marker = if self.paste.is_some() {
                 "\x1b[201~"
             } else {
                 "\x1b[200~"
             };
-            if self.prefix == marker {
-                self.prefix.clear();
+            if key.character == u16::from(marker.as_bytes()[self.prefix]) {
+                self.prefix += 1;
+                if self.prefix < marker.len() {
+                    if self.paste.is_none() {
+                        self.escape_deadline = Some(Instant::now() + ESCAPE_TIMEOUT);
+                    }
+                    return vec![];
+                }
+                self.prefix = 0;
                 self.escape_deadline = None;
                 return if let Some(text) = self.paste.take() {
                     if std::mem::take(&mut self.overflow) {
@@ -94,17 +104,13 @@ impl Decoder {
                     vec![]
                 };
             }
-            if marker.starts_with(&self.prefix) {
-                return vec![];
-            }
-            let prefix = std::mem::take(&mut self.prefix);
+            self.escape_deadline = None;
+            let prefix = &marker[..std::mem::take(&mut self.prefix)];
             if let Some(paste) = &mut self.paste {
-                if paste.len() + prefix.len() <= 1024 * 1024 {
-                    paste.push_str(&prefix);
-                } else {
-                    self.overflow = true;
-                }
-                return vec![];
+                // Only the matched prefix is literal. Decode the mismatch
+                // afresh: it may start another marker or a UTF-16 pair.
+                self.overflow |= !append_paste(paste, prefix);
+                return self.key(key);
             }
             // An ordinary Escape is a focus command; unrelated following input is preserved.
             let mut output = vec![Decoded::Key(Key {
@@ -134,11 +140,7 @@ impl Decoder {
                     .to_string()
             };
             if let Some(paste) = &mut self.paste {
-                if paste.len() + text.len() <= 1024 * 1024 {
-                    paste.push_str(&text);
-                } else {
-                    self.overflow = true;
-                }
+                self.overflow |= !append_paste(paste, &text);
                 vec![]
             } else {
                 vec![Decoded::Text(text)]
@@ -148,9 +150,6 @@ impl Decoder {
         }
     }
     fn prefix_wait(&self) -> Option<Duration> {
-        if self.paste.is_some() || self.prefix.is_empty() {
-            return None;
-        }
         self.escape_deadline
             .map(|end| end.saturating_duration_since(Instant::now()))
     }
@@ -175,7 +174,7 @@ impl Decoder {
             return Some(Decoded::Key(key));
         }
         if self.prefix_wait() == Some(Duration::ZERO) {
-            self.prefix.clear();
+            self.prefix = 0;
             self.escape_deadline = None;
             Some(Decoded::Key(Key {
                 code: 27,
@@ -186,6 +185,14 @@ impl Decoder {
             None
         }
     }
+}
+
+fn append_paste(paste: &mut String, text: &str) -> bool {
+    if paste.len() + text.len() > 1024 * 1024 {
+        return false;
+    }
+    paste.push_str(text);
+    true
 }
 
 #[cfg(test)]
@@ -235,6 +242,26 @@ mod tests {
         let units: Vec<_> = "[200~alpha\r\nbeta\x1b[201~".encode_utf16().collect();
         assert_eq!(decoder.paste(&units).unwrap(), "alpha\rbeta");
         assert!(decoder.wait().is_none());
+    }
+
+    #[test]
+    fn partial_delimiters_in_the_payload_do_not_consume_the_closing_escape() {
+        for payload in ["x\x1b", "x\x1b[201", "x\x1b[🙂"] {
+            let wire = format!("\x1b[200~{payload}\x1b[201~");
+            let mut decoder = Decoder::default();
+            let mut text = String::new();
+            for unit in wire.encode_utf16() {
+                text += &decoder.paste(&[unit]).unwrap();
+            }
+            assert_eq!(text, payload);
+            let mut decoder = Decoder::default();
+            assert!(
+                matches!(decoder.bytes(wire.as_bytes()).as_slice(), [Decoded::Paste(text)] if text == payload)
+            );
+            assert!(
+                matches!(decoder.bytes(b"\r").as_slice(), [Decoded::Key(key)] if key.code == 13)
+            );
+        }
     }
 
     #[test]
