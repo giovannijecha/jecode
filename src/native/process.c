@@ -20,8 +20,14 @@
 #include "linux_session.h"
 
 /* This adapter uses libc directly; no command shell or utilities are needed. */
+static int executable(const char *path) {
+    struct stat metadata;
+    return faccessat(AT_FDCWD, path, X_OK, AT_EACCESS) == 0 &&
+           stat(path, &metadata) == 0 && S_ISREG(metadata.st_mode);
+}
+
 static char *resolve(const char *program) {
-    if (strchr(program, '/')) return strdup(program);
+    if (strchr(program, '/')) return executable(program) ? strdup(program) : NULL;
     const char *path = getenv("PATH");
     if (!path) path = "/usr/bin:/bin";
     char *paths = strdup(path);
@@ -34,8 +40,7 @@ static char *resolve(const char *program) {
         char *candidate = malloc(size);
         if (!candidate) { free(paths); return NULL; }
         snprintf(candidate, size, "%s/%s", *entry ? entry : ".", program);
-        struct stat metadata;
-        if (access(candidate, X_OK) == 0 && stat(candidate, &metadata) == 0 && S_ISREG(metadata.st_mode)) {
+        if (executable(candidate)) {
             free(paths);
             return candidate;
         }
@@ -116,11 +121,7 @@ static void stop_owned_session(pid_t session) {
 
 static int guard(const char *input, char **argv) {
     char *program = resolve(argv[0]);
-    struct stat metadata;
-    if (!program || stat(program, &metadata) < 0 || !S_ISREG(metadata.st_mode) || access(program, X_OK) < 0) {
-        free(program);
-        return 127;
-    }
+    if (!program) return 127;
     if (setsid() < 0) {
         fprintf(stderr, "Could not create a private process session: %s\n", strerror(errno));
         free(program);
@@ -176,6 +177,13 @@ static int guard(const char *input, char **argv) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "lookup")) {
+        char *path = resolve(argv[2]);
+        if (!path) return 1;
+        int written = fputs(path, stdout);
+        free(path);
+        return written < 0 ? 2 : 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "uid")) {
         return printf("%lu\n", (unsigned long)geteuid()) < 0 ? 1 : 0;
     }

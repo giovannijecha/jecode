@@ -53,7 +53,14 @@ mod test_support;
 use cli::{Action, Failure};
 use std::process::ExitCode;
 
+#[cfg(unix)]
+fn process_adapter() -> Result<std::path::PathBuf, String> {
+    native::helper("process_unix")
+}
+
 fn shell_executable() -> Result<std::path::PathBuf, String> {
+    #[cfg(unix)]
+    process_adapter()?;
     native::helper("shell")
 }
 

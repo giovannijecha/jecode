@@ -1,5 +1,7 @@
 use super::{Outcome, Shell, is_builtin};
-use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::path::Path;
+use std::path::PathBuf;
 
 #[cfg(test)]
 #[path = "command/tests.rs"]
@@ -18,10 +20,13 @@ pub(super) fn lookup(shell: &Shell, args: &[String]) -> Outcome {
     for name in names {
         if is_builtin(name) {
             output.push_str(name);
-        } else if let Some(path) = find(shell, name) {
-            output.push_str(&path.to_string_lossy());
         } else {
-            continue;
+            #[cfg(unix)]
+            let path = find(shell, name)?;
+            #[cfg(windows)]
+            let path = find(shell, name);
+            let Some(path) = path else { continue };
+            output.push_str(&path.to_string_lossy());
         }
         output.push('\n');
     }
@@ -33,30 +38,28 @@ pub(super) fn lookup(shell: &Shell, args: &[String]) -> Outcome {
 }
 
 #[cfg(unix)]
-fn find(shell: &Shell, name: &str) -> Option<PathBuf> {
-    fn executable(path: &Path) -> bool {
-        use std::os::unix::fs::PermissionsExt;
-
-        path.metadata()
-            .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
-    }
-
+fn find(shell: &Shell, name: &str) -> Result<Option<PathBuf>, String> {
+    use std::os::unix::ffi::OsStringExt;
     if name.is_empty() {
-        return None;
+        return Ok(None);
     }
-    if name.contains('/') {
-        let path = shell.path(name);
-        return executable(&path).then_some(path);
+    // Use the owned launcher, not a program selected from the shell's PATH.
+    let mut lookup = std::process::Command::new(crate::process_adapter()?);
+    if let Some(path) = shell.variables.get("PATH") {
+        lookup.env("PATH", path);
     }
-    let search = shell
-        .variables
-        .get("PATH")
-        .map(std::ffi::OsString::from)
-        .or_else(|| std::env::var_os("PATH"))
-        .unwrap_or_else(|| "/bin:/usr/bin".into());
-    std::env::split_paths(&search)
-        .map(|directory| shell.cwd.join(directory).join(name))
-        .find(|path| executable(path))
+    let result = lookup
+        .current_dir(&shell.cwd)
+        .args(["lookup", name])
+        .output()
+        .map_err(|error| format!("command: lookup failed: {error}"))?;
+    match result.status.code() {
+        Some(0) => Ok(Some(
+            shell.cwd.join(std::ffi::OsString::from_vec(result.stdout)),
+        )),
+        Some(1) => Ok(None),
+        _ => Err("command: lookup failed".into()),
+    }
 }
 
 #[cfg(windows)]

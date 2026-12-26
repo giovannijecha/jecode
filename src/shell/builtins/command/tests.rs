@@ -51,6 +51,48 @@ fn lookup_uses_the_active_path_and_skips_nonexecutable_files() {
     assert_eq!(fs::read_to_string(root.join("ran")).unwrap(), "ran");
 }
 
+#[cfg(unix)]
+#[test]
+fn lookup_uses_the_callers_execute_access_without_starting_candidates() {
+    use std::os::unix::fs::PermissionsExt;
+    if crate::native::effective_user_id().unwrap() == 0 {
+        return; // Root can execute a file with any execute bit set.
+    }
+    let directory = crate::test_support::Directory::new();
+    let root = directory.path();
+    for (folder, mode) in [("denied", 0o041), ("allowed", 0o700)] {
+        fs::create_dir(root.join(folder)).unwrap();
+        let file = root.join(folder).join("fixture");
+        fs::write(&file, format!("#!/bin/sh\necho {folder} >> ran\n")).unwrap();
+        fs::set_permissions(file, fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let run = |source| {
+        std::process::Command::new(crate::shell::executable().unwrap())
+            .args(["-c", source])
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
+    for source in [
+        "command -v ./denied/fixture",
+        "PATH=denied command -v fixture",
+    ] {
+        let output = run(source);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+    }
+    let output = run("PATH=denied:allowed command -v fixture allowed/fixture");
+    let expected = root.join("allowed/fixture");
+    assert_eq!(
+        output.stdout,
+        format!("{0}\n{0}\n", expected.display()).as_bytes()
+    );
+    assert!(!root.join("ran").exists());
+    assert!(!run("./denied/fixture").status.success());
+    assert!(run("PATH=denied:allowed fixture").status.success());
+    assert_eq!(fs::read(root.join("ran")).unwrap(), b"allowed\n");
+}
+
 #[cfg(windows)]
 #[test]
 fn lookup_finds_exe_and_explicit_cmd_without_running_them() {

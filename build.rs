@@ -1,4 +1,7 @@
 //! Compile owned platform adapters during the build, never at runtime.
+#[path = "src/identity/sha256.rs"]
+mod sha256;
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,12 +20,12 @@ fn main() {
         panic!("Jecode supports only Windows x64 and Linux x64; requested {triple}");
     }
     let mut assets = Vec::new();
-    shell(&out, &mut assets, &target);
     if target == "windows" {
         windows(&out, &mut assets);
     } else {
         linux(&out, &mut assets);
     }
+    shell(&out, &mut assets, &target);
     let mut table =
         String::from("fn asset(name: &str) -> Option<&'static [u8]> {\n    match name {\n");
     for (name, path) in assets {
@@ -44,6 +47,13 @@ fn shell(out: &Path, assets: &mut Vec<(String, PathBuf)>, target: &str) {
         "jecode-shell"
     });
     let mut command = rust_command("jecode_shell", target);
+    if target == "linux" {
+        // The shell and its matching process adapter share the native cache.
+        println!("cargo:rerun-if-changed=src/identity/sha256.rs");
+        let bytes = fs::read(out.join("jecode-process_unix")).expect("Read process adapter");
+        let digest = sha256::sha256_hex(&bytes).expect("Hash process adapter");
+        command.env("JECODE_PROCESS_ASSET", format!("process_unix-{digest}"));
+    }
     command.arg("src/shell/entry.rs").arg("-o").arg(&binary);
     checked(&mut command, "shell");
     assets.push(("shell".into(), binary));
