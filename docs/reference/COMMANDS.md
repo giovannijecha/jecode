@@ -137,8 +137,6 @@ and `-h`/`--help`; `--json` prints one JSON document. See
 | `jecode sessions [list]` | `--json` | This folder's saved conversations with their codes, full IDs and previews, and any left unchanged. |
 | `jecode sessions show SESSION_ID` | `--json` | Read details and messages by code or full ID without opening the conversation. |
 | `jecode sessions export SESSION_ID` | `--output PATH` (`-` for stdout) | Save the `/export` JSON document by code or full ID; an existing file is never replaced. |
-| `jecode sessions tmp [TARGET]` | `--json` | List this folder's [temporary areas](../usage/TEMPORARY.md#find-large-areas-without-resuming) or preview one `SESSION_ID` or `PARENT_ID/CHILD_ID`. |
-| `jecode sessions clean-tmp TARGET` | `--yes`, `--json` | Preview and clear one inactive area's contents, not the conversation. |
 | `jecode sessions delete SESSION_ID` | `--yes` | Delete as `/resume` does; an open conversation is refused. |
 | `jecode skills [list]`, `jecode skills show NAME` | `--json` | Personal skills, or one skill's `SKILL.md`. |
 | `jecode doctor` | `--json` | Read-only diagnostics; exit 1 when a check fails. |
@@ -162,7 +160,6 @@ Run options are `--plain`, `--provider`, `--model`, `--effort`, `--mode`,
 | Resume, delete | `/resume` | `/resume` | `jecode resume`, `jecode sessions` |
 | Export | `/export` | `/export` | `jecode sessions export` |
 | Skills | `$` to [browse and insert](../usage/SKILLS.md#ask-for-a-skill) | `/skills` | `jecode skills` |
-| Temporary files | — | `/tmp`, `/tmp clean` | [`jecode sessions tmp`, `jecode sessions clean-tmp`](../usage/TEMPORARY.md#find-large-areas-without-resuming) |
 | Diagnostics, update, removal | — | — | `jecode doctor`, `update`, `uninstall` |
 
 Answering questions, managing processes (`/process`), checking collaborators

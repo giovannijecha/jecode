@@ -29,8 +29,8 @@ fn deleting_current_removes_owned_orphans_and_the_next_turn_saves_only_the_new_c
     let old = current.sessions().unwrap();
     let store = old.store();
     let id = old.id();
-    let temporary = current.temporary_info().unwrap().path;
-    fs::write(std::path::Path::new(&temporary).join("orphan.txt"), "probe").unwrap();
+    let temporary = current.temporary_path();
+    fs::write(temporary.join("orphan.txt"), "probe").unwrap();
     let result = current.tools.execute(
         "bash",
         &Value::object([("command", Value::string("printf 'out'; printf 'err' >&2"))]).encode(),
@@ -40,15 +40,12 @@ fn deleting_current_removes_owned_orphans_and_the_next_turn_saves_only_the_new_c
     assert!(reference.starts_with(&format!("output:{id}:")));
     // The output was never added to the journal; ownership still identifies it.
     assert!(store.session_directory(&id).join("outputs").exists());
-    assert_eq!(
-        std::path::Path::new(&temporary),
-        crate::scratch::environment_path(&store.session_directory(&id).join("tmp"))
-    );
+    assert_eq!(temporary, store.session_directory(&id).join("tmp"));
     let (report, replaced) = current
         .delete_session(&id, "fixture/default".into(), Effort::High)
         .unwrap();
     assert!(replaced && report.files >= 6);
-    assert!(!std::path::Path::new(&temporary).exists());
+    assert!(!temporary.exists());
     assert!(!store.session_directory(&id).join("outputs").exists());
     // Only the inert lock stays; the deleted conversation is not listed.
     let left = fs::read_dir(store.session_directory(&id))

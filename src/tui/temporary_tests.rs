@@ -27,8 +27,7 @@ fn retired_commands_stay_local_and_cannot_clean_session_files() {
     let project = Directory::new();
     let fixture = HttpFixture::new(vec![]);
     let mut app = app(&home, &project, &fixture.endpoint);
-    let path = std::path::PathBuf::from(app.agent.as_ref().unwrap().temporary_info().unwrap().path);
-    fs::create_dir_all(&path).unwrap();
+    let path = app.agent.as_ref().unwrap().temporary_path();
     fs::write(path.join("keep"), "file").unwrap();
     for name in ["/init", "/tmp clean", "/skills", "/help", "/ask"] {
         submit(&mut app, name);

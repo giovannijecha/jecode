@@ -121,7 +121,6 @@ fn failed_submit_keeps_the_turn_ready_and_retry_sends_the_request_once() {
     assert_eq!(current.state.editor.text, "Retry this request");
     assert!(current.state.queue.paused.is_none());
     assert_eq!(current.archive.messages.lock().unwrap().len(), 3);
-    current.agent.as_mut().unwrap().clean_temporary().unwrap();
     current.submit().unwrap();
     finish(&mut current);
     let requests = fixture.finish();

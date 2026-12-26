@@ -130,8 +130,7 @@ fn local_media_tool_receipts_feed_provider_and_survive_resume_without_sources() 
     }
     let session_id = agent.sessions().unwrap().id();
     std::fs::remove_file(image_path).unwrap();
-    agent.clean_temporary().unwrap();
-    assert!(!pdf_path.exists());
+    std::fs::remove_file(pdf_path).unwrap();
     drop(agent);
 
     let store = crate::sessions::Store::new(home.path().to_path_buf(), project.path()).unwrap();

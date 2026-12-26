@@ -54,7 +54,7 @@ pub fn find(
         if !metadata.is_dir() {
             return Err("Temporary area must be a directory".into());
         }
-        recorded_project(&area, session)?;
+        validate_owner(&area, session)?;
         let root = fs::canonicalize(&area).map_err(failure)?;
         let mut path = root.clone();
         for part in relative.components() {
@@ -69,7 +69,7 @@ pub fn find(
 }
 
 /// The area's record names `session` and the folder that session worked in.
-pub(crate) fn recorded_project(area: &Path, session: &str) -> Result<PathBuf, String> {
+fn validate_owner(area: &Path, session: &str) -> Result<(), String> {
     let recorded = OWNERSHIP.read(area)?;
     let project = recorded
         .get("directory")
@@ -80,7 +80,7 @@ pub(crate) fn recorded_project(area: &Path, session: &str) -> Result<PathBuf, St
             "Temporary area belongs to another folder or session; it was left unchanged".into(),
         );
     }
-    Ok(PathBuf::from(project))
+    Ok(())
 }
 
 fn present(path: &Path) -> Result<Option<Metadata>, String> {

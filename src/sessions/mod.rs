@@ -8,7 +8,6 @@ pub(crate) mod layout;
 mod records;
 mod storage;
 mod summary;
-pub(crate) mod temporary;
 
 pub(crate) use codes::{date_time, label, valid_selector};
 pub(crate) use delete::{DeleteReport, inspect_owned};

@@ -143,60 +143,46 @@ fn a_parent_replaced_after_preflight_does_not_redirect_removal() {
 }
 
 #[test]
-fn a_changed_owner_blocks_prepared_cleanup_and_removal() {
-    for clean_only in [false, true] {
-        let (_home, _project, area) = area();
-        let root = area.ensure().unwrap();
-        let file = root.join("keep.txt");
-        fs::write(&file, "keep").unwrap();
-        let removal = area
-            .owned_directory(root)
-            .prepare_removal()
-            .unwrap()
-            .unwrap();
-        fs::write(area.path().join(MARKER), "{}").unwrap();
-        let result = if clean_only {
-            removal.clean()
-        } else {
-            removal.remove().map(|_| ())
-        };
-        assert!(result.is_err());
-        assert_eq!(fs::read_to_string(&file).unwrap(), "keep");
-    }
+fn a_changed_owner_blocks_prepared_removal() {
+    let (_home, _project, area) = area();
+    let root = area.ensure().unwrap();
+    let file = root.join("keep.txt");
+    fs::write(&file, "keep").unwrap();
+    let removal = area
+        .owned_directory(root)
+        .prepare_removal()
+        .unwrap()
+        .unwrap();
+    fs::write(area.path().join(MARKER), "{}").unwrap();
+    assert!(removal.remove().is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "keep");
 }
 
 #[test]
-fn a_linked_marker_blocks_prepared_cleanup_and_removal() {
-    for clean_only in [false, true] {
-        let (_home, _project, area) = area();
-        let root = area.ensure().unwrap();
-        let file = root.join("keep.txt");
-        fs::write(&file, "keep").unwrap();
-        let removal = area
-            .owned_directory(root)
-            .prepare_removal()
-            .unwrap()
-            .unwrap();
-        let outside = Directory::new();
-        let original = outside.path().join("owner.json");
-        let marker = area.path().join(MARKER);
-        fs::rename(&marker, &original).unwrap();
-        #[cfg(windows)]
-        if std::os::windows::fs::symlink_file(&original, &marker).is_err() {
-            return; // Windows requires Developer Mode or the symlink privilege.
-        }
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&original, &marker).unwrap();
-        let result = if clean_only {
-            removal.clean()
-        } else {
-            removal.remove().map(|_| ())
-        };
-        assert!(result.is_err());
-        assert_eq!(fs::read_to_string(&file).unwrap(), "keep");
-        assert_eq!(
-            fs::read_to_string(original).unwrap(),
-            area.identity().encode()
-        );
+fn a_linked_marker_blocks_prepared_removal() {
+    let (_home, _project, area) = area();
+    let root = area.ensure().unwrap();
+    let file = root.join("keep.txt");
+    fs::write(&file, "keep").unwrap();
+    let removal = area
+        .owned_directory(root)
+        .prepare_removal()
+        .unwrap()
+        .unwrap();
+    let outside = Directory::new();
+    let original = outside.path().join("owner.json");
+    let marker = area.path().join(MARKER);
+    fs::rename(&marker, &original).unwrap();
+    #[cfg(windows)]
+    if std::os::windows::fs::symlink_file(&original, &marker).is_err() {
+        return; // Windows requires Developer Mode or the symlink privilege.
     }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&original, &marker).unwrap();
+    assert!(removal.remove().is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "keep");
+    assert_eq!(
+        fs::read_to_string(original).unwrap(),
+        area.identity().encode()
+    );
 }

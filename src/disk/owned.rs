@@ -176,7 +176,6 @@ impl Directory {
         let mut pending = vec![(self.path.clone(), false)];
         let mut files = 0;
         let mut directories = 0;
-        let mut bytes = Some(0u64);
         while let Some((path, visited)) = pending.pop() {
             self.require_ancestors(path.parent().ok_or("Invalid owned path")?)?;
             let metadata = self.marker.inspect(&path)?;
@@ -185,7 +184,6 @@ impl Directory {
             }
             if metadata.is_file() {
                 files += 1;
-                bytes = bytes.and_then(|bytes| bytes.checked_add(metadata.len()));
                 entries.push((path, false));
             } else if metadata.is_dir() {
                 if visited {
@@ -216,7 +214,6 @@ impl Directory {
             entries,
             files,
             directories,
-            bytes,
         }))
     }
 
@@ -244,7 +241,6 @@ pub struct Removal {
     entries: Vec<(PathBuf, bool)>,
     files: usize,
     directories: usize,
-    bytes: Option<u64>,
 }
 
 #[derive(Debug, Default)]
@@ -254,43 +250,9 @@ pub struct Removed {
 }
 
 impl Removal {
-    /// Counts for cleanup, excluding the retained marker and root.
-    pub fn contents(&self) -> Result<(usize, usize, u64), String> {
-        Ok((
-            self.files - 1,
-            self.directories - 1,
-            self.bytes
-                .ok_or_else(|| format!("{} byte count overflow", self.owner.marker.label))?,
-        ))
-    }
-
-    /// Relative files in the exact cleanup plan, excluding the retained marker.
-    pub fn content_files(&self) -> impl Iterator<Item = &Path> {
-        self.entries
-            .iter()
-            .filter(|(_, directory)| !directory)
-            .take(self.files - 1)
-            .map(|(path, _)| path.strip_prefix(&self.owner.path).unwrap())
-    }
-
     pub fn remove(self) -> Result<Removed, String> {
-        self.execute(false)
-    }
-
-    /// Empty the area while keeping its ownership record and root directory.
-    pub fn clean(self) -> Result<(), String> {
-        self.execute(true).map(|_| ())
-    }
-
-    fn execute(self, keep_root: bool) -> Result<Removed, String> {
         let owner = &self.owner;
-        let marker = owner.path.join(owner.marker.name);
-        for (removed, (path, directory)) in self
-            .entries
-            .iter()
-            .filter(|(path, _)| !keep_root || (path != &owner.path && path != &marker))
-            .enumerate()
-        {
+        for (removed, (path, directory)) in self.entries.iter().enumerate() {
             let result = (|| {
                 // Recheck the entire owned ancestry before reading the marker
                 // or using a prepared path; a parent may have been replaced.
