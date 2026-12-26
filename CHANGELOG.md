@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.15.2
+
+- **Linux npm installs.** Fixed `EACCES` when a non-root user starts Jecode
+  after a global npm install by root. Updating to 0.15.2 replaces the Linux
+  binary with the correct execute permissions. No manual `chmod` is needed.
+
 ## 0.15.1
 
 Changes since 0.15.0. If you use Jecode in scripts, check the two command-line
