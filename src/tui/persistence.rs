@@ -220,7 +220,6 @@ impl App {
                             arguments,
                             summary,
                             result,
-                            ..
                         } => {
                             if name == "agent" && super::agents::receipt_replaces_tool(&arguments) {
                                 if result
@@ -274,10 +273,12 @@ impl App {
                                 self.state.finish_tool_turn();
                             }
                             if let Some(after) = event.get("after_tool").and_then(Value::as_str)
-                                && (call_was_pending(&document.messages, &event, after)
-                                    || !self.state.items.iter().any(
-                                        |item| matches!(item, Item::Tool { id, .. } if id == after),
-                                    ))
+                                && needs_tool_row(
+                                    &self.state.items,
+                                    &document.messages,
+                                    &event,
+                                    after,
+                                )
                             {
                                 waiting_processes.push((after.to_owned(), event));
                             } else {
@@ -371,9 +372,19 @@ impl App {
     }
 }
 
-/// A visible call can precede its durable result. Check the message prefix
-/// the receipt was saved against: an older row can have the same provider ID.
-fn call_was_pending(messages: &[Value], receipt: &Value, id: &str) -> bool {
+/// A question already has a row before its answer. Other calls get their
+/// row at the result, and a completed row may belong to an older use of the ID.
+fn needs_tool_row(items: &[Item], messages: &[Value], receipt: &Value, id: &str) -> bool {
+    match items
+        .iter()
+        .rev()
+        .find(|item| matches!(item, Item::Tool { id: row, .. } if row == id))
+    {
+        None => return true,
+        Some(Item::Tool { result: None, .. }) => return false,
+        _ => {}
+    }
+    // Only the saved prefix can tell us which invocation the receipt followed.
     let Some(prefix) = receipt
         .get("after_message")
         .and_then(Value::as_usize)
