@@ -374,10 +374,15 @@ impl App {
             }
             return Ok(false);
         }
+        let confirm = key.code == 13 && !key.shift() && !key.alt() && !key.ctrl();
+        if confirm {
+            // A new selection supersedes the previous validation warning.
+            self.state.clear_notice();
+        }
         let menu = self.state.selector.as_mut().unwrap();
         match key.code {
             38 | 40 => menu.move_selection(key.code == 38),
-            13 if !key.shift() && !key.alt() && !key.ctrl() => {
+            _ if confirm => {
                 if matches!(menu.purpose, Purpose::Key(_)) {
                     self.save_key();
                 } else if matches!(menu.purpose, Purpose::AutoCompact) {

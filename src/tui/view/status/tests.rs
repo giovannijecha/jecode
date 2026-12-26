@@ -45,7 +45,7 @@ fn changed_value_still_has_emphasis_without_a_success_icon() {
     assert_eq!(style_of(&line, "Full"), Some(STRONG));
 }
 #[test]
-fn errors_wait_for_the_next_send_and_warnings_for_the_next_key() {
+fn errors_wait_for_the_next_send_and_warnings_for_editing_or_timeout() {
     let mut state = State::default();
     state.notify(Feedback::result(Kind::Error, "Autosave failed"));
     state.feedback_input(false);
@@ -54,6 +54,8 @@ fn errors_wait_for_the_next_send_and_warnings_for_the_next_key() {
     assert!(state.notice.is_none());
     state.notify(Feedback::result(Kind::Warning, "No model"));
     state.feedback_input(false);
+    assert!(state.notice.is_some());
+    state.feedback_input(true);
     assert!(state.notice.is_none());
 }
 

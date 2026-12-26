@@ -366,8 +366,8 @@ fn clipboard_failure_is_visible_masked_and_keeps_the_session_warning() {
     assert!(!notice.text.contains("fixture-key"));
     assert_eq!(app.state.notice.as_ref().unwrap().text, warning);
     assert!(!app.state.expire_feedback(Instant::now()));
-    // The warning yields to the next key; the error waits for the next send.
-    app.state.feedback_input(false);
+    // Editing clears the warning; the error waits for the next send.
+    app.state.feedback_input(true);
     assert!(app.state.copy_notice.is_some());
     assert!(app.state.notice.is_none());
     app.state.sent();

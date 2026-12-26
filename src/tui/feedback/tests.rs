@@ -153,11 +153,26 @@ fn errors_wait_for_the_next_send_and_progress_waits_for_its_operation() {
 }
 
 #[test]
-fn warnings_wait_for_a_key_and_yield_only_to_equal_or_greater_severity() {
+fn copy_warning_expires_at_ten_seconds_even_without_input() {
+    let now = Instant::now();
+    let mut state = State::default();
+    state.notify_copy(Feedback::at(Kind::Warning, "Copy sent to terminal", now));
+    let deadline = now + Duration::from_secs(10);
+    let before = deadline - Duration::from_millis(1);
+    assert!(!state.expire_feedback(before));
+    assert_eq!(
+        state.feedback_wait(before, Duration::from_secs(1)),
+        Duration::from_millis(1)
+    );
+    assert!(state.expire_feedback(deadline));
+    assert!(state.copy_notice.is_none());
+}
+
+#[test]
+fn warnings_yield_only_to_equal_or_greater_severity() {
     let now = Instant::now();
     let mut state = State::default();
     state.notify(Feedback::at(Kind::Warning, "Interrupted", now));
-    assert!(!state.expire_feedback(now + Duration::from_secs(600)));
     state.notify(Feedback::result(Kind::Notice, "Complete"));
     assert_eq!(state.notice.as_ref().unwrap().text, "Interrupted");
     state.notify(Feedback::result(Kind::Warning, "Rate limited"));
@@ -171,7 +186,7 @@ fn warnings_wait_for_a_key_and_yield_only_to_equal_or_greater_severity() {
     state.sent();
     assert!(state.notice.is_none());
     state.notify(Feedback::result(Kind::Warning, "Rate limited"));
-    state.feedback_input(false);
+    state.feedback_input(true);
     assert!(state.notice.is_none());
 }
 

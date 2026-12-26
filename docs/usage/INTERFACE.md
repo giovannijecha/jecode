@@ -194,8 +194,10 @@ position on the lower one.
 
 - **Results** such as a copy confirmation clear after five seconds or when
   you edit the draft.
-- **Warnings** appear in amber. **Errors** appear in red and can include a
-  recovery action, such as opening `/settings` to replace a rejected API key.
+- **Warnings** appear in amber and clear after ten seconds or when you edit
+  the draft. Moving the cursor does not dismiss them.
+- **Errors** appear in red and stay until the next submission. They can include
+  a recovery action, such as opening `/settings` to replace a rejected API key.
 - **Retries** show a countdown such as `Retrying in 4s`; see
   [Long-running work](LONG_WORK.md#connection-problems).
 
