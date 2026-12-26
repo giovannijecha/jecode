@@ -160,7 +160,8 @@ impl Area {
 
     /// Inspect without creating a missing area. Removal includes the marker and root.
     pub(crate) fn prepare_removal(&self) -> Result<Option<owned::Removal>, String> {
-        self.owned_directory(self.path.clone()).prepare_removal()
+        self.owned_directory(self.path.clone())
+            .prepare_removal(owned::Links::Unlink)
     }
 
     fn identity(&self) -> Value {

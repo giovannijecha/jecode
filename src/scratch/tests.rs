@@ -268,7 +268,7 @@ fn a_nonempty_unowned_directory_is_never_adopted_or_removed() {
 }
 
 #[test]
-fn links_or_junctions_are_rejected_before_removal() {
+fn links_or_junctions_block_access_but_are_unlinked_on_removal() {
     let home = Directory::new();
     let project = Directory::new();
     let outside = Directory::new();
@@ -277,21 +277,10 @@ fn links_or_junctions_are_rejected_before_removal() {
     fs::write(temporary.path().join("keep.txt"), "keep").unwrap();
     fs::write(outside.path().join("outside.txt"), "outside").unwrap();
     let link = temporary.path().join("linked");
-    #[cfg(windows)]
-    {
-        let created = std::process::Command::new("cmd.exe")
-            .args(["/c", "mklink", "/J"])
-            .arg(link.to_string_lossy().replace('/', "\\"))
-            .arg(outside.path().to_string_lossy().replace('/', "\\"))
-            .output()
-            .unwrap();
-        assert!(created.status.success(), "{created:?}");
-    }
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+    crate::test_support::link_directory(outside.path(), &link);
     assert!(temporary.file("linked/outside.txt", true).is_err());
     assert!(temporary.file("linked/outside.txt", false).is_err());
-    assert!(temporary.prepare_removal().is_err());
+    let removal = temporary.prepare_removal().unwrap().unwrap();
     assert_eq!(
         fs::read_to_string(temporary.path().join("keep.txt")).unwrap(),
         "keep"
@@ -300,16 +289,12 @@ fn links_or_junctions_are_rejected_before_removal() {
         fs::read_to_string(outside.path().join("outside.txt")).unwrap(),
         "outside"
     );
-    #[cfg(windows)]
-    fs::remove_dir(link).unwrap();
-    #[cfg(unix)]
-    fs::remove_file(link).unwrap();
-    temporary
-        .prepare_removal()
-        .unwrap()
-        .unwrap()
-        .remove()
-        .unwrap();
+    removal.remove().unwrap();
+    assert!(!temporary.path().exists());
+    assert_eq!(
+        fs::read_to_string(outside.path().join("outside.txt")).unwrap(),
+        "outside"
+    );
 }
 
 #[test]

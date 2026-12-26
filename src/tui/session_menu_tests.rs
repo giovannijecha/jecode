@@ -141,6 +141,39 @@ fn a_fresh_launch_and_unsent_work_never_count_as_a_session_in_resume() {
 }
 
 #[test]
+fn resume_deletes_current_without_following_temporary_links() {
+    use std::fs;
+    for case in ["ordinary", "internal", "external"] {
+        let home = Directory::new();
+        let project = Directory::new();
+        let mut current = app(&home, &project);
+        seed(&current, case);
+        let id = current.persistence.as_ref().unwrap().id();
+        let root = current.agent.as_ref().unwrap().temporary_path();
+        let nested = root.join("nested");
+        fs::create_dir(&nested).unwrap();
+        let sentinel = project.path().join("sentinel");
+        fs::write(&sentinel, "outside").unwrap();
+        match case {
+            "internal" => crate::test_support::link_directory(&root, &nested.join("loop")),
+            "external" => {
+                crate::test_support::link_directory(project.path(), &nested.join("outside"))
+            }
+            _ => (),
+        }
+        current.open_sessions();
+        delete(&mut current, &id);
+        assert_eq!(fs::read_to_string(sentinel).unwrap(), "outside");
+        assert!(
+            current.saved_sessions.is_empty(),
+            "{case}: {:?}",
+            current.state.notice.as_ref().map(|n| &n.text)
+        );
+        assert!(!root.exists());
+    }
+}
+
+#[test]
 fn current_and_last_saved_deletions_keep_resume_open_without_an_empty_replacement_row() {
     let home = Directory::new();
     let project = Directory::new();

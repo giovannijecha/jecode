@@ -41,18 +41,70 @@ fn missing_or_foreign_marker_blocks_removal() {
     assert!(file.exists());
 }
 
-#[cfg(unix)]
 #[test]
-fn linked_entry_blocks_removal_before_any_file_is_removed() {
-    use std::os::unix::fs::symlink;
-    let (_home, _project, area) = area();
+fn a_dangling_directory_link_is_removed_without_its_target() {
+    let (_home, project, area) = area();
     area.ensure().unwrap();
-    let file = area.path().join("keep.txt");
-    fs::write(&file, "keep").unwrap();
-    symlink(&file, area.path().join("linked")).unwrap();
-    assert!(area.prepare_removal().is_err());
-    assert!(file.exists());
+    crate::test_support::link_directory(
+        &project.path().join("missing"),
+        &area.path().join("dangling"),
+    );
+    area.prepare_removal().unwrap().unwrap().remove().unwrap();
+    assert!(!area.path().exists());
+}
+
+#[test]
+fn a_link_replaced_by_a_directory_is_not_removed() {
+    let (_home, project, area) = area();
+    area.ensure().unwrap();
+    let path = area.path().join("linked");
+    crate::test_support::link_directory(project.path(), &path);
+    let removal = area.prepare_removal().unwrap().unwrap();
+    #[cfg(windows)]
+    fs::remove_dir(&path).unwrap();
+    #[cfg(unix)]
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    let error = removal.remove().unwrap_err();
+    assert!(
+        error.contains("linked") && error.contains("retry"),
+        "{error}"
+    );
+    assert!(path.is_dir());
     assert!(area.path().join(MARKER).exists());
+}
+
+#[test]
+fn a_linked_root_is_identified_and_never_unlinked() {
+    let (home, project, area) = area();
+    area.ensure().unwrap();
+    let original = home.path().join("original");
+    fs::rename(area.path(), &original).unwrap();
+    crate::test_support::link_directory(project.path(), area.path());
+    let error = area.prepare_removal().err().unwrap();
+    assert!(
+        error.contains("123-45-6") && error.contains("retry"),
+        "{error}"
+    );
+    assert!(!error.contains(&*home.path().to_string_lossy()));
+    assert!(fs::read_link(area.path()).is_ok());
+}
+
+#[test]
+fn a_file_link_is_removed_without_deleting_the_target() {
+    let (_home, project, area) = area();
+    area.ensure().unwrap();
+    let file = project.path().join("keep.txt");
+    fs::write(&file, "keep").unwrap();
+    let link = area.path().join("linked");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    #[cfg(windows)]
+    if std::os::windows::fs::symlink_file(&file, &link).is_err() {
+        return; // Windows requires Developer Mode or the symlink privilege.
+    }
+    area.prepare_removal().unwrap().unwrap().remove().unwrap();
+    assert_eq!(fs::read_to_string(file).unwrap(), "keep");
 }
 
 #[cfg(unix)]
