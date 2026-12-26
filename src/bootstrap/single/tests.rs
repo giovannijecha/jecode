@@ -12,10 +12,6 @@ use std::{process::Command, time::Duration};
 
 #[test]
 fn only_an_interactive_text_run_suggests_the_saved_conversation_on_stderr() {
-    assert_eq!(Format::select(true, true, true, true), Format::Json);
-    assert_eq!(Format::select(false, false, true, true), Format::Text);
-    assert_eq!(Format::select(false, true, false, true), Format::Text);
-    assert_eq!(Format::select(false, true, true, false), Format::Text);
     let home = Directory::new();
     let project = Directory::new();
     let fixture = HttpFixture::new(vec![(200, completion("Report", vec![]))]);
@@ -30,7 +26,7 @@ fn only_an_interactive_text_run_suggests_the_saved_conversation_on_stderr() {
     run(
         &mut agent,
         Prompt::new("Analyze".into(), vec![]),
-        Format::select(false, true, true, true),
+        Format::Terminal,
         &mut output,
         &mut status,
     )
@@ -246,12 +242,11 @@ fn single_process_fixture() {
     let result = run(
         &mut agent,
         Prompt::new(prompt, vec![]),
-        Format::select(
-            std::env::var("JECODE_SINGLE_JSON").unwrap() == "true",
-            false,
-            false,
-            false,
-        ),
+        if std::env::var("JECODE_SINGLE_JSON").unwrap() == "true" {
+            Format::Json
+        } else {
+            Format::Text
+        },
         &mut Output {
             inner: std::io::stdout().lock(),
             fail_once: output_error,

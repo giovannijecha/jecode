@@ -26,13 +26,39 @@ pub fn configure() -> Result<(), String> {
     Ok(())
 }
 
+struct Terminals {
+    stdin: bool,
+    stdout: bool,
+    stderr: bool,
+}
+
+impl Terminals {
+    // Setup must not wait for an answer to a prompt sent to a file or pipe.
+    fn interactive(&self, json: bool) -> bool {
+        self.stdin && self.stdout && !json
+    }
+
+    fn single_format(&self, json: bool) -> single::Format {
+        if json {
+            single::Format::Json
+        } else if self.interactive(json) && self.stderr {
+            single::Format::Terminal
+        } else {
+            single::Format::Text
+        }
+    }
+}
+
 /// Opens the TUI. A prompt argument, piped stdin or
 /// `--json` instead run a single headless turn.
 pub fn run(run: Run) -> Result<(), Failure> {
-    let store = Store::discover()?;
-    let stdin_terminal = io::stdin().is_terminal();
-    let single = run.prompt.is_some() || !stdin_terminal || run.json;
-    if run.json && run.prompt.is_none() && stdin_terminal {
+    let terminals = Terminals {
+        stdin: io::stdin().is_terminal(),
+        stdout: io::stdout().is_terminal(),
+        stderr: io::stderr().is_terminal(),
+    };
+    let single = run.prompt.is_some() || !terminals.stdin || run.json;
+    if run.json && run.prompt.is_none() && terminals.stdin {
         return Err(usage(
             "--json needs a PROMPT or piped stdin: it prints one run as JSON Lines",
         ));
@@ -42,14 +68,14 @@ pub fn run(run: Run) -> Result<(), Failure> {
             "choosing a conversation needs interactive input; supply SESSION_ID or --last",
         ));
     }
-    // Setup runs only when someone can answer it and stdout is not JSON.
-    let interactive = stdin_terminal && !run.json;
     let tui = !single;
-    if tui && !io::stdout().is_terminal() {
+    let interactive = terminals.interactive(run.json);
+    if tui && !terminals.stdout {
         return Err(usage(
             "The TUI needs terminal output. Supply a prompt or pipe a task to jecode.",
         ));
     }
+    let store = Store::discover()?;
     let explicit_provider = run.selection.provider.is_some();
     let (environment_key, environment_model) = if run
         .selection
@@ -89,7 +115,7 @@ pub fn run(run: Run) -> Result<(), Failure> {
     }
     // Read and check piped input before any conversation is created.
     let message = if single {
-        let data = if stdin_terminal {
+        let data = if terminals.stdin {
             None
         } else {
             Some(input::read(&mut io::stdin().lock())?)
@@ -180,12 +206,7 @@ pub fn run(run: Run) -> Result<(), Failure> {
         return Ok(single::run(
             &mut agent,
             prompt,
-            single::Format::select(
-                run.json,
-                stdin_terminal,
-                output.is_terminal(),
-                status.is_terminal(),
-            ),
+            terminals.single_format(run.json),
             &mut output,
             &mut status,
         )?);
@@ -258,6 +279,39 @@ mod tests {
     use super::*;
     use crate::test_support::Directory;
     use std::fs;
+
+    #[test]
+    fn setup_needs_visible_prompts_and_resume_hints_also_need_terminal_stderr() {
+        use single::Format;
+        let tty = Terminals {
+            stdin: true,
+            stdout: true,
+            stderr: true,
+        };
+        assert!(tty.interactive(false));
+        assert_eq!(tty.single_format(false), Format::Terminal);
+        assert!(!tty.interactive(true));
+        assert_eq!(tty.single_format(true), Format::Json);
+        for redirected in [
+            Terminals {
+                stdin: false,
+                ..tty
+            },
+            Terminals {
+                stdout: false,
+                ..tty
+            },
+        ] {
+            assert!(!redirected.interactive(false));
+            assert_eq!(redirected.single_format(false), Format::Text);
+        }
+        let log = Terminals {
+            stderr: false,
+            ..tty
+        };
+        assert!(log.interactive(false));
+        assert_eq!(log.single_format(false), Format::Text);
+    }
 
     #[test]
     fn saved_settings_win_over_environment_and_invalid_files_do_not_fall_back() {

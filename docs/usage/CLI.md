@@ -169,8 +169,9 @@ You can name a skill as `$name` or a project file as `@path`; see
 [Reference skills and files](INTERFACE.md#what-a-reference-means).
 
 - [Questions](QUESTIONS_AND_PLANS.md) return to the model as unavailable.
-- A pipe or `--json` run never starts setup. Without configuration or an
-  explicitly selected configured provider and model, it fails
+- A run with redirected stdin or stdout, or with `--json`, never starts setup.
+  Without configuration or an explicitly selected configured provider and
+  model, it fails
   with `Jecode is not configured. Run jecode setup in a terminal, then retry your task.`
 
 In an interactive terminal, a single prompt whose default provider has no
@@ -235,7 +236,7 @@ Jecode masks saved API keys and account tokens in both forms, as in the TUI.
 | `jecode update`, `jecode uninstall` | Update or remove this installation. | — |
 
 Inspection (`settings`, `providers list` and `accounts`, `sessions list`,
-`show` and `tmp`, `skills`, `doctor`) works without model credentials. It opens
+`sessions show`, `skills`, `doctor`) works without model credentials. It opens
 no conversation, changes no configuration or session content, asks no model
 and signs nothing in. Existing credential readers may reapply account-file
 permissions as part of their protection policy. `models`, `providers login`

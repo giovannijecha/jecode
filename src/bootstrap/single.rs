@@ -9,18 +9,6 @@ pub(super) enum Format {
     Terminal,
 }
 
-impl Format {
-    pub(super) fn select(json: bool, stdin: bool, stdout: bool, stderr: bool) -> Self {
-        if json {
-            Self::Json
-        } else if stdin && stdout && stderr {
-            Self::Terminal
-        } else {
-            Self::Text
-        }
-    }
-}
-
 pub(super) fn run(
     agent: &mut Agent,
     prompt: Prompt,
