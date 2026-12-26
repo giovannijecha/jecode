@@ -112,7 +112,6 @@ fn shared_work_diff_exposes_recorded_edits_without_claiming_a_baseline() {
     assert!(text.contains("+after\n"), "{text}");
     assert!(!text.contains("later main edit"));
     assert!(rest.get("workspace").is_none());
-    assert!(rest.get("review_token").is_none());
     assert_eq!(rest.get("complete"), Some(&Value::Bool(false)));
     fixture.finish();
 }

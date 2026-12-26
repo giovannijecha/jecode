@@ -11,8 +11,7 @@ fn interactive_windows_smoke() {
             .collect::<String>(),
     )
     .unwrap();
-    let fixture = HttpFixture::with_wait(
-        vec![
+    let fixture = HttpFixture::new(vec![
             (
                 200,
                 completion(
@@ -100,9 +99,7 @@ fn interactive_windows_smoke() {
                 &format!("# Fixture verified\n\nAll four tools returned captured results.\nOne fixture command intentionally exited with **code 7**.\n\n- Inspect the compact tool previews above.\n- Scroll the conversation with the wheel or Page Up/Down.\n- Browse prompt history with Up/Down.\n\n```rust\nfn fixture() {{\n    let max_requests = 40;\n    println!(\"verified\"); // display fixture\n}}\n```\n\n{}",
                     "This later paragraph keeps the original Trace receipts in the conversation history.\n\n".repeat(30)),
                 vec![])),
-        ],
-        Duration::from_secs(180),
-    );
+        ]);
     let agent = Agent::new(
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(directory.path()).unwrap(),
@@ -141,60 +138,57 @@ fn interactive_windows_smoke() {
 #[ignore = "requires a real interactive Windows console and manual Ask/Todo input"]
 fn work_tools_windows_smoke() {
     let directory = Directory::new();
-    let fixture = HttpFixture::with_wait(
-        vec![
-            (
-                200,
-                completion(
-                    "I will track this work and confirm the export scope.",
-                    vec![tool_call(
-                        "plan-1",
-                        "todo_list",
-                        Value::object([
-                            ("action", Value::string("set")),
-                            ("title", Value::string("CSV export")),
-                            (
-                                "tasks",
-                                Value::Array(vec![Value::object([
-                                    ("id", Value::string("t1")),
-                                    ("title", Value::string("Choose exported rows")),
-                                    ("status", Value::string("waiting")),
-                                ])]),
-                            ),
-                        ]),
-                    )],
-                ),
+    let fixture = HttpFixture::new(vec![
+        (
+            200,
+            completion(
+                "I will track this work and confirm the export scope.",
+                vec![tool_call(
+                    "plan-1",
+                    "todo_list",
+                    Value::object([
+                        ("action", Value::string("set")),
+                        ("title", Value::string("CSV export")),
+                        (
+                            "tasks",
+                            Value::Array(vec![Value::object([
+                                ("id", Value::string("t1")),
+                                ("title", Value::string("Choose exported rows")),
+                                ("status", Value::string("waiting")),
+                            ])]),
+                        ),
+                    ]),
+                )],
             ),
-            (
-                200,
-                completion(
-                    "",
-                    vec![tool_call(
-                        "ask-1",
-                        "ask_user",
-                        json::parse(
-                            r#"{"questions":[{"id":"scope","title":"Export scope",
+        ),
+        (
+            200,
+            completion(
+                "",
+                vec![tool_call(
+                    "ask-1",
+                    "ask_user",
+                    json::parse(
+                        r#"{"questions":[{"id":"scope","title":"Export scope",
                             "question":"Which rows should the CSV include?","options":[
                             {"id":"visible","label":"Visible rows","recommended":true},
                             {"id":"all","label":"All report rows"}]},
                             {"id":"formats","title":"Formats","question":"Which formats?",
                             "multiple":true,"options":[{"id":"csv","label":"CSV"},
                             {"id":"xlsx","label":"XLSX"}]}]}"#,
-                        )
-                        .unwrap(),
-                    )],
-                ),
+                    )
+                    .unwrap(),
+                )],
             ),
-            (
-                200,
-                completion(
-                    "Answer recorded. Inspect /todo and the Trace receipts, then quit with Ctrl+Q.",
-                    vec![],
-                ),
+        ),
+        (
+            200,
+            completion(
+                "Answer recorded. Inspect /todo and the Trace receipts, then quit with Ctrl+Q.",
+                vec![],
             ),
-        ],
-        Duration::from_secs(180),
-    );
+        ),
+    ]);
     let agent = Agent::new(
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(directory.path()).unwrap(),

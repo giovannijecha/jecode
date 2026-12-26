@@ -98,72 +98,69 @@ fn native_browser_tool_delivers_images_and_preserves_only_named_profile_state() 
     let site = Site::new();
     let home = Directory::new();
     let project = Directory::new();
-    let provider = HttpFixture::with_wait(
-        vec![
-            (
-                200,
-                completion(
-                    "",
-                    vec![
-                        call(
-                            "open",
-                            "open",
-                            [
-                                ("url", Value::string(&site.url)),
-                                ("profile", Value::string("fixture-profile")),
-                            ],
-                        ),
-                        call(
-                            "fill",
-                            "fill",
-                            [
-                                ("selector", Value::string("#query")),
-                                ("text", Value::string("Native evidence")),
-                            ],
-                        ),
-                        call("click", "click", [("selector", Value::string("#go"))]),
-                        call(
-                            "wait",
-                            "wait",
-                            [
-                                ("selector", Value::string("#result")),
-                                ("text", Value::string("Native evidence")),
-                            ],
-                        ),
-                        call("snapshot", "snapshot", []),
-                        call(
-                            "screenshot",
-                            "screenshot",
-                            [
-                                ("width", Value::number(1024)),
-                                ("height", Value::number(720)),
-                            ],
-                        ),
-                        call("logs", "logs", []),
-                        call("stop", "stop", []),
-                        call(
-                            "reopen",
-                            "open",
-                            [
-                                ("url", Value::string(&site.url)),
-                                ("profile", Value::string("fixture-profile")),
-                            ],
-                        ),
-                        call(
-                            "remembered",
-                            "evaluate",
-                            [(
-                                "expression",
-                                Value::string("localStorage.getItem('jecode-test')"),
-                            )],
-                        ),
-                    ],
-                ),
+    let provider = HttpFixture::new(vec![
+        (
+            200,
+            completion(
+                "",
+                vec![
+                    call(
+                        "open",
+                        "open",
+                        [
+                            ("url", Value::string(&site.url)),
+                            ("profile", Value::string("fixture-profile")),
+                        ],
+                    ),
+                    call(
+                        "fill",
+                        "fill",
+                        [
+                            ("selector", Value::string("#query")),
+                            ("text", Value::string("Native evidence")),
+                        ],
+                    ),
+                    call("click", "click", [("selector", Value::string("#go"))]),
+                    call(
+                        "wait",
+                        "wait",
+                        [
+                            ("selector", Value::string("#result")),
+                            ("text", Value::string("Native evidence")),
+                        ],
+                    ),
+                    call("snapshot", "snapshot", []),
+                    call(
+                        "screenshot",
+                        "screenshot",
+                        [
+                            ("width", Value::number(1024)),
+                            ("height", Value::number(720)),
+                        ],
+                    ),
+                    call("logs", "logs", []),
+                    call("stop", "stop", []),
+                    call(
+                        "reopen",
+                        "open",
+                        [
+                            ("url", Value::string(&site.url)),
+                            ("profile", Value::string("fixture-profile")),
+                        ],
+                    ),
+                    call(
+                        "remembered",
+                        "evaluate",
+                        [(
+                            "expression",
+                            Value::string("localStorage.getItem('jecode-test')"),
+                        )],
+                    ),
+                ],
             ),
-            (200, completion("Browser verification complete.", vec![])),
-        ],
-        Duration::from_secs(90),
-    );
+        ),
+        (200, completion("Browser verification complete.", vec![])),
+    ]);
     let mut client = OpenRouter::fixture(provider.endpoint.clone());
     client.fixture_inputs(&["text", "image"]);
     let mut agent = Agent::new(client, Tools::new(project.path()).unwrap());

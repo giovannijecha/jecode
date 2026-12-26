@@ -212,37 +212,34 @@ fn native_pty_fixture() {
             thread::sleep(Duration::from_secs(1));
         }
     }
-    let fixture = HttpFixture::with_wait(
-        vec![
-            (
-                200,
-                completion(
-                    "Running a native foreground command.",
-                    vec![tool_call(
-                        "native-command",
-                        "bash",
-                        Value::object([(
-                            "command",
-                            Value::string(
-                                "printf started > command-started; sleep 30; printf late > late.txt",
-                            ),
-                        )]),
-                    )],
-                ),
+    let fixture = HttpFixture::new(vec![
+        (
+            200,
+            completion(
+                "Running a native foreground command.",
+                vec![tool_call(
+                    "native-command",
+                    "bash",
+                    Value::object([(
+                        "command",
+                        Value::string(
+                            "printf started > command-started; sleep 30; printf late > late.txt",
+                        ),
+                    )]),
+                )],
             ),
-            (
-                200,
-                completion(
-                    &format!(
-                        "# Native second answer\n{}Native second answer\nReady after interruption.",
-                        "Retained native conversation row.\n".repeat(40)
-                    ),
-                    vec![],
+        ),
+        (
+            200,
+            completion(
+                &format!(
+                    "# Native second answer\n{}Native second answer\nReady after interruption.",
+                    "Retained native conversation row.\n".repeat(40)
                 ),
+                vec![],
             ),
-        ],
-        Duration::from_secs(20),
-    );
+        ),
+    ]);
     let mut settings =
         Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap();
     // The sleep/interruption command requires Full.

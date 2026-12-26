@@ -42,11 +42,11 @@ fn unfinished_commands_block_only_conditional_calls_and_survive_the_turn() {
     let mut agent = agent(&directory, &fixture.endpoint);
     agent.enable_sessions(home.path()).unwrap();
     agent.tools.set_default_wait(Duration::from_millis(50));
-    let mut live_cards = Vec::new();
+    let mut live_rows = Vec::new();
     agent
         .run_turn("Run the commands", &mut |event| {
             if let Event::ToolFinished { id, name, .. } = event {
-                live_cards.push((id, name));
+                live_rows.push((id, name));
             }
             Ok(())
         })
@@ -78,8 +78,8 @@ fn unfinished_commands_block_only_conditional_calls_and_survive_the_turn() {
     assert!(!directory.path().join("skipped.txt").exists());
     assert!(!directory.path().join("also-skipped.txt").exists());
     assert!(directory.path().join("after.txt").exists());
-    assert_eq!(live_cards.len(), 5);
-    let saved_cards: Vec<_> = saved
+    assert_eq!(live_rows.len(), 5);
+    let saved_rows: Vec<_> = saved
         .records()
         .into_iter()
         .filter_map(|record| match record {
@@ -87,7 +87,7 @@ fn unfinished_commands_block_only_conditional_calls_and_survive_the_turn() {
             _ => None,
         })
         .collect();
-    assert_eq!(saved_cards, live_cards);
+    assert_eq!(saved_rows, live_rows);
 
     release(&directory, "go");
     wait_for(|| observer.completions_since(0).1.len() == process_ids.len());

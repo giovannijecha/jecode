@@ -218,16 +218,12 @@ pub enum Response {
 
 impl HttpFixture {
     pub fn new(responses: Vec<(u16, Value)>) -> Self {
-        Self::with_wait(responses, Duration::from_secs(10))
-    }
-
-    pub fn with_wait(responses: Vec<(u16, Value)>, wait: Duration) -> Self {
         Self::responses(
             responses
                 .into_iter()
                 .map(|(status, value)| Response::Json(status, value))
                 .collect(),
-            wait,
+            Duration::from_secs(10),
         )
     }
 
@@ -369,7 +365,11 @@ impl HttpFixture {
 
 #[test]
 fn http_fixture_survives_slow_client_preparation() {
-    let fixture = HttpFixture::with_wait(vec![(200, Value::Null)], Duration::from_millis(10));
+    // The stream gate budget must not limit how long the client has to connect.
+    let fixture = HttpFixture::streaming_with_wait(
+        vec![Response::Json(200, Value::Null)],
+        Duration::from_millis(10),
+    );
     thread::sleep(Duration::from_millis(100));
     let address = fixture
         .endpoint

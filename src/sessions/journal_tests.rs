@@ -106,38 +106,43 @@ fn a_current_journal_with_a_missing_collaborator_log_is_rejected_unchanged() {
 }
 
 #[test]
-fn tool_change_survives_journal_and_replays_without_entering_tool_result() {
+fn reused_tool_ids_keep_each_change_separate_from_the_result_after_reload() {
     let (_directory, _home, store, mut doc) = fixture();
-    let change = crate::file_change::Change::between(Some("old\n"), "new\n").unwrap();
-    doc.messages.push(Value::object([
-        ("role", Value::string("assistant")),
-        (
-            "tool_calls",
-            Value::Array(vec![stored_tool_call("call-1", "edit", Value::object([]))]),
-        ),
-    ]));
-    doc.messages.push(Value::object([
-        ("role", Value::string("tool")),
-        ("tool_call_id", Value::string("call-1")),
-        ("content", Value::string("{\"bytes_written\":4}")),
-    ]));
-    doc.events.push(Value::object([
-        ("type", Value::string("tool_change")),
-        ("after_message", Value::number(doc.messages.len())),
-        ("tool_call_id", Value::string("call-1")),
-        ("change", change.value()),
-    ]));
+    let changes = [("one\n", "two\n"), ("two\n", "end\n")]
+        .map(|(old, new)| crate::file_change::Change::between(Some(old), new).unwrap());
+    for change in &changes {
+        let call = stored_tool_call("reused", "edit", Value::object([]));
+        doc.messages.push(Value::object([
+            ("role", Value::string("assistant")),
+            ("tool_calls", Value::Array(vec![call])),
+        ]));
+        doc.messages.push(Value::object([
+            ("role", Value::string("tool")),
+            ("tool_call_id", Value::string("reused")),
+            ("content", Value::string("{\"bytes_written\":4}")),
+        ]));
+        doc.events.push(Value::object([
+            ("type", Value::string("tool_change")),
+            ("after_message", Value::number(doc.messages.len())),
+            ("tool_call_id", Value::string("reused")),
+            ("change", change.value()),
+        ]));
+    }
     let lease = store.create(&doc.id).unwrap();
     lease.save(&doc).unwrap();
     drop(lease);
     let (handle, _) = Handle::open(store, &doc.id, Redactor::empty()).unwrap();
     let restored = handle.snapshot();
-    assert_eq!(
-        restored.messages[3].get("content").and_then(Value::as_str),
-        Some("{\"bytes_written\":4}")
-    );
-    assert!(matches!(restored.records().last(),
-        Some(Record::Tool { change: Some(actual), .. }) if actual == &change));
+    assert_eq!(restored.messages, doc.messages);
+    let replayed: Vec<_> = restored
+        .records()
+        .into_iter()
+        .filter_map(|record| match record {
+            Record::Tool { change, .. } => Some(change.unwrap()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(replayed, changes);
 }
 
 #[test]

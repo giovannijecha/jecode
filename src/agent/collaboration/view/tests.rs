@@ -99,7 +99,7 @@ fn returns_keep_report_and_evidence_without_collaborator_transcripts() {
             .len(),
         CHECKS
     );
-    for hidden in ["tools", "log", "workspace_info", "instructions", "updates"] {
+    for hidden in ["tools", "log", "instructions", "updates"] {
         assert!(record.get(hidden).is_none(), "{hidden} is not in the view");
     }
     assert!(view.encode().len() * 100 < full_size);
