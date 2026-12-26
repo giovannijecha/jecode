@@ -50,9 +50,36 @@ fn repeated_capture_keeps_staged_input_and_skips_unchanged_redaction() {
     let revision = handle.0.live.lock().unwrap().revision;
     handle.capture_input(input);
     assert_eq!(handle.0.live.lock().unwrap().revision, revision);
-    let saved = handle.snapshot().input;
+    let saved = handle.input_snapshot();
+    assert_eq!(saved, handle.snapshot().input);
     assert_eq!(saved.staged, [staged]);
     assert!(!saved.draft.text.contains("fixture-key"));
+}
+
+#[test]
+fn resumed_validation_counts_the_existing_prefix_and_checks_new_records() {
+    let (_home, _directory, handle) = fixture();
+    handle.flush().unwrap();
+    let (store, id) = (handle.store(), handle.id());
+    drop(handle);
+    let (resumed, _) =
+        Handle::prepare_resume(store, &id, Redactor::new("fixture-key".into())).unwrap();
+    {
+        let mut live = resumed.0.live.lock().unwrap();
+        assert_eq!(live.validated.prompts, 1);
+        live.document.messages.push(Value::object([
+            ("role", Value::string("tool")),
+            ("tool_call_id", Value::string("unmatched")),
+            ("content", Value::string("{}")),
+        ]));
+    }
+    assert!(
+        resumed
+            .flush()
+            .unwrap_err()
+            .contains("Invalid message role or tool result")
+    );
+    assert_eq!(resumed.0.live.lock().unwrap().validated.prompts, 1);
 }
 
 #[test]

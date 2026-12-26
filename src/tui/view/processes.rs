@@ -113,16 +113,15 @@ fn command(process: &Process, on: bool, columns: usize) -> Line {
 
 fn body(panel: &Panel, columns: usize, room: usize) -> Vec<(Line, Part)> {
     let filtered = panel.filtered();
-    let total = filtered.len();
     let mut details = vec![];
-    let mut stream_rows = vec![];
+    let mut confirmation = None;
     if let Some(target) = &panel.confirm_stop {
         let prompt = if target.status == "running" {
             format!("Stop {} · {}?", target.id, single_line(&target.command))
         } else {
             format!("{} · {}", target.id, target.label())
         };
-        details.push((Line::new(&prompt, WARNING).shortened(columns), Part::Focus));
+        confirmation = Some((Line::new(&prompt, WARNING).shortened(columns), Part::Focus));
     } else if let Some(logs) = &panel.logs {
         let mode = if logs.views[logs.stream].follow {
             ""
@@ -137,13 +136,9 @@ fn body(panel: &Panel, columns: usize, room: usize) -> Vec<(Line, Part)> {
             stream
         };
         details.push((panel::indent(Line::new(&title, MUTED), columns), Part::Keep));
-        stream_rows = log(panel, logs, columns, room.saturating_sub(2).max(1));
+        details.extend(log(panel, logs, columns, room.saturating_sub(2).max(1)));
     }
-    let limit = room
-        .saturating_sub(details.len() + stream_rows.len())
-        .max(1);
-    let start = panel::start(panel.selected, total, limit);
-    let mut out = if let Some(process) = panel
+    let fallback = if let Some(process) = panel
         .confirm_stop
         .as_ref()
         .or_else(|| panel.logs.as_ref()?.process.as_ref())
@@ -152,63 +147,42 @@ fn body(panel: &Panel, columns: usize, room: usize) -> Vec<(Line, Part)> {
             .is_none_or(|p| p.id != process.id)
     {
         // A live state change may remove the selected item from the filter.
-        vec![(
-            panel::surfaced(
-                panel::fit(command(process, true, columns), columns, None),
-                SELECTED_SURFACE,
-            ),
-            Part::Keep,
-        )]
+        Some(panel::surfaced(
+            panel::fit(command(process, true, columns), columns, None),
+            SELECTED_SURFACE,
+        ))
     } else if panel
         .logs
         .as_ref()
         .is_some_and(|logs| logs.process.is_none())
     {
-        vec![(Line::new("Process unavailable", MUTED), Part::Keep)]
-    } else if total == 0 {
-        vec![(
-            Line::new(
-                if panel.processes.is_empty() {
-                    "No processes"
-                } else {
-                    "No matches"
-                },
-                MUTED,
-            ),
-            Part::Keep,
-        )]
+        Some(Line::new("Process unavailable", MUTED))
+    } else if filtered.is_empty() {
+        Some(Line::new(
+            if panel.processes.is_empty() {
+                "No processes"
+            } else {
+                "No matches"
+            },
+            MUTED,
+        ))
     } else {
-        let shown = filtered
-            .iter()
-            .enumerate()
-            .skip(start)
-            .take(limit)
-            .map(|(index, process)| {
-                let on = index == panel.selected;
-                (
-                    command(process, on, columns),
-                    on.then_some(SELECTED_SURFACE),
-                )
-            })
-            .collect();
-        panel::window(shown, start, total, limit, columns)
-            .into_iter()
-            .enumerate()
-            .map(|(index, line)| {
-                let distance = (index + start).abs_diff(panel.selected);
-                (
-                    line,
-                    if distance == 0 {
-                        Part::Keep
-                    } else {
-                        Part::Row(distance)
-                    },
-                )
-            })
-            .collect()
+        None
     };
-    out.append(&mut details);
-    out.append(&mut stream_rows);
+    let mut out = if let Some(line) = fallback {
+        details.insert(0, (line, Part::Keep));
+        details
+    } else {
+        panel::list(
+            &filtered,
+            panel.selected,
+            columns,
+            room.saturating_sub(usize::from(confirmation.is_some())),
+            details.into_iter(),
+            |process, on| command(process, on, columns),
+        )
+    };
+    out.extend(confirmation);
     out
 }
 

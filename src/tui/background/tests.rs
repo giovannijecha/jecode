@@ -192,6 +192,42 @@ fn one_late_reply_is_consumed_after_the_window_and_later_input_passes() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn console_escape_can_still_start_a_delayed_background_reply() {
+    use crate::tui::terminal::Key;
+    let key = Key {
+        code: 27,
+        modifiers: 0,
+        character: 27,
+    };
+    let mut probe = Probe::for_test();
+    assert!(probe.feed(Input::Key(key)).0.is_empty());
+    probe.last_at = Some(Instant::now() - Duration::from_millis(100));
+    assert!(probe.expire().0.is_empty());
+    assert!(probe.feed(paste("]11;")).0.is_empty());
+    assert_eq!(probe.gap(), REPLY_GAP);
+    assert_eq!(probe.feed(paste("rgb:ff/ff/ff\x07")).1, Some(true));
+}
+
+#[test]
+fn expired_probe_escape_can_still_close_an_active_paste() {
+    use crate::tui::keys::{Decoded, Decoder};
+    let mut decoder = Decoder::default();
+    assert!(decoder.bytes(b"\x1b[200~draft").is_empty());
+    let mut probe = Probe::for_test();
+    assert!(probe.feed(Input::Paste(vec![27])).0.is_empty());
+    probe.last_at = Some(Instant::now() - PREFIX_TIMEOUT);
+    let (events, _) = probe.expire();
+    let [Input::Key(escape)] = events[..] else {
+        panic!("expected a resolved Escape")
+    };
+    assert!(decoder.key(escape).is_empty());
+    assert!(
+        matches!(decoder.bytes(b"[201~").as_slice(), [Decoded::Paste(text)] if text == "draft")
+    );
+}
+
 #[test]
 fn a_lone_escape_is_released_promptly_and_unicode_paste_is_unchanged() {
     let inputs = [

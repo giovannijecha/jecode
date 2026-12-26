@@ -74,7 +74,7 @@ fn the_list_keeps_recent_commands_and_an_open_final_log() {
                 .rows()
                 .iter()
                 .flatten()
-                .any(|row| row.plain() == "  It failed.")
+                .any(|row| row.plain() == "● It failed.")
     });
     assert_eq!(fixture.finish().len(), 3);
 }
@@ -220,7 +220,7 @@ fn a_finished_confirmation_never_stops_the_next_process() {
                 .rows()
                 .iter()
                 .flatten()
-                .any(|row| row.plain().trim() == "The first ended.")
+                .any(|row| row.plain() == "● The first ended.")
     });
 
     // The explicit command uses the same local path, with no new model call.

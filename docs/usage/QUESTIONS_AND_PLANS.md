@@ -80,8 +80,10 @@ and any text you typed.
 The plan belongs to the model; to change it, ask in the conversation.
 `/todo` shows only the current plan and updates live without making a model
 request. The count shows completed tasks out of all non-cancelled tasks.
-Type to filter, move with Up/Down and press Enter to show or hide a task's
-note. Esc closes an open note first, then the plan.
+Type to filter and move with Up/Down. Press Enter to show a note directly
+below its task. Use Page Up and Page Down to read a long note before moving
+to another task. Enter or Esc folds a note you opened. Esc from the list
+closes the plan.
 In `--plain`, `/todo` prints the plan instead.
 
 `waiting` means the agent expects a result, for example from a test run in

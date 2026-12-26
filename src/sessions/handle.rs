@@ -65,7 +65,13 @@ pub enum Stage {
 
 impl Handle {
     pub fn new(store: Store, document: Document, redactor: Redactor) -> Self {
-        Self::with_lease(store, document, redactor, None)
+        Self::with_lease(
+            store,
+            document,
+            redactor,
+            None,
+            context::Validation::default(),
+        )
     }
 
     fn with_lease(
@@ -73,6 +79,7 @@ impl Handle {
         document: Document,
         redactor: Redactor,
         lease: Option<Arc<Lease>>,
+        validated: context::Validation,
     ) -> Self {
         Self(Arc::new(Shared {
             live: Mutex::new(Live {
@@ -81,7 +88,7 @@ impl Handle {
                 lease,
                 redactor,
                 dirty: Some(Instant::now()),
-                validated: context::Validation::default(),
+                validated,
                 deleted: false,
                 revision: 0,
                 last_ui_input: None,
@@ -145,7 +152,10 @@ impl Handle {
             .iter()
             .map(|receipt| redactor.value(receipt))
             .collect();
-        context::validate(&document)?;
+        // Validate after redaction. Recovery and the first checkpoint only
+        // append history; check each addition and the live state, as on save.
+        let mut validated = context::Validation::default();
+        context::validate_from(&document, &mut validated)?;
         let interrupted = document.recover();
         // The lost tail might have lowered authority. Persist a safe recovery
         // before any further calls, even if the previous checkpoint was Full.
@@ -154,7 +164,7 @@ impl Handle {
                 .events
                 .push(crate::mode::Mode::Inspect.event(Some(document.messages.len())));
         }
-        context::validate(&document)?;
+        context::validate_from(&document, &mut validated)?;
         let awaiting_question = document.pending.tool.as_ref().is_some_and(|id| {
             document.events.iter().any(|event| {
                 event.get("type").and_then(crate::json::Value::as_str) == Some("user_question")
@@ -164,7 +174,7 @@ impl Handle {
                         == Some(id)
             })
         });
-        let handle = Self::with_lease(store, document, redactor, Some(Arc::new(lease)));
+        let handle = Self::with_lease(store, document, redactor, Some(Arc::new(lease)), validated);
         Ok((
             handle,
             format!(
@@ -208,6 +218,9 @@ impl Handle {
 
     pub fn snapshot(&self) -> Document {
         self.0.live.lock().unwrap().document.clone()
+    }
+    pub fn input_snapshot(&self) -> Input {
+        self.0.live.lock().unwrap().document.input.clone()
     }
     pub fn id(&self) -> String {
         self.0.live.lock().unwrap().document.id.clone()

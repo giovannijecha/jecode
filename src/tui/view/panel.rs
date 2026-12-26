@@ -18,7 +18,7 @@ pub(super) fn position(start: usize, end: usize, total: usize) -> String {
 }
 
 pub(super) fn cells(line: &Line) -> usize {
-    text::cells(&line.plain())
+    line.cells()
 }
 
 /// `line` shortened or padded to exactly `width` cells; padding takes `fill`.
@@ -173,6 +173,57 @@ pub(super) fn window(
             row
         })
         .collect()
+}
+
+/// Leave one row for the selected item when paging a report or note.
+pub(super) fn detail_page(
+    lines: &[Line],
+    offset: usize,
+    room: usize,
+) -> impl ExactSizeIterator<Item = (Line, Part)> {
+    let page = room.saturating_sub(1);
+    let offset = offset.min(lines.len().saturating_sub(page));
+    lines
+        .iter()
+        .skip(offset)
+        .take(page)
+        .cloned()
+        .map(|line| (line, Part::Keep))
+}
+
+/// Measure the scrollbar and focus distances in items, not detail rows.
+pub(super) fn list<T>(
+    items: &[T],
+    selected: usize,
+    columns: usize,
+    room: usize,
+    mut details: impl ExactSizeIterator<Item = (Line, Part)>,
+    render: impl Fn(&T, bool) -> Line,
+) -> Vec<(Line, Part)> {
+    let limit = room.saturating_sub(details.len()).max(1);
+    let start = start(selected, items.len(), limit);
+    let shown = items
+        .iter()
+        .enumerate()
+        .skip(start)
+        .take(limit)
+        .map(|(index, item)| {
+            let on = index == selected;
+            (render(item, on), on.then_some(SELECTED_SURFACE))
+        })
+        .collect();
+    let lines = window(shown, start, items.len(), limit, columns);
+    let mut rows = Vec::with_capacity(lines.len() + details.len());
+    for (index, line) in lines.into_iter().enumerate() {
+        let distance = (start + index).abs_diff(selected);
+        if distance == 0 {
+            rows.push((line, Part::Keep));
+            rows.extend(&mut details);
+        } else {
+            rows.push((line, Part::Row(distance)));
+        }
+    }
+    rows
 }
 
 /// An option row for `window`: `content` from column 0 ends two cells

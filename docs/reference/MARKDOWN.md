@@ -1,8 +1,9 @@
 # Markdown display
 
 The TUI formats the Markdown in the agent's answers for the terminal. This is
-display only: the original text is what Jecode saves, exports and copies with
-`/copy`, and `--plain` and single prompts print it unchanged.
+display only: the `●` at the start of a reply is not part of the Markdown.
+Jecode saves and exports the original text. [Copying the whole response](../usage/COPY_AND_EXPORT.md#copy)
+keeps that text, as do `--plain` and single prompts.
 
 ## Supported syntax
 
@@ -31,6 +32,10 @@ and INI, Go, C, C++, C#, Java, Kotlin, Swift, PowerShell, SQL, Perl, Ruby, Lua,
 PHP, batch files, Markdown and XML, HTML and SVG. The fence's language label or a
 file extension chooses the language; others stay plain. Highlighting is for
 reading, not validation.
+
+For a directory tree or other fixed-width text, use a `text` fence. Jecode
+preserves spaces and displays each tab as four spaces. It does not align
+columns for you. Use a [table](#tables) if you want Jecode to align fields.
 
 In a `diff` or `patch` fence, leading `+` and `-` signs use the addition and
 removal colors. File headers (`+++ path` and `--- path`) stay neutral, even

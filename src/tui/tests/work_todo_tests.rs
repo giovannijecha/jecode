@@ -339,6 +339,65 @@ fn current_plan_count_and_notes_survive_filtering() {
 }
 
 #[test]
+fn notes_follow_the_selected_task_in_a_scrolled_list() {
+    let directory = Directory::new();
+    let fixture = HttpFixture::new(vec![]);
+    let mut app = app(&directory, &fixture);
+    let mut plan = long_plan();
+    plan.tasks[4].note = "Current progress".into();
+    plan.tasks[5].status = "blocked".into();
+    plan.tasks[5].note = "Missing input".into();
+    app.state.todo_plan = Some(plan);
+    app.state.height = 24;
+    app.open_todo();
+    for (input, index) in [(Decoded::Key(key(13)), 4), (Decoded::Scroll(1), 5)] {
+        app.input(input).unwrap();
+        let tasks = &app.state.todo_plan.as_ref().unwrap().tasks;
+        let dock = view::composer_frame(&app.state, "fixture", "folder").live;
+        let at = dock
+            .iter()
+            .position(|row| row.plain().contains(&tasks[index].title))
+            .unwrap();
+        assert!(dock[at].plain().ends_with(['│', '┃']));
+        assert_eq!(dock[at + 1].plain().trim(), tasks[index].note);
+        assert!(dock[at + 2].plain().contains(&tasks[index + 1].title));
+    }
+    assert!(fixture.finish().is_empty());
+}
+
+#[test]
+fn paging_past_the_last_note_keeps_its_final_page_open() {
+    let directory = Directory::new();
+    let fixture = HttpFixture::new(vec![]);
+    let mut app = app(&directory, &fixture);
+    let mut plan = long_plan();
+    plan.tasks.truncate(1);
+    plan.tasks[0].note = "First line\n".repeat(16) + "Final line";
+    app.state.todo_plan = Some(plan);
+    app.state.height = 12;
+    app.open_todo();
+    app.input(Decoded::Key(key(13))).unwrap();
+    let last_page = |app: &App| {
+        view::composer_frame(&app.state, "fixture", "folder")
+            .live
+            .iter()
+            .any(|line| line.plain().contains("Final line"))
+    };
+    for _ in 0..17 {
+        if last_page(&app) {
+            break;
+        }
+        app.input(Decoded::Key(key(34))).unwrap();
+    }
+    assert!(last_page(&app));
+    app.input(Decoded::Key(key(34))).unwrap();
+    assert!(last_page(&app));
+    app.input(Decoded::Key(key(33))).unwrap();
+    assert!(!last_page(&app));
+    assert!(fixture.finish().is_empty());
+}
+
+#[test]
 fn the_menu_opens_on_the_first_unfinished_task_and_pages_by_visible_rows() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);

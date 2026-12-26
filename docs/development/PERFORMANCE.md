@@ -24,11 +24,23 @@ workload and evaluator.
 
 ## Probes
 
-Run each probe with
-`cargo test --locked --offline --release <name> -- --exact --ignored --nocapture --test-threads=1`.
+Run probes from the repository root. On Windows, check the
+[toolchain and linker](TESTING.md#windows-toolchain) first. Replace `<name>`
+with one full test name from the table:
+
+```text
+cargo test --locked --offline --release --bin jecode <name> -- --exact --ignored --nocapture --test-threads=1
+```
+
+Check that one test ran and passed. An exact filter that matches nothing
+also exits successfully. For `own_history_scroll`, set the
+[journal and project paths](#measuring-your-own-conversation) first. A
+`SKIPPED` line means the probe did not measure anything.
 
 | Probe | Measures |
 | --- | --- |
+| `tui::measurement_tests::interactions::menu_frames` | Decoded input, draft capture and rendering in a new conversation and after resuming 200 or 1,000 turns. See [Menu and resume timings](#menu-and-resume-timings). |
+| `tui::measurement_tests::interactions::resume_frames` | Session replay, first frame containing the last answer and complete layout for 1, 200 and 1,000 turns. |
 | `tui::measurement_tests::composer_stream_scroll_and_capture` | Typing in a large draft, appending formatted text, selecting and scrolling large histories, capturing input. Prints samples in microseconds. |
 | `tui::render::tests::active_tests::active_long_history_frames` | Frames of a 200- and 1000-turn history while it keeps streaming, finishing tool calls, scrolling and resizing: frame time percentiles, frames with layout still pending, and how many frames each new stream needs to become visible. |
 | `backend::openrouter::stream::tests::tool_argument_stream_bench` | Parsing and assembling a large tool argument split into many stream fragments. |
@@ -37,12 +49,43 @@ Run each probe with
 | `sessions::measurement_tests::windows_command_supervisor` | Supervised versus direct process launch on Windows. Writes `target/measurements/windows-process.csv`. |
 | `tui::measurement_tests::mixed_history_scroll` | Wheel steps over a resumed history of settled turns with prose, code, tables, Trace rows for large results and very long answers: the full application step, layout alone, input capture and loop polling. Prints microseconds and VT bytes. |
 | `tui::measurement_tests::own_history_scroll` | The same steps over a copy of one saved conversation, in an isolated home. Prints only timings and byte counts. See [Measuring your own conversation](#measuring-your-own-conversation). |
+| `tui::terminal::windows::native_tests::native_windows_menu_latency` | Ctrl+G to the Commands title and Esc to the composer placeholder through Windows ConPTY, in a new conversation and after resuming 200 turns. |
 | `tui::terminal::windows::native_tests::native_windows_input_to_vt_latency` | One key and a four-character batch through ConPTY to the TUI's VT output. Each sample follows the previous frame, so ConPTY frame pacing dominates single keys. |
 | `tui::terminal::windows::native_tests::native_windows_scroll_latency` | Wheel notches and ten-notch flicks over a resumed mixed history through ConPTY at 80 x 24 and 160 x 50: when the reading counter changes, when output settles, and rows moved per notch. |
 
 The live cache and compaction checks in
 [Development and testing](TESTING.md#live-provider-checks) use real accounts and
 are not reproducible probes.
+
+## Menu and resume timings
+
+Use `menu_frames` to locate slow work inside Jecode. Use
+`native_windows_menu_latency` to check whether the difference reaches the
+terminal. Both use synthetic conversations, five warmup cycles and 100
+measured cycles per history size. Neither needs a provider account.
+
+- **Local interactions (120 × 30).** Group `STEP` rows by turn count and
+  action. `open` is Ctrl+G, `down` and `wheel` move within the list, `back`
+  returns from Settings to Commands, and `close` returns to the composer.
+  `scroll` and `return` move through conversation history, not the menu.
+  `input_ns` starts **after** key decoding and includes any synchronous work
+  the action triggers. `capture_ns` covers input capture and the persistence
+  check. `render_ns` covers layout and VT output preparation, not a terminal
+  write. These times are in nanoseconds; `vt_bytes` is the output size.
+- **Windows terminal (80 × 24).** Compare `OPEN` and `CLOSE` separately for
+  `menu-fresh` and `menu-resumed`. Values ending in `_US` are microseconds.
+  The interval starts when the host sends the key and ends when it observes
+  the expected text in the VT stream. It includes decoding and terminal
+  pacing. A lone Esc can wait for more input because the same byte can start
+  a paste or a terminal reply. This wait is absent from `menu_frames`.
+
+For slow reopening, use `resume_frames` instead. `RESUME` reports the time
+spent restoring the session in microseconds. The `LAYOUT` row reports
+`turns,first_us,complete_us,passes,first_pass`. Both times start **after**
+replay. Add `RESUME` to `first_us` for the time to prepare the first frame
+containing the final answer. Don't add `complete_us` to that sum: it already
+includes the first frame. Run the probe again for independent samples; each
+run opens each history size once.
 
 ## Measuring your own conversation
 

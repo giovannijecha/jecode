@@ -101,15 +101,14 @@ public sealed partial class JecodeTestPty {
         }
         parsed += index;
     }
-    // The reading row's "N rows below" counter, or -1 while following.
+    // The reading rule's "N below" counter, or -1 while following.
     int Counter() {
         foreach (char[] line in screen) {
             string text = new string(line);
-            int at = text.IndexOf("↓ ");
-            if (at < 0) continue;
-            int end = at + 2;
-            while (end < text.Length && char.IsDigit(text[end])) end++;
-            if (end > at + 2 && text.Substring(end).StartsWith(" row")) return int.Parse(text.Substring(at + 2, end - at - 2));
+            if (!text.StartsWith("─ ", StringComparison.Ordinal)) continue;
+            int end = text.IndexOf(" below", StringComparison.Ordinal);
+            int value;
+            if (end > 2 && int.TryParse(text.Substring(2, end - 2), out value)) return value;
         }
         return -1;
     }

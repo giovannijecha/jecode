@@ -97,6 +97,7 @@ impl App {
         };
         if let Some(panel) = &mut self.state.todo_panel {
             panel.expanded = None;
+            panel.offset = 0;
             panel.selected = panel.selected.min(
                 panel
                     .filtered(plan, &self.state.collaboration)
@@ -183,8 +184,11 @@ impl App {
         let task = &plan.tasks[i];
         let blocked = task.status == "blocked";
         if key.code == 13 {
+            if blocked || task.note.is_empty() {
+                return;
+            }
             panel.offset = 0;
-            if panel.expanded.take().is_none() && !blocked && !task.note.is_empty() {
+            if panel.expanded.take().is_none() {
                 panel.expanded = Some(task.id.clone());
             }
             return;
@@ -206,12 +210,12 @@ impl App {
             panel.offset = panel.offset.saturating_sub(note_page);
             return;
         }
-        panel.offset = 0;
         let page = room.saturating_sub(details).max(1);
-        if !matches!(key.code, 38 | 40 | 33 | 34 | 36 | 35) {
-            return;
+        let next = super::agents::position(at, key.code, page, last);
+        if next != at {
+            panel.selected = next;
+            panel.expanded = None;
+            panel.offset = 0;
         }
-        panel.selected = super::agents::position(at, key.code, page, last);
-        panel.expanded = None;
     }
 }

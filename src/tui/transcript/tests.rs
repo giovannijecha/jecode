@@ -33,7 +33,16 @@ fn layout_work_is_bounded_and_finalization_appends_the_original_stream_only_once
     });
     let mut layout = Layout::default();
     layout.prepare(&state, 39, 64);
-    assert_eq!(layout.blocks.len(), 64);
+    assert_eq!(
+        layout
+            .blocks
+            .iter()
+            .filter(|block| !block.is_empty())
+            .count(),
+        64
+    );
+    assert!(layout.blocks[1].is_empty());
+    assert_eq!(layout.blocks[150].last().unwrap().plain(), "● Block 149.");
     assert!(!layout.ready(&state));
     layout.prepare(&state, 39, 64);
     layout.prepare(&state, 39, 64);
@@ -43,7 +52,7 @@ fn layout_work_is_bounded_and_finalization_appends_the_original_stream_only_once
         layout
             .pending(&state)
             .iter()
-            .any(|line| line.plain() == "  Live response.")
+            .any(|line| line.plain() == "● Live response.")
     );
     state.event(Event::Message {
         text: "Live response.".into(),
@@ -55,7 +64,7 @@ fn layout_work_is_bounded_and_finalization_appends_the_original_stream_only_once
             .blocks
             .iter()
             .flatten()
-            .filter(|line| line.plain() == "  Live response.")
+            .filter(|line| line.plain() == "● Live response.")
             .count(),
         1
     );
@@ -127,12 +136,12 @@ fn retained_invisible_assistant_keeps_a_single_separator_between_visible_message
     assert!(layout.ready(&state));
     assert_eq!(
         layout.blocks[1].iter().map(Line::plain).collect::<Vec<_>>(),
-        ["  First"]
+        ["● First"]
     );
     assert!(layout.blocks[2].is_empty());
     assert_eq!(
         layout.blocks[3].iter().map(Line::plain).collect::<Vec<_>>(),
-        ["", "  Second"]
+        ["", "● Second"]
     );
     assert_eq!(layout.blocks[1..], state.rows());
 }
@@ -167,7 +176,7 @@ fn a_single_long_markdown_block_yields_between_passes_and_keeps_fence_state() {
             .count(),
         600
     );
-    assert_eq!(body[0].plain(), "  │ rust");
+    assert_eq!(body[0].plain(), "● │ rust");
     // After the inset and rail, the comment keeps its colour.
     assert!(body[500].spans[2..].iter().all(|span| span.style == MUTED));
     let code = body

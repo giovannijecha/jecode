@@ -135,10 +135,14 @@ fn panel_report_and_nested_escape_keep_the_exact_main_draft() {
     let draft = app.state.editor.clone();
     app.state.activity = Some(crate::tui::activity::Activity::new());
     app.open_agents();
-    app.state.collaboration = vec![record(1, "running"), record(2, "returned")];
+    app.state.collaboration = vec![
+        record(1, "running"),
+        record(2, "returned"),
+        record(20, "running"),
+    ];
     let list = text(&view::composer_frame(&app.state, "fixture/model", "fixture").live);
     assert!(
-        list.contains("2 open") && list.contains("returned"),
+        list.contains("3 open") && list.contains("returned"),
         "{list}"
     );
     app.input(Decoded::Text("agent 2".into())).unwrap();
@@ -152,7 +156,13 @@ fn panel_report_and_nested_escape_keep_the_exact_main_draft() {
     };
     press(&mut app, 13);
     let shown = text(&view::composer_frame(&app.state, "fixture/model", "fixture").live);
-    assert!(shown.contains("Search implemented"), "{shown}");
+    let rows: Vec<_> = shown.lines().collect();
+    let at = rows
+        .iter()
+        .position(|row| row.contains("AGENT 2 "))
+        .unwrap();
+    assert!(rows[at + 1].contains("Search implemented"), "{shown}");
+    assert!(rows[at + 2].contains("AGENT 20"), "{shown}");
     assert!(!shown.contains("Implement search") && !shown.contains("src/search.rs"));
     assert_eq!(
         app.state.collaboration[1].get("reviewed"),

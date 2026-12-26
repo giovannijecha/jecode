@@ -232,6 +232,31 @@ public sealed partial class JecodeTestPty : IDisposable {
         Console.WriteLine(name + "_P95_US=" + sorted[94].ToString("F3", culture));
     }
 
+    void MenuLatency(string scenario) {
+        WaitFast(scenario == "menu-resumed" ? "FINAL-ANSWER-MARK" : "Write a message");
+        double[] open = new double[100], close = new double[100];
+        double unit = System.Diagnostics.Stopwatch.Frequency / 1000000.0;
+        for (int index = -5; index < open.Length; index++) {
+            int start = Mark();
+            long sent = System.Diagnostics.Stopwatch.GetTimestamp();
+            Send("\x07"); // Ctrl+G
+            WaitFast("Commands", start);
+            long seen = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (index >= 0) open[index] = (seen - sent) / unit;
+            start = Mark();
+            sent = System.Diagnostics.Stopwatch.GetTimestamp();
+            Send("\x1b");
+            WaitFast("Write a message", start);
+            seen = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (index >= 0) close[index] = (seen - sent) / unit;
+        }
+        PrintLatency(scenario, "OPEN", open);
+        PrintLatency(scenario, "CLOSE", close);
+        Send("\x11");
+        WaitFast("NATIVE_LATENCY_RESTORED");
+        Finish(true);
+    }
+
     void Latency() {
         WaitFast("Write a message");
         string phase = "idle";
@@ -335,6 +360,22 @@ public sealed partial class JecodeTestPty : IDisposable {
                 pty.Send("next\r");
                 pty.Wait("SETUP_NATIVE_DONE");
                 pty.Finish(true);
+            } else if (scenario == "split-paste") {
+                pty.WaitFast("Write a message");
+                int start = pty.Mark();
+                // Split both delimiters across console reads. Keep the payload
+                // open across the bulk reader's idle flush before ending it.
+                pty.Send("\x1b"); Thread.Sleep(30); pty.Send("[200~alpha");
+                Thread.Sleep(230);
+                pty.Send("\x1b"); Thread.Sleep(5); pty.Send("[201~");
+                pty.WaitFast("alpha", start);
+                pty.EnsureNoText("[200~", start);
+                pty.EnsureNoText("1~", start);
+                pty.Send("\x11");
+                pty.WaitFast("NATIVE_LATENCY_RESTORED");
+                pty.Finish(true);
+            } else if (scenario == "menu-fresh" || scenario == "menu-resumed") {
+                pty.MenuLatency(scenario);
             } else if (scenario == "latency-idle") {
                 pty.Latency();
             } else if (scenario == "active-long-history") {

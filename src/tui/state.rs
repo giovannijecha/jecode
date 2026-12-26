@@ -216,8 +216,9 @@ impl State {
         self.todo_calls = Default::default();
         self.collaboration.clear();
     }
-    pub fn settled_len(&self) -> usize {
-        self.items
+    /// Only the tail after the already settled prefix can still be open.
+    pub fn settled_len(&self, prefix: usize) -> usize {
+        self.items[prefix..]
             .iter()
             .position(|item| {
                 matches!(
@@ -227,7 +228,7 @@ impl State {
                         | Item::Tool { last: None, .. }
                 )
             })
-            .unwrap_or(self.items.len())
+            .map_or(self.items.len(), |index| prefix + index)
     }
     pub fn finish_stream(&mut self) {
         if let Some(Item::Streaming { text }) = self.items.last_mut() {

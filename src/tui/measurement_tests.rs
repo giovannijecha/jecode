@@ -262,7 +262,9 @@ pub(super) fn mixed_messages(turns: usize) -> Vec<Value> {
     messages
 }
 
-/// An application that resumed a saved mixed conversation.
+mod interactions;
+
+/// A new conversation or an application that resumed a saved mixed conversation.
 fn mixed_app(turns: usize, home: &Directory, directory: &Directory) -> App {
     let agent = || {
         let mut agent = Agent::new(
@@ -272,6 +274,9 @@ fn mixed_app(turns: usize, home: &Directory, directory: &Directory) -> App {
         agent.enable_sessions(home.path()).unwrap();
         agent
     };
+    if turns == 0 {
+        return App::new(agent(), super::tests::config(directory), None);
+    }
     let saved = agent();
     saved
         .archive()
@@ -280,10 +285,12 @@ fn mixed_app(turns: usize, home: &Directory, directory: &Directory) -> App {
         .unwrap()
         .extend(mixed_messages(turns));
     saved.save_session().unwrap();
-    let id = saved.sessions().unwrap().snapshot().id.clone();
+    let id = saved.sessions().unwrap().id();
     drop(saved);
     let mut app = App::new(agent(), super::tests::config(directory), None);
-    app.resume_session(&id);
+    let start = Instant::now();
+    resume_for_measurement(&mut app, &id).unwrap();
+    println!("RESUME,{turns},{}", start.elapsed().as_micros());
     app
 }
 

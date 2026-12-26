@@ -12,7 +12,7 @@ impl App {
         let Some(handle) = self.persistence.clone() else {
             return;
         };
-        let mut input = handle.snapshot().input;
+        let mut input = handle.input_snapshot();
         if input.staged.is_empty() {
             return;
         }
@@ -159,6 +159,7 @@ impl App {
                 } else {
                     self.state.clear();
                 }
+                self.renderer.select(self.state.generation);
                 self.pending_command = None;
                 self.state.selector = None;
                 self.state.activity = None;

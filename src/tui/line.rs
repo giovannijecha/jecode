@@ -106,6 +106,14 @@ impl Line {
     pub fn plain(&self) -> String {
         self.spans.iter().map(|span| span.text.as_str()).collect()
     }
+    pub fn cells(&self) -> usize {
+        if self.spans.iter().all(|span| span.text.is_ascii()) {
+            self.spans.iter().map(|span| span.text.len()).sum()
+        } else {
+            // Combining marks and emoji sequences can cross style boundaries.
+            text::cells(&self.plain())
+        }
+    }
     pub fn indent(mut self, prefix: &str, style: Style) -> Self {
         self.spans.insert(
             0,
@@ -117,7 +125,6 @@ impl Line {
         );
         self
     }
-    #[cfg(test)]
     pub fn on(mut self, background: Surface) -> Self {
         self.background = Some(background);
         self
@@ -174,7 +181,7 @@ impl Line {
             }
             return single.shortened(columns);
         }
-        if text::cells(&self.plain()) <= columns {
+        if self.cells() <= columns {
             return self.clone();
         }
         let styled = self.glyphs();
@@ -231,18 +238,36 @@ impl Line {
     // line's, else the terminal's own, padded to the right edge.
     pub fn paint(&self, columns: usize) -> String {
         let mut output = String::from("\x1b[0m");
-        let mut cells = 0;
-        let mut painted = Self::default();
-        let styled = self.glyphs();
-        for glyph in &styled.glyphs {
-            if cells + glyph.cells > columns {
-                break;
+        // Layout already fitted most lines. Only rebuild styled glyphs when
+        // clipping is required, never for every cell of a normal repaint.
+        let mut cells = self.cells();
+        let mut clipped = Self::default();
+        let spans = if cells <= columns {
+            &self.spans
+        } else {
+            cells = 0;
+            let styled = self.glyphs();
+            for glyph in &styled.glyphs {
+                if cells + glyph.cells > columns {
+                    break;
+                }
+                cells += glyph.cells;
+                clipped.push_glyph(&styled.characters, glyph, None);
             }
-            cells += glyph.cells;
-            painted.push_glyph(&styled.characters, glyph, None);
-        }
+            &clipped.spans
+        };
         let surface = self.background.unwrap_or(BASE);
-        for span in &painted.spans {
+        let mut previous = None;
+        for span in spans {
+            if span.text.is_empty() {
+                continue;
+            }
+            let inks = (span.style, span.background);
+            if previous == Some(inks) {
+                output.push_str(&span.text);
+                continue;
+            }
+            previous = Some(inks);
             output.push_str(&format!("\x1b[0m\x1b[{}m", span.style));
             // The software caret carries its own background, even inside a panel.
             if !span.style.has_fill() {

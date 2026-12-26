@@ -33,7 +33,7 @@ impl App {
                 let saved = self
                     .persistence
                     .as_ref()
-                    .and_then(|handle| handle.snapshot().input.question);
+                    .and_then(|handle| handle.input_snapshot().question);
                 self.state.ask_draft = saved.clone();
                 self.state.ask_panel = Some(Panel::new(&request, saved.as_ref()));
                 self.state.question = Some(request);
@@ -88,7 +88,7 @@ impl App {
             let saved = self.state.ask_draft.clone().or_else(|| {
                 self.persistence
                     .as_ref()
-                    .and_then(|handle| handle.snapshot().input.question)
+                    .and_then(|handle| handle.input_snapshot().question)
             });
             let mut panel = Panel::new(request, saved.as_ref());
             if !self.state.editor.text.is_empty() {

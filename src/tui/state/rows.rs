@@ -8,7 +8,7 @@ use crate::{
         prose,
         references::syntax,
         text,
-        theme::{BAD, BADGE_IDLE, BODY, LIT, STRONG, USER_SURFACE},
+        theme::{BAD, BADGE_IDLE, BODY, LIT, MUTED, USER_SURFACE},
     },
 };
 
@@ -28,7 +28,7 @@ pub(in crate::tui) struct Rows {
     pub previous: bool,
 }
 
-/// Highlight only the sent text, keeping attachment and reference surfaces distinct.
+/// Fill every row of the request; chips retain their own surfaces.
 fn request(value: &str, columns: usize) -> Vec<Line> {
     let Chips {
         line,
@@ -36,7 +36,8 @@ fn request(value: &str, columns: usize) -> Vec<Line> {
         source,
         ..
     } = chips(&text::clean(value), columns);
-    line.at_source(0)
+    line.on(USER_SURFACE)
+        .at_source(0)
         .into_wrapped(columns, true)
         .map(|mut line| {
             if let Some(origin) = &mut line.origin {
@@ -125,7 +126,7 @@ struct Chips {
 
 impl Chips {
     fn text(&mut self, value: &str) {
-        self.line.push_on(value, STRONG, USER_SURFACE);
+        self.line.push(value, MUTED.italic());
         let length = value.chars().count();
         self.positions.advance(length, length);
         self.touching &= value.is_empty();
@@ -133,7 +134,7 @@ impl Chips {
 
     fn chip(&mut self, value: &str, source_length: usize) {
         if self.touching {
-            self.line.push(" ", STRONG);
+            self.line.push(" ", MUTED.italic());
             self.positions.advance(1, 0);
         }
         self.line
@@ -203,7 +204,9 @@ impl Rows {
                 .map(|(index, line)| line.indent(if index == 0 { "✕ " } else { "  " }, BAD.bold()))
                 .collect(),
             Item::TurnSummary { elapsed, usage } => {
-                vec![crate::tui::activity::summary(*elapsed, *usage, columns)]
+                // The summary closes the current turn, not a separate block.
+                self.previous = true;
+                return vec![crate::tui::activity::summary(*elapsed, *usage, columns)];
             }
             Item::Text { .. } => Vec::new(),
             Item::Tool {

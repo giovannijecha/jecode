@@ -91,6 +91,7 @@ fn every_label_holds_its_contrast_on_the_surfaces_it_uses() {
         (STRONG, BADGE_IDLE),
         (LIT, BADGE_IDLE),
         (STRONG, USER_SURFACE),
+        (MUTED, USER_SURFACE),
         (STRONG, SELECTED_SURFACE),
         (STRONG, CODE_SURFACE),
         (ACCENT, USER_SURFACE),

@@ -144,7 +144,8 @@ impl Parser {
     }
 
     pub(super) fn wait(&self) -> Option<Duration> {
-        super::escape_wait(self.escaped_at)
+        self.escaped_at
+            .map(|at| super::ESCAPE_TIMEOUT.saturating_sub(at.elapsed()))
     }
 }
 

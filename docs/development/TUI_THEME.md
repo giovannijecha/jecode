@@ -46,9 +46,9 @@ Text roles, with the ink for each kind of terminal:
 
 | Role | Dark | Light | Use |
 | --- | --- | --- | --- |
-| `STRONG` | `#EFF0F3` | `#191B1D` | Requests, drafts, titles, option names, field values and keys. |
+| `STRONG` | `#EFF0F3` | `#191B1D` | Drafts, submitted answers to questions, titles, option names, field values and keys. |
 | `LIT`, `ACCENT` | `STRONG` | `STRONG` | Neutral emphasis for chips, links, matches and current values. |
-| `BODY` | `#D1D2D6` | `#2C2E31` | Assistant prose and diagnostics. |
+| `BODY` | `#D1D2D6` | `#2C2E31` | Assistant reply dots, prose and diagnostics. |
 | `CODE_TEXT` | `#D1D2D6` | `#2C2E31` | Default code, inline code and diff text. |
 | `GOOD` | `#7CD992` | `#066F32` | Added diff markers and checked Markdown tasks. |
 | `KEYWORD` | `#8CBEEF` | `#245B92` | Code keywords. |
@@ -56,8 +56,8 @@ Text roles, with the ink for each kind of terminal:
 | `CODE_NUMBER` | `#E4BB85` | `#854A10` | Code numbers. |
 | `WARNING` | `#EDC06B` | `#875500` | Warnings, retry countdowns, blocked tasks and context near compaction. |
 | `BAD` | `#F48684` | `#B32228` | Errors and removed diff markers. |
-| `MUTED` | `#A4A6AA` | `#515256` | Secondary facts, link hosts, quotes, list markers and footer labels. |
-| `DIM` | `#8C8E92` | `#616367` | Completed Trace rows, turn statistics, key labels, placeholders and the footer path. |
+| `MUTED` | `#A4A6AA` | `#515256` | Sent requests (italic), elapsed time, secondary facts, link hosts, quotes, list markers and footer labels. |
+| `DIM` | `#8C8E92` | `#616367` | Completed Trace rows, token and cache figures, key labels, placeholders and the footer path. |
 | `FAINT` | `#6D6F72` | `#84868A` | Table borders, code rails, scrollbar tracks and thematic breaks. |
 | `HAIRLINE` | `#3B3D40` | `#CFD1D5` | Decorative rules. |
 
@@ -78,7 +78,7 @@ Use a surface only for the content it identifies:
 | Surface | Dark | Light | Use |
 | --- | --- | --- | --- |
 | `BASE` | terminal default | terminal default | Every cell without a surface, in both themes. |
-| `USER_SURFACE` | `#292A2F` | `#E6E8EC` | Sent request text and submitted answers to questions. |
+| `USER_SURFACE` | `#292A2F` | `#E6E8EC` | Full rows for sent requests; only the text of submitted answers to questions. |
 | `SELECTED_SURFACE` | `#3A3B42` | `#D8DBE0` | The focused option row. |
 | `BADGE_IDLE` | `#3A3B42` | `#D8DBE0` | Attachments, references and folded pastes. |
 | `CODE_SURFACE` | `#212226` | `#EEF0F4` | Inline code (`INLINE_CODE_SURFACE`). |
@@ -114,23 +114,33 @@ One motion frame is 100 ms. A neutral five-cell band (`S0 S1 S2 S1 S0`) moves
 one cell per frame through the active label. On tool rows only the verb
 shimmers. The arrow, target, time, shortcut and completed rows stay still.
 
-After a completed turn, align the summary with the reply. Show wall time,
+Place the turn summary directly below the reply at the same inset. Show wall time,
 then `↑` input and `↓` output tokens and the share of input served from cache
 when available. Omit cache share for incomplete coverage or zero input. Drop
 whole facts when space runs out. Don't add a success glyph or status word.
 
 ## Conversation
 
-A sent request starts at column 0. Only its text gets `USER_SURFACE`, not the
-rest of the row. Attachment and reference chips use `LIT` on `BADGE_IDLE`,
-with one cell of padding on each side. Keep the `$` and `@` prefixes. Shorten
+Start sent requests at column 0 in `MUTED.italic()`. Fill each row with
+`USER_SURFACE`, including the space after the last word and empty lines
+between paragraphs. Don't add padding. Attachment and reference chips
+use `LIT` on `BADGE_IDLE`, with one cell of padding on each side.
+Keep the `$` and `@` prefixes. Shorten
 long references on screen only. The draft uses the same surface for folded
 pastes, with the original line count.
 
-An answer starts at column 2 without a bullet; see
-[Markdown responses](../reference/MARKDOWN.md). Reasoning stays hidden. A failed turn keeps
-its diagnostic as the turn's last row: `✕` in bold `BAD`, then the text in
-`BODY`.
+Start each reply with `●` in `BODY` at column 0 and a space. Keep the
+[Markdown](../reference/MARKDOWN.md) at column 2 throughout the reply. Don't
+repeat the dot on wraps or later paragraphs, or add another when streaming
+finishes. Below four columns, omit both the dot and the inset.
+
+Leave one blank row between messages and Trace rows. When a completed turn
+fills the screen, its summary can sit directly above the draft rule. Keep the
+separator when reading older output, showing a live status, opening a panel
+or displaying a queued draft, provided a content row still fits.
+
+Reasoning stays hidden. A failed turn keeps its diagnostic as the turn's
+last row: `✕` in bold `BAD`, then the text in `BODY`.
 
 ## Tool rows
 
@@ -170,11 +180,13 @@ in `FAINT` marks the visible part of a long list.
   the question and its position in the request. In the transcript, inset each
   question and its highlighted answer by two cells. Leave a blank row between
   pairs. Markdown task lists still use `○` and `◉` with hanging wraps.
-- **Work views.** Keep details with the selected item. `/todo` shows the current
-  plan, the completed count over non-cancelled tasks, and the selected note
-  (automatic for blocked tasks). `/agents` shows open assignments and their
-  results or reasons for waiting. `/process` shows running processes before
-  recent ones, the selected output or error stream, and a stop confirmation.
+- **Work views.** Insert details immediately below the selected row, before
+  the next item. Count items, not detail rows, for the list scrollbar.
+  `/todo` shows the current plan, the completed count over non-cancelled tasks
+  and the selected note (automatic for blocked tasks). `/agents` shows open
+  assignments and their results or reasons for waiting. `/process` lists
+  running processes before recent ones. Keep the selected output or error
+  stream separate from the stop confirmation.
 
 ## Reading back and exit
 

@@ -2,6 +2,21 @@ use super::*;
 use crate::tui::theme::{ACCENT, BODY, CURSOR};
 
 #[test]
+fn fitted_and_clipped_lines_keep_split_glyphs_and_join_matching_inks() {
+    let mut line = Line::new("abc", BODY).indent("  ", BODY);
+    assert_eq!(line.paint(6), Line::new("  abc", BODY).paint(6));
+    // The variation selector changes the width of the previous span's digit.
+    line.push("1", BODY);
+    line.push("\u{fe0f}\u{20e3}", ACCENT);
+    assert_eq!(line.cells(), 7);
+    assert_eq!(visible(&line.paint(7)), line.plain());
+    assert_eq!(visible(&line.paint(6)), "  abc ");
+    let fitted = line.paint(7);
+    line.push("x", BODY);
+    assert_eq!(line.paint(7), fitted);
+}
+
+#[test]
 fn the_block_caret_keeps_its_background_inside_a_full_width_panel() {
     use crate::tui::theme::USER_SURFACE;
     let line = Line::new("città", BODY).on(USER_SURFACE).caret(2, CURSOR);

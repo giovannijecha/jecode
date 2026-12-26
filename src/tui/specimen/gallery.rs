@@ -8,7 +8,12 @@ use crate::{
     },
 };
 
-fn encode(line: &Line) -> Value {
+fn encode(mut line: Line, width: usize) -> Value {
+    // Include the painted end of a surfaced line, even on a paragraph break.
+    if line.background.is_some() {
+        let remaining = width - super::text::cells(&line.plain());
+        line.push(&" ".repeat(remaining), theme::BODY);
+    }
     Value::Array(
         line.spans
             .iter()
@@ -55,6 +60,45 @@ fn conversation(width: usize, height: usize) -> State {
     state
 }
 
+fn waiting(width: usize, height: usize) -> State {
+    use crate::{
+        events::Event,
+        tui::{Feedback, activity::Activity},
+    };
+    let mut state = conversation(width, height);
+    state.editor = Default::default();
+    state.message(
+        Kind::User,
+        "Check the fallback.\n\nKeep the saved settings intact.",
+    );
+    state.message(
+        Kind::Assistant,
+        "I’ll run the settings tests with a temporary profile.",
+    );
+    state.activity = Some(Activity::with_elapsed(std::time::Duration::from_secs(8)));
+    state.begin_tool_turn();
+    state.event(Event::ToolStarted {
+        id: "test".into(),
+        name: "bash".into(),
+        arguments: Value::object([(
+            "command",
+            Value::string("cargo test --locked --offline settings"),
+        )]),
+    });
+    state.event(Event::ToolFinished {
+        id: "test".into(),
+        name: "bash".into(),
+        summary: "exit 0".into(),
+        result: Value::object([("exit_code", Value::number(0))]),
+    });
+    state.close_tools();
+    state.event(Event::Waiting {
+        model: "example/model".into(),
+    });
+    state.copy_notice = Some(Feedback::result(Kind::Notice, "Copied Whole response"));
+    state
+}
+
 #[test]
 #[ignore = "print native frames for local design review"]
 fn gallery() {
@@ -63,6 +107,7 @@ fn gallery() {
         for (width, height) in [(44, 12), (80, 18), (100, 29), (120, 32)] {
             let mut cases = super::catalog_sheets::scenes(width);
             cases.push(("conversation", conversation(width, height)));
+            cases.push(("waiting", waiting(width, height)));
             cases.extend(super::composer::states(width));
             cases.push(("question", super::alignment::ask(width)));
             cases.push(("plan", super::alignment::long_plan(width)));
@@ -93,7 +138,13 @@ fn gallery() {
                     ("height", Value::number(height)),
                     (
                         "rows",
-                        Value::Array(frame.live.iter().map(encode).collect()),
+                        Value::Array(
+                            frame
+                                .live
+                                .into_iter()
+                                .map(|line| encode(line, width))
+                                .collect(),
+                        ),
                     ),
                 ]);
                 println!("@@FRAME {}", result.encode());

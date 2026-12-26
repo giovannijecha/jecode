@@ -45,8 +45,14 @@ impl Viewport {
         if matches!(request, Scroll::Rows(0)) {
             return;
         }
+        if matches!(request, Scroll::Start | Scroll::End) {
+            // An absolute jump supersedes any moves waiting for older rows.
+            self.requests.clear();
+        }
         if let Scroll::Rows(amount) = request
             && let Some(Scroll::Rows(previous)) = self.requests.last_mut()
+            // A reversal must apply after the first move hits a boundary.
+            && previous.signum() == amount.signum()
         {
             *previous = previous.saturating_add(amount);
         } else {
@@ -54,23 +60,55 @@ impl Viewport {
         }
     }
 
+    #[cfg(test)]
     pub fn view(&mut self, blocks: &[Vec<Line>], pending: &[Vec<Line>], height: usize) -> Slice {
+        self.page(blocks, pending, height, height, false)
+    }
+
+    pub fn page(
+        &mut self,
+        blocks: &[Vec<Line>],
+        pending: &[Vec<Line>],
+        height: usize,
+        tail_height: usize,
+        filling_history: bool,
+    ) -> Slice {
         if height == 0 {
             return Slice {
                 lines: vec![],
+                reading: !self.following(),
+                below: 0,
+                fresh: false,
+            };
+        }
+        // Following the tail needs neither a row index nor the history length.
+        let all = blocks.iter().chain(pending);
+        let waiting_for_start =
+            filling_history && matches!(self.requests.first(), Some(Scroll::Start));
+        if self.following() && (self.requests.is_empty() || waiting_for_start) {
+            let mut lines: Vec<_> = all.flatten().rev().take(tail_height).cloned().collect();
+            lines.reverse();
+            return Slice {
+                lines,
                 reading: false,
                 below: 0,
                 fresh: false,
             };
         }
-        let blocks: Vec<_> = blocks.iter().chain(pending).collect();
+        let blocks: Vec<_> = all.collect();
         let mut starts = Vec::with_capacity(blocks.len() + 1);
         starts.push(0usize);
         for block in &blocks {
             starts.push(starts.last().unwrap().saturating_add(block.len()));
         }
         let total = *starts.last().unwrap();
-        let end = total.saturating_sub(height);
+        // A visible summary may use the separator row at the very bottom.
+        // Count scroll distances in ordinary reading rows, not that extra row.
+        let end = if total <= tail_height {
+            0
+        } else {
+            total - height
+        };
         let mut top = self
             .anchor
             .map_or(end, |anchor| {
@@ -94,39 +132,48 @@ impl Viewport {
                 });
                 starts[anchor.block] + row.min(block.len().saturating_sub(1))
             })
-            .min(total.saturating_sub(1));
-        let mut following = self.anchor.is_none();
-        let scrolled = !self.requests.is_empty();
-        for request in self.requests.drain(..) {
+            .min(end);
+        let mut applied = 0;
+        let page = height.saturating_sub(1).max(1);
+        for &request in &self.requests {
+            // The first built row may not be the beginning of history. Keep
+            // the first move that cannot yet fit and everything after it.
+            if filling_history
+                && match request {
+                    Scroll::Start => true,
+                    Scroll::Rows(amount) => amount < 0 && amount.unsigned_abs() > top,
+                    Scroll::Page(true) => page > top,
+                    _ => false,
+                }
+            {
+                break;
+            }
+            applied += 1;
             match request {
                 Scroll::Rows(amount) => {
                     top = top.saturating_add_signed(amount).min(end);
-                    following = amount > 0 && top == end;
                 }
                 Scroll::Page(up) => {
-                    let page = height.saturating_sub(1).max(1);
                     top = if up {
                         top.saturating_sub(page)
                     } else {
                         top.saturating_add(page).min(end)
                     };
-                    following = !up && top == end;
                 }
-                Scroll::Start => {
-                    top = 0;
-                    following = false;
-                }
-                Scroll::End => {
-                    top = end;
-                    following = true;
-                }
+                Scroll::Start => top = 0,
+                Scroll::End => top = end,
             }
         }
+        self.requests.drain(..applied);
         // A short conversation, a resize, or the last downward step can put
         // the anchored page at the actual bottom. Resume following there.
-        if top == end {
-            following = true;
-        }
+        let following = top == end;
+        let height = if following {
+            top = total.saturating_sub(tail_height);
+            tail_height
+        } else {
+            height
+        };
         let first = starts
             .partition_point(|start| *start <= top)
             .saturating_sub(1);
@@ -139,13 +186,13 @@ impl Viewport {
                 break;
             }
         }
-        if height > 0 && !following && first < blocks.len() {
+        if !following {
             let row = top - starts[first];
             let shown = blocks[first].get(row).and_then(|line| line.origin);
             // Reflow keeps the reading position, so a row inside a long
             // paragraph survives repeated resizes; only scrolling moves it.
             let origin = match self.anchor {
-                Some(anchor) if !scrolled && anchor.block == first => anchor.origin.or(shown),
+                Some(anchor) if applied == 0 && anchor.block == first => anchor.origin.or(shown),
                 _ => shown,
             };
             self.anchor = Some(Anchor {
@@ -153,21 +200,14 @@ impl Viewport {
                 row,
                 origin,
             });
-        } else if following {
+        } else {
             self.anchor = None;
-        }
-        let reading = self.anchor.is_some();
-        if !reading {
             self.fresh = false;
         }
         Slice {
             lines,
-            reading,
-            below: if reading {
-                total.saturating_sub(top + height)
-            } else {
-                0
-            },
+            reading: !following,
+            below: total.saturating_sub(top + height),
             fresh: self.fresh,
         }
     }

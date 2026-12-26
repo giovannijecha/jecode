@@ -220,6 +220,43 @@ fn the_outcome_outranks_the_process_id_on_a_short_rule() {
 }
 
 #[test]
+fn stream_heading_and_output_follow_the_selected_command() {
+    let next = Process {
+        id: "process-2".into(),
+        command: "next command".into(),
+        ..process("running")
+    };
+    let mut panel = Panel::new(vec![process("running"), next]);
+    let mut output = logs(0);
+    output.views[0]
+        .pages
+        .push_back(crate::tools::processes::Page {
+            text: "first line\nlast line\n".into(),
+            ..Default::default()
+        });
+    panel.logs = Some(output);
+    let rows = render(&panel, 80, 24);
+    let at = rows
+        .iter()
+        .position(|r| r.plain().contains("printf catalog"))
+        .unwrap();
+    assert!(rows[at + 1].plain().contains("process-1 · Output"));
+    assert_eq!(rows[at + 2].plain().trim(), "first line");
+    assert_eq!(rows[at + 3].plain().trim(), "last line");
+    assert!(rows[at + 4].plain().contains("next command"));
+
+    // A different match must not inherit the output or stop prompt.
+    panel.filter.insert("process-2");
+    let shown = plain(&panel, 80, 24);
+    assert!(shown.contains("printf catalog") && shown.contains("last line"));
+    assert!(!shown.contains("next command"));
+    panel.confirm_stop = panel.selected_process().cloned();
+    let shown = plain(&panel, 80, 24);
+    assert!(shown.contains("Stop process-1") && !shown.contains("next command"));
+    assert!(!shown.contains("last line"));
+}
+
+#[test]
 fn stop_confirmation_marks_the_target_even_when_resized() {
     let target = process("running");
     let mut panel = Panel::new(vec![target.clone()]);

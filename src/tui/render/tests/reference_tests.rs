@@ -158,7 +158,7 @@ fn composer_chips_repaint_cleanly_through_movement_deletion_and_resize() {
 }
 
 #[test]
-fn sent_requests_keep_their_chips_and_text_only_highlight_across_frames() {
+fn sent_requests_keep_their_chips_and_full_width_fill_across_frames() {
     let request = format!("Check [1# Image] with @AGENTS.md, $review and {LONG} please");
     for light in [false, true] {
         theme::set_light(light);
@@ -195,8 +195,10 @@ fn sent_requests_keep_their_chips_and_text_only_highlight_across_frames() {
             assert_eq!(screen.backs[row][column], surface);
             let (last, end) = find(&screen, "please").expect("end of the request");
             assert!(
-                screen.backs[last][end + 6..].iter().all(Option::is_none),
-                "no fill after the text"
+                screen.backs[last][end + 6..]
+                    .iter()
+                    .all(|cell| *cell == surface),
+                "fill continues after the text"
             );
             let tail = if shortened {
                 "@\"docs/a very long folder name/with"
