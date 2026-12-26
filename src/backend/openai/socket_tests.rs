@@ -73,6 +73,31 @@ fn a_conversation_reuses_one_connection_and_sends_full_requests() {
 }
 
 #[test]
+fn slow_observer_does_not_discard_a_completed_socket_response() {
+    let server = Server::start(|listener, stop| {
+        let mut peer = Peer::new(server::accept(&listener, &stop).unwrap());
+        peer.upgrade();
+        peer.message().unwrap();
+        peer.answer("Done");
+    });
+    let mut client = backend(&server.endpoint);
+    client.channel.get_mut().unwrap().fixture_silence_limit = Some(Duration::from_millis(500));
+    let mut observed = false;
+    let completion = client
+        .sample(&[], false, None, None, &mut |update| {
+            if let backend::Update::TextDelta(_) = update {
+                observed = true;
+                std::thread::sleep(Duration::from_millis(600));
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert!(observed);
+    assert_eq!(completion.text, "Done");
+    server.finish();
+}
+
+#[test]
 fn changing_conversation_closes_the_old_socket_and_uses_the_new_session_header() {
     let server = Server::start(|listener, stop| {
         let mut first = Peer::new(server::accept(&listener, &stop).unwrap());

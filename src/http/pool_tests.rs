@@ -324,6 +324,87 @@ fn cancellation_discards_the_adapter_and_the_next_request_recovers() {
 }
 
 #[test]
+fn slow_observer_does_not_consume_the_idle_budget() {
+    let (resume, wait) = std::sync::mpsc::channel();
+    let server = Server::start(move |listener, stop| {
+        let mut stream = server::accept(&listener, &stop).unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        assert!(read_request(&mut reader));
+        stream.write_all(&CLOSE[..CLOSE.len() - 1]).unwrap();
+        wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        stream.write_all(b"k").unwrap();
+    });
+    let pool = Pool::new();
+    let mut seen = Vec::new();
+    let output = pool
+        .run(
+            input(&server.endpoint),
+            Limits {
+                idle: Some(Duration::from_millis(500)),
+                ..limits()
+            },
+            &Cancellation::default(),
+            &mut |bytes| {
+                seen.extend_from_slice(bytes);
+                if seen.ends_with(b"\r\n\r\no") {
+                    std::thread::sleep(Duration::from_millis(600));
+                    resume.send(()).unwrap();
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+    assert!(!output.timed_out);
+    succeeded(&output, &seen);
+    server.finish();
+}
+
+#[test]
+fn a_queued_end_only_takes_priority_over_idle() {
+    for (cancel, timeout) in [(false, false), (true, false), (false, true)] {
+        let server = Server::start(|listener, stop| {
+            let stream = server::accept(&listener, &stop).unwrap();
+            let mut reader = BufReader::new(stream);
+            assert!(read_request(&mut reader));
+            reader.get_mut().write_all(CLOSE).unwrap();
+        });
+        let cancellation = Cancellation::default();
+        let mut seen = Vec::new();
+        let output = Pool::new()
+            .run(
+                input(&server.endpoint),
+                Limits {
+                    timeout: Some(if timeout {
+                        Duration::from_secs(1)
+                    } else {
+                        Duration::from_secs(10)
+                    }),
+                    idle: Some(Duration::from_millis(800)),
+                    ..limits()
+                },
+                &cancellation,
+                &mut |bytes| {
+                    seen.extend_from_slice(bytes);
+                    if seen.ends_with(b"\r\n\r\nok") {
+                        if cancel {
+                            cancellation.cancel();
+                        } else {
+                            std::thread::sleep(Duration::from_millis(1100));
+                        }
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert!(seen.ends_with(b"\r\n\r\nok"));
+        assert_eq!(output.cancelled, cancel);
+        assert_eq!(output.timed_out, timeout);
+        assert_eq!(output.exit_code, (!cancel && !timeout).then_some(0));
+        server.finish();
+    }
+}
+
+#[test]
 fn silence_past_the_idle_limit_discards_the_adapter() {
     let server = Server::start(|listener, stop| {
         let stream = server::accept(&listener, &stop).unwrap();

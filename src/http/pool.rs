@@ -159,21 +159,22 @@ fn exchange(
         if limits
             .timeout
             .is_some_and(|limit| started.elapsed() >= limit)
-            || limits
-                .idle
-                .is_some_and(|limit| last_activity.elapsed() >= limit)
         {
             report.timed_out = true;
             return Outcome::Discard(Ok(report.finish(None, Vec::new())));
         }
-        match adapter.frames.recv_timeout(POLL) {
+        // Even at zero, receive queued data or the adapter's final status first.
+        let wait = limits.idle.map_or(POLL, |limit| {
+            POLL.min(limit.saturating_sub(last_activity.elapsed()))
+        });
+        match adapter.frames.recv_timeout(wait) {
             Ok(Frame::Accepted) => accepted = true,
             Ok(Frame::Data(bytes)) => {
-                last_activity = Instant::now();
                 report.keep(&bytes);
                 if let Err(error) = observer(&bytes) {
                     return Outcome::Discard(Err(error));
                 }
+                last_activity = Instant::now();
             }
             Ok(frame @ (Frame::End(_) | Frame::RetryableEnd(_))) => {
                 // The whole request arrived before `Accepted`, so its delivery
@@ -193,6 +194,10 @@ fn exchange(
                 } else {
                     Outcome::Discard(Ok(output))
                 };
+            }
+            Err(RecvTimeoutError::Timeout) if wait.is_zero() => {
+                report.timed_out = true;
+                return Outcome::Discard(Ok(report.finish(None, Vec::new())));
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) if !accepted => return Outcome::Unstarted,
