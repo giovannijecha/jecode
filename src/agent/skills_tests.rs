@@ -31,7 +31,9 @@ fn skill_call(path: &str) -> ToolCall {
 #[test]
 fn catalog_refresh_invalidates_measurement_and_exposes_current_metadata() {
     let (home, _project, mut agent) = fixture();
-    assert_eq!(agent.skills().unwrap()[0].name, "audit");
+    let (skills, skipped) = agent.skill_catalog();
+    assert_eq!(skills[0].name, "audit");
+    assert_eq!(skipped, 0);
     agent.context.input_tokens = Some(10);
     agent.context.measured_end = 1;
     fs::write(

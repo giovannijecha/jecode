@@ -278,7 +278,6 @@ pub(super) fn startup(path: &Path, scenario: &str) {
             start: crate::cli::Start::New,
             prompt: None,
             attachments: vec![],
-            plain: scenario == "startup-plain",
             json: false,
             selection: Default::default(),
         })

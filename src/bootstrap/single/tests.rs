@@ -11,6 +11,43 @@ use crate::{
 use std::{process::Command, time::Duration};
 
 #[test]
+fn only_an_interactive_text_run_suggests_the_saved_conversation_on_stderr() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let fixture = HttpFixture::new(vec![(200, completion("Report", vec![]))]);
+    let mut agent = Agent::for_run(
+        Box::new(OpenRouter::fixture(fixture.endpoint.clone())),
+        Tools::new(project.path()).unwrap(),
+        crate::mode::Mode::Inspect,
+        crate::agent::ProcessResume::None,
+    );
+    agent.enable_sessions(home.path()).unwrap();
+    let (mut output, mut status) = (Vec::new(), Vec::new());
+    run(
+        &mut agent,
+        Prompt::new("Analyze".into(), vec![]),
+        Format::Terminal,
+        &mut output,
+        &mut status,
+    )
+    .unwrap();
+    drop(agent);
+    let store = Store::new(home.path().to_path_buf(), project.path()).unwrap();
+    assert_eq!(String::from_utf8(output).unwrap().trim(), "Report");
+    let status = String::from_utf8(status).unwrap();
+    let code = status
+        .lines()
+        .last()
+        .unwrap()
+        .strip_prefix("jecode resume ")
+        .unwrap();
+    let saved = store.list().unwrap().sessions;
+    assert_eq!(saved.len(), 1);
+    assert_eq!(code, saved[0].code);
+    assert_eq!(store.resolve(code).unwrap(), saved[0].id);
+}
+
+#[test]
 fn piped_one_shots_make_one_provider_request_and_save_only_completion_usage() {
     for (json, output_error) in [(true, false), (false, false), (true, true)] {
         let home = Directory::new();
@@ -70,6 +107,7 @@ fn piped_one_shots_make_one_provider_request_and_save_only_completion_usage() {
         assert!(stdout.contains("Main answer"), "{stdout}");
         assert!(!stdout.contains("FixtureHost"));
         let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stdout.contains("jecode resume") && !stderr.contains("jecode resume"));
         assert_eq!(
             stderr.contains("Served by FixtureHost · $0.003 charged"),
             !json,
@@ -209,7 +247,11 @@ fn single_process_fixture() {
     let result = run(
         &mut agent,
         Prompt::new(prompt, vec![]),
-        std::env::var("JECODE_SINGLE_JSON").unwrap() == "true",
+        if std::env::var("JECODE_SINGLE_JSON").unwrap() == "true" {
+            Format::Json
+        } else {
+            Format::Text
+        },
         &mut Output {
             inner: std::io::stdout().lock(),
             fail_once: output_error,

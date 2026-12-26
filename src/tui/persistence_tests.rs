@@ -10,6 +10,7 @@ use std::{thread, time::Instant};
 
 mod command_tests;
 mod selection_tests;
+mod single_tests;
 
 // Persistence scenarios include multiple requests and durable tool/session
 // checkpoints. Their deadline bounds a stall, not interactive latency.

@@ -72,6 +72,12 @@ jecode --mode inspect "Explain how this project starts"
 git diff | jecode --mode inspect "Review this diff"
 ```
 
+After the first example, Jecode prints `jecode resume CODE` to stderr if
+stdin, stdout and stderr are all terminals. Pipes, redirection and `--json`
+suppress that line. In the same folder, run the printed command to open the
+conversation in the TUI. To continue a TUI conversation with a single prompt,
+quit and append a message to its printed command: `jecode resume CODE "Show the tests"`.
+
 ## Learn more
 
 - [Providers](docs/usage/PROVIDERS.md): account setup, usage and provider-specific

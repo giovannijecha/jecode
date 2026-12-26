@@ -31,16 +31,8 @@ Pending questions and answers in progress survive `/resume`; tool calls the
 agent had planned after the question are recorded as not executed rather than
 replayed.
 
-In `--plain`, questions are asked one by one: type an option's number, a list
-such as `1,3` for multiple choice, or your own words; `/dismiss` skips. Each
-answer is saved before the next question. Single prompts and pipes cannot ask,
-and collaborators never ask you directly.
-
-After plain chat starts reading ahead for a process or collaborator, a question
-can show `Reply with PREFIX <reply>`. Include the displayed prefix and a
-space before the first reply, including `/dismiss`. Other lines are queued for
-chat, not treated as answers. If input closes before you answer, the question
-and queued text are saved for resume; the text is not sent automatically.
+Single prompts and pipes cannot ask questions, and collaborators never ask
+you directly.
 
 ### Question format
 
@@ -84,7 +76,6 @@ Type to filter and move with Up/Down. Press Enter to show a note directly
 below its task. Use Page Up and Page Down to read a long note before moving
 to another task. Enter or Esc folds a note you opened. Esc from the list
 closes the plan.
-In `--plain`, `/todo` prints the plan instead.
 
 `waiting` means the agent expects a result, for example from a test run in
 progress. `blocked` means work cannot proceed without a change, for example

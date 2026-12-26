@@ -417,8 +417,6 @@ fn background_resume_tells_the_model_what_happens_after_its_answer() {
             .to_owned()
     };
     assert!(content(&agent).contains(r#""background_resume":"automatic""#));
-    agent.set_process_resume_on_input();
-    assert!(content(&agent).contains(r#""background_resume":"on_input""#));
     agent.process_resume = ProcessResume::None;
     assert!(content(&agent).contains(r#""background_resume":"none""#));
 }

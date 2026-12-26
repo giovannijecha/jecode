@@ -6,7 +6,7 @@ use crate::{
 };
 
 impl App {
-    /// A plain-chat staging list becomes visible composer elements when the
+    /// Saved attachment staging becomes visible composer elements when the
     /// session opens in the TUI. Clear staging only after the editor owns it.
     pub(super) fn restore_staged(&mut self) {
         let Some(handle) = self.persistence.clone() else {

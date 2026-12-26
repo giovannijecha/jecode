@@ -63,7 +63,7 @@ fn a_saved_process_outcome_is_readable_after_resume_without_restarting_it() {
         .iter()
         .find(|event| event.get("process_id").and_then(Value::as_str) == Some("past-process"))
         .unwrap();
-    let line = crate::console::restored_process_line(event);
+    let line = crate::events::tool_summary("process", event);
     assert!(line.contains("exit 7"), "{line}");
     assert!(!line.contains('\x1b'), "{line}");
     assert!(fixture.finish().is_empty());

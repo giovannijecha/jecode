@@ -141,9 +141,7 @@ conversation continues on its own when a process ends by itself. If you stopped
 the turn or it failed, the outcome waits for your next message, and a process you
 stopped yourself never starts a turn. Queued messages go first, and an open menu
 or question holds the continuation until you close or answer it.
-In the plain chat the conversation continues at the next line you enter, an empty
-one included, because reading a line blocks; a failed turn holds it until your next
-prompt. A single prompt (`jecode "..."` or piped input) ends with its answer, and
+A single prompt (`jecode "..."` or piped input) ends with its answer, and
 that stops its processes.
 
 On Windows, the supervised boundary includes the command and all its descendants
@@ -157,7 +155,7 @@ outcome and remaining programs too. Managed programs still end with the boundary
 timeout, stop or conversation cleanup.
 
 Resuming a conversation does not restart its commands. Saved completion rows
-remain available, including in plain chat. The model can read saved output
+remain available. The model can read saved output
 through its `output:` references and recorded outcomes through `history:processes`
 even when the original process ID is no longer live.
 
@@ -179,8 +177,8 @@ Ask the model to remove the filter if you no longer want alerts. This does not
 stop the process or advance the model's output cursors.
 
 These alerts do not wake the model. The usual root and completion notices
-are independent. Filters only live as long as their processes. Plain chat,
-single prompts and interactive child terminals do not support live alerts.
+are independent. Filters only live as long as their processes.
+Single prompts and interactive child terminals do not support live alerts.
 See [the tool reference](../reference/TOOL_REFERENCE.md#process) for details.
 
 ## Web and browser

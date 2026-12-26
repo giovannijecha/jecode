@@ -1,5 +1,5 @@
 //! Provider, model, effort and mode selection shared by command-line
-//! runs, resumed conversations, plain chat and the TUI launch. Run options
+//! runs, resumed conversations and the TUI launch. Run options
 //! choose for one conversation; they never change saved defaults.
 
 use crate::agent::{Agent, ResumeOptions};

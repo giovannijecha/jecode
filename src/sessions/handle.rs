@@ -222,6 +222,10 @@ impl Handle {
     pub fn input_snapshot(&self) -> Input {
         self.0.live.lock().unwrap().document.input.clone()
     }
+    pub fn resume_command(&self) -> String {
+        format!("jecode resume {}", self.store().code_for(&self.id()))
+    }
+
     pub fn id(&self) -> String {
         self.0.live.lock().unwrap().document.id.clone()
     }

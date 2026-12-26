@@ -138,7 +138,7 @@ nothing.
 Unlike an [attachment](ATTACHMENTS.md), a reference takes no snapshot: the model
 sees the file as it is when it reads it. References stay as you wrote them in
 queued and paused messages, saved drafts and resumed conversations. You can
-also type them by hand in the TUI, plain chat or a single prompt; a `$` or `@`
+also type them by hand in the TUI or a single prompt; a `$` or `@`
 word that names no skill or file reads as ordinary text.
 
 ## While the agent works
@@ -312,12 +312,11 @@ error instead of printing a resume command.
 
 ## Terminal compatibility
 
-- The TUI needs a VT-compatible terminal. If it cannot start, the error suggests
-  `jecode --plain`.
+- The TUI needs a VT-compatible terminal. If it cannot start, use a single prompt.
 - The TUI sets the tab or window title to `Jecode` and restores the previous
   title when it exits, where the terminal supports this. Unix sessions inside
   Windows Terminal keep their title because that host lacks the title
-  save/restore stack. Plain, JSON and piped runs leave the title unchanged.
+  save/restore stack. Single prompts and pipes leave the title unchanged.
 - Colors are 24-bit, or the 256-color palette on a Linux terminal that does
   not declare 24-bit support; see [Theme](../development/TUI_THEME.md).
   `NO_COLOR` is ignored. Cells without a surface keep your terminal's own

@@ -2,11 +2,17 @@
 
 ## Unreleased
 
+- **Breaking change: interactive chat.** `--plain` is no longer available.
+  Run `jecode` in a terminal for the TUI. With redirected stdout, supply a
+  prompt or pipe a task instead; run `jecode setup` separately if needed.
+  Successful text prompts print `jecode resume CODE` on stderr when all three
+  streams are terminals. Run it in the same folder to continue in the TUI.
+
 - **Breaking change: temporary files.** Remove `jecode sessions tmp` and
-  `jecode sessions clean-tmp` from scripts. Plain chat no longer accepts `/tmp`
-  or `/tmp clean`. [Working files](docs/usage/TEMPORARY.md) still survive
-  restarts and have no automatic expiry. `sessions delete` removes the entire
-  conversation, not just its temporary files.
+  `jecode sessions clean-tmp` from scripts.
+  [Working files](docs/usage/TEMPORARY.md) still survive restarts and have no
+  automatic expiry. `sessions delete` removes the entire conversation, not just
+  its temporary files.
 
 ## 0.15.0
 

@@ -12,7 +12,6 @@ const FULL: &str = include_str!("prompts/FULL.md");
 const PROCESSES: &str = include_str!("prompts/PROCESSES.md");
 const BROWSER: &str = include_str!("prompts/BROWSER.md");
 const TUI: &str = include_str!("prompts/TUI.md");
-const PLAIN: &str = include_str!("prompts/PLAIN.md");
 const SINGLE: &str = include_str!("prompts/SINGLE.md");
 
 // Keep section boundaries independent of wording and trailing newlines.
@@ -27,7 +26,6 @@ impl Agent {
         type Pair = [OnceLock<String>; 2];
         static ANALYSIS: Pair = [const { OnceLock::new() }; 2];
         static INTERACTIVE: Pair = [const { OnceLock::new() }; 2];
-        static PLAIN_CHAT: Pair = [const { OnceLock::new() }; 2];
         static ONE_SHOT: Pair = [const { OnceLock::new() }; 2];
         static CHILD: Pair = [const { OnceLock::new() }; 2];
         let (cache, continuation) = match (mode, self.child, self.process_resume) {
@@ -36,7 +34,6 @@ impl Agent {
             }
             (Mode::Full, true, _) => (&CHILD, SINGLE),
             (Mode::Full, false, Resume::Automatic) => (&INTERACTIVE, TUI),
-            (Mode::Full, false, Resume::OnInput) => (&PLAIN_CHAT, PLAIN),
             (Mode::Full, false, Resume::None) => (&ONE_SHOT, SINGLE),
         };
         cache[usize::from(browser)].get_or_init(|| {

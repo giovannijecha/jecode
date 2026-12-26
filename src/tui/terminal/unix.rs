@@ -24,12 +24,11 @@ pub struct Terminal {
 impl Terminal {
     pub fn open() -> Result<Self, String> {
         if std::env::var("TERM").is_ok_and(|term| term == "dumb") {
-            return Err("The TUI needs a VT terminal. Use jecode --plain.".into());
+            return Err("The TUI needs a VT terminal".into());
         }
         crate::tui::theme::choose_color_depth(|name| std::env::var_os(name));
-        let mut tty = File::open("/dev/tty").map_err(|error| {
-            format!("Could not open terminal input: {error}. Use jecode --plain.")
-        })?;
+        let mut tty = File::open("/dev/tty")
+            .map_err(|error| format!("Could not open terminal input: {error}"))?;
         let stopped = Arc::new(AtomicBool::new(false));
         let token = stopped.clone();
         let (sender, input) = mpsc::sync_channel(16);

@@ -75,7 +75,6 @@ pub struct Run {
     pub start: Start,
     pub prompt: Option<String>,
     pub attachments: Vec<String>,
-    pub plain: bool,
     pub json: bool,
     pub selection: Selection,
 }

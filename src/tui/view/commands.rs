@@ -83,7 +83,7 @@ fn body(state: &State, columns: usize, room: usize) -> Vec<(Line, Part)> {
         // A command with arguments keeps its description below the composer.
         return typed(state)
             .map(|command| {
-                let line = Line::new(&text::clean(command.description(true)), MUTED);
+                let line = Line::new(&text::clean(command.description), MUTED);
                 (panel::indent(line, columns), Part::Keep)
             })
             .into_iter()

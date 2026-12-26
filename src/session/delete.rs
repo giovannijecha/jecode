@@ -1,10 +1,7 @@
-use super::SessionConfig;
 use crate::{
     agent::Agent,
-    input::read_line,
     sessions::{DeleteReport, Summary},
 };
-use std::io::{BufRead, Write};
 
 pub(crate) fn sessions(agent: &Agent) -> Result<(Vec<Summary>, Vec<String>), String> {
     let handle = agent.sessions().ok_or("Session storage is unavailable")?;
@@ -45,38 +42,6 @@ pub(crate) fn message(title: &str, report: &DeleteReport, current: bool) -> Stri
         ));
     }
     text
-}
-
-pub(super) fn confirm(
-    agent: &mut Agent,
-    config: &SessionConfig,
-    session: &Summary,
-    input: &mut impl BufRead,
-    output: &mut impl Write,
-) -> Result<Option<bool>, String> {
-    let id = &session.id;
-    writeln!(output, "Delete {} · {id}?\nConversation, owned tool outputs and temporary files will be removed. Processes owned by this session will stop.\nIf current, a new conversation opens and unsent input is kept.", session.label()).map_err(|e| e.to_string())?;
-    write!(output, "Type delete to confirm [Enter = cancel]: ")
-        .and_then(|()| output.flush())
-        .map_err(|e| e.to_string())?;
-    let Some(value) = read_line(input)? else {
-        return Ok(None);
-    };
-    if value.trim() != "delete" {
-        return Ok(None);
-    }
-    let (report, current) = agent
-        .delete_session_selection(
-            id,
-            &config.settings.backend_id,
-            config.settings.model.clone(),
-            config.settings.effort,
-        )
-        .map_err(|error| agent.redact(&error))?;
-    let text = message(&session.label(), &report, current);
-    agent.record_local_details(&format!("/resume · delete {id}"), &text, "notice", &[]);
-    writeln!(output, "{}", agent.redact(&text)).map_err(|e| e.to_string())?;
-    Ok(Some(current))
 }
 
 #[cfg(test)]

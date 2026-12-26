@@ -2,14 +2,21 @@ use super::jsonl;
 use crate::{agent::Agent, attachments::Prompt, console::Console, json::Value};
 use std::io::Write;
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Format {
+    Json,
+    Text,
+    Terminal,
+}
+
 pub(super) fn run(
     agent: &mut Agent,
     prompt: Prompt,
-    json: bool,
+    format: Format,
     output: &mut impl Write,
     status: &mut impl Write,
 ) -> Result<(), String> {
-    if json {
+    if format == Format::Json {
         let mut lines = jsonl::Lines::new(output, agent.redactor());
         let result = agent.run_turn(prompt, &mut lines);
         write_result(agent, &result, &mut lines)?;
@@ -17,7 +24,13 @@ pub(super) fn run(
     } else {
         let mut console = Console::new(output, status);
         let result = agent.run_turn(prompt, &mut console);
-        console.finish(result, agent.take_charge_summary())
+        console.finish(result, agent.take_charge_summary())?;
+        if format == Format::Terminal
+            && let Some(handle) = agent.sessions()
+        {
+            let _ = writeln!(status, "{}", handle.resume_command());
+        }
+        Ok(())
     }
 }
 

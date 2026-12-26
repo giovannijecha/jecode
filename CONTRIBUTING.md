@@ -26,7 +26,7 @@ should check.
   hardcoded refusals, completion gates or validation that second-guesses the
   model's output.
 - Keep the agent loop independent of terminal rendering, and keep the CLI for
-  single prompts, pipes and `--plain` working.
+  single prompts and pipes working.
 - Keep modules cohesive and source files around 500 lines or fewer; split by
   responsibility when they grow.
 - Write code, comments, documentation and commit messages in English. Markdown

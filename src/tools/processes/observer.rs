@@ -201,6 +201,7 @@ impl Observer {
         seen
     }
 
+    #[cfg(test)]
     fn terminal(&self, id: &str) -> Result<std::sync::Arc<crate::pty::Control>, String> {
         let scope = self.scope.upgrade().ok_or(ENDED)?;
         let entries = scope.entries.lock().unwrap();
@@ -228,17 +229,17 @@ impl Observer {
             .map(|terminal| terminal.size())
     }
 
+    #[cfg(test)]
     /// Writes local user input without creating a model message or tool call.
     pub fn write_direct(&self, id: &str, bytes: &[u8]) -> Result<(), String> {
-        self.terminal(id)?.write_direct(bytes)
+        self.terminal(id)?
+            .write(bytes, &crate::cancel::Cancellation::default())
     }
 
-    pub fn interrupt_direct(&self, id: &str) -> Result<(), String> {
-        self.terminal(id)?.interrupt_direct()
-    }
-
+    #[cfg(test)]
     pub fn resize_direct(&self, id: &str, size: (u16, u16)) -> Result<(), String> {
-        self.terminal(id)?.resize_direct(size)
+        self.terminal(id)?
+            .resize(size, &crate::cancel::Cancellation::default())
     }
 
     /// Whether both handles observe the same conversation runtime.
@@ -296,6 +297,7 @@ impl Observer {
         }
     }
 
+    #[cfg(test)]
     /// Requests a stop without waiting for supervision or reading model output.
     /// A finished process returns its final state unchanged.
     pub fn request_stop(&self, id: &str) -> Result<Process, String> {

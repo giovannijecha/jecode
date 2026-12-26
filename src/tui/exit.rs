@@ -40,7 +40,7 @@ impl App {
                 Some("user" | "assistant")
             )
         });
-        has_messages.then(|| format!("jecode resume {}", handle.store().code_for(&handle.id())))
+        has_messages.then(|| handle.resume_command())
     }
 }
 
@@ -81,7 +81,6 @@ mod tests {
             crate::cli::parse(arguments).map(|invocation| invocation.action),
             Ok(crate::cli::Action::Run(crate::cli::Run {
                 start: crate::cli::Start::Resume(crate::cli::Resume::Id(id)),
-                plain: false,
                 ..
             })) if id == token
         ));

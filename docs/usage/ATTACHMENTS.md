@@ -15,7 +15,6 @@ content through its file tools when it needs it.
 | Where | How |
 | --- | --- |
 | TUI | Drop files onto the terminal window, or paste their paths. Press Alt+V, or Ctrl+V on Linux, to attach an image from the clipboard. |
-| `jecode --plain` | Start with `jecode --plain --attach PATH`. Enter on an empty line sends only the staged attachments. |
 | Single prompt or pipe | `jecode --attach PATH [--attach PATH]... "prompt"` |
 | A saved conversation | `jecode resume --last --attach PATH "prompt"`; without a prompt the attachment waits in the composer. |
 

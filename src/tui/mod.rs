@@ -258,6 +258,10 @@ impl App {
     }
 }
 
+fn terminal_error(error: String) -> String {
+    format!("{error}\nFor a single task, run `jecode \"PROMPT\"` or pipe input to jecode.")
+}
+
 /// Opens the TUI; a non-empty `draft` starts the composer, as `--attach` does.
 /// Run options apply to a conversation resumed at launch; a new conversation
 /// already starts with them.
@@ -276,7 +280,7 @@ pub(crate) fn launch(
             .parent()
             .expect("configuration directory"),
     )?;
-    let terminal = Terminal::open()?;
+    let terminal = Terminal::open().map_err(terminal_error)?;
     let mut app = App::new(agent, config, Some(terminal));
     app.apply_theme();
     let mut background = background::Probe::start()?;
@@ -299,7 +303,11 @@ pub(crate) fn launch(
     let mut pending = None;
     let mut drawn_clock = None;
     loop {
-        app.terminal.as_mut().unwrap().check()?;
+        app.terminal
+            .as_mut()
+            .unwrap()
+            .check()
+            .map_err(terminal_error)?;
         dirty |= if app.setup.is_some() {
             app.poll_setup()
         } else {
@@ -402,7 +410,7 @@ pub(crate) fn launch(
         }) {
             Ok(event) => pending = Some(event),
             Err(RecvTimeoutError::Disconnected) => {
-                return Err("Terminal input closed. Use jecode --plain.".into());
+                return Err(terminal_error("Terminal input closed".into()));
             }
             Err(RecvTimeoutError::Timeout) => {
                 // Animation draws once per motion frame or clock second.

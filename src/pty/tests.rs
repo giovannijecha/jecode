@@ -142,36 +142,6 @@ fn empty_write_waits_for_a_receipt_without_sending_bytes() {
 }
 
 #[test]
-fn direct_input_cannot_interleave_a_segmented_write_or_report_false_success() {
-    use super::*;
-    let (control, receiver) = queued();
-    let input = pattern(SEGMENT + 7);
-    let sending = Arc::clone(&control);
-    let expected = input.clone();
-    let task = thread::spawn(move || sending.write(&expected, &Cancellation::default()));
-    let first = receiver.recv_timeout(Duration::from_secs(1)).unwrap();
-    assert_eq!(payload(&first.bytes), input[..SEGMENT]);
-    // The first segment cannot be confirmed yet. Direct input must either
-    // follow the complete write or report that it was not queued.
-    let started = Instant::now();
-    let error = control.write_direct(b"key").unwrap_err();
-    assert!(error.contains("busy"), "{error}");
-    assert!(started.elapsed() <= DIRECT_WAIT + Duration::from_secs(1));
-    assert!(matches!(
-        receiver.try_recv(),
-        Err(mpsc::TryRecvError::Empty)
-    ));
-    first.receipt.unwrap().send(Ok(())).unwrap();
-    let second = receiver.recv_timeout(Duration::from_secs(1)).unwrap();
-    assert_eq!(payload(&second.bytes), input[SEGMENT..]);
-    second.receipt.unwrap().send(Ok(())).unwrap();
-    task.join().unwrap().unwrap();
-    control.write_direct(b"key").unwrap();
-    let direct = receiver.recv_timeout(Duration::from_secs(1)).unwrap();
-    assert_eq!(payload(&direct.bytes), b"key");
-}
-
-#[test]
 fn waiting_for_another_write_observes_cancellation() {
     use super::*;
     let (control, receiver) = queued();
@@ -203,7 +173,7 @@ fn an_interrupt_stops_a_segmented_write_and_reports_it() {
     let task = thread::spawn(move || sending.write(&expected, &Cancellation::default()));
     let first = receiver.recv_timeout(Duration::from_secs(1)).unwrap();
     assert_eq!(payload(&first.bytes), input[..SEGMENT]);
-    control.interrupt_direct().unwrap();
+    control.enqueue_interrupt(None).unwrap();
     let interrupt = controls.recv_timeout(Duration::from_secs(1)).unwrap();
     assert_eq!(interrupt.bytes[0], 3);
     first.receipt.unwrap().send(Ok(())).unwrap();
@@ -224,7 +194,7 @@ fn an_interrupt_during_the_last_receipt_does_not_report_success() {
     let task = thread::spawn(move || sending.write(b"last", &Cancellation::default()));
     let last = receiver.recv_timeout(Duration::from_secs(1)).unwrap();
     assert_eq!(payload(&last.bytes), b"last");
-    control.interrupt_direct().unwrap();
+    control.enqueue_interrupt(None).unwrap();
     assert_eq!(
         controls.recv_timeout(Duration::from_secs(1)).unwrap().bytes[0],
         3
@@ -247,7 +217,7 @@ fn an_interrupt_cannot_pass_a_segment_between_generation_check_and_enqueue() {
         thread::sleep(Duration::from_millis(1));
     }
     let interrupting = Arc::clone(&control);
-    let interrupt = thread::spawn(move || interrupting.interrupt_direct());
+    let interrupt = thread::spawn(move || interrupting.enqueue_interrupt(None));
     assert!(matches!(
         controls.recv_timeout(Duration::from_millis(30)),
         Err(mpsc::RecvTimeoutError::Timeout)

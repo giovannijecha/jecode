@@ -2,7 +2,7 @@ use crate::agent::{Agent, ProcessResume};
 use crate::attachments::Prompt;
 use crate::cli::{Failure, Resume, Run, Selection, Start, usage};
 use crate::config::{self, Settings, Store};
-use crate::session::{self, SessionConfig};
+use crate::session::SessionConfig;
 use crate::{setup, tools::Tools};
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
@@ -26,13 +26,39 @@ pub fn configure() -> Result<(), String> {
     Ok(())
 }
 
-/// Opens the TUI or plain chat. A prompt argument, piped stdin or
+struct Terminals {
+    stdin: bool,
+    stdout: bool,
+    stderr: bool,
+}
+
+impl Terminals {
+    // Setup must not wait for an answer to a prompt sent to a file or pipe.
+    fn interactive(&self, json: bool) -> bool {
+        self.stdin && self.stdout && !json
+    }
+
+    fn single_format(&self, json: bool) -> single::Format {
+        if json {
+            single::Format::Json
+        } else if self.interactive(json) && self.stderr {
+            single::Format::Terminal
+        } else {
+            single::Format::Text
+        }
+    }
+}
+
+/// Opens the TUI. A prompt argument, piped stdin or
 /// `--json` instead run a single headless turn.
 pub fn run(run: Run) -> Result<(), Failure> {
-    let store = Store::discover()?;
-    let stdin_terminal = io::stdin().is_terminal();
-    let single = run.prompt.is_some() || !stdin_terminal || run.json;
-    if run.json && run.prompt.is_none() && stdin_terminal {
+    let terminals = Terminals {
+        stdin: io::stdin().is_terminal(),
+        stdout: io::stdout().is_terminal(),
+        stderr: io::stderr().is_terminal(),
+    };
+    let single = run.prompt.is_some() || !terminals.stdin || run.json;
+    if run.json && run.prompt.is_none() && terminals.stdin {
         return Err(usage(
             "--json needs a PROMPT or piped stdin: it prints one run as JSON Lines",
         ));
@@ -42,9 +68,14 @@ pub fn run(run: Run) -> Result<(), Failure> {
             "choosing a conversation needs interactive input; supply SESSION_ID or --last",
         ));
     }
-    // Setup runs only when someone can answer it and stdout is not JSON.
-    let interactive = stdin_terminal && !run.json;
-    let tui = !single && !run.plain && io::stdout().is_terminal();
+    let tui = !single;
+    let interactive = terminals.interactive(run.json);
+    if tui && !terminals.stdout {
+        return Err(usage(
+            "The TUI needs terminal output. Supply a prompt or pipe a task to jecode.",
+        ));
+    }
+    let store = Store::discover()?;
     let explicit_provider = run.selection.provider.is_some();
     let (environment_key, environment_model) = if run
         .selection
@@ -84,7 +115,7 @@ pub fn run(run: Run) -> Result<(), Failure> {
     }
     // Read and check piped input before any conversation is created.
     let message = if single {
-        let data = if stdin_terminal {
+        let data = if terminals.stdin {
             None
         } else {
             Some(input::read(&mut io::stdin().lock())?)
@@ -99,7 +130,10 @@ pub fn run(run: Run) -> Result<(), Failure> {
     let mut status = io::stderr().lock();
     let mut input = io::stdin().lock();
     let needs_setup = settings.as_ref().is_none_or(|settings| {
-        !tui && interactive && !explicit_provider && startup::needs_setup(&store, settings)
+        single
+            && interactive
+            && !explicit_provider
+            && startup::needs_setup(&store, settings, &run.start)
     });
     let settings = if needs_setup {
         let Some(settings) = setup::configure(
@@ -140,10 +174,8 @@ pub fn run(run: Run) -> Result<(), Failure> {
     let notice = notice.filter(|_| resume.is_none());
     let process_resume = if single {
         ProcessResume::None
-    } else if tui {
-        ProcessResume::Automatic
     } else {
-        ProcessResume::OnInput
+        ProcessResume::Automatic
     };
     let mut agent = Agent::for_run(
         client,
@@ -177,36 +209,21 @@ pub fn run(run: Run) -> Result<(), Failure> {
         return Ok(single::run(
             &mut agent,
             prompt,
-            run.json,
+            terminals.single_format(run.json),
             &mut output,
             &mut status,
         )?);
     }
-    let mut session_config = SessionConfig { store, settings };
-    if tui {
-        drop(input);
-        drop(output);
-        drop(status);
-        return Ok(crate::tui::launch(
-            agent,
-            session_config,
-            resume,
-            Prompt::new(String::new(), attachments),
-            notice,
-            run.selection,
-        )?);
-    }
     drop(input);
-    Ok(session::chat_terminal(
-        &mut agent,
-        &mut session_config,
-        &mut output,
-        &mut status,
-        attachments,
-        session::ChatStart {
-            resume,
-            selection: run.selection,
-        },
+    drop(output);
+    drop(status);
+    Ok(crate::tui::launch(
+        agent,
+        SessionConfig { store, settings },
+        resume,
+        Prompt::new(String::new(), attachments),
+        notice,
+        run.selection,
     )?)
 }
 
@@ -265,6 +282,39 @@ mod tests {
     use super::*;
     use crate::test_support::Directory;
     use std::fs;
+
+    #[test]
+    fn setup_needs_visible_prompts_and_resume_hints_also_need_terminal_stderr() {
+        use single::Format;
+        let tty = Terminals {
+            stdin: true,
+            stdout: true,
+            stderr: true,
+        };
+        assert!(tty.interactive(false));
+        assert_eq!(tty.single_format(false), Format::Terminal);
+        assert!(!tty.interactive(true));
+        assert_eq!(tty.single_format(true), Format::Json);
+        for redirected in [
+            Terminals {
+                stdin: false,
+                ..tty
+            },
+            Terminals {
+                stdout: false,
+                ..tty
+            },
+        ] {
+            assert!(!redirected.interactive(false));
+            assert_eq!(redirected.single_format(false), Format::Text);
+        }
+        let log = Terminals {
+            stderr: false,
+            ..tty
+        };
+        assert!(log.interactive(false));
+        assert_eq!(log.single_format(false), Format::Text);
+    }
 
     #[test]
     fn saved_settings_win_over_environment_and_invalid_files_do_not_fall_back() {

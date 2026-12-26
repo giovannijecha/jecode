@@ -10,7 +10,6 @@ fn each_request_uses_only_the_sections_for_its_capabilities() {
     );
     for (child, resume, policy, follow_up) in [
         (false, Resume::Automatic, "automatic", TUI),
-        (false, Resume::OnInput, "on_input", PLAIN),
         (false, Resume::None, "none", SINGLE),
         (true, Resume::Automatic, "none", SINGLE),
     ] {
@@ -94,7 +93,6 @@ fn shared_guidance_does_not_depend_on_execution_or_browser_access() {
         FULL,
         PROCESSES,
         TUI,
-        PLAIN,
         SINGLE,
     ] {
         assert!(!section.to_lowercase().contains("browser"));

@@ -26,10 +26,14 @@ fn feedback_and_information_panels_are_erased_and_never_return_in_resized_histor
     let restored = resumed.persistence.as_ref().unwrap().snapshot();
     assert_eq!(restored.id, id);
     assert!(restored.records().iter().any(|record| matches!(record,
-        crate::sessions::Record::Local { command, result, details }
+        crate::sessions::Record::Local { command, result }
             if command == "/help" && result == "Historical help output"
-                && details.iter().any(|(_, v)| v == "old detail")
     )));
+    assert!(restored.events.iter().any(|event| {
+        event
+            .get("details")
+            .is_some_and(|rows| rows.encode().contains("old detail"))
+    }));
     let mut state = std::mem::take(&mut resumed.state);
     state.height = 12;
     let now = Instant::now();
