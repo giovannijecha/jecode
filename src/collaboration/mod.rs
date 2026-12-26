@@ -69,6 +69,19 @@ impl State {
             .map(|record| &mut **record)
     }
 
+    /// Only the close receipt owns the final snapshot. Earlier receipts may
+    /// include the same assignment at a different version.
+    fn closed_record(&self, id: &str) -> Option<&Value> {
+        let event = self.receipts.iter().rev().find(|event| {
+            event.get("kind").and_then(Value::as_str) == Some("closed")
+                && event.get("id").and_then(Value::as_str) == Some(id)
+        })?;
+        event.get("records")?.as_array()?.iter().find(|record| {
+            record.get("id").and_then(Value::as_str) == Some(id)
+                && record.get("closed") == Some(&Value::Bool(true))
+        })
+    }
+
     /// The lowest number no open collaborator shows.
     fn free_number(&self) -> usize {
         (1..)
