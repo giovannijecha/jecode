@@ -67,7 +67,7 @@ impl Summary {
         }
     }
     /// Backend, model and ID.
-    pub fn origin(&self) -> String {
+    fn origin(&self) -> String {
         format!("{} / {} · {}", self.backend, self.model, self.id)
     }
 }

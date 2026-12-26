@@ -3,10 +3,8 @@ use crate::json::{self, Value};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 const CONFIG_LIMIT: usize = 64 * 1024;
-static NEXT_SAVE: AtomicU64 = AtomicU64::new(0);
 
 pub struct Store {
     path: PathBuf,
@@ -250,26 +248,7 @@ impl Store {
                 "Configuration is read-only",
             ));
         }
-        let parent = self.path.parent().expect("configuration parent");
-        crate::disk::private_directory(parent)?;
-        let temporary = parent.join(format!(
-            ".config-{}-{}.tmp",
-            std::process::id(),
-            NEXT_SAVE.fetch_add(1, Ordering::Relaxed)
-        ));
-        let mut file = crate::disk::private_options()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        let result = (|| {
-            file.write_all(bytes)?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temporary, &self.path)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        result
+        // Callers keep the previous settings in memory on any error.
+        crate::disk::replace_file(&self.path, |file| file.write_all(bytes))
     }
 }

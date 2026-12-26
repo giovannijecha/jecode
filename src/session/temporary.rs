@@ -1,12 +1,12 @@
 use crate::agent::Agent;
 use std::io::Write;
 
-pub struct Report {
-    pub message: String,
-    pub details: Vec<(String, String)>,
+struct Report {
+    message: String,
+    details: Vec<(String, String)>,
 }
 
-pub fn run(agent: &mut Agent, arguments: &str) -> Result<Report, String> {
+fn run(agent: &mut Agent, arguments: &str) -> Result<Report, String> {
     if arguments.is_empty() {
         let info = agent.temporary_info()?;
         let skipped = info.skipped;

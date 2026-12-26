@@ -106,13 +106,21 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     atomic_write_with(path, |file| file.write_all(bytes))
 }
 
-/// Stream large replacements without keeping the whole file in memory.
+/// Durable stores also sync the directory, which can fail after replacement.
 pub fn atomic_write_with(
     path: &Path,
     write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    let parent = path.parent().unwrap_or(Path::new("."));
-    private_directory(parent)?;
+    replace_file(path, write)?;
+    sync_directory(path.parent().unwrap_or(Path::new(".")))
+}
+
+/// Sync the staged file and commit by rename. An error leaves the target unchanged.
+pub fn replace_file(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    private_directory(path.parent().unwrap_or(Path::new(".")))?;
     let temporary = temporary_beside(path);
     let mut file = private_options()
         .write(true)
@@ -122,8 +130,7 @@ pub fn atomic_write_with(
         write(&mut file)?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&temporary, path)?;
-        sync_directory(parent)
+        fs::rename(&temporary, path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);

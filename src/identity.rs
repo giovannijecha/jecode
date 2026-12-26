@@ -28,7 +28,7 @@ fn open_running_executable() -> Option<File> {
         .and_then(|path| File::open(path).ok())
 }
 
-pub fn fingerprint() -> Option<&'static str> {
+fn fingerprint() -> Option<&'static str> {
     static FINGERPRINT: OnceLock<Option<String>> = OnceLock::new();
     FINGERPRINT
         .get_or_init(|| {

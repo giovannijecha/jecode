@@ -206,11 +206,21 @@ impl Agent {
         events: &mut impl EventSink,
     ) -> Result<(), String> {
         let prompt = prompt.into();
+        self.drive_turn(events, |agent, mut forward| {
+            agent.turn(&prompt, &mut forward)
+        })
+    }
+
+    fn drive_turn(
+        &mut self,
+        events: &mut impl EventSink,
+        run: impl FnOnce(&mut Self, &mut dyn FnMut(Event) -> Result<(), String>) -> Result<(), String>,
+    ) -> Result<(), String> {
         let mut partial = String::new();
         let observer = self.collaboration();
         let _turn = observer.turn();
         let mut receipt_cursor = observer.events_since(0).0;
-        let mut result = self.turn(&prompt, &mut |event| {
+        let mut forward = |event: Event| {
             let (next, receipts) = observer.events_since(receipt_cursor);
             receipt_cursor = next;
             for receipt in receipts {
@@ -225,7 +235,8 @@ impl Agent {
                 _ => {}
             }
             events.emit(event)
-        });
+        };
+        let mut result = run(self, &mut forward);
         let (_, receipts) = observer.events_since(receipt_cursor);
         for receipt in receipts {
             if let Err(error) = events.emit(Event::Collaboration { event: receipt }) {

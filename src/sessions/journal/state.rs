@@ -21,12 +21,12 @@ pub(super) fn delta(previous: Option<&Value>, next: &Value) -> Value {
     }
 }
 
-pub(super) fn merge(previous: &mut Value, patch: &Value) {
+pub(super) fn apply(previous: &mut Value, patch: &Value) {
     match (previous, patch) {
         (Value::Object(previous), Value::Object(patch)) => {
             for (key, value) in patch {
                 if let Some(previous) = previous.get_mut(key) {
-                    merge(previous, value);
+                    apply(previous, value);
                 } else {
                     previous.insert(key.clone(), value.clone());
                 }
@@ -34,10 +34,6 @@ pub(super) fn merge(previous: &mut Value, patch: &Value) {
         }
         (previous, patch) => *previous = patch.clone(),
     }
-}
-
-pub(super) fn apply(previous: &mut Value, patch: &Value) {
-    merge(previous, patch);
 }
 
 pub(super) fn partial_delta(previous: &str, next: &str) -> Value {

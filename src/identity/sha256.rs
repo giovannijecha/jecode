@@ -19,11 +19,11 @@ pub(crate) fn sha256_hex(input: &[u8]) -> Result<String, String> {
     let bits = u64::try_from(input.len())
         .ok()
         .and_then(|length| length.checked_mul(8))
-        .ok_or("Permission identity input is too large")?;
+        .ok_or("SHA-256 input is too large")?;
     let capacity = input
         .len()
         .checked_add(72)
-        .ok_or("Permission identity input is too large")?;
+        .ok_or("SHA-256 input is too large")?;
     let mut message = Vec::with_capacity(capacity);
     message.extend_from_slice(input);
     message.push(0x80);

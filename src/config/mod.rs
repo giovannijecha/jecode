@@ -94,7 +94,7 @@ impl Settings {
                         _ => unreachable!(),
                     }
                     .into(),
-                    settings: Some("Settings > Providers > Credentials"),
+                    settings: Some("Settings > Providers"),
                 })?;
             crate::backend::Services::for_credential(&session.credential()).map_err(Into::into)
         } else {
@@ -108,7 +108,7 @@ impl Settings {
                         .map_or(id, |info| info.name);
                     ServiceError {
                         diagnostic: format!("{name} has no saved API key"),
-                        settings: Some("Settings > Providers > API keys"),
+                        settings: Some("Settings > Providers"),
                     }
                 })?;
             crate::backend::Services::for_backend(id, key.to_owned()).map_err(Into::into)

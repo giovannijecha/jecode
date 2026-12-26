@@ -346,12 +346,7 @@ impl Agent {
                 } else {
                     0
                 };
-                let size = context::bytes_for_message(
-                    message,
-                    index >= active_start,
-                    self.client.inputs(),
-                );
-                bytes = bytes.saturating_add(size.saturating_sub(weight));
+                bytes = bytes.saturating_add(context::portable(message).encode().len());
                 media = media.saturating_add(weight);
             }
             if self
