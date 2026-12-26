@@ -192,6 +192,24 @@ fn one_late_reply_is_consumed_after_the_window_and_later_input_passes() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn console_escape_can_still_start_a_delayed_background_reply() {
+    use crate::tui::terminal::Key;
+    let key = Key {
+        code: 27,
+        modifiers: 0,
+        character: 27,
+    };
+    let mut probe = Probe::for_test();
+    assert!(probe.feed(Input::Key(key)).0.is_empty());
+    probe.last_at = Some(Instant::now() - Duration::from_millis(100));
+    assert!(probe.expire().0.is_empty());
+    assert!(probe.feed(paste("]11;")).0.is_empty());
+    assert_eq!(probe.gap(), REPLY_GAP);
+    assert_eq!(probe.feed(paste("rgb:ff/ff/ff\x07")).1, Some(true));
+}
+
 #[test]
 fn a_lone_escape_is_released_promptly_and_unicode_paste_is_unchanged() {
     let inputs = [

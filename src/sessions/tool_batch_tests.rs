@@ -142,6 +142,33 @@ fn mirrored_batch_recovers_in_source_order_with_timing_and_change() {
 }
 
 #[test]
+fn recovery_validates_generated_events_before_saving_any_changes() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let store = Store::new(home.path().to_path_buf(), directory.path()).unwrap();
+    let mut doc = document(&directory);
+    doc.pending.batch = vec!["slow".into()];
+    // The timing object only becomes an event when recovery appends the receipt.
+    doc.pending.completed = vec![Value::object([
+        ("id", Value::string("slow")),
+        ("result", Value::object([])),
+        (
+            "timing",
+            Value::object([("kind", Value::string("invalid"))]),
+        ),
+        ("change", Value::Null),
+    ])];
+    store.create(&doc.id).unwrap().save(&doc).unwrap();
+    let journal = store.fixture_journal(&doc.id);
+    let before = std::fs::read(&journal).unwrap();
+    let error = Handle::open(store, &doc.id, Redactor::empty())
+        .err()
+        .expect("invalid timing event");
+    assert!(error.contains("Invalid saved event kind"), "{error}");
+    assert_eq!(std::fs::read(journal).unwrap(), before);
+}
+
+#[test]
 fn reverse_completion_order_recovers_both_known_results_without_reexecution() {
     let directory = Directory::new();
     let mut doc = document(&directory);

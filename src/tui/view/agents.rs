@@ -7,7 +7,7 @@ use crate::{
         line::Line,
         state::State,
         text,
-        theme::{MUTED, SELECTED_SURFACE, STRONG, WARNING},
+        theme::{MUTED, STRONG, WARNING},
     },
 };
 
@@ -80,73 +80,38 @@ pub(super) fn sheet<'a>(state: &'a State, panel_state: &'a Panel, columns: usize
                     Part::Keep,
                 )];
             }
-            let limit = room.saturating_sub(details.len()).max(1);
-            let start = panel::start(selected, total, limit);
-            let shown = filtered
-                .iter()
-                .enumerate()
-                .skip(start)
-                .take(limit)
-                .map(|(at, &i)| {
-                    let record = &records[i];
-                    let on = at == selected;
-                    let mut name = Line::new(
-                        &agents::label(record),
-                        if on { STRONG.bold() } else { STRONG },
-                    );
-                    name.push(
-                        &format!(
-                            "  {}",
-                            text::clean(value(record, "title")).replace('\n', " ")
-                        ),
-                        MUTED,
-                    );
-                    let status = agents::status(record);
-                    let state = if columns < 64 {
-                        status.trim_end_matches(" · main review")
-                    } else {
-                        status
-                    };
-                    let tone = if state == "outcome unknown" {
-                        WARNING
-                    } else {
-                        MUTED
-                    };
-                    let row = panel::spread(
-                        name,
-                        Line::new(state, tone),
-                        columns.saturating_sub(1),
-                        None,
-                    );
-                    (row, on.then_some(SELECTED_SURFACE))
-                })
-                .collect();
-            let mut rows: Vec<_> = panel::window(shown, start, total, limit, columns)
-                .into_iter()
-                .enumerate()
-                .map(|(index, row)| {
-                    let distance = (index + start).abs_diff(selected);
-                    (
-                        row,
-                        if distance == 0 {
-                            Part::Keep
-                        } else {
-                            Part::Row(distance)
-                        },
-                    )
-                })
-                .collect();
-            let page = room.saturating_sub(rows.len());
-            let offset = panel_state.offset.min(details.len().saturating_sub(page));
-            rows.extend(
-                details
-                    .iter()
-                    .skip(offset)
-                    .take(page)
-                    .cloned()
-                    .map(|line| (line, Part::Keep)),
-            );
-            rows
+            let page = panel::detail_page(&details, panel_state.offset, room);
+            panel::list(&filtered, selected, columns, room, page, |&i, on| {
+                let record = &records[i];
+                let mut name = Line::new(
+                    &agents::label(record),
+                    if on { STRONG.bold() } else { STRONG },
+                );
+                name.push(
+                    &format!(
+                        "  {}",
+                        text::clean(value(record, "title")).replace('\n', " ")
+                    ),
+                    MUTED,
+                );
+                let status = agents::status(record);
+                let state = if columns < 64 {
+                    status.trim_end_matches(" · main review")
+                } else {
+                    status
+                };
+                let tone = if state == "outcome unknown" {
+                    WARNING
+                } else {
+                    MUTED
+                };
+                panel::spread(
+                    name,
+                    Line::new(state, tone),
+                    columns.saturating_sub(1),
+                    None,
+                )
+            })
         }),
         tail: Box::new(move |overflow| panel::keys(&keys, columns, overflow)),
         confirming: false,

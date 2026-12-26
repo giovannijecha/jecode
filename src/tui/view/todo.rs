@@ -6,7 +6,7 @@ use crate::{
         line::Line,
         state::State,
         text,
-        theme::{MUTED, SELECTED_SURFACE, STRONG, WARNING},
+        theme::{MUTED, STRONG, WARNING},
         todo::Panel,
     },
 };
@@ -76,71 +76,34 @@ pub(super) fn sheet<'a>(state: &'a State, panel_state: &'a Panel, columns: usize
                     Part::Keep,
                 )];
             }
-            let limit = room.saturating_sub(details.len()).max(1);
-            let start = panel::start(selected, total, limit);
-            let shown = filtered
-                .iter()
-                .enumerate()
-                .skip(start)
-                .take(limit)
-                .map(|(at, &i)| {
-                    let task = &tasks[i];
-                    let on = at == selected;
-                    let owner = todo::owner(task, records);
-                    let phase = Phase::of(task, owner);
-                    let word = if phase == Phase::NotStarted {
-                        "pending"
+            let page = panel::detail_page(&details, panel_state.offset, room);
+            panel::list(&filtered, selected, columns, room, page, |&i, on| {
+                let task = &tasks[i];
+                let owner = todo::owner(task, records);
+                let phase = Phase::of(task, owner);
+                let word = if phase == Phase::NotStarted {
+                    "pending"
+                } else {
+                    phase.word(columns < 64)
+                };
+                let mut facts = Line::default();
+                if let Some(name) = todo::owner_label(task, owner) {
+                    facts.push(&format!("{name} · "), MUTED);
+                }
+                facts.push(
+                    word,
+                    if phase == Phase::Blocked {
+                        WARNING
                     } else {
-                        phase.word(columns < 64)
-                    };
-                    let mut facts = Line::default();
-                    if let Some(name) = todo::owner_label(task, owner) {
-                        facts.push(&format!("{name} · "), MUTED);
-                    }
-                    facts.push(
-                        word,
-                        if phase == Phase::Blocked {
-                            WARNING
-                        } else {
-                            MUTED
-                        },
-                    );
-                    let name = Line::new(
-                        &text::clean(&task.title),
-                        if on { STRONG.bold() } else { STRONG },
-                    );
-                    let row = panel::spread(name, facts, columns.saturating_sub(1), None);
-                    (row, on.then_some(SELECTED_SURFACE))
-                })
-                .collect();
-            let mut rows: Vec<_> = panel::window(shown, start, total, limit, columns)
-                .into_iter()
-                .enumerate()
-                .map(|(index, row)| {
-                    let distance = (index + start).abs_diff(selected);
-                    (
-                        row,
-                        if distance == 0 {
-                            Part::Keep
-                        } else {
-                            Part::Row(distance)
-                        },
-                    )
-                })
-                .collect();
-            let visible = room.saturating_sub(rows.len());
-            let offset = panel_state
-                .offset
-                .min(details.len().saturating_sub(visible));
-            rows.extend(
-                details
-                    .iter()
-                    .skip(offset)
-                    .take(visible)
-                    .cloned()
-                    .map(|line| (line, Part::Keep)),
-            );
-            rows
+                        MUTED
+                    },
+                );
+                let name = Line::new(
+                    &text::clean(&task.title),
+                    if on { STRONG.bold() } else { STRONG },
+                );
+                panel::spread(name, facts, columns.saturating_sub(1), None)
+            })
         }),
         tail: Box::new(move |overflow| panel::keys(&keys, columns, overflow)),
         confirming: false,

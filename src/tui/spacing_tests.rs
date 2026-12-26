@@ -94,23 +94,94 @@ fn block_transitions_have_one_neutral_separator_and_no_padding_rows() {
 }
 
 #[test]
-fn requests_highlight_the_text_at_the_left_edge() {
+fn requests_fill_the_row_including_empty_paragraph_breaks() {
     let mut state = State::default();
-    state.message(Kind::User, "one\ntwo\nthree");
+    state.message(Kind::User, "one\n\nthree");
     state.message(Kind::Assistant, "answer");
     let blocks = state.rows();
     assert_eq!(blocks[0].len(), 3);
     assert!(
         blocks[0]
             .iter()
-            .all(|row| row.background.is_none() && row.spans[0].background == Some(USER_SURFACE))
+            .all(|row| row.background == Some(USER_SURFACE))
     );
     assert_eq!(blocks[0][0].plain(), "one");
-    assert_eq!(blocks[0][1].plain(), "two");
+    assert_eq!(blocks[0][1].plain(), "");
     assert_eq!(blocks[0][2].plain(), "three");
     assert_eq!(blocks[1][0], Line::default());
-    assert_eq!(blocks[1][1].plain(), "  answer");
+    assert_eq!(blocks[1][1].plain(), "● answer");
     assert!(blocks[1][1].spans[0].background.is_none());
+}
+
+#[test]
+fn summary_joins_the_reply_and_composer_but_not_the_next_request() {
+    let mut state = State {
+        width: 80,
+        height: 12,
+        ..State::default()
+    };
+    state.message(Kind::User, "first");
+    state.message(Kind::Assistant, &"more\n\n".repeat(12));
+    state.turn_summary(
+        std::time::Duration::from_secs(3),
+        crate::agent::TurnUsage {
+            input: None,
+            output: None,
+            cached: None,
+        },
+    );
+    let frame = view::frame(&state, "model", "directory");
+    assert!(frame.live[frame.composer - 2].plain().ends_with("more"));
+    assert!(frame.live[frame.composer - 1].plain().contains("3.0s"));
+    assert!(frame.live[frame.composer].plain().starts_with('─'));
+    assert_eq!(view::capacity(&state, "model", "directory"), frame.composer);
+    state.processes = Some(super::processes::Panel::new(vec![]));
+    let panel = view::frame(&state, "model", "directory");
+    assert_eq!(panel.live[panel.composer - 1], Line::default());
+    assert!(panel.live[panel.composer - 2].plain().contains("3.0s"));
+    state.processes = None;
+    state.message(Kind::User, "next");
+    let rows = state.rows();
+    assert_eq!(rows[2].len(), 1);
+    assert_eq!(rows[3][0], Line::default());
+}
+
+#[test]
+fn active_trace_status_copy_rule_input_and_footer_keep_their_slots() {
+    for (width, height, footer_rows) in [(52, 16, 2), (120, 30, 1)] {
+        let mut state = State {
+            width,
+            height,
+            activity: Some(Activity::new()),
+            ..State::default()
+        };
+        state.message(Kind::Assistant, &"progress\n\n".repeat(height));
+        add(&mut state, Block::Tool, "cargo test --locked --offline");
+        state.event(Event::Waiting {
+            model: "fixture".into(),
+        });
+        state.copy_notice = Some(super::Feedback::result(
+            Kind::Notice,
+            "Copied Whole response",
+        ));
+        let frame = view::frame(&state, "model", "dir");
+        let top = frame.composer;
+        assert_eq!(frame.live[top - 1], Line::default());
+        assert!(frame.live[top - 2].plain().starts_with("↳ bash cargo test"));
+        let dock = &frame.live[top..];
+        assert_eq!(dock.len(), 4 + footer_rows);
+        assert!(dock[0].plain().starts_with("Waiting for model"));
+        assert!(dock[1].plain().starts_with("─ Copied Whole response"));
+        assert!(dock[2].plain().starts_with("Queue a message"));
+        assert!(dock[3].plain().starts_with('─'));
+        assert!(dock[4].plain().contains("dir"));
+        assert!(dock.last().unwrap().plain().contains("context"));
+        assert_eq!(frame.cursor, Some((top + 2, 0)));
+        state.activity = None;
+        let idle = view::frame(&state, "model", "dir");
+        assert_eq!(idle.composer, top + 1);
+        assert_eq!(idle.cursor, frame.cursor);
+    }
 }
 
 #[test]
@@ -150,7 +221,7 @@ fn empty_assistant_updates_leave_tool_blocks_unchanged_and_add_no_rows() {
     let answer = streamed.last().unwrap();
     assert_eq!(answer.len(), 2); // External separator only.
     assert_eq!(answer[0], Line::default());
-    assert_eq!(answer[1].plain(), "  answer");
+    assert_eq!(answer[1].plain(), "● answer");
     state.event(Event::Message {
         text: response.into(),
     });

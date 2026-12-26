@@ -4,6 +4,34 @@ use crate::tui::{activity::Activity, display::Display};
 use std::time::{Duration, Instant};
 
 #[test]
+fn text_tree_keeps_emoji_in_their_source_columns() {
+    let source = "```text\nUbuntuDesktop\n│\n├── 01 – Ubuntu Desktop – Clean Install     ✅\n└── 02 – Ubuntu Desktop – SSH Configured    ⏳\n```";
+    for width in [50, 80, 120] {
+        let mut state = State {
+            width,
+            height: 16,
+            ..State::default()
+        };
+        let mut display = Display::new((width, state.height));
+        let mut screen = Screen::new(width, state.height);
+        for event in [
+            Event::Streaming {
+                text: source.into(),
+            },
+            Event::Message {
+                text: source.into(),
+            },
+        ] {
+            state.event(event);
+            step(&mut display, &mut screen, &state, Instant::now());
+            // Four cells for the reply inset and rail, 44 for the tree text.
+            assert_eq!(screen.rows[3][48], '✅');
+            assert_eq!(screen.rows[4][48], '⏳');
+        }
+    }
+}
+
+#[test]
 fn streamed_tables_resize_and_finalize_without_saving_provisional_layouts() {
     let now = Instant::now();
     let mut state = State {

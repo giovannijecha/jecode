@@ -14,6 +14,99 @@ fn ready(display: &mut Display, state: &State) {
 }
 
 #[test]
+fn cold_history_shows_the_latest_page_and_honors_an_early_jump_to_start() {
+    let mut state = State {
+        width: 60,
+        height: 18,
+        ..State::default()
+    };
+    for i in 0..400 {
+        state.message(Kind::Assistant, &format!("Answer {i}."));
+    }
+    let mut display = Display::new((state.width, state.height));
+    let draw =
+        |display: &mut Display| display.update(&state, "fixture/model", "project", Instant::now());
+    assert!(draw(&mut display).contains("Answer 399."));
+    assert!(display.working);
+    display.scroll(Scroll::Rows(-3));
+    draw(&mut display);
+    assert_eq!(display.below, 3);
+    let anchored = display.visible.clone();
+    draw(&mut display);
+    assert_eq!(display.visible, anchored);
+    display.scroll(Scroll::Start);
+    ready(&mut display, &state);
+    assert_eq!(display.visible[0].plain(), "● Answer 0.");
+    assert_eq!(&display.layout.blocks[1..], state.rows());
+    display.scroll(Scroll::End);
+    assert!(draw(&mut display).contains("Answer 399."));
+}
+
+#[test]
+fn cold_scroll_waits_for_rows_that_are_not_built_yet() {
+    let mut state = State {
+        width: 80,
+        height: 60,
+        ..State::default()
+    };
+    for i in 0..400 {
+        state.message(Kind::User, &format!("Old {i}"));
+    }
+    state.message(Kind::Assistant, &"A line.  \n".repeat(1600));
+    for i in 0..20 {
+        state.message(Kind::Assistant, &format!("New {i}"));
+    }
+    for (request, expected) in [(Scroll::Rows(-3), 3), (Scroll::Page(true), 54)] {
+        let mut display = Display::new((state.width, state.height));
+        let first = display.update(&state, "fixture/model", "project", Instant::now());
+        assert!(first.contains("New 19") && display.visible.len() < 55);
+        display.scroll(request);
+        ready(&mut display, &state);
+        assert_eq!(display.below, expected);
+        let mut control = Display::new((state.width, state.height));
+        ready(&mut control, &state);
+        control.scroll(request);
+        ready(&mut control, &state);
+        assert_eq!(display.visible, control.visible);
+    }
+}
+
+#[test]
+fn only_the_visible_summary_can_join_the_draft_rule() {
+    let mut state = State {
+        width: 80,
+        height: 16,
+        ..State::default()
+    };
+    state.message(Kind::Assistant, &"Item  \n".repeat(40));
+    state.turn_summary(
+        Duration::from_secs(2),
+        crate::agent::TurnUsage {
+            input: None,
+            output: None,
+            cached: None,
+        },
+    );
+    let mut display = Display::new((state.width, state.height));
+    let mut screen = crate::tui::test_screen::Screen::new(state.width, state.height);
+    for (request, below) in [
+        (Scroll::End, 0),
+        (Scroll::Rows(-3), 3),
+        (Scroll::Rows(3), 0),
+        (Scroll::Start, 30),
+        (Scroll::End, 0),
+    ] {
+        display.scroll(request);
+        screen.feed(&display.update(&state, "fixture/model", "project", Instant::now()));
+        let shown = screen.visible();
+        let rows: Vec<_> = shown.lines().map(str::trim).collect();
+        assert_eq!(display.below, below, "{shown}");
+        assert_eq!(rows[11], if below == 0 { "2.0s" } else { "" }, "{shown}");
+        assert!(rows[12].starts_with('─'));
+    }
+}
+
+#[test]
 fn reading_owns_the_lower_rule_and_never_moves_the_input() {
     for width in [3, 8, 24, 44, 80, 120] {
         let mut state = State {

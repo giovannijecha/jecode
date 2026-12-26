@@ -31,6 +31,8 @@ pub(super) struct Layout {
     stale: Option<Range<usize>>,
     /// Rewrap the stale range from its end, where the reader usually is.
     tail_first: bool,
+    /// A cold rebuild has no old rows to show at the start of history.
+    pub filling_history: bool,
     pending: Vec<Vec<Line>>,
     pending_start: usize,
     pending_revision: Option<u64>,
@@ -69,6 +71,7 @@ impl Layout {
             self.pending_revision = None;
             self.pending_stream = None;
             self.tail_first = false;
+            self.filling_history = false;
             self.columns = columns;
         } else if columns != self.columns {
             // Built blocks stay on the page, shortened to the new width, while
@@ -103,7 +106,20 @@ impl Layout {
             self.pending_revision = None;
             self.tools = state.tool_revision;
         }
-        let end = state.settled_len() + 1;
+        let end = state.settled_len(self.pending_from(state)) + 1;
+        if self.blocks.is_empty() && end.saturating_sub(1) > max_blocks && max_blocks > 0 {
+            // Reuse the bounded resize path. Give settled items their final
+            // indices now, but build the newest page first. The usual carry
+            // corrects separators if the first items turn out to be invisible.
+            self.blocks.resize_with(end, Vec::new);
+            self.contexts.resize(end, Rows { previous: true });
+            self.contexts[0] = Rows::default();
+            self.contexts[1] = Rows::default();
+            self.context.previous = true;
+            self.stale = Some(1..end);
+            self.tail_first = true;
+            self.filling_history = true;
+        }
         let mut budget = Budget {
             rows: 256,
             blocks: max_blocks,
@@ -158,6 +174,7 @@ impl Layout {
             };
         }
         self.tail_first &= self.stale.is_some();
+        self.filling_history &= self.stale.is_some();
     }
 
     /// Builds the first blocks of newly settled items.
@@ -226,7 +243,7 @@ impl Layout {
     }
 
     pub fn ready(&self, state: &State) -> bool {
-        self.blocks.len() == state.settled_len() + 1
+        self.blocks.len() == state.settled_len(self.pending_from(state)) + 1
             && self.stale.is_none()
             && self.tools == state.tool_revision
     }
@@ -258,12 +275,15 @@ impl Layout {
     /// Where the mutable tail begins: the first item without a built block.
     /// Items that settle while a rebuild holds them back join the tail.
     fn pending_from(&self, state: &State) -> usize {
-        state.settled_len().min(self.blocks.len().saturating_sub(1))
+        // Only settled items enter blocks. Reflow may invalidate their layout,
+        // not their settled status. Block zero belongs to the viewport.
+        self.blocks.len().saturating_sub(1).min(state.items.len())
     }
 
     /// Settled items still waiting for their first block.
     pub fn backlog(&self, state: &State) -> usize {
-        (state.settled_len() + 1).saturating_sub(self.blocks.len())
+        let start = self.pending_from(state);
+        state.settled_len(start) - start
     }
 
     /// The built blocks before the mutable tail.
@@ -379,7 +399,7 @@ impl Layout {
         if let Some(stream) = &mut self.pending_stream {
             stream
                 .markdown
-                .advance(&mut self.pending[stream.index], max_rows);
+                .advance(&mut self.pending[stream.index], stream.prefix, max_rows);
         }
     }
 

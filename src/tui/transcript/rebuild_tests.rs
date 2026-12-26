@@ -32,6 +32,39 @@ fn complete(layout: &mut Layout, state: &State) {
 }
 
 #[test]
+fn cold_rebuild_preserves_invisible_leading_items_and_live_appends() {
+    let mut state = State {
+        width: 80,
+        ..State::default()
+    };
+    state.items.push(Item::Text {
+        kind: Kind::Assistant,
+        text: "   ".into(),
+    });
+    for i in 0..180 {
+        state.message(Kind::User, &format!("request {i}"));
+        state.message(Kind::Assistant, "**Answer**");
+    }
+    let mut layout = Layout::default();
+    layout.prepare(&state, 40, 64);
+    assert!(layout.filling_history);
+    state.event(Event::Streaming {
+        text: "New answer".into(),
+    });
+    layout.prepare(&state, 80, 64);
+    assert!(
+        layout
+            .pending(&state)
+            .iter()
+            .any(|row| row.plain() == "● New answer")
+    );
+    state.finish_stream();
+    complete(&mut layout, &state);
+    assert!(!layout.filling_history);
+    assert_eq!(&layout.blocks[1..], state.rows());
+}
+
+#[test]
 fn a_trace_arriving_during_a_partial_rebuild_keeps_the_final_layout_exact() {
     let mut state = conversation(&"Paragraph with **emphasis**.\n\n".repeat(700));
     let mut layout = Layout::default();

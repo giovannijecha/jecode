@@ -13,7 +13,7 @@ fn stream_updates_and_finalization_keep_one_block_and_one_gap_without_replaying_
     update(&mut renderer, &mut screen, &mut state);
     let short = screen.visible();
     let rows = short.lines().collect::<Vec<_>>();
-    let answer = rows.iter().position(|row| row.trim_end() == "  A").unwrap();
+    let answer = rows.iter().position(|row| row.trim_end() == "● A").unwrap();
     assert!(rows[answer + 1].trim().is_empty());
     let border = rows.iter().position(|row| row.starts_with('─')).unwrap();
     assert!(

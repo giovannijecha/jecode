@@ -149,7 +149,7 @@ impl App {
         self.capture_input();
         if let Some(handle) = &self.persistence {
             let store = handle.store();
-            let mut live = handle.snapshot().input.attachment_ids();
+            let mut live = handle.input_snapshot().attachment_ids();
             for message in self.archive.messages.lock().unwrap().iter() {
                 live.extend(crate::attachments::references(message.encode().as_bytes()));
             }

@@ -218,7 +218,7 @@ fn the_panel_opens_and_follows_output_while_the_worker_owns_the_agent() {
             .rows()
             .iter()
             .flatten()
-            .any(|row| row.plain() == "  Done.")
+            .any(|row| row.plain() == "● Done.")
     );
     assert_eq!(fixture.finish().len(), 2);
 
@@ -331,7 +331,7 @@ fn scrolling_loads_bounded_older_and_newer_pages() {
                 .rows()
                 .iter()
                 .flatten()
-                .any(|row| row.plain() == "  Ended.")
+                .any(|row| row.plain() == "● Ended.")
     });
     let id = app.process_observer.processes().unwrap()[0].id.clone();
     submit(&mut app, &format!("/process {id}"));

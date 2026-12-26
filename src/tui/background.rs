@@ -3,13 +3,11 @@
 //! for the rest of the session, so it never reaches the composer as Alt+],
 //! text and Ctrl+G. Every other input event is replayed to the key decoder.
 
-use super::terminal::Input;
+use super::{keys::ESCAPE_TIMEOUT as PREFIX_TIMEOUT, terminal::Input};
 use std::time::{Duration, Instant};
 
 const QUERY: &str = "\x1b]11;?\x07";
 const TIMEOUT: Duration = Duration::from_millis(800);
-/// How long a lone Escape waits for the rest of a reply.
-const PREFIX_TIMEOUT: Duration = Duration::from_millis(150);
 /// The longest pause between bytes once a reply is recognized.
 const REPLY_GAP: Duration = Duration::from_millis(1000);
 const LIMIT: usize = 48;
