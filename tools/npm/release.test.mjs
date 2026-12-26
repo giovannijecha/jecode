@@ -287,6 +287,20 @@ test('a local package is private and contains only the selected payload and publ
   await assert.rejects(pack(artifacts, output, {local: true}), /EEXIST/);
 });
 
+test('a filesystem that drops execute bits leaves no Linux tarball or receipt', async t => {
+  const directory = fixture(t), artifacts = path.join(directory, 'artifacts');
+  fs.mkdirSync(artifacts);
+  artifact(artifacts, 'linux-x64');
+  const output = path.join(directory, 'output');
+  // Windows already lacks Unix modes. Simulate the same failure on Linux.
+  const chmod = fs.chmodSync;
+  t.mock.method(fs, 'chmodSync', (file, mode) => chmod(file, mode & 0o666));
+  await assert.rejects(pack(artifacts, output, {local: true}),
+    /Expected mode 0755 for package\/native\/linux-x64\/jecode/);
+  assert.equal(fs.existsSync(path.join(output, 'manifest.json')), false);
+  assert.deepEqual(fs.readdirSync(output).filter(name => name.endsWith('.tgz')), []);
+});
+
 test('a complete package uses one Cargo version and records every verified artifact', async t => {
   const directory = fixture(t), artifacts = path.join(directory, 'artifacts');
   fs.mkdirSync(artifacts);

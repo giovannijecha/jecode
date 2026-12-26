@@ -125,6 +125,12 @@ packaging requires a clean current checkout and artifacts staged from clean
 checkouts. The stage and package output directories must not already exist.
 Checkouts used for release artifacts must share the same commit.
 
+Assemble any package containing `linux-x64` on a Linux filesystem that preserves
+Unix permissions. In WSL, use a Linux output directory rather than a Windows
+mount without Unix metadata. `pack` verifies `0755` for the launcher and Linux
+binary and `0644` for other files in the tarball before writing the receipt.
+Windows can still assemble a Windows-only local package.
+
 ## Publication after authorization
 
 Publish `@giovannijecha/jecode` under the maintainer's npm user scope. Until trusted

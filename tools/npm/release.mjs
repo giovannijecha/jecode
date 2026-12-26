@@ -5,7 +5,7 @@ import {
   root, packageName, targets, host, requireHost, version, revision, sourceClean, digest, regularFile,
   freshDirectory, json, npm, command, cargoOutDir,
 } from './common.mjs';
-import {linuxBinary, verifyArchive} from './archive.mjs';
+import {launcher, packageMode, verifyArchive} from './archive.mjs';
 import {auditLinux} from './linux-abi.mjs';
 import {auditWindows} from './windows-abi.mjs';
 
@@ -88,7 +88,7 @@ export async function pack(artifacts, destination, {local = false} = {}) {
     repository: {type: 'git', url: 'git+https://github.com/giovannijecha/jecode.git'},
     homepage: 'https://github.com/giovannijecha/jecode#readme',
     bugs: {url: 'https://github.com/giovannijecha/jecode/issues'},
-    bin: {jecode: 'bin/jecode.cjs'},
+    bin: {jecode: launcher},
     engines: {node: '>=22'},
     os: payloads.map(({target}) => target.platform), cpu: ['x64'],
     files: ['bin/', 'native/'],
@@ -114,11 +114,9 @@ export async function pack(artifacts, destination, {local = false} = {}) {
   for (const [name, bytes] of expected) {
     const file = path.join(packageRoot, name);
     fs.mkdirSync(path.dirname(file), {recursive: true});
-    fs.writeFileSync(file, bytes, {flag: 'wx', mode: 0o644});
-    // A restrictive runner umask can turn a creation mode of 0755 into 0700.
-    if (process.platform === 'linux' && (name === manifest.bin.jecode || name === linuxBinary)) {
-      fs.chmodSync(file, 0o755);
-    }
+    fs.writeFileSync(file, bytes, {flag: 'wx', mode: 0o600});
+    // Creation modes are masked by the runner's umask; chmod is not.
+    if (process.platform === 'linux') fs.chmodSync(file, packageMode(name));
   }
   const result = await npm(['pack', '--ignore-scripts', '--json', '--offline',
     '--pack-destination', output, packageRoot], {env: {
@@ -128,7 +126,13 @@ export async function pack(artifacts, destination, {local = false} = {}) {
   const filename = `${packageName.slice(1).replace('/', '-')}-${releaseVersion}.tgz`;
   if (info.length !== 1 || info[0].filename !== filename) throw new Error('Unexpected npm pack output.');
   const tarball = path.join(output, filename), bytes = regularFile(tarball);
-  verifyArchive(bytes, expected);
+  try {
+    verifyArchive(bytes, expected);
+  } catch (error) {
+    // Do not leave a rejected release under its publishable filename.
+    fs.unlinkSync(tarball);
+    throw error;
+  }
   json(path.join(output, 'manifest.json'), {
     format: 1, version: releaseVersion, revision: sourceRevision,
     targets: payloads.map(({id}) => id), publishable: !local,
