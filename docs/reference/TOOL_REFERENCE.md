@@ -497,9 +497,11 @@ Actions: `open`, `tabs`, `navigate`, `snapshot`, `click`, `fill`, `press`, `type
   current key may already have acted; inspect the page before retrying.
   A key that navigates replaces the page later keys
   would reach: send those in a new call after `wait`.
-- `fill` replaces an input's value using text insertion, without per-character
-  keyboard events. Use `type` and `press` when verifying an editor, shortcuts or
-  keyboard navigation. For example, after clicking cell A1,
+- `fill` selects and replaces the value of an enabled, writable textarea or
+  text input (`text`, `search`, `tel`, `url`, `email`, `password`) without
+  per-character keyboard events. It does not first send an empty value.
+  Use `type` and `press` when verifying an editor, shortcuts or keyboard
+  navigation. For example, after clicking cell A1,
   `{"action":"type","text":"first\nsecond\tthird"}` types `first`, presses
   Enter, types `second`, presses Tab, then types `third` wherever focus moved.
 - A JavaScript dialog (`alert`, `confirm`, `prompt`, `beforeunload`) blocks its page.

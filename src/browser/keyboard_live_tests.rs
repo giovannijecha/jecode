@@ -138,6 +138,38 @@ fn live_chromium_fill_rejects_unsupported_controls_without_mutating_them() {
 
 #[test]
 #[ignore = "requires installed Chromium"]
+fn live_chromium_fill_replaces_without_publishing_an_intermediate_clear() {
+    let session = Session::new();
+    session.value("editor.value = 'draft'; editor.oninput = () => { if (!editor.value) after.focus(); }; true");
+    session.run(
+        "fill",
+        &[
+            ("selector", Value::string("#editor")),
+            ("text", Value::string("replacement")),
+        ],
+    );
+    assert_eq!(session.value("editor.value"), Value::string("replacement"));
+    assert_eq!(session.value("after.value"), Value::string(""));
+    assert_eq!(
+        session.value("events.filter(e => e.type === 'input').length"),
+        Value::number(1)
+    );
+    session.value("entry.type = 'email'; entry.value = 'old@example.org'; true");
+    session.run(
+        "fill",
+        &[
+            ("selector", Value::string("#entry")),
+            ("text", Value::string("new@example.org")),
+        ],
+    );
+    assert_eq!(
+        session.value("entry.value"),
+        Value::string("new@example.org")
+    );
+}
+
+#[test]
+#[ignore = "requires installed Chromium"]
 fn live_chromium_type_runs_keyboard_input_sequences() {
     let session = Session::new();
     session.run(

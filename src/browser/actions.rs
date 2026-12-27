@@ -242,8 +242,9 @@ pub(super) fn execute(
                     const ready = () => editable() && e.getRootNode().activeElement === e;
                     e.focus();
                     if (!ready()) return 'not-ready';
-                    e.value = '';
-                    e.dispatchEvent(new Event('input', {{bubbles:true}}));
+                    // Let Chromium replace the selection in one edit. Publishing an
+                    // empty value first can redirect focus or trigger validation.
+                    e.select();
                     return ready() ? 'ready' : 'not-ready';
                 }})()"#
             );
