@@ -55,7 +55,12 @@ impl App {
             return Ok(false);
         }
         let runs_now = command.is_some_and(|(name, _)| immediate(name) || turn && menu(name));
-        let saved = self.saved_draft_before_new();
+        // A prefix like `/c` can also submit a different completion (`/copy`).
+        let saved = if is_new(&prompt.text) {
+            self.saved_draft_before_new()
+        } else {
+            None
+        };
         let outgoing = if self.busy() && !runs_now {
             if let Err(error) = self.state.queue.push_draft(prompt, &mut self.state.editor) {
                 self.warn(&error);
@@ -307,6 +312,15 @@ fn is_new(text: &str) -> bool {
     })
 }
 
+fn new_prefix(text: &str) -> bool {
+    text.starts_with('/')
+        && ["/new", "/clear"].iter().any(|command| {
+            command
+                .get(..text.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(text))
+        })
+}
+
 impl App {
     /// Typing `/new` over a saved draft must not replace it with the command.
     pub(super) fn saved_draft_before_new(&self) -> Option<crate::sessions::Draft> {
@@ -317,22 +331,17 @@ impl App {
         } else {
             &editor.text
         };
-        if editor.folded() || !editor.attachments.is_empty() || !is_new(command) {
+        if editor.folded()
+            || !editor.attachments.is_empty()
+            || !(is_new(command) || new_prefix(editor.text.trim()))
+        {
             return None;
         }
         let saved = self.persistence.as_ref()?.input_snapshot().draft;
         if saved.attachments.is_empty() {
             let text = saved.text.trim();
             // Do not carry the same command or one of its earlier prefixes.
-            if text.is_empty()
-                || text.eq_ignore_ascii_case(editor.text.trim())
-                || is_new(text)
-                || (text.starts_with('/')
-                    && ["/new", "/clear"].iter().any(|command| {
-                        command
-                            .get(..text.len())
-                            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(text))
-                    }))
+            if text.is_empty() || text.eq_ignore_ascii_case(editor.text.trim()) || new_prefix(text)
             {
                 return None;
             }

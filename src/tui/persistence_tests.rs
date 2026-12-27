@@ -419,6 +419,32 @@ fn resume_rejects_another_folder_and_new_transfers_only_unsent_input() {
 }
 
 #[test]
+fn typing_clear_one_key_at_a_time_preserves_the_saved_draft() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let mut current = app(&home, &directory, "http://127.0.0.1:1/chat/completions");
+    saved_exchange(&current);
+    current.state.editor.replace("unsent draft".into());
+    current.persist_input(true);
+    let old = current.persistence.as_ref().unwrap().id();
+    current.state.editor.replace("/".into());
+    current.edited();
+    current.capture_input();
+    for key in ["c", "l", "e", "a", "r"] {
+        current.continue_draft(key, true);
+        current.capture_input();
+    }
+    assert!(!current.submit().unwrap());
+    let next = current.persistence.as_ref().unwrap();
+    assert_ne!(next.id(), old);
+    assert_eq!(current.state.editor.text, "unsent draft");
+    assert_eq!(
+        next.store().read(&next.id()).unwrap().input.draft.text,
+        "unsent draft"
+    );
+}
+
+#[test]
 fn typing_new_does_not_overwrite_a_saved_draft_with_the_command() {
     let home = Directory::new();
     let directory = Directory::new();
