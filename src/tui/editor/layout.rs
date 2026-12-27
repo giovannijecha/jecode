@@ -181,7 +181,16 @@ impl Layout {
     /// The byte whose caret position is nearest `column` on `row`, so a chip is
     /// entered by neither end.
     pub fn byte_at(&self, row: usize, column: usize) -> usize {
-        let positions = &self.rows[row].positions;
+        let mut positions = self.rows[row].positions.as_slice();
+        // A soft wrap shares its end byte with the next row. That byte
+        // displays there, so it cannot be a vertical target on this row.
+        if let Some(next) = self.rows.get(row + 1)
+            && let [rest @ .., (end, _)] = positions
+            && !rest.is_empty()
+            && next.positions[0].0 == *end
+        {
+            positions = rest;
+        }
         let after = positions.partition_point(|(_, cell)| *cell <= column);
         let before = positions[after.saturating_sub(1)];
         match positions.get(after) {

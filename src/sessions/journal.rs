@@ -146,6 +146,13 @@ pub(super) fn read_matching(
     let Some(document) = document else {
         return Ok(Read::NoCheckpoint);
     };
+    // Only the final checkpoint owns recoverable input. Earlier answers may
+    // have been submitted, but we cannot resume an unfinished question draft.
+    if let Some(input) = position.state.as_ref().and_then(|state| state.get("input"))
+        && !matches!(input.get("question"), None | Some(Value::Null))
+    {
+        return Err(super::UNSUPPORTED.into());
+    }
     context::validate(&document)?;
     Ok(Read::Saved(Box::new(Saved { document, position })))
 }

@@ -306,6 +306,23 @@ fn fresh_launch_is_empty_and_filtered_resume_restores_tools_local_details_and_un
 }
 
 #[test]
+fn horizontal_navigation_marks_the_saved_draft_cursor_dirty() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let mut current = app(&home, &directory, "http://127.0.0.1:1/chat/completions");
+    current.continue_draft("ab", true);
+    current.persist_input(true);
+    assert!(!current.input_dirty);
+    current.edit_draft(terminal::Key {
+        code: 37,
+        modifiers: 0,
+        character: 0,
+    });
+    assert_eq!(current.state.editor.cursor, 1);
+    assert!(current.input_dirty);
+}
+
+#[test]
 fn session_search_uses_existing_selector_and_escape_preserves_draft_and_cursor() {
     let home = Directory::new();
     let directory = Directory::new();

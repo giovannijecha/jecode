@@ -283,12 +283,15 @@ impl App {
     /// An editing key on the chat draft.
     pub(super) fn edit_draft(&mut self, key: Key) {
         let before_len = self.state.editor.text.len();
+        let before_cursor = self.state.editor.cursor;
         if !self.state.editor.compose_key(key) {
             self.warn("Input exceeds 1 MiB · insertion rejected, your draft was kept");
         }
         if self.state.editor.text.len() != before_len {
             self.state.dismiss_on_edit();
             self.edited();
+        } else if self.state.editor.cursor != before_cursor {
+            self.input_dirty = true;
         }
     }
 

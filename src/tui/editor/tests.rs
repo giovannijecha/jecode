@@ -41,6 +41,16 @@ fn visual_movement_uses_cells_and_remembers_the_column_on_short_lines() {
 }
 
 #[test]
+fn vertical_movement_reaches_short_word_wrapped_rows() {
+    let mut editor = Editor::default();
+    editor.insert("hello worldwide");
+    assert!(editor.vertical(true, 10, true));
+    assert_eq!(editor.layout(10, true).cursor, (0, 5));
+    assert!(editor.vertical(false, 10, true));
+    assert_eq!(editor.cursor, editor.text.len());
+}
+
+#[test]
 fn oversized_paste_is_rejected_and_recovery_never_truncates() {
     let mut editor = Editor::default();
     editor.insert("original");
