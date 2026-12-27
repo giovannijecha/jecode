@@ -18,12 +18,7 @@ pub(super) enum Matcher {
 impl Matcher {
     pub fn new(query: &str, sensitive: bool, regex: bool) -> Result<Self, String> {
         if regex {
-            Ok(Self::Regex(crate::regex::Regex::new(
-                &[query],
-                crate::regex::Syntax::Extended,
-                crate::regex::Edges::Any,
-                !sensitive,
-            )?))
+            crate::regex::Regex::for_search(query, sensitive).map(Self::Regex)
         } else {
             Ok(Self::Literal(Needle::new(query, sensitive)))
         }

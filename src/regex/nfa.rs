@@ -1,7 +1,7 @@
 //! Thompson-style states. One state keeps the earliest start that reached it;
 //! an earlier start always dominates a later one with the same future path.
 
-use super::{Boundary, Class, Item, Node, decode, previous, word};
+use super::{Boundary, Case, Class, Item, Node, decode, previous, word};
 use std::collections::VecDeque;
 
 const MAX_STATES: usize = 100_000;
@@ -58,12 +58,7 @@ impl Machine {
         Ok(machine)
     }
 
-    pub(super) fn find(
-        &self,
-        text: &[u8],
-        from: usize,
-        insensitive: bool,
-    ) -> Option<(usize, usize)> {
+    pub(super) fn find(&self, text: &[u8], from: usize, case: Case) -> Option<(usize, usize)> {
         if from > text.len() {
             return None;
         }
@@ -98,7 +93,7 @@ impl Machine {
                     continue;
                 }
                 for edge in &self.states[state].edges {
-                    if edge.kind.consumes(ch, insensitive) {
+                    if edge.kind.consumes(ch, case) {
                         Self::add(&mut next, &mut queue, edge.target, start);
                     }
                 }
@@ -226,11 +221,13 @@ impl Machine {
 }
 
 impl Kind {
-    fn consumes(&self, ch: char, insensitive: bool) -> bool {
+    fn consumes(&self, ch: char, case: Case) -> bool {
         match self {
-            Self::Char(expected) => {
-                ch == *expected || insensitive && ch.to_lowercase().eq(expected.to_lowercase())
-            }
+            Self::Char(expected) => match case {
+                Case::Sensitive => ch == *expected,
+                Case::Ascii => ch.eq_ignore_ascii_case(expected),
+                Case::Unicode => ch == *expected || ch.to_lowercase().eq(expected.to_lowercase()),
+            },
             Self::Any => true,
             Self::Class(class) => {
                 let test = |ch: char| {
@@ -240,7 +237,13 @@ impl Kind {
                     })
                 };
                 let found = test(ch)
-                    || insensitive && (ch.to_lowercase().any(test) || ch.to_uppercase().any(test));
+                    || match case {
+                        Case::Sensitive => false,
+                        Case::Ascii => {
+                            test(ch.to_ascii_lowercase()) || test(ch.to_ascii_uppercase())
+                        }
+                        Case::Unicode => ch.to_lowercase().any(test) || ch.to_uppercase().any(test),
+                    };
                 found != class.negated
             }
             _ => false,

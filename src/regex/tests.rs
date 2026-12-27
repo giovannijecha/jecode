@@ -51,6 +51,12 @@ fn deep_nesting_is_refused_before_it_can_overflow_the_stack() {
 }
 
 #[test]
+fn grep_insensitive_matching_still_folds_unicode() {
+    let regex = Regex::new(&["é[é]"], Syntax::Extended, Edges::Any, true).unwrap();
+    assert_eq!(regex.find("ÉÉ".as_bytes(), 0), Some((0, 4)));
+}
+
+#[test]
 fn word_start_and_word_end_have_distinct_directions() {
     assert_eq!(found(r"\<a", "a"), Some((0, 1)));
     assert_eq!(found(r"a\>", "a"), Some((0, 1)));

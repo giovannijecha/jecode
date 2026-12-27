@@ -303,6 +303,26 @@ fn search_is_literal_ascii_case_optional_and_retains_unicode() {
 }
 
 #[test]
+fn regex_search_folds_only_ascii_in_literals_and_classes() {
+    let (_directory, root) = fixture();
+    put(&root, "case.txt", "ÉA\néA\n");
+    for query in ["^éa$", "^[é][a-z]$"] {
+        let result = run(
+            &root,
+            "search",
+            [
+                ("query", Value::string(query)),
+                ("regex", Value::Bool(true)),
+                ("case_sensitive", Value::Bool(false)),
+            ],
+        );
+        let hits = crate::test_support::search_hits(&result);
+        assert_eq!(hits.len(), 1, "{query}");
+        assert_eq!(hits[0].get("line"), Some(&Value::number(2)));
+    }
+}
+
+#[test]
 fn search_supports_extended_regex_with_gitignore_case_folding_and_byte_offsets() {
     let (_directory, root) = fixture();
     put(&root, ".gitignore", "ignored.txt\n");

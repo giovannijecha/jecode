@@ -10,7 +10,14 @@ mod parser;
 
 pub(crate) struct Regex {
     machine: nfa::Machine,
-    insensitive: bool,
+    case: Case,
+}
+
+#[derive(Clone, Copy)]
+enum Case {
+    Sensitive,
+    Ascii,
+    Unicode,
 }
 
 #[cfg(test)]
@@ -100,13 +107,26 @@ impl Regex {
         };
         Ok(Self {
             machine: nfa::Machine::compile(&root)?,
-            insensitive,
+            case: if insensitive {
+                Case::Unicode
+            } else {
+                Case::Sensitive
+            },
         })
+    }
+
+    /// Discovery folds ASCII only, unlike grep -i.
+    pub(crate) fn for_search(query: &str, sensitive: bool) -> Result<Self, String> {
+        let mut regex = Self::new(&[query], Syntax::Extended, Edges::Any, false)?;
+        if !sensitive {
+            regex.case = Case::Ascii;
+        }
+        Ok(regex)
     }
 
     /// The first match in `text` at or after byte `from`, as a byte range.
     pub(crate) fn find(&self, text: &[u8], from: usize) -> Option<(usize, usize)> {
-        self.machine.find(text, from, self.insensitive)
+        self.machine.find(text, from, self.case)
     }
 }
 
