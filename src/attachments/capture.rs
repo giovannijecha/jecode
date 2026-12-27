@@ -1,8 +1,8 @@
 //! Native image boundary: reading an image from the system clipboard on an
 //! explicit request, and converting images providers cannot take directly.
 //!
-//! Windows, and WSL through interop, use Windows PowerShell 5.1
-//! (`powershell.exe`) with System.Windows.Forms and System.Drawing.
+//! Windows uses a bundled System.Windows.Forms and System.Drawing helper.
+//! WSL tries Windows PowerShell through interop before falling back to Linux.
 //! Native Linux uses an embedded helper that speaks
 //! X11 or Wayland data-control and loads the desktop's imaging library.
 //! Image bytes travel through stdin and stdout, never through arguments.
