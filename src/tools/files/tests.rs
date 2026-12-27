@@ -437,6 +437,29 @@ fn split_numbered_lines_resume_by_byte_without_repeating_the_prefix() {
 }
 
 #[test]
+fn large_writes_compare_content_even_when_no_diff_is_captured() {
+    let directory = Directory::new();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    let mut text = "x".repeat(MAX_DIFF_BYTES + 1);
+    fs::write(root.join("large.txt"), &text).unwrap();
+    let save = |text: &str| {
+        write(
+            &root,
+            &arguments(&[("path", "large.txt"), ("content", text)]),
+        )
+        .unwrap()
+    };
+    assert_eq!(save(&text).get("changed"), Some(&Value::Bool(false)));
+    text.pop();
+    text.push('y');
+    assert_eq!(
+        save(&text).get("bytes_written"),
+        Some(&Value::number(text.len()))
+    );
+    assert_eq!(fs::read_to_string(root.join("large.txt")).unwrap(), text);
+}
+
+#[test]
 fn writing_identical_content_skips_disk_replacement_and_reports_unchanged() {
     let directory = Directory::new();
     let root = fs::canonicalize(directory.path()).unwrap();

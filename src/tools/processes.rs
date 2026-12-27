@@ -1,6 +1,6 @@
 //! Command processes owned by one conversation runtime.
 //!
-//! Every Bash and exec launch is one of these. A monitor thread owns the
+//! Every command or direct executable launch is one of these. A monitor thread owns the
 //! supervised boundary until completion, the execution timeout or a stop; the
 //! launching call only waits for it. Results read the saved, credential-masked
 //! streams from per-process cursors, so every byte is either returned or

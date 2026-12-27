@@ -197,6 +197,47 @@ fn full_rejects_any_persistent_key_before_logged_or_terminal_exec() {
 }
 
 #[test]
+fn bash_rejects_terminal_dimensions_without_a_terminal_before_launch() {
+    let root = Directory::new();
+    let tools = crate::tools::Tools::new(root.path()).unwrap();
+    let executable = Value::string(fixture().to_string_lossy()).encode();
+    for options in [r#""cols":80"#, r#""tty":false,"rows":24"#] {
+        let result = tools.execute(
+            "bash",
+            &format!(r#"{{"executable":{executable},"args":["mark-launch"],{options}}}"#),
+        );
+        assert!(!root.path().join("launched").exists(), "{result:?}");
+        assert!(
+            result
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap()
+                .contains("tty")
+        );
+    }
+}
+
+#[test]
+fn bash_rejects_nul_environment_values_in_both_modes() {
+    let root = Directory::new();
+    let home = Directory::new();
+    let store = crate::sessions::Store::new(home.path().to_owned(), root.path()).unwrap();
+    let mut tools = crate::tools::Tools::new(root.path()).unwrap();
+    tools.configure_temporary(store.temporary_area("123-45-6").unwrap());
+    // Session temporary paths must not overwrite invalid input before validation.
+    for mode in [r#""command":"touch launched""#, r#""executable":"unused""#] {
+        let result = tools.execute(
+            "bash",
+            &format!(r#"{{{mode},"env":{{"TEMP":"before\u0000after"}}}}"#),
+        );
+        assert_eq!(
+            result.get("error").and_then(Value::as_str),
+            Some("env.TEMP must not contain NUL characters")
+        );
+    }
+}
+
+#[test]
 fn nul_in_an_argument_is_rejected_without_launching_the_target() {
     let root = Directory::new();
     let result = run(

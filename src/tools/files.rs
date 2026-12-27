@@ -44,12 +44,13 @@ pub(super) fn write_with_change(
     // A write may replace non-text data; inability to read it cannot reject
     // an operation that was previously allowed.
     let previous = previous_text(&path, content.len());
+    let identical = if content.len() > MAX_DIFF_BYTES {
+        matches_large_file(&path, content, cancellation)?
+    } else {
+        previous.as_ref().and_then(Option::as_deref) == Some(content)
+    };
     check_cancelled(cancellation)?;
-    if previous
-        .as_ref()
-        .is_some_and(|old| old.as_deref() == Some(content))
-        && fs::metadata(&path).is_ok_and(|metadata| !metadata.permissions().readonly())
-    {
+    if identical && fs::metadata(&path).is_ok_and(|metadata| !metadata.permissions().readonly()) {
         return Ok((edited(0, false), None));
     }
     if let Err(error) = replace_file(&path, None, content, cancellation) {
@@ -144,7 +145,7 @@ fn written(bytes: u64) -> Value {
 }
 
 /// Edit receipts say whether a replacement happened, even when it emptied
-/// the file and wrote zero bytes. Write receipts retain their old shape.
+/// the file and wrote zero bytes. Unchanged writes use the same receipt.
 fn edited(bytes: u64, changed: bool) -> Value {
     let mut result = written(bytes);
     if let Value::Object(fields) = &mut result {
@@ -155,6 +156,31 @@ fn edited(bytes: u64, changed: bool) -> Value {
 
 fn failed(error: String) -> Value {
     Value::object([("error", Value::string(error))])
+}
+
+// Beyond the diff budget, compare in bounded chunks without keeping a second copy.
+fn matches_large_file(
+    path: &Path,
+    content: &str,
+    cancellation: &Cancellation,
+) -> Result<bool, String> {
+    if !fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == content.len() as u64)
+        || content.contains('\0')
+    {
+        return Ok(false);
+    }
+    let Ok(mut file) = fs::File::open(path) else {
+        return Ok(false);
+    };
+    let mut buffer = [0; 64 * 1024];
+    for chunk in content.as_bytes().chunks(buffer.len()) {
+        check_cancelled(cancellation)?;
+        let block = &mut buffer[..chunk.len()];
+        if file.read_exact(block).is_err() || block != chunk {
+            return Ok(false);
+        }
+    }
+    Ok(matches!(file.read(&mut buffer[..1]), Ok(0)))
 }
 
 fn previous_text(path: &Path, updated_bytes: usize) -> Option<Option<String>> {

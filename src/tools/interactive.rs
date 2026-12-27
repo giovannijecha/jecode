@@ -12,7 +12,10 @@ pub(super) fn execute(
         return Err("notify requires separate non-TTY output streams".into());
     }
     if arguments.get("stdin").is_some() {
-        return Err("Use process write for terminal input; stdin applies to non-TTY exec".into());
+        return Err(
+            "Use process write for terminal input; stdin requires executable without tty:true"
+                .into(),
+        );
     }
     let (mut command, _, label) = exec::command(context.root, context.temporary, arguments)?;
     if !command.get_envs().any(|(key, _)| key == "TERM") {

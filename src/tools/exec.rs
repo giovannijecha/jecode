@@ -14,6 +14,9 @@ pub(super) fn execute(
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
+    if arguments.get("cols").is_some() || arguments.get("rows").is_some() {
+        return Err("cols and rows require tty:true".into());
+    }
     let (command, input, label) = command(context.root, context.temporary, arguments)?;
     shell::execute_command(context, arguments, cancellation, command, input, &label)
 }
@@ -96,6 +99,9 @@ pub(super) fn apply_env(command: &mut Command, arguments: &Value) -> Result<(), 
             }
             match value {
                 Value::String(value) => {
+                    if value.contains('\0') {
+                        return Err(format!("env.{name} must not contain NUL characters"));
+                    }
                     command.env(name, value);
                 }
                 Value::Null => {
