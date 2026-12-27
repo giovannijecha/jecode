@@ -23,15 +23,12 @@ pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
     };
     let body: panel::Body = match menu.purpose {
         Purpose::Key(_) | Purpose::AutoCompact => Box::new(|_| Vec::new()),
-        // The message wraps so a sign-in link stays whole.
+        // Align with the composer. Wrap rather than truncate, including sign-in links.
         Purpose::Loading => Box::new(move |_| {
-            let frame = motion::frame();
-            let mut line = motion::caret(frame, None);
-            line.push(" ", MUTED);
-            line = line.append(motion::shimmer(&menu.message, frame, false));
-            line.wrap(width, true)
+            motion::shimmer(&menu.message, motion::frame(), false)
+                .wrap(columns, true)
                 .into_iter()
-                .map(|row| (panel::indent(row, columns), Part::Keep))
+                .map(|row| (row, Part::Keep))
                 .collect()
         }),
         Purpose::Commands { .. } => Box::new(move |room| commands::palette(menu, columns, room)),

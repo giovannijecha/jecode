@@ -5,6 +5,7 @@ use crate::{
     effort::Effort,
     sessions::Summary,
     tui::{
+        motion,
         selector::{Purpose, Selector},
         state::Kind,
         theme::{ACCENT, CURSOR, USER_SURFACE},
@@ -102,6 +103,32 @@ fn every_menu_replaces_the_composer_with_a_titled_sheet_and_its_keys() {
             assert!(column < state.width);
         }
         assert_eq!(state.editor, draft);
+    }
+}
+
+#[test]
+fn loading_starts_in_the_composers_cell_and_only_the_label_shimmers() {
+    let label = "Loading model catalog…";
+    for width in [24, 80] {
+        let mut state = State {
+            width,
+            ..State::default()
+        };
+        let (row, column) = frame(&state, "model", "dir").cursor.unwrap();
+        assert_eq!(column, 0);
+        state.selector = Some(Selector::loading("Model", label, false));
+        motion::set_frame(0);
+        let still = frame(&state, "model", "dir");
+        motion::set_frame(8);
+        let lit = frame(&state, "model", "dir");
+        motion::set_frame(0);
+        assert_eq!(lit.cursor, None);
+        assert_eq!(lit.live[row].plain(), label);
+        assert!(lit.live[row - 1].plain().contains("Model"));
+        assert!(lit.live[row + 1].plain().contains("Esc close"));
+        assert_ne!(lit.live[row], still.live[row]);
+        assert_eq!(lit.live[..row], still.live[..row]);
+        assert_eq!(lit.live[row + 1..], still.live[row + 1..]);
     }
 }
 

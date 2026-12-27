@@ -163,6 +163,15 @@ impl State {
             Interaction::Compose
         }
     }
+
+    pub(super) fn advance_write_hint(&mut self, frame: usize) -> bool {
+        let shown = self.interaction() == Interaction::Compose
+            && self.editor.text.is_empty()
+            && self.activity.is_none()
+            && self.width >= 2
+            && self.height >= 2;
+        self.write_hint.advance(shown, frame)
+    }
 }
 pub(super) fn panel_open(state: &State) -> bool {
     state.interaction() != Interaction::Compose

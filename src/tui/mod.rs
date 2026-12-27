@@ -357,6 +357,7 @@ pub(crate) fn launch(
             app.input_dirty = false;
         }
         dirty |= app.persist_input(false);
+        dirty |= app.state.advance_write_hint(motion::frame());
         if dirty || app.renderer.needs_draw(&app.state, Instant::now()) {
             let model = app.archive.redactor.text(&app.archive.model);
             let directory = app
@@ -401,7 +402,10 @@ pub(crate) fn launch(
                 || app.references_pending()
             {
                 delay.min(Duration::from_millis(20))
-            } else if app.state.activity.is_some() || motion::loading(&app.state) {
+            } else if app.state.activity.is_some()
+                || motion::loading(&app.state)
+                || app.state.write_hint.moving()
+            {
                 delay.min(motion::FRAME)
             } else if app.state.processes.is_some() {
                 delay.min(processes::REFRESH)

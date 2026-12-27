@@ -210,13 +210,7 @@ fn attributes(rows: &mut Vec<Line>) {
 }
 
 fn scanner(rows: &mut Vec<Line>) {
-    heading(rows, "Motion  ·  caret and shimmer, one frame per 100 ms");
-    let mut line = Line::new("    ", BODY);
-    for frame in [0, 4] {
-        line = line.append(super::motion::caret(frame, None));
-        line.push("  ", BODY);
-    }
-    rows.push(line);
+    heading(rows, "Motion  ·  shimmer, one frame per 100 ms");
     for frame in (0..15).step_by(2) {
         let mut line = Line::new("    ", BODY);
         line = line.append(super::motion::shimmer("Reading auth.rs", frame, false));

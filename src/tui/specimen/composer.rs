@@ -50,6 +50,9 @@ fn queued(state: &mut State) {
 
 pub(super) fn states(columns: usize) -> Vec<(&'static str, State)> {
     let idle = state(columns);
+    let mut reveal = state(columns);
+    reveal.advance_write_hint(0);
+    reveal.advance_write_hint(9);
 
     let mut typing = state(columns);
     typing.editor.insert(
@@ -128,6 +131,7 @@ pub(super) fn states(columns: usize) -> Vec<(&'static str, State)> {
 
     vec![
         ("Idle", idle),
+        ("Composer hint reveal", reveal),
         ("Provider usage unknown", unmeasured),
         ("Context capacity unknown", unknown),
         ("Next request estimate as compaction starts", estimate),

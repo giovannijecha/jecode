@@ -3,6 +3,7 @@
 use super::{panel, window};
 use crate::tui::{
     line::Line,
+    motion::WriteHint,
     state::State,
     text,
     theme::{BADGE_IDLE, CURSOR, DIM, LIT, STRONG},
@@ -14,19 +15,33 @@ pub(super) struct Input {
     pub position: String,
 }
 
+fn placeholder(state: &State, width: usize, clip: bool) -> Line {
+    let busy = state.activity.is_some();
+    let label = if busy {
+        "Queue a message"
+    } else {
+        WriteHint::LABEL
+    };
+    let label = if clip {
+        text::clip(label, width)
+    } else {
+        text::ellipsize(label, width)
+    };
+    if busy {
+        Line::new(&label, DIM)
+    } else {
+        state.write_hint.line(&label)
+    }
+}
+
 /// The draft's visible window and caret.
 pub(super) fn input(state: &State, columns: usize, limit: usize) -> Input {
     let editor = &state.editor;
-    let placeholder = if state.activity.is_some() {
-        "Queue a message"
-    } else {
-        "Write a message"
-    };
     let limit = limit.clamp(1, window(state));
     if columns < 7 {
         let (value, column) = editor.viewport(columns, false);
         let line = if editor.text.is_empty() {
-            Line::new(&text::clip(placeholder, columns), DIM).caret(0, CURSOR)
+            placeholder(state, columns, true).caret(0, CURSOR)
         } else {
             Line::new(&value, STRONG).caret(column, CURSOR)
         };
@@ -53,7 +68,7 @@ pub(super) fn input(state: &State, columns: usize, limit: usize) -> Input {
     for index in start..end {
         let mut line = Line::default();
         if editor.text.is_empty() {
-            line.push(&text::ellipsize(placeholder, width), DIM);
+            line = placeholder(state, width, false);
         } else {
             let row = &layout.rows[index];
             let mut at = 0;

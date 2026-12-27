@@ -64,6 +64,7 @@ impl Item {
 pub struct State {
     pub items: Vec<Item>,
     pub editor: Editor,
+    pub(super) write_hint: super::motion::WriteHint,
     pub status: String,
     pub generation: u64,
     pub revision: u64,
@@ -108,6 +109,7 @@ impl Default for State {
         Self {
             items: vec![],
             editor: Editor::default(),
+            write_hint: Default::default(),
             status: "Ready".into(),
             generation: 0,
             revision: 0,
@@ -208,6 +210,7 @@ impl State {
         self.finish_stream();
         self.close_tools();
         self.items.clear();
+        self.write_hint = Default::default();
         self.tool_details = tools::ToolDetails::default();
         self.generation = self.generation.wrapping_add(1);
         self.changed();
