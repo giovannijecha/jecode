@@ -117,7 +117,11 @@ fn assert_private(paths: &[&Path]) {
 $ErrorActionPreference = 'Stop'
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 foreach ($path in ($env:JECODE_TEST_ATTACHMENT_ACL_PATHS -split "`n")) {
-    $acl = Get-Acl -LiteralPath $path
+    $acl = if ([IO.Directory]::Exists($path)) {
+        [IO.Directory]::GetAccessControl($path)
+    } else {
+        [IO.File]::GetAccessControl($path)
+    }
     $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
     if (-not $rules.Count -or ($rules | Where-Object { $_.IdentityReference.Value -ne $sid })) {
         throw "Attachment storage ACL is not restricted to the current user: $path"

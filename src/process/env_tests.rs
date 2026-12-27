@@ -28,20 +28,31 @@ fn explicit_backend_environment_reaches_the_supervised_child() {
 
 fn inspect_windows_argv(args: &[&str]) -> String {
     let directory = crate::test_support::Directory::new();
-    let script = directory.path().join("inspect argv.ps1");
+    // A native argv probe needs neither script execution nor PowerShell modules.
+    let source = directory.path().join("probe.cs");
+    let probe = directory.path().join("inspect argv.exe");
     std::fs::write(
-        &script,
-        r#"[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-[Console]::WriteLine([Environment]::CommandLine)
-$argv = [Environment]::GetCommandLineArgs()
-[Console]::Write((ConvertTo-Json -Compress -InputObject ($argv[5..($argv.Length - 1)])))"#,
+        &source,
+        r#"using System;
+class Probe {
+    static void Main(string[] args) {
+        Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+        Console.Write(Environment.CommandLine);
+        foreach (string arg in args) Console.Write("\0" + arg);
+    }
+}"#,
     )
     .unwrap();
-    let mut command = crate::native::powershell();
-    command
-        .args(["-NoProfile", "-NonInteractive", "-File"])
-        .arg(&script)
-        .args(args);
+    let compiler = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+        .join("Microsoft.NET/Framework64/v4.0.30319/csc.exe");
+    let compiled = Command::new(compiler)
+        .current_dir(directory.path())
+        .args(["/nologo", "/out:inspect argv.exe", "probe.cs"])
+        .output()
+        .unwrap();
+    assert!(compiled.status.success(), "{compiled:?}");
+    let mut command = Command::new(probe);
+    command.args(args);
     let output = run_observed(
         &mut command,
         None,
@@ -59,17 +70,9 @@ $argv = [Environment]::GetCommandLineArgs()
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let (line, argv) = stdout.rsplit_once('\n').unwrap();
-    assert_eq!(
-        crate::json::parse(argv).unwrap(),
-        crate::json::Value::Array(
-            args.iter()
-                .copied()
-                .map(crate::json::Value::string)
-                .collect()
-        ),
-        "{line:?}"
-    );
+    let mut fields = stdout.split('\0');
+    let line = fields.next().unwrap();
+    assert_eq!(fields.collect::<Vec<_>>(), args, "{line:?}");
     line.to_owned()
 }
 
