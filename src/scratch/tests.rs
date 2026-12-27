@@ -301,7 +301,7 @@ fn links_or_junctions_block_access_but_are_unlinked_on_removal() {
 fn commands_get_temp_and_tmp_only_for_a_path_windows_accepts() {
     let exported = |root: &Path| {
         let mut command = std::process::Command::new("fixture");
-        export(&mut command, root);
+        export_paths(&mut command, root, None);
         let mut names = command
             .get_envs()
             .map(|(name, value)| {

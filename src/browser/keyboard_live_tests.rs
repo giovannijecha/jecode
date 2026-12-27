@@ -87,6 +87,57 @@ fn live_chromium_press_shortcuts_and_reverse_tab() {
 
 #[test]
 #[ignore = "requires installed Chromium"]
+fn live_chromium_fill_rejects_unsupported_controls_without_mutating_them() {
+    let session = Session::new();
+    session.value(r#"
+        document.body.insertAdjacentHTML('beforeend', `
+            <select id="color"><option value="red">Red</option><option value="green" selected>Green</option></select>
+            <input id="day" type="date" value="2025-03-01">
+            <input id="locked" readonly value="locked">
+            <fieldset disabled><input id="disabled" value="disabled"></fieldset>`);
+        editor.value = 'original';
+        editor.focus();
+        true
+    "#);
+    for (selector, text) in [
+        ("#color", "red"),
+        ("#day", "2025-04-01"),
+        ("#locked", "changed"),
+        ("#disabled", "changed"),
+    ] {
+        let result = session.attempt(
+            "fill",
+            &[
+                ("selector", Value::string(selector)),
+                ("text", Value::string(text)),
+            ],
+        );
+        assert!(
+            result
+                .as_ref()
+                .is_err_and(|error| error.contains("text input")),
+            "{selector}: {result:?}"
+        );
+        assert_eq!(
+            session.value("[color.value, day.value, locked.value, disabled.value, editor.value, document.activeElement.id, events.length]"),
+            crate::json::parse(r#"["green","2025-03-01","locked","disabled","original","editor",0]"#).unwrap(),
+        );
+    }
+    for text in ["replacement", ""] {
+        let result = session.run(
+            "fill",
+            &[
+                ("selector", Value::string("#editor")),
+                ("text", Value::string(text)),
+            ],
+        );
+        assert_eq!(result.get("filled"), Some(&Value::Bool(true)));
+        assert_eq!(session.value("editor.value"), Value::string(text));
+    }
+}
+
+#[test]
+#[ignore = "requires installed Chromium"]
 fn live_chromium_type_runs_keyboard_input_sequences() {
     let session = Session::new();
     session.run(

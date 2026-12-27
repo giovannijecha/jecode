@@ -122,6 +122,88 @@ fn messages_sent_while_a_response_streams_join_the_next_request_once_in_order() 
 }
 
 #[test]
+fn provider_receives_masked_initial_and_queued_messages() {
+    const SECRET: &str = "fixture-provider-credential";
+    let directory = Directory::new();
+    let (release, gate) = mpsc::channel();
+    let fixture = HttpFixture::streaming(vec![
+        Response::GatedStream {
+            head: content("First."),
+            tail: STOP.into(),
+            release: gate,
+        },
+        Response::Json(200, completion("Second.", vec![])),
+    ]);
+    let mut agent = agent(&directory, &fixture);
+    agent.include_credentials(crate::redact::Redactor::new(SECRET.into()));
+    let inbox = agent.inbox();
+    let mut release = Some(release);
+    agent
+        .run_turn(format!("initial: {SECRET}"), &mut |event| {
+            if matches!(event, Event::Streaming { .. })
+                && let Some(release) = release.take()
+            {
+                send(&inbox, &[&format!("queued: {SECRET}")]);
+                release.send(()).unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+    let requests = fixture.finish();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(users(&requests[0]), ["initial: [redacted]"]);
+    assert_eq!(
+        users(&requests[1]),
+        ["initial: [redacted]", "queued: [redacted]"]
+    );
+}
+
+#[test]
+fn masks_account_tokens_replaced_while_a_turn_is_streaming() {
+    const OLD: &str = "fixture-account-access-before";
+    const NEW: &str = "fixture-account-access-renewed";
+    let directory = Directory::new();
+    let home = Directory::new();
+    let account = |token| {
+        crate::auth::openai::Store::fixture_account(home.path().to_path_buf(), token).unwrap();
+    };
+    account(OLD);
+    let (release, gate) = mpsc::channel();
+    let fixture = HttpFixture::streaming(vec![
+        Response::GatedStream {
+            head: content("First."),
+            tail: STOP.into(),
+            release: gate,
+        },
+        Response::Json(200, completion("Second.", vec![])),
+    ]);
+    let mut agent = agent(&directory, &fixture);
+    agent.use_account_mask(
+        crate::auth::AccountMask::new(home.path(), &mut std::io::sink()).unwrap(),
+    );
+    let inbox = agent.inbox();
+    let mut release = Some(release);
+    agent
+        .run_turn("Start", &mut |event| {
+            if matches!(event, Event::Streaming { .. })
+                && let Some(release) = release.take()
+            {
+                account(NEW);
+                send(&inbox, &[&format!("{NEW} replaces {OLD}")]);
+                release.send(()).unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+    let requests = fixture.finish();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        users(&requests[1]),
+        ["Start", "[redacted] replaces [redacted]"]
+    );
+}
+
+#[test]
 fn a_path_queued_during_a_tool_activates_its_rules_in_the_next_request() {
     let directory = Directory::new();
     std::fs::create_dir(directory.path().join("web")).unwrap();

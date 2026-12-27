@@ -88,7 +88,15 @@ impl Tools {
         } else {
             Some(reference)
         };
-        discovery::temporary(&root, path, file, name, arguments, cancellation)
+        discovery::temporary(
+            &root,
+            path,
+            file,
+            name,
+            arguments,
+            cancellation,
+            &self.outputs.redactor(),
+        )
     }
 
     fn shared_temporary(

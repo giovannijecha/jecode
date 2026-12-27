@@ -61,14 +61,14 @@ public static partial class JecodePty {
         if (inputFailure != null) throw new Exception("Future input failed", inputFailure);
         Expect(output.ToArray(), 3, (byte)'N');
 
-        // After the interrupt, stale input still waiting in the other pipe is
-        // discarded and input from the new generation follows Ctrl-C.
+        // Two interrupts discard stale frames from both older generations.
         sequence = new InputSequence();
         output = new MemoryStream();
-        ControlLoop(InputFrames(InterruptFrame(1)), output, new ConsoleState(), sequence);
-        InputLoop(InputFrames(InputFrame(0, (byte)'S'), InputFrame(1, (byte)'N')),
-            output, sequence);
-        Expect(output.ToArray(), 3, (byte)'N');
+        ControlLoop(InputFrames(InterruptFrame(1), InterruptFrame(2)),
+            output, new ConsoleState(), sequence);
+        InputLoop(InputFrames(InputFrame(0, (byte)'S'), InputFrame(1, (byte)'S'),
+            InputFrame(2, (byte)'N')), output, sequence);
+        Expect(output.ToArray(), 3, 3, (byte)'N');
     }
 }
 

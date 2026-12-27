@@ -1,3 +1,4 @@
+use super::builtins::{SET_USAGE, set_option};
 use super::lexer::{Part, Spanned, Token, Word};
 
 #[derive(Default)]
@@ -80,6 +81,19 @@ pub(super) fn parse(script: &str, tokens: &[Spanned]) -> Result<List, String> {
     }
 }
 
+/// In `$(...)` a lone input redirection would be Bash's file-read shorthand,
+/// not a redirection to an otherwise empty command.
+pub(super) fn is_bare_input_redirect(list: &List) -> bool {
+    let [item] = list.as_slice() else {
+        return false;
+    };
+    item.background.is_none()
+        && item.and_or.rest.is_empty()
+        && matches!(item.and_or.first.as_slice(), [Command::Simple(simple)]
+            if simple.arguments.is_empty()
+                && matches!(simple.redirects.as_slice(), [redirect] if redirect.mode == "<"))
+}
+
 struct Parser<'a> {
     script: &'a str,
     tokens: &'a [Spanned],
@@ -96,7 +110,8 @@ impl Parser<'_> {
     }
 
     fn word_is(&self, keyword: &str) -> bool {
-        self.peek().is_some_and(|token| literal(token, keyword))
+        matches!(self.tokens.get(self.index), Some(Spanned { token: Token::Word(word), bare: true, .. })
+            if literal(word) == Some(keyword))
     }
 
     fn eat_op(&mut self, op: &str) -> bool {
@@ -130,7 +145,7 @@ impl Parser<'_> {
             self.skip_separators();
             match self.peek() {
                 None | Some(Token::Op(")")) => break,
-                Some(token) if CLOSERS.iter().any(|closer| literal(token, closer)) => break,
+                Some(_) if CLOSERS.iter().any(|closer| self.word_is(closer)) => break,
                 _ => {}
             }
             let start = self.tokens[self.index].start;
@@ -216,7 +231,7 @@ impl Parser<'_> {
                 Compound::Subshell(list)
             }
             Some(token @ Token::Op(op)) if !redirect_op(op) => return Err(unexpected(token)),
-            Some(token) if literal(token, "{") => {
+            Some(_) if self.word_is("{") => {
                 self.index += 1;
                 let body = self.list()?;
                 if !self.eat_word("}") {
@@ -227,9 +242,9 @@ impl Parser<'_> {
                 }
                 Compound::Group(body)
             }
-            Some(token) if literal(token, "for") => self.for_loop()?,
-            Some(token) if literal(token, "while") || literal(token, "until") => {
-                let until = literal(token, "until");
+            Some(_) if self.word_is("for") => self.for_loop()?,
+            Some(_) if self.word_is("while") || self.word_is("until") => {
+                let until = self.word_is("until");
                 self.index += 1;
                 let condition = self.condition("loop")?;
                 if !self.eat_word("do") {
@@ -245,8 +260,8 @@ impl Parser<'_> {
                     body,
                 }
             }
-            Some(token) if literal(token, "if") => self.if_command()?,
-            Some(token) if CLOSERS.iter().any(|closer| literal(token, closer)) => {
+            Some(_) if self.word_is("if") => self.if_command()?,
+            Some(token) if CLOSERS.iter().any(|closer| self.word_is(closer)) => {
                 return Err(unexpected(token));
             }
             _ => return self.simple().map(Command::Simple),
@@ -273,9 +288,23 @@ impl Parser<'_> {
 
     fn simple(&mut self) -> Result<Simple, String> {
         let mut simple = Simple::default();
+        let mut command_seen = false;
+        let mut set_arguments = None;
         loop {
             match self.peek() {
                 Some(Token::Word(word)) => {
+                    if !command_seen && !assignment_word(word) {
+                        if self.word_is("!") {
+                            return Err("unsupported shell syntax: pipeline negation (!)".into());
+                        }
+                        if self.word_is("continue") {
+                            return Err("unsupported shell syntax: continue".into());
+                        }
+                        command_seen = true;
+                        if literal(word) == Some("set") {
+                            set_arguments = Some(simple.arguments.len() + 1);
+                        }
+                    }
                     simple.arguments.push(Argument::Word(word.clone()));
                     self.index += 1;
                 }
@@ -283,6 +312,7 @@ impl Parser<'_> {
                     if simple.arguments.is_empty() {
                         return Err(unexpected(token));
                     }
+                    command_seen = true;
                     simple
                         .arguments
                         .push(Argument::InputProcess(script.clone()));
@@ -291,9 +321,13 @@ impl Parser<'_> {
                 Some(Token::Op(op)) if redirect_op(op) => {
                     simple.redirects.push(self.redirect()?);
                 }
-                _ => return Ok(simple),
+                _ => break,
             }
         }
+        if let Some(start) = set_arguments {
+            validate_static_set(&simple.arguments[start..])?;
+        }
+        Ok(simple)
     }
 
     fn redirect(&mut self) -> Result<Redirect, String> {
@@ -435,6 +469,34 @@ fn unexpected(token: &Token) -> String {
     }
 }
 
-pub(super) fn literal(token: &Token, expected: &str) -> bool {
-    matches!(token, Token::Word(Word(parts)) if parts.as_slice() == [Part::Literal(expected.to_owned())])
+fn literal(word: &Word) -> Option<&str> {
+    match word.0.as_slice() {
+        [] => Some(""),
+        [Part::Literal(text)] => Some(text),
+        _ => None,
+    }
+}
+
+/// The leading literal fixes the resulting field as an assignment, unless
+/// `$@` can produce additional fields that change the command name.
+fn assignment_word(word: &Word) -> bool {
+    matches!(word.0.first(), Some(Part::Literal(text)) if super::assignment(text))
+        && !word.0.contains(&Part::AllArguments)
+}
+
+fn validate_static_set(args: &[Argument]) -> Result<(), &'static str> {
+    let mut required = 0;
+    for arg in args {
+        let Argument::Word(word) = arg else {
+            return Err(SET_USAGE);
+        };
+        if word.0 == [Part::AllArguments] {
+            continue;
+        }
+        required += 1;
+        if required > 1 || literal(word).is_some_and(|option| set_option(option).is_none()) {
+            return Err(SET_USAGE);
+        }
+    }
+    Ok(())
 }

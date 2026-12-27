@@ -2,7 +2,8 @@
 
 You can attach files and clipboard images to a message. Jecode copies each one
 into its own storage, so later changes to the original do not affect the
-conversation.
+conversation. New imports store the original, metadata and any derived view
+with permissions restricted to your account. The source file is untouched.
 
 To point the agent at a file in the working directory without copying it, type
 `@` in the TUI, or write `@path` yourself. A
@@ -36,7 +37,8 @@ available, it shows a warning and keeps the draft.
 
 Terminals deliver a dropped file as pasted text. Jecode treats a paste as files
 only when every path in it names an existing regular file; otherwise the paste
-stays text. Quotes and backslash escapes are removed without variable
+stays text. On Windows, UNC paths stay text so a paste cannot wait on a network
+share. Use an explicit `--attach PATH` for a file on a share. Quotes and backslash escapes are removed without variable
 expansion, globbing or command execution. Quoted Windows paths, WSL paths and
 `file://` URIs work. Under WSL, Windows paths are translated through the live
 mount table, and `\\wsl.localhost\<distro>\...` paths into the running
@@ -55,6 +57,9 @@ content is built from the stored copy just before the request:
 | PDF | Sent as a document up to 32 MiB. Through OpenRouter, models with native file input read it directly; others use OpenRouter's parser. Larger PDFs stay local. |
 | Text | The model reads it with `read attachment:ID`, a page at a time. |
 | Other files | Kept locally; the manifest gives the path so the model can use a suitable tool. |
+
+Derived image views apply embedded orientation when the decoder exposes it,
+including mirrored EXIF orientations. The original bytes remain unchanged.
 
 When an OpenRouter model's catalog says it cannot take images, it receives a
 note instead. The OpenAI and Anthropic routes, with a plan or an API key, send

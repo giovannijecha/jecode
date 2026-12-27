@@ -419,6 +419,47 @@ fn resume_rejects_another_folder_and_new_transfers_only_unsent_input() {
 }
 
 #[test]
+fn typing_new_does_not_overwrite_a_saved_draft_with_the_command() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let fixture = HttpFixture::new(vec![]);
+    let mut current = app(&home, &directory, &fixture.endpoint);
+    saved_exchange(&current);
+    current.state.editor.replace("unsent β draft".into());
+    current.state.editor.cursor = 2;
+    current.persist_input(true);
+    let old = current.persistence.as_ref().unwrap().clone();
+    let store = old.store();
+    let saved = store.read(&old.id()).unwrap().input.draft;
+    assert_eq!(saved.text, "unsent β draft");
+    // Replace the field with a slash command and capture the input between
+    // keystrokes, as the real loop does before waiting for Enter.
+    current.state.editor.replace("/".into());
+    current.edited();
+    current.capture_input();
+    current.continue_draft("new", true);
+    current.persist_input(true);
+    assert_eq!(store.read(&old.id()).unwrap().input.draft, saved);
+    assert!(!current.submit().unwrap());
+
+    let next = current.persistence.as_ref().unwrap().id();
+    assert_ne!(next, old.id());
+    assert_eq!(current.state.editor.text, saved.text);
+    assert_eq!(current.state.editor.cursor, saved.cursor);
+    // The successor must be readable before exit or a new turn: the source
+    // is already cleared and otherwise the only remaining copy is in memory.
+    assert_eq!(store.read(&next).unwrap().input.draft, saved);
+    assert!(!store.read(&old.id()).unwrap().input.meaningful());
+    drop(current);
+    let mut resumed = app(&home, &directory, &fixture.endpoint);
+    resumed.resume_session(&next);
+    assert_eq!(resumed.persistence.as_ref().unwrap().id(), next);
+    assert_eq!(resumed.state.editor.text, saved.text);
+    assert_eq!(resumed.state.editor.cursor, saved.cursor);
+    assert!(fixture.finish().is_empty());
+}
+
+#[test]
 fn saved_prompts_cannot_replace_the_unsent_draft_before_or_after_resume() {
     let home = Directory::new();
     let directory = Directory::new();

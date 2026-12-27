@@ -1,3 +1,4 @@
+use super::super::transport::Options;
 use super::{
     area, execute,
     http::{Reply, site},
@@ -9,6 +10,39 @@ use crate::{
     test_support::server::{Server, accept},
 };
 use std::{fs, io::Write, net::TcpListener, time::Duration};
+
+fn header_options(value: &str) -> Result<Options, String> {
+    Options::from(&Value::object([(
+        "headers",
+        Value::object([("X-Fixture", Value::string(value))]),
+    )]))
+}
+
+#[test]
+fn request_header_validation_rejects_unsupported_characters() {
+    for value in [
+        "caf\u{e9}",
+        "\u{2603}",
+        "\u{7f}",
+        "\0",
+        "\u{1f}",
+        "\r",
+        "\n",
+    ] {
+        assert!(header_options(value).is_err(), "accepted {value:?}");
+    }
+}
+
+#[test]
+fn request_header_validation_accepts_ascii_and_tab() {
+    for value in ["", "plain\ttext", " ~"] {
+        let options = header_options(value).unwrap();
+        assert_eq!(
+            options.headers,
+            [("X-Fixture".to_string(), value.to_string())]
+        );
+    }
+}
 
 #[test]
 fn head_finishes_without_reading_the_advertised_body() {

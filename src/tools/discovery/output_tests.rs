@@ -374,6 +374,7 @@ fn a_stream_replaced_by_a_directory_after_resolution_is_not_walked() {
             ("query", Value::string("needle")),
         ]),
         &Cancellation::default(),
+        &Redactor::empty(),
     )
     .unwrap();
     assert!(matches(&result).is_empty(), "{result:?}");
@@ -415,6 +416,7 @@ fn a_stream_replaced_by_a_link_after_resolution_is_an_error() {
             ("query", Value::string("needle")),
         ]),
         &Cancellation::default(),
+        &Redactor::empty(),
     )
     .unwrap();
     assert!(matches(&result).is_empty(), "{result:?}");

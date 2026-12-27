@@ -19,12 +19,38 @@ pub struct Area {
     boundary: PathBuf,
     project: PathBuf,
     session: String,
-    establishment: std::sync::Arc<std::sync::Mutex<()>>,
+    establishment: std::sync::Arc<std::sync::Mutex<Establishment>>,
+}
+
+#[derive(Default)]
+struct Establishment {
+    #[cfg(target_os = "linux")]
+    short: Option<short::Alias>,
+}
+
+impl Establishment {
+    fn command_temp(&mut self, root: &Path) -> Option<&Path> {
+        #[cfg(target_os = "linux")]
+        if short::needed(root) {
+            if !self
+                .short
+                .as_ref()
+                .is_some_and(|alias| alias.points_at(root))
+            {
+                self.short = short::Alias::create(root).ok();
+            }
+            return self.short.as_ref().map(short::Alias::path);
+        }
+        let _ = root;
+        None
+    }
 }
 
 mod delegated;
 #[cfg(test)]
 mod delegated_tests;
+#[cfg(target_os = "linux")]
+mod short;
 pub use delegated::find;
 
 impl Area {
@@ -47,7 +73,7 @@ impl Area {
             boundary: boundary.to_path_buf(),
             project,
             session: session.into(),
-            establishment: std::sync::Arc::new(std::sync::Mutex::new(())),
+            establishment: Default::default(),
         })
     }
 
@@ -102,9 +128,21 @@ impl Area {
         }
         #[cfg(not(windows))]
         {
-            path.strip_prefix(base)
-                .ok()
-                .map(|relative| relative.to_string_lossy().into_owned())
+            if let Ok(relative) = path.strip_prefix(&base) {
+                return Some(relative.to_string_lossy().into_owned());
+            }
+            #[cfg(target_os = "linux")]
+            if path.starts_with("/tmp")
+                && let Some(alias) = &self.establishment.lock().unwrap().short
+            {
+                // Resolve the logical name against the owned area, never by
+                // following a link in /tmp supplied by the caller.
+                return path
+                    .strip_prefix(alias.path())
+                    .ok()
+                    .map(|relative| relative.to_string_lossy().into_owned());
+            }
+            None
         }
     }
 
@@ -143,6 +181,18 @@ impl Area {
         // Parallel acquisitions share this area. Publish its ownership record
         // completely before another caller validates it or creates artifacts.
         let _establishment = self.establishment.lock().unwrap();
+        self.ensure_owned()
+    }
+
+    pub(crate) fn export(&self, command: &mut std::process::Command) -> Result<(), String> {
+        let mut establishment = self.establishment.lock().unwrap();
+        let root = self.ensure_owned()?;
+        let conventional = establishment.command_temp(&root);
+        export_paths(command, &root, conventional);
+        Ok(())
+    }
+
+    fn ensure_owned(&self) -> Result<PathBuf, String> {
         // Only the owned folders between the home and the area are created.
         let parents: Vec<_> = self
             .path
@@ -244,11 +294,17 @@ fn inspect(path: &Path) -> Result<Metadata, String> {
     Ok(metadata)
 }
 
-/// Points a command's temporary-file variables at the area at `root`.
-pub fn export(command: &mut std::process::Command, root: &Path) {
+/// The explicit JECODE_TMP path stays stable across resumes. Conventional
+/// variables may use a shorter spelling for pathname-limited OS interfaces.
+fn export_paths(command: &mut std::process::Command, root: &Path, conventional: Option<&Path>) {
     let value = environment_path(root);
-    for name in variables(&value) {
-        command.env(name, &value);
+    for &name in variables(&value) {
+        let path = if name == "JECODE_TMP" {
+            value.as_path()
+        } else {
+            conventional.unwrap_or(&value)
+        };
+        command.env(name, path);
     }
 }
 
@@ -291,5 +347,7 @@ pub fn environment_path(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod removal_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod socket_tests;
 #[cfg(test)]
 mod tests;

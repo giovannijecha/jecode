@@ -84,6 +84,20 @@ impl Agent {
         self.tools.include_credentials(self.redactor.clone());
     }
 
+    pub(crate) fn use_account_mask(&mut self, mask: crate::auth::AccountMask) {
+        self.include_credentials(mask.redactor());
+        self.account_mask = Some(std::sync::Arc::new(mask));
+    }
+
+    /// Credentials can be renewed by another Jecode process. Register current
+    /// account values before accepting input or handing it to a provider.
+    pub(super) fn refresh_credential_mask(&self) -> Result<(), String> {
+        if let Some(mask) = &self.account_mask {
+            mask.refresh()?;
+        }
+        Ok(())
+    }
+
     /// Apply model and effort in one checkpoint, without changing defaults.
     pub fn select_model(
         &mut self,

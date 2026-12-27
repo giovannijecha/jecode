@@ -69,6 +69,21 @@ impl App {
         Ok(false)
     }
 
+    /// Do not replace the conversation under a panel. Slash completion still
+    /// belongs to the composer and does not hold up pending work.
+    pub(super) fn can_dispatch(&self) -> bool {
+        self.setup.is_none()
+            && self.idle()
+            && matches!(
+                self.state.interaction(),
+                Interaction::Compose | Interaction::Completion
+            )
+    }
+
+    pub(super) fn queue_ready(&self) -> bool {
+        self.can_dispatch() && self.state.queue.has_queued()
+    }
+
     pub(super) fn poll(&mut self) -> Result<bool, String> {
         let mut dirty = self.state.expire_feedback(Instant::now());
         dirty |= self.poll_auth_updates();
@@ -165,14 +180,7 @@ impl App {
             dirty = true;
         }
         dirty |= self.poll_copy();
-        // Never replace the conversation or exit underneath a panel. Slash
-        // completion, unlike a separate sheet, still belongs to the draft.
-        while self.idle()
-            && matches!(
-                self.state.interaction(),
-                Interaction::Compose | Interaction::Completion
-            )
-        {
+        while self.queue_ready() {
             let Some((prompt, folded)) = self.state.queue.pop_front() else {
                 break;
             };

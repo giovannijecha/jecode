@@ -4,6 +4,7 @@ use crate::{
     attachments::{Kind, Pool, media},
     cancel::Cancellation,
     json::Value,
+    redact::Redactor,
 };
 use std::fs::{self, File};
 use std::io::Read;
@@ -18,6 +19,7 @@ pub(super) fn read_file(
     root: &Path,
     arguments: &Value,
     cancellation: &Cancellation,
+    redactor: &Redactor,
 ) -> Result<Value, String> {
     let path = super::files::existing_path(root, super::required_string(arguments, "path")?)?;
     if cancellation.requested() {
@@ -38,9 +40,15 @@ pub(super) fn read_file(
     if matches!(media::kind(&detected.media), Kind::Image | Kind::Pdf) {
         let pool = pool.ok_or("Image and PDF reads require session attachment storage")?;
         let attachment = pool.import_file(&path, cancellation)?;
-        read(Some(pool), &attachment.reference(), arguments, cancellation)
+        read(
+            Some(pool),
+            &attachment.reference(),
+            arguments,
+            cancellation,
+            redactor,
+        )
     } else {
-        super::files::read_page(&path, arguments, cancellation)
+        super::files::read_page(&path, arguments, cancellation, redactor)
     }
 }
 
@@ -49,6 +57,7 @@ pub(super) fn read(
     path: &str,
     arguments: &Value,
     cancellation: &Cancellation,
+    redactor: &Redactor,
 ) -> Result<Value, String> {
     let pool = pool.ok_or("Attachment storage is unavailable in this session")?;
     let id = path.trim_start_matches("attachment:");
@@ -56,7 +65,7 @@ pub(super) fn read(
     let attachment = &stored.attachment;
     let (mut result, note) = match attachment.kind() {
         Kind::Text => (
-            super::files::read_page(&stored.path, arguments, cancellation)?,
+            super::files::read_page(&stored.path, arguments, cancellation, redactor)?,
             None,
         ),
         Kind::Image => (

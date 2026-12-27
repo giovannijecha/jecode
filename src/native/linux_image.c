@@ -13,6 +13,7 @@ typedef struct {
     int (*loader_write)(void *, const unsigned char *, size_t, void **);
     int (*loader_close)(void *, void **);
     void *(*loader_pixbuf)(void *);
+    void *(*apply_orientation)(void *);
     int (*width)(void *), (*height)(void *), (*alpha)(void *);
     void *(*scale)(void *, int, int, int);
     void *(*new_pixbuf)(int, int, int, int, int);
@@ -34,6 +35,7 @@ static int load(Images *g) {
     API(loader_write, pixbuf, "gdk_pixbuf_loader_write");
     API(loader_close, pixbuf, "gdk_pixbuf_loader_close");
     API(loader_pixbuf, pixbuf, "gdk_pixbuf_loader_get_pixbuf");
+    API(apply_orientation, pixbuf, "gdk_pixbuf_apply_embedded_orientation");
     API(width, pixbuf, "gdk_pixbuf_get_width");
     API(height, pixbuf, "gdk_pixbuf_get_height");
     API(alpha, pixbuf, "gdk_pixbuf_get_has_alpha");
@@ -91,7 +93,10 @@ int jecode_convert_image(void) {
     loader = g.loader_new();
     if (!loader || !g.loader_write(loader, input, input_size, NULL) ||
         !g.loader_close(loader, NULL)) { result = 5; goto done; }
-    source = g.loader_pixbuf(loader);
+    void *decoded = g.loader_pixbuf(loader);
+    if (!decoded) { result = 5; goto done; }
+    /* Owns a reference even when no transform is needed. */
+    source = g.apply_orientation(decoded);
     if (!source) { result = 5; goto done; }
     int width = g.width(source), height = g.height(source);
     if (width <= 0 || height <= 0) { result = 5; goto done; }
@@ -131,6 +136,7 @@ done:
     if (png) g.free_data(png);
     if (flat) g.unref(flat);
     if (scaled && scaled != source) g.unref(scaled);
+    if (source) g.unref(source);
     if (loader) g.unref(loader);
     free(input);
     unload(&g);

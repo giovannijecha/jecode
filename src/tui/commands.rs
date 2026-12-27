@@ -39,27 +39,43 @@ impl App {
         {
             prompt = Prompt::plain(chosen);
         }
-        let runs_now = prompt.attachments.is_empty()
-            && !prompt.text.trim().contains('\n')
-            && prompt
-                .text
-                .split_whitespace()
-                .next()
-                .is_some_and(|name| immediate(name) || turn && menu(name));
-        if self.busy() && !runs_now {
+        let command = command_parts(&prompt.text, prompt.attachments.is_empty());
+        if let Some((name, _)) = command
+            && !commands::COMMANDS
+                .iter()
+                .any(|command| command.name.eq_ignore_ascii_case(commands::canonical(name)))
+        {
+            // Reject before transferring the editor or queueing anything. Leave
+            // completion so the error can be read beside the unchanged draft.
+            self.state.suggestions.dismiss();
+            self.state.notify(Feedback::result(
+                Kind::Error,
+                self.archive.redactor.text(&commands::unknown(name)),
+            ));
+            return Ok(false);
+        }
+        let runs_now = command.is_some_and(|(name, _)| immediate(name) || turn && menu(name));
+        let saved = self.saved_draft_before_new();
+        let outgoing = if self.busy() && !runs_now {
             if let Err(error) = self.state.queue.push_draft(prompt, &mut self.state.editor) {
                 self.warn(&error);
                 return Ok(false);
             }
-            self.edited();
-            // Saving the input records the message, which lets the agent accept it.
-            self.capture_input();
-            return Ok(false);
+            None
+        } else {
+            Some((prompt, super::drafts::take_folded(&mut self.state.editor)))
+        };
+        if let Some(saved) = saved {
+            self.state.editor.set(saved.prompt());
+            self.state.editor.cursor = saved.cursor;
         }
-        let folded = super::drafts::take_folded(&mut self.state.editor);
         self.edited();
+        // Saving the input records queued messages so the agent can accept them.
         self.capture_input();
-        self.dispatch_draft(prompt, folded)
+        match outgoing {
+            Some((prompt, folded)) => self.dispatch_draft(prompt, folded),
+            None => Ok(false),
+        }
     }
 
     pub(super) fn dispatch(&mut self, prompt: Prompt) -> Result<bool, String> {
@@ -71,17 +87,15 @@ impl App {
         prompt: Prompt,
         folded: Option<super::editor::Editor>,
     ) -> Result<bool, String> {
-        let command = prompt.attachments.is_empty()
-            && !prompt.text.trim().contains('\n')
-            && prompt.text.trim_start().starts_with('/');
-        if command && self.run_immediate(&prompt.text) {
+        let command = command_parts(&prompt.text, prompt.attachments.is_empty());
+        if command.is_some() && self.run_immediate(&prompt.text) {
             return Ok(false);
         }
         self.capture_input();
         // Automatic dispatch keeps unread errors; only a submission clears them.
         self.state.clear_notice();
         self.state.information = None;
-        if !command {
+        let Some((name, arguments)) = command else {
             let input = self.agent.as_ref().unwrap().input_checkpoint();
             if let Err(error) = self.agent.as_mut().unwrap().prepare_turn(&prompt) {
                 self.state.message(Kind::Error, &error);
@@ -108,9 +122,8 @@ impl App {
             self.run_worker(worker);
             self.state.status = "Starting...".into();
             return Ok(false);
-        }
+        };
         let value = prompt.text.trim();
-        let (name, arguments) = commands::split(value).unwrap();
         let name = commands::canonical(name).to_ascii_lowercase();
         if name == "/exit" && arguments.is_empty() {
             return Ok(true);
@@ -277,6 +290,54 @@ impl App {
             return self.copy_command(text);
         }
         true
+    }
+}
+
+fn command_parts(text: &str, no_attachments: bool) -> Option<(&str, &str)> {
+    if no_attachments && !text.trim().contains('\n') {
+        commands::split(text)
+    } else {
+        None
+    }
+}
+
+fn is_new(text: &str) -> bool {
+    command_parts(text, true).is_some_and(|(name, arguments)| {
+        commands::canonical(name).eq_ignore_ascii_case("/new") && arguments.is_empty()
+    })
+}
+
+impl App {
+    /// Typing `/new` over a saved draft must not replace it with the command.
+    pub(super) fn saved_draft_before_new(&self) -> Option<crate::sessions::Draft> {
+        let editor = &self.state.editor;
+        let suggestions = &self.state.suggestions;
+        let command = if suggestions.visible {
+            suggestions.chosen().unwrap_or(&editor.text)
+        } else {
+            &editor.text
+        };
+        if editor.folded() || !editor.attachments.is_empty() || !is_new(command) {
+            return None;
+        }
+        let saved = self.persistence.as_ref()?.input_snapshot().draft;
+        if saved.attachments.is_empty() {
+            let text = saved.text.trim();
+            // Do not carry the same command or one of its earlier prefixes.
+            if text.is_empty()
+                || text.eq_ignore_ascii_case(editor.text.trim())
+                || is_new(text)
+                || (text.starts_with('/')
+                    && ["/new", "/clear"].iter().any(|command| {
+                        command
+                            .get(..text.len())
+                            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(text))
+                    }))
+            {
+                return None;
+            }
+        }
+        Some(saved)
     }
 }
 

@@ -4,9 +4,11 @@ use super::{
 };
 use crate::auth::{
     landing::{self, Landing},
+    oauth::identity_rejection,
     openai,
     openai::native,
 };
+use crate::backend::Failure;
 use crate::cancel::Cancellation;
 use crate::json::{self, Value};
 use std::collections::BTreeMap;
@@ -60,7 +62,7 @@ pub(super) fn sign_in(
         ("redirect_uri", Value::string(&redirect)),
         ("code_verifier", Value::string(&verifier)),
     ]);
-    let value = request(TOKEN, Some(&body), None, cancel)?;
+    let value = request(TOKEN, Some(&body), None, cancel).map_err(|failure| failure.message)?;
     let mut record = token_record(&value, None)?;
     let (id, label) = profile(&record.access_token, cancel)?;
     record.id = id;
@@ -68,7 +70,11 @@ pub(super) fn sign_in(
     Ok((record, landing))
 }
 
-pub(super) fn refresh(record: &Record, cancel: &Cancellation) -> Result<Record, String> {
+pub(super) fn refresh(
+    record: &Record,
+    cancel: &Cancellation,
+    #[cfg(test)] endpoint: Option<&str>,
+) -> Result<Record, Failure> {
     if record.refresh_token.is_empty() {
         return Err("Claude account has no refresh token; sign in again".into());
     }
@@ -77,8 +83,11 @@ pub(super) fn refresh(record: &Record, cancel: &Cancellation) -> Result<Record, 
         ("client_id", Value::string(CLIENT_ID)),
         ("refresh_token", Value::string(&record.refresh_token)),
     ]);
-    let value = request(TOKEN, Some(&body), None, cancel)?;
-    token_record(&value, Some(record))
+    let endpoint_url = TOKEN;
+    #[cfg(test)]
+    let endpoint_url = endpoint.unwrap_or(endpoint_url);
+    let value = request(endpoint_url, Some(&body), None, cancel)?;
+    token_record(&value, Some(record)).map_err(Failure::from)
 }
 
 pub(super) fn invalid_grant(error: &str) -> bool {
@@ -145,7 +154,8 @@ fn required<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
 }
 
 fn profile(access_token: &str, cancel: &Cancellation) -> Result<(String, String), String> {
-    let value = request(PROFILE, None, Some(access_token), cancel)?;
+    let value =
+        request(PROFILE, None, Some(access_token), cancel).map_err(|failure| failure.message)?;
     let account = value
         .get("account")
         .ok_or("Claude profile omitted account")?;
@@ -168,8 +178,11 @@ fn request(
     body: Option<&Value>,
     token: Option<&str>,
     cancel: &Cancellation,
-) -> Result<Value, String> {
-    if url != TOKEN && url != PROFILE {
+) -> Result<Value, Failure> {
+    let expected = url == TOKEN || url == PROFILE;
+    #[cfg(test)]
+    let expected = expected || url.starts_with("http://127.0.0.1:");
+    if !expected {
         return Err("Unexpected Claude identity endpoint".into());
     }
     let bearer = token.map(|token| format!("Bearer {token}"));
@@ -217,23 +230,23 @@ fn request(
         .ok_or("Claude identity response had no status")?;
     let text = String::from_utf8(bytes).map_err(|_| "Claude identity response was not UTF-8")?;
     if !(200..300).contains(&status) {
-        let code = json::parse(&text).ok().and_then(|value| {
-            value
-                .get("error")
-                .and_then(|error| {
-                    error
-                        .as_str()
-                        .or_else(|| error.get("type").and_then(Value::as_str))
-                })
-                .map(str::to_owned)
-        });
-        let safe = code
-            .as_deref()
-            .filter(|code| matches!(*code, "invalid_grant" | "invalid_refresh_token"));
-        return Err(format!(
-            "Claude identity request failed: {}",
-            safe.map(str::to_owned)
-                .unwrap_or_else(|| format!("HTTP {status}"))
+        let value = json::parse(&text).ok();
+        let code = value
+            .as_ref()
+            .and_then(|v| v.get("error"))
+            .and_then(|error| {
+                error
+                    .as_str()
+                    .or_else(|| error.get("type").and_then(Value::as_str))
+                    .or_else(|| error.get("code").and_then(Value::as_str))
+            });
+        let safe = code.filter(|code| matches!(*code, "invalid_grant" | "invalid_refresh_token"));
+        return Err(identity_rejection(
+            "Claude",
+            status,
+            code,
+            safe,
+            decoder.header("retry-after"),
         ));
     }
     json::parse(&text).map_err(|_| "Claude identity response was invalid JSON".into())

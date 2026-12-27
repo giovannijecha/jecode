@@ -2,6 +2,38 @@ use super::*;
 use crate::test_support::Directory;
 use std::fs;
 
+#[cfg(target_os = "linux")]
+#[test]
+fn search_masks_pseudo_files_that_report_zero_size() {
+    let project = Directory::new();
+    let source = "/proc/version";
+    assert_eq!(fs::metadata(source).unwrap().len(), 0);
+    // Use a public procfs string as a synthetic credential matcher.
+    let text = "Linux version";
+    let mut tools = crate::tools::Tools::new(project.path()).unwrap();
+    tools.configure_output(
+        project.path().join("output"),
+        crate::redact::Redactor::new(text.into()),
+    );
+    let result = tools.execute(
+        "search",
+        &Value::object([
+            ("path", Value::string(source)),
+            ("query", Value::string(text)),
+            ("context", Value::number(0)),
+        ])
+        .encode(),
+    );
+    assert_eq!(
+        result.get("complete"),
+        Some(&Value::Bool(true)),
+        "{result:?}"
+    );
+    assert_eq!(result.get("matches_returned"), Some(&Value::number(1)));
+    assert!(!result.encode().contains(text));
+    assert!(result.encode().contains("[redacted]"));
+}
+
 #[test]
 fn recursive_list_prunes_excluded_subtrees_before_the_page_limit() {
     let project = Directory::new();
@@ -214,6 +246,7 @@ fn a_match_too_large_for_one_page_is_returned_clipped_not_refused() {
         &root.join("minified.txt"),
         &Value::object([("byte_offset", found.get("byte_offset").unwrap().clone())]),
         &Cancellation::default(),
+        &crate::redact::Redactor::empty(),
     )
     .unwrap();
     assert!(

@@ -296,13 +296,8 @@ local process inspection does not restart them.
 
 ## Questions and plans
 
-`ask::Observer` connects the terminal's question surface to the main worker
-without putting rendering in the agent loop. A `user_question` journal event
-names the original tool call, and submitting or dismissing appends a durable
-`user_answer` before the waiting worker consumes it. Collaborators and headless
-runs receive an unavailable result.
-
-For `todo_list`, `set` replaces the plan and `update` changes existing tasks by ID.
+Questions and answers are ordinary messages. For `todo_list`, `set` replaces
+the plan and `update` changes existing tasks by ID.
 Each successful write records the full plan at the next revision in its tool
 result. No replay of partial changes or second persisted copy is needed.
 `todo::latest` pairs results with their assistant batch so reused provider call

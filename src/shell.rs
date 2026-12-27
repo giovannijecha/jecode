@@ -272,19 +272,17 @@ impl Shell {
             }
             Part::Command(script) => result.push_str(&self.substitute(script, io)?),
             Part::Glob(ch) => result.push(*ch),
-            Part::Variable(name) => {
-                let value = if let Some((name, fallback)) = name.split_once(":-") {
-                    self.variables
-                        .get(name)
-                        .filter(|value| !value.is_empty())
-                        .unwrap_or(fallback)
-                } else if let Some((name, fallback)) = name.split_once('-') {
-                    self.variables.get(name).unwrap_or(fallback)
-                } else {
-                    self.variables.get(name).unwrap_or("")
-                };
-                result.push_str(value);
-            }
+            Part::Variable(name) => result.push_str(self.variables.get(name).unwrap_or("")),
+            Part::VariableDefault {
+                name,
+                fallback,
+                if_empty,
+            } => result.push_str(
+                self.variables
+                    .get(name)
+                    .filter(|value| !*if_empty || !value.is_empty())
+                    .unwrap_or(fallback),
+            ),
         }
         Ok(())
     }
@@ -339,18 +337,8 @@ impl Shell {
 }
 
 fn assignment(value: &str) -> bool {
-    let Some((name, _)) = value.split_once('=') else {
-        return false;
-    };
-    !name.is_empty()
-        && name.chars().enumerate().all(|(index, c)| {
-            c == '_'
-                || if index == 0 {
-                    c.is_ascii_alphabetic()
-                } else {
-                    c.is_ascii_alphanumeric()
-                }
-        })
+    let name = lexer::identifier_prefix(value);
+    !name.is_empty() && value.as_bytes().get(name.len()) == Some(&b'=')
 }
 
 #[cfg(test)]
@@ -383,3 +371,6 @@ mod tests_runtime;
 #[cfg(test)]
 #[path = "shell/tests_syntax.rs"]
 mod tests_syntax;
+#[cfg(test)]
+#[path = "shell/tests_unsupported.rs"]
+mod tests_unsupported;

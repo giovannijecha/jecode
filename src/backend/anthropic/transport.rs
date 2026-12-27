@@ -1,7 +1,7 @@
 //! Native HTTP boundary for account metadata and streamed Messages.
 
 use super::{Api, Credential};
-use crate::backend::{Failure, FailureKind, FailureReason};
+use crate::backend::{Failure, FailureKind, FailureReason, quota_exhausted};
 use crate::json::{self, Value};
 use crate::redact::Redactor;
 use std::time::Duration;
@@ -22,24 +22,23 @@ pub(super) struct Response {
 impl Api {
     #[cfg(test)]
     pub(crate) fn extra_usage_disabled(&self) -> Result<bool, String> {
-        let usage = self.get("/api/oauth/usage")?;
+        let usage = self
+            .get("/api/oauth/usage")
+            .map_err(|failure| failure.message)?;
         Ok(usage
             .get("extra_usage")
             .and_then(|value| value.get("is_enabled"))
             == Some(&Value::Bool(false)))
     }
 
-    pub(super) fn get(&self, path: &str) -> Result<Value, String> {
-        let (response, body) = self
-            .raw("GET", path, None, &mut |_| Ok(()))
-            .map_err(|error| error.message)?;
+    pub(super) fn get(&self, path: &str) -> Result<Value, Failure> {
+        let (response, body) = self.raw("GET", path, None, &mut |_| Ok(()))?;
         if response.status != 200 {
-            return Err(format!(
-                "Anthropic model catalog returned HTTP {}",
-                response.status
-            ));
+            return Err(
+                format!("Anthropic model catalog returned HTTP {}", response.status).into(),
+            );
         }
-        json::parse(&body).map_err(|error| self.redactor().text(&error))
+        json::parse(&body).map_err(|error| Failure::from(self.redactor().text(&error)))
     }
 
     pub(super) fn post_stream(
@@ -63,9 +62,7 @@ impl Api {
         observer: &mut dyn FnMut(&[u8]) -> Result<(), String>,
     ) -> Result<(Response, String), Failure> {
         let token = match &self.credential {
-            Credential::Session(session) => session
-                .access_token(&self.cancellation)
-                .map_err(Failure::from)?,
+            Credential::Session(session) => session.access_token(&self.cancellation)?,
             Credential::ApiKey { key, .. } => key.clone(),
         };
         let url = format!("{}{path}", self.base_url);
@@ -133,7 +130,7 @@ impl Api {
         )
         .map_err(|error| {
             let message = self.redactor().text(&error);
-            let mut failure = if observer_failed {
+            let mut failure = if observer_failed || self.cancellation.requested() {
                 Failure::from(message)
             } else {
                 Failure::temporary(message)
@@ -219,16 +216,31 @@ pub(super) fn failure(value: Option<&Value>, status: Option<u16>) -> Failure {
             && ["prompt is too long", "context window", "context length"]
                 .iter()
                 .any(|marker| detail.to_ascii_lowercase().contains(marker)));
+    let code = error.get("code").and_then(Value::as_str).unwrap_or("");
+    let quota = status == Some(402)
+        || [kind, code].into_iter().any(|marker| {
+            quota_exhausted(marker) || matches!(marker, "billing_error" | "credit_balance_too_low")
+        })
+        // Claude can report the monthly spend cap as a rate_limit_error.
+        || (kind == "rate_limit_error" && {
+            let detail = detail.to_ascii_lowercase();
+            ["monthly spending limit", "monthly spend limit", "credit balance is too low"]
+                .iter()
+                .any(|marker| detail.contains(marker))
+        });
     let failure_kind = match (status, kind) {
+        _ if quota => FailureKind::Terminal,
         _ if context => FailureKind::Context,
         (Some(408 | 425 | 429 | 500..=599), _)
-        | (_, "rate_limit_error" | "overloaded_error" | "api_error") => FailureKind::Temporary,
+        | (_, "rate_limit_error" | "overloaded_error" | "api_error" | "server_error") => {
+            FailureKind::Temporary
+        }
         _ => FailureKind::Terminal,
     };
     Failure {
         kind: failure_kind,
         reason: match (status, kind) {
-            (Some(429), _) | (_, "rate_limit_error") => Some(FailureReason::RateLimited),
+            (Some(429), _) | (_, "rate_limit_error") if !quota => Some(FailureReason::RateLimited),
             (Some(401 | 403), _) | (_, "authentication_error" | "permission_error") => {
                 Some(FailureReason::RejectedKey)
             }

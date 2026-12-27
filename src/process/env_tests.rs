@@ -26,6 +26,82 @@ fn explicit_backend_environment_reaches_the_supervised_child() {
     assert!(output.input_error.is_none());
 }
 
+fn inspect_windows_argv(args: &[&str]) -> String {
+    let directory = crate::test_support::Directory::new();
+    let script = directory.path().join("inspect argv.ps1");
+    std::fs::write(
+        &script,
+        r#"[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+[Console]::WriteLine([Environment]::CommandLine)
+$argv = [Environment]::GetCommandLineArgs()
+[Console]::Write((ConvertTo-Json -Compress -InputObject ($argv[5..($argv.Length - 1)])))"#,
+    )
+    .unwrap();
+    let mut command = crate::native::powershell();
+    command
+        .args(["-NoProfile", "-NonInteractive", "-File"])
+        .arg(&script)
+        .args(args);
+    let output = run_observed(
+        &mut command,
+        None,
+        Duration::from_secs(10),
+        4096,
+        &Cancellation::default(),
+        None,
+        &mut |_| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let (line, argv) = stdout.rsplit_once('\n').unwrap();
+    assert_eq!(
+        crate::json::parse(argv).unwrap(),
+        crate::json::Value::Array(
+            args.iter()
+                .copied()
+                .map(crate::json::Value::string)
+                .collect()
+        ),
+        "{line:?}"
+    );
+    line.to_owned()
+}
+
+#[test]
+fn supervised_windows_argv_leaves_plain_flags_unquoted() {
+    let line = inspect_windows_argv(&[
+        "--list",
+        "--quiet",
+        "",
+        "with\ttab",
+        r#"say \"hi""#,
+        r"C:\Windows SDK\",
+        r"C:\Windows\",
+    ]);
+    assert!(line.contains(" --list --quiet "), "{line:?}");
+}
+
+#[test]
+fn supervised_windows_argv_keeps_metacharacters_and_controls_quoted() {
+    let args = [
+        "a&b|c<d>e^(f)",
+        "%literal%!bang!",
+        "flag=value",
+        "\u{1b}control",
+        "a\r\nb",
+    ];
+    let line = inspect_windows_argv(&args);
+    for arg in args {
+        assert!(line.contains(&format!(" \"{arg}\"")), "{line:?}");
+    }
+}
+
 #[test]
 fn supervised_bare_program_uses_path_order_without_current_directory() {
     let directory = crate::test_support::Directory::new();

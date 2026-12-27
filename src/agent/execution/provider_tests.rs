@@ -111,6 +111,60 @@ fn prepare(agent: &mut Agent, home: &Directory) {
     agent.enable_sessions(home.path()).unwrap();
 }
 
+fn invalid_ids_leave_the_session_writable(
+    ids: [&str; 2],
+    redactor: crate::redact::Redactor,
+    diagnostic: &str,
+) {
+    let project = Directory::new();
+    let home = Directory::new();
+    let call = |id, path| {
+        openai_call(
+            id,
+            "write",
+            Value::object([
+                ("path", Value::string(path)),
+                ("content", Value::string("fixture")),
+            ]),
+        )
+    };
+    let fixture = HttpFixture::streaming(vec![
+        openai_completed(vec![call(ids[0], "first.txt"), call(ids[1], "second.txt")]),
+        openai_completed(vec![openai_answer("Recovered")]),
+    ]);
+    let mut agent = openai_agent(&project, &fixture.endpoint);
+    agent.include_credentials(redactor);
+    prepare(&mut agent, &home);
+    let error = agent.run_turn("First", &mut |_| Ok(())).unwrap_err();
+    assert!(!project.path().join("first.txt").exists());
+    assert!(!project.path().join("second.txt").exists());
+    agent.run_turn("Next", &mut |_| Ok(())).unwrap();
+    assert!(error.contains(diagnostic), "{error}");
+    assert_eq!(fixture.finish().len(), 2);
+}
+
+#[test]
+fn duplicate_provider_tool_ids_do_not_execute_or_poison_the_next_save() {
+    invalid_ids_leave_the_session_writable(
+        ["duplicate", "duplicate"],
+        crate::redact::Redactor::empty(),
+        "duplicate tool call IDs",
+    );
+}
+
+#[test]
+fn masked_provider_tool_ids_do_not_poison_the_next_save() {
+    const FIRST: &str = "fixture-provider-id-secret-one";
+    const SECOND: &str = "fixture-provider-id-secret-two";
+    let redactor = crate::redact::Redactor::new(FIRST.into());
+    redactor.add_secret(SECOND.into());
+    invalid_ids_leave_the_session_writable(
+        [FIRST, SECOND],
+        redactor,
+        "tool call ID containing a known credential",
+    );
+}
+
 fn tool_results(messages: &[Value]) -> Vec<(&str, Value)> {
     messages
         .iter()

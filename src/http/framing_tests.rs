@@ -1,28 +1,152 @@
 use super::*;
 use crate::test_support::server::{self, Server};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::io::{BufRead, BufReader, Write};
 
-fn request(reader: &mut BufReader<TcpStream>) -> (String, Vec<(String, String)>, Vec<u8>) {
+type Headers = Vec<(String, Vec<u8>)>;
+
+fn request(reader: &mut impl BufRead) -> (String, Headers, Vec<u8>) {
     let mut first = String::new();
     reader.read_line(&mut first).unwrap();
     let mut headers = Vec::new();
     loop {
-        let mut line = String::new();
-        assert_ne!(reader.read_line(&mut line).unwrap(), 0);
-        if line == "\r\n" {
+        let mut line = Vec::new();
+        assert_ne!(reader.read_until(b'\n', &mut line).unwrap(), 0);
+        if line == b"\r\n" {
             break;
         }
-        let (name, value) = line.trim_end().split_once(':').unwrap();
-        headers.push((name.to_ascii_lowercase(), value.trim().to_string()));
+        let colon = line.iter().position(|&byte| byte == b':').unwrap();
+        let name = std::str::from_utf8(&line[..colon]).unwrap();
+        headers.push((
+            name.to_ascii_lowercase(),
+            line[colon + 1..].trim_ascii().to_vec(),
+        ));
     }
     let length = headers
         .iter()
         .find(|(name, _)| name == "content-length")
-        .map_or(0, |(_, value)| value.parse().unwrap());
+        .map_or(0, |(_, value)| {
+            std::str::from_utf8(value).unwrap().parse().unwrap()
+        });
     let mut body = vec![0; length];
     reader.read_exact(&mut body).unwrap();
     (first, headers, body)
+}
+
+const ASCII_REPLY: &[u8] =
+    b"HTTP/1.1 200 OK\r\nX-Fixture: valid\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+
+fn exchange(headers: &[(&str, &str)], reply: &'static [u8]) -> (String, Headers, Decoder, Vec<u8>) {
+    let server = Server::start(move |listener, stop| {
+        let mut stream = server::accept(&listener, &stop).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let (_, headers, _) = request(&mut BufReader::new(&mut stream));
+        stream.write_all(reply).unwrap();
+        headers
+    });
+    let authority = server.endpoint.strip_prefix("http://").unwrap().to_string();
+    let mut decoder = Decoder::default();
+    let mut body = Vec::new();
+    let output = run(
+        Request {
+            url: &server.endpoint,
+            method: "GET",
+            headers,
+            body: None,
+            timeout: Some(Duration::from_secs(5)),
+            idle: None,
+            output_limit: 0,
+        },
+        &Cancellation::default(),
+        &mut |bytes| {
+            decoder.feed(bytes, &mut |part| {
+                body.extend_from_slice(part);
+                Ok(())
+            })
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(decoder.status, Some(200));
+    (authority, server.finish(), decoder, body)
+}
+
+fn assert_url_authority(headers: &[(&str, &str)]) {
+    let (authority, headers, response, body) = exchange(headers, ASCII_REPLY);
+    let hosts: Vec<_> = headers
+        .iter()
+        .filter(|(name, _)| name == "host")
+        .map(|(_, value)| value.as_slice())
+        .collect();
+    assert_eq!(hosts, [authority.as_bytes()]);
+    assert!(headers.contains(&("x-fixture".into(), b"valid\ttext".to_vec())));
+    assert_eq!(response.header("X-Fixture"), Some("valid"));
+    assert_eq!(body, b"ok");
+}
+
+#[test]
+fn authority_ignores_caller_host() {
+    assert_url_authority(&[("hOsT", "127.0.0.1"), ("X-Fixture", "valid\ttext")]);
+}
+
+#[test]
+fn authority_follows_request_url() {
+    assert_url_authority(&[("X-Fixture", "valid\ttext")]);
+}
+
+#[test]
+fn header_encoding_rejects_non_ascii_before_connecting() {
+    let server = Server::start(|listener, stop| server::accept(&listener, &stop).is_err());
+    let result = run(
+        Request {
+            url: &server.endpoint,
+            method: "GET",
+            headers: &[("X-Fixture", "caf\u{e9}")],
+            body: None,
+            timeout: Some(Duration::from_secs(5)),
+            idle: None,
+            output_limit: 4096,
+        },
+        &Cancellation::default(),
+        &mut |_| Ok(()),
+    )
+    .unwrap();
+    assert!(result.exit_code.is_some_and(|code| code != 0));
+    assert!(!retryable(&result));
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("Native HTTP request header is invalid")
+    );
+    assert!(server.finish());
+}
+
+#[test]
+fn header_encoding_receives_latin1_without_changing_the_body() {
+    let (_, _, response, body) = exchange(
+        &[],
+        b"HTTP/1.1 200 OK\r\nX-Fixture: \xa0caf\xe9\xff\xa0\r\nContent-Length: 2\r\nConnection: close\r\n\r\n\xff\0",
+    );
+    assert_eq!(
+        response.header("X-Fixture"),
+        Some("\u{a0}caf\u{e9}\u{ff}\u{a0}")
+    );
+    assert_eq!(body, b"\xff\0");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn header_encoding_keeps_utf8_response_fields_next_to_legacy_bytes() {
+    let (_, _, response, _) = exchange(
+        &[],
+        b"HTTP/1.1 200 OK\r\nX-Utf8: caf\xc3\xa9\r\nX-Legacy: \x80\xff\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    );
+    assert_eq!(response.header("X-Utf8"), Some("caf\u{e9}"));
+    assert_eq!(response.header("X-Legacy"), Some("\u{80}\u{ff}"));
 }
 
 /// A `web` call chooses the method, so its length must not overrun the request head.

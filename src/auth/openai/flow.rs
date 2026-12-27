@@ -4,6 +4,7 @@ use super::{
     wire,
 };
 use crate::auth::landing::{self, Landing};
+use crate::backend::Failure;
 use crate::cancel::Cancellation;
 use crate::json::Value;
 use std::io::Read;
@@ -166,12 +167,11 @@ pub(super) fn sign_in(
     Err("OpenAI authorization code could not be exchanged; start sign-in again".into())
 }
 
-pub(super) fn refresh(record: &Record, cancel: &Cancellation) -> Result<Record, String> {
+pub(super) fn refresh(record: &Record, cancel: &Cancellation) -> Result<Record, Failure> {
     if record.refresh_token.is_empty() {
         return Err("OpenAI account has no refresh token; sign in again".into());
     }
-    let response = wire::post(
-        wire::TOKEN,
+    let response = wire::refresh(
         &[
             ("grant_type", "refresh_token"),
             ("client_id", &record.client_id),

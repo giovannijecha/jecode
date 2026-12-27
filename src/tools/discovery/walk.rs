@@ -156,7 +156,7 @@ impl<'a> Walk<'a> {
         let scope = source.label(root, &absolute)?;
         let pattern = arguments
             .get("pattern")
-            .map(|value| glob(value).ok_or("pattern must be a nonempty path glob"))
+            .map(|value| glob(value.as_str(), "pattern must be a nonempty path glob"))
             .transpose()?;
         let mut walk = Self {
             root,
@@ -205,7 +205,7 @@ impl<'a> Walk<'a> {
                 .as_array()
                 .ok_or(error)?
                 .iter()
-                .map(|entry| exclusion(entry).ok_or(error))
+                .map(|entry| exclusion(entry, error))
                 .collect::<Result<_, _>>()?;
         }
         Ok(self)
@@ -477,21 +477,18 @@ impl<'a> Walk<'a> {
     }
 }
 
-fn glob(value: &Value) -> Option<Pattern> {
-    value
-        .as_str()
+fn glob(value: Option<&str>, error: &str) -> Result<Pattern, String> {
+    let text = value
         .filter(|text| !text.is_empty() && !text.contains('\0'))
-        .map(Pattern::new)
+        .ok_or(error)?;
+    Ok(Pattern::new(text)?)
 }
 
 /// As in ignore rules, a trailing `/` names directories and does not anchor.
-fn exclusion(value: &Value) -> Option<(Pattern, bool)> {
-    let text = value.as_str()?;
-    let directories = text.trim_end_matches('/');
-    if directories.len() == text.len() {
-        return glob(value).map(|pattern| (pattern, false));
-    }
-    glob(&Value::string(directories)).map(|pattern| (pattern, true))
+fn exclusion(value: &Value, error: &str) -> Result<(Pattern, bool), String> {
+    let text = value.as_str().ok_or(error)?;
+    let trimmed = text.trim_end_matches('/');
+    Ok((glob(Some(trimmed), error)?, trimmed.len() != text.len()))
 }
 
 fn relative(root: &Path, path: &Path) -> Result<String, String> {

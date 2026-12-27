@@ -141,7 +141,7 @@ test('PE files expose their subsystem and imports, and unreviewed ones fail', ()
 test('the Windows audit covers the executable and every embedded helper', t => {
   const directory = fixture(t);
   const names = ['jecode-shell.exe', 'jecode-supervisor.exe', 'jecode-pty.exe', 'jecode-terminal.exe',
-    'jecode-openai_crypto.exe', 'jecode-http.exe', 'jecode-clipboard_windows.exe'];
+    'jecode-openai_crypto.exe', 'jecode-http.exe', 'jecode-clipboard_windows.exe', 'jecode-file_replace.exe'];
   const helpers = Object.fromEntries(names.map(name => [name, peFile({libraries: ['mscoree.dll']})]));
   const tree = releaseTree(directory, 'jecode.exe', helpers);
   assert.deepEqual(auditWindows(tree.main, tree.write(peFile()), tree.outDir, 17763).sort(), [...names, 'jecode.exe'].sort());

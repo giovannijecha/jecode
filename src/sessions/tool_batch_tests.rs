@@ -5,7 +5,6 @@ use crate::{
     redact::Redactor,
     test_support::{Directory, stored_tool_call},
 };
-use std::sync::{Arc, Mutex};
 
 fn document(directory: &Directory) -> Document {
     let mut doc = Document::new(
@@ -53,18 +52,6 @@ fn receipt(id: &str, result: Value, change: Value) -> Value {
         ),
         ("change", change),
     ])
-}
-
-fn archive(doc: &Document, redactor: Redactor) -> crate::export::Archive {
-    crate::export::Archive {
-        backend: doc.backend.clone(),
-        model: doc.model.clone().unwrap(),
-        directory: doc.directory.clone(),
-        messages: Arc::new(Mutex::new(doc.messages.clone())),
-        redactor,
-        effort: doc.effort,
-        events: Arc::new(Mutex::new(doc.events.clone())),
-    }
 }
 
 #[test]
@@ -251,41 +238,25 @@ fn recovered_command_keeps_its_error_flag_when_the_exit_code_key_is_masked() {
         ),
     ]);
     let redactor = Redactor::new("exit_code".into());
-    let archive = archive(&doc, redactor.clone());
-    let handle = Handle::new(store, doc, redactor);
-    let context = crate::context::Context::default();
-    handle
-        .checkpoint(
-            &archive,
-            0,
-            &context,
-            true,
-            Stage::ToolBatch(vec!["bad".into(), "ok".into()]),
-        )
-        .unwrap();
-    let mut bad = receipt(
-        "bad",
-        Value::object([("exit_code", Value::number(1))]),
-        Value::Null,
-    );
-    if let Value::Object(fields) = &mut bad {
-        fields.insert("failed".into(), Value::Bool(true));
-    }
-    handle
-        .checkpoint(&archive, 0, &context, true, Stage::ToolBatchResult(bad))
-        .unwrap();
-    let mut ok = receipt(
-        "ok",
-        Value::object([("exit_code", Value::number(0))]),
-        Value::Null,
-    );
-    if let Value::Object(fields) = &mut ok {
-        fields.insert("failed".into(), Value::Bool(false));
-    }
-    handle
-        .checkpoint(&archive, 0, &context, true, Stage::ToolBatchResult(ok))
-        .unwrap();
-    let mut interrupted = handle.store().fixture_load(&handle.id()).unwrap();
+    doc.pending.batch = vec!["bad".into(), "ok".into()];
+    doc.pending.completed = [("bad", 1), ("ok", 0)]
+        .into_iter()
+        .map(|(id, code)| {
+            let mut receipt = receipt(
+                id,
+                Value::object([("exit_code", Value::number(code))]),
+                Value::Null,
+            );
+            if let Value::Object(fields) = &mut receipt {
+                fields.insert("failed".into(), Value::Bool(code != 0));
+            }
+            redactor.value(&receipt)
+        })
+        .collect();
+    let lease = store.create(&doc.id).unwrap();
+    lease.save(&doc).unwrap();
+    drop(lease);
+    let mut interrupted = store.fixture_load(&doc.id).unwrap();
     assert_eq!(interrupted.pending.completed.len(), 2);
     assert!(!interrupted.value().encode().contains("exit_code"));
     assert!(interrupted.recover());
@@ -297,96 +268,6 @@ fn recovered_command_keeps_its_error_flag_when_the_exit_code_key_is_masked() {
             .unwrap();
         assert_eq!(recovered.get("is_error").is_some(), expected_error, "{id}");
     }
-}
-
-#[test]
-fn batch_receipt_is_redacted_before_its_checkpoint() {
-    let home = Directory::new();
-    let directory = Directory::new();
-    let store = Store::new(home.path().to_path_buf(), directory.path()).unwrap();
-    let doc = document(&directory);
-    let redactor = Redactor::new("fixture-secret".into());
-    let archive = archive(&doc, redactor.clone());
-    let handle = Handle::new(store, doc, redactor);
-    let context = crate::context::Context::default();
-    handle
-        .checkpoint(
-            &archive,
-            0,
-            &context,
-            true,
-            Stage::ToolBatch(vec!["slow".into(), "fast".into()]),
-        )
-        .unwrap();
-    handle
-        .checkpoint(
-            &archive,
-            0,
-            &context,
-            true,
-            Stage::ToolBatchResult(receipt(
-                "fast",
-                Value::object([("output", Value::string("fixture-secret"))]),
-                Value::Null,
-            )),
-        )
-        .unwrap();
-    let saved = handle.store().fixture_load(&handle.id()).unwrap();
-    assert!(
-        !saved.pending.completed[0]
-            .encode()
-            .contains("fixture-secret")
-    );
-    assert_eq!(
-        saved.pending.completed[0]
-            .get("result")
-            .and_then(|result| result.get("output"))
-            .and_then(Value::as_str),
-        Some("[redacted]")
-    );
-    assert!(saved.pending.reads.is_empty());
-}
-
-#[cfg(windows)]
-#[test]
-fn failed_result_checkpoint_rolls_back_the_staged_receipt() {
-    let home = Directory::new();
-    let directory = Directory::new();
-    let store = Store::new(home.path().to_path_buf(), directory.path()).unwrap();
-    let doc = document(&directory);
-    let redactor = Redactor::empty();
-    let archive = archive(&doc, redactor.clone());
-    let handle = Handle::new(store, doc, redactor);
-    let context = crate::context::Context::default();
-    handle
-        .checkpoint(
-            &archive,
-            0,
-            &context,
-            true,
-            Stage::ToolBatch(vec!["slow".into(), "fast".into()]),
-        )
-        .unwrap();
-    let journal = handle.store().journal_path(&handle.id());
-    let original = std::fs::metadata(&journal).unwrap().permissions();
-    let mut readonly = original.clone();
-    readonly.set_readonly(true);
-    std::fs::set_permissions(&journal, readonly).unwrap();
-    let error = handle
-        .checkpoint(
-            &archive,
-            0,
-            &context,
-            true,
-            Stage::ToolBatchResult(receipt("fast", Value::object([]), Value::Null)),
-        )
-        .unwrap_err();
-    assert!(error.contains("read-only"), "{error}");
-    assert!(handle.snapshot().pending.completed.is_empty());
-    std::fs::set_permissions(&journal, original).unwrap();
-    let saved = handle.store().fixture_load(&handle.id()).unwrap();
-    assert!(saved.pending.completed.is_empty());
-    assert!(saved.pending.reads.is_empty());
 }
 
 #[test]

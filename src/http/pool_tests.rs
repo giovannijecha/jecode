@@ -90,25 +90,29 @@ fn succeeded(output: &Output, seen: &[u8]) {
 
 #[test]
 fn an_invalid_request_header_is_terminal() {
-    let output = Pool::new()
-        .run(
-            wire_request(&Request {
-                url: "http://127.0.0.1:1/",
-                method: "POST",
-                headers: &[("Invalid\nName", "value")],
-                body: Some(b"{}"),
-                timeout: Some(Duration::from_secs(5)),
-                idle: None,
-                output_limit: 0,
-            }),
-            limits(),
-            &Cancellation::default(),
-            &mut |_| Ok(()),
-        )
-        .unwrap();
-    assert_eq!(output.exit_code, Some(1));
-    assert!(!retryable(&output));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("header is invalid"));
+    let server = Server::start(|listener, stop| server::accept(&listener, &stop).is_err());
+    for header in [("Invalid\nName", "value"), ("X-Fixture", "caf\u{e9}")] {
+        let output = Pool::new()
+            .run(
+                wire_request(&Request {
+                    url: &server.endpoint,
+                    method: "POST",
+                    headers: &[header],
+                    body: Some(b"{}"),
+                    timeout: Some(Duration::from_secs(5)),
+                    idle: None,
+                    output_limit: 0,
+                }),
+                limits(),
+                &Cancellation::default(),
+                &mut |_| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(output.exit_code, Some(1));
+        assert!(!retryable(&output));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("header is invalid"));
+    }
+    assert!(server.finish());
 }
 
 #[cfg(unix)]

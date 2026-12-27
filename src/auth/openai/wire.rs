@@ -1,3 +1,5 @@
+use crate::auth::oauth::identity_rejection;
+use crate::backend::Failure;
 use crate::cancel::Cancellation;
 use crate::json::{self, Value};
 use std::time::Duration;
@@ -14,7 +16,7 @@ pub(super) use crate::auth::oauth::{
     base64url, decode_base64url as decode64, form, query_map as query,
 };
 
-fn request(url: &str, body: Option<&str>, cancel: &Cancellation) -> Result<Value, String> {
+fn request(url: &str, body: Option<&str>, cancel: &Cancellation) -> Result<Value, Failure> {
     if !url.starts_with("https://auth.openai.com/") {
         return Err("Unexpected OpenAI identity endpoint".into());
     }
@@ -68,23 +70,19 @@ fn request(url: &str, body: Option<&str>, cancel: &Cancellation) -> Result<Value
         .status
         .ok_or("OpenAI identity response had no status")?;
     if !(200..300).contains(&status) {
-        let error = json::parse(&body)
-            .ok()
-            .and_then(|v| match v.get("error") {
-                Some(Value::String(code)) => Some(code.clone()),
-                Some(Value::Object(_)) => v
-                    .get("error")
-                    .and_then(|e| e.get("code"))
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                _ => None,
-            })
-            .unwrap_or_else(|| format!("HTTP {status}"));
-        // The remote body can contain credentials and is never propagated.
-        return Err(format!(
-            "OpenAI identity request failed: {}",
-            if matches!(
-                error.as_str(),
+        let value = json::parse(&body).ok();
+        let code = value
+            .as_ref()
+            .and_then(|v| v.get("error"))
+            .and_then(|error| {
+                error
+                    .as_str()
+                    .or_else(|| error.get("code").and_then(Value::as_str))
+                    .or_else(|| error.get("type").and_then(Value::as_str))
+            });
+        let safe = code.filter(|code| {
+            matches!(
+                *code,
                 "invalid_grant"
                     | "invalid_client"
                     | "invalid_refresh_token"
@@ -92,11 +90,14 @@ fn request(url: &str, body: Option<&str>, cancel: &Cancellation) -> Result<Value
                     | "refresh_token_expired"
                     | "refresh_token_invalidated"
                     | "refresh_token_reused"
-            ) {
-                error
-            } else {
-                format!("HTTP {status}")
-            }
+            )
+        });
+        return Err(identity_rejection(
+            "OpenAI",
+            status,
+            code,
+            safe,
+            decoder.header("retry-after"),
         ));
     }
     if body.trim().is_empty() {
@@ -127,14 +128,18 @@ pub(super) fn set_fixture(origin: Option<String>) {
 }
 
 pub(super) fn get(url: &str, cancel: &Cancellation) -> Result<Value, String> {
-    request(url, None, cancel)
+    request(url, None, cancel).map_err(|failure| failure.message)
 }
 pub(super) fn post(
     url: &str,
     fields: &[(&str, &str)],
     cancel: &Cancellation,
 ) -> Result<Value, String> {
-    request(url, Some(&form(fields)), cancel)
+    request(url, Some(&form(fields)), cancel).map_err(|failure| failure.message)
+}
+
+pub(super) fn refresh(fields: &[(&str, &str)], cancel: &Cancellation) -> Result<Value, Failure> {
+    request(TOKEN, Some(&form(fields)), cancel)
 }
 
 pub(super) fn discovery(cancel: &Cancellation) -> Result<Value, String> {

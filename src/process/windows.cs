@@ -372,7 +372,8 @@ public static class JecodeProcess {
             int count = protocol.ReadInt32();
             if (count < 0 || count > 100000) throw new InvalidDataException("Invalid argument count");
             var commandLine = new StringBuilder(JecodeWindowsCommand.Quote(program));
-            for (int i = 0; i < count; i++) commandLine.Append(' ').Append(JecodeWindowsCommand.Quote(ReadString(protocol)));
+            for (int i = 0; i < count; i++)
+                commandLine.Append(' ').Append(JecodeWindowsCommand.QuoteArgument(ReadString(protocol)));
 
             job = CreateJobObject(IntPtr.Zero, null);
             if (job == IntPtr.Zero) throw Failure("CreateJobObject");

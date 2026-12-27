@@ -375,6 +375,55 @@ public sealed partial class JecodeTestPty : IDisposable {
                 pty.MenuLatency(scenario);
             } else if (scenario == "latency-idle") {
                 pty.Latency();
+            } else if (scenario == "idle-collaboration") {
+                pty.Wait("held composer draft");
+                Thread.Sleep(1200); // No startup or save deadline when the report arrives.
+                File.WriteAllText(Path.Combine(directory, "release-idle"), "release");
+                pty.Wait("Reviewed the idle return."); // No key after releasing the child.
+                int panel = pty.Mark(); pty.Send("\x07");
+                pty.Wait("Commands", panel);
+                File.WriteAllText(Path.Combine(directory, "release-panel"), "release");
+                if (!SpinWait.SpinUntil(() => File.Exists(Path.Combine(directory, "panel-returned")), 5000))
+                    throw new IOException("No committed panel return");
+                Thread.Sleep(400);
+                pty.EnsureNoText("Reviewed after panel close.", panel);
+                pty.Send("\x1b");
+                pty.Wait("Reviewed after panel close.", panel); // No key after closing the sheet.
+                Thread.Sleep(150);
+                pty.Send("\x11");
+                pty.Wait("NATIVE_IDLE_RESTORED");
+                pty.Finish(true);
+            } else if (scenario == "idle-dispatch") {
+                pty.Wait("Write a message");
+                pty.Send("Test queued work"); Thread.Sleep(150); pty.Send("\r");
+                pty.Wait("Native queued turn.");
+                pty.Send("/export"); Thread.Sleep(150); pty.Send("\r");
+                pty.Wait("Queued · /export");
+                pty.Send("held composer draft");
+                pty.Wait("held composer draft");
+                int panel = pty.Mark(); pty.Send("\x07");
+                pty.Wait("Commands", panel);
+                File.WriteAllText(Path.Combine(directory, "release-turn"), "release");
+                if (!SpinWait.SpinUntil(() => File.Exists(Path.Combine(directory, "turn-ready")), 5000))
+                    throw new IOException("Turn did not finish with queued work held by the panel");
+                Thread.Sleep(400);
+                pty.EnsureNoText("Saved JECODE-SESSION", panel);
+                pty.Send("\x1b");
+                pty.Wait("Saved JECODE-SESSION", panel);
+                pty.Send("\x11");
+                pty.Wait("NATIVE_IDLE_RESTORED");
+                pty.Finish(true);
+            } else if (scenario == "idle-autosave") {
+                pty.Wait("Write a message");
+                // The startup probe must not provide the redraw that saves this draft.
+                Thread.Sleep(1200);
+                pty.Send("durable idle draft");
+                pty.Wait("durable idle draft");
+                if (!SpinWait.SpinUntil(() => File.Exists(Path.Combine(directory, "draft-saved")), 5000))
+                    throw new IOException("Draft not journaled with no further terminal input");
+                pty.Send("\x11");
+                pty.Wait("NATIVE_IDLE_RESTORED");
+                pty.Finish(true);
             } else if (scenario == "active-long-history") {
                 pty.Wait("Write a message");
                 pty.Send("inspect long history"); Thread.Sleep(150); pty.Send("\r");

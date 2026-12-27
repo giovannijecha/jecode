@@ -27,6 +27,11 @@ impl Shell {
                 return 1;
             }
         };
+        if let Err(error) = builtins::check_invocation(&args) {
+            io.report(error);
+            self.exit = Some(2);
+            return 2;
+        }
         let redirected;
         let io = if simple.redirects.is_empty() {
             io

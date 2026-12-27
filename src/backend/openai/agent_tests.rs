@@ -123,6 +123,39 @@ fn tool_execution_replays_reasoning_and_results_and_saves_the_same_conversation(
 }
 
 #[test]
+fn streamed_server_error_recovers_without_executing_the_failed_call() {
+    let project = Directory::new();
+    let fixture = HttpFixture::streaming(vec![
+        Response::Stream(vec![(Duration::ZERO, concat!(
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Partial\"}\n\n",
+            "data: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"namespace\":\"jecode\",\"call_id\":\"failed-call\",\"name\":\"write\",\"arguments\":\"{\\\"path\\\":\\\"untouched.txt\\\",\\\"content\\\":\\\"must not run\\\"}\"}}\n\n",
+            "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"server_error\",\"message\":\"Temporary provider fault\"}}}\n\n"
+        ).into())]),
+        completed(vec![crate::json::parse(r#"{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Recovered"}]}"#).unwrap()]),
+    ]);
+    let mut agent = Agent::with_backend(client(&fixture), Tools::new(project.path()).unwrap());
+    let mut recovered = 0;
+    agent
+        .run_turn("Review this task", &mut |event| {
+            if let crate::events::Event::Recovering { error, .. } = event {
+                recovered += 1;
+                assert_eq!(recovered, 1, "unexpected additional retry: {error}");
+                assert!(error.contains("server_error"));
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(recovered, 1);
+    assert!(!project.path().join("untouched.txt").exists());
+    let requests = fixture.finish();
+    assert_eq!(requests.len(), 2);
+    assert!(!requests[1].body.encode().contains("failed-call"));
+    let archive = agent.archive();
+    assert!(archive.document().encode().contains("Recovered"));
+    assert!(!archive.document().encode().contains("failed-call"));
+}
+
+#[test]
 fn usage_limit_after_a_streamed_call_keeps_files_and_history_without_executing_it() {
     let project = Directory::new();
     let fixture = HttpFixture::streaming(vec![Response::Stream(vec![(Duration::ZERO, concat!(

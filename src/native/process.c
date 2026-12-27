@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 
 /* Debian 10 headers predate this syscall on the native x86-64 ABI. */
 #if !defined(SYS_pidfd_send_signal) && defined(__x86_64__) && !defined(__ILP32__)
@@ -119,6 +120,25 @@ static void stop_owned_session(pid_t session) {
     }
 }
 
+/* Reap the starter before exec so waitpid(-1) in the target cannot wait
+   for a session worker. Workers stay in the private session.
+   Returns 0 in the worker, 1 in the launcher, and -1 on failure. */
+static int fork_session_worker(int separate_group) {
+    pid_t starter = fork();
+    if (starter < 0) return -1;
+    if (starter == 0) {
+        /* Put the watcher outside the target's group before it starts. */
+        if (separate_group && setpgid(0, 0) < 0) _exit(125);
+        pid_t worker = fork();
+        if (worker == 0) return 0;
+        _exit(worker < 0 ? 125 : 0);
+    }
+    int status;
+    pid_t reaped;
+    do { reaped = waitpid(starter, &status, 0); } while (reaped < 0 && errno == EINTR);
+    return reaped == starter && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 1 : -1;
+}
+
 static int guard(const char *input, char **argv) {
     char *program = resolve(argv[0]);
     if (!program) return 127;
@@ -128,7 +148,7 @@ static int guard(const char *input, char **argv) {
         return 125;
     }
     pid_t group = getpgrp();
-    pid_t guardian = fork();
+    int guardian = fork_session_worker(1);
     if (guardian < 0) { free(program); return 125; }
     if (guardian == 0) {
         int null = open("/dev/null", O_WRONLY);
@@ -154,13 +174,12 @@ static int guard(const char *input, char **argv) {
         }
         _exit(0);
     }
-    if (setpgid(guardian, guardian) < 0) { free(program); return 125; }
     int source = open(input, O_RDONLY);
     if (source < 0) { free(program); return 125; }
     if (strcmp(input, "/dev/null")) {
         int data[2];
         if (pipe(data) < 0) { close(source); free(program); return 125; }
-        pid_t relay = fork();
+        int relay = fork_session_worker(0);
         if (relay < 0) { close(data[0]); close(data[1]); close(source); free(program); return 125; }
         if (relay == 0) { close(data[0]); relay_input(source, data[1]); }
         close(source);

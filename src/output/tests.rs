@@ -4,6 +4,10 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Barrier};
 
+fn utf16(text: &str) -> Vec<u8> {
+    text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+
 fn document(project: &Path) -> crate::sessions::Document {
     crate::sessions::Document::new(
         project.to_path_buf(),
@@ -31,6 +35,84 @@ fn fragmented_credentials_are_masked_in_durable_output() {
         "before [redacted] after crab\n"
     );
     assert!(store.resolve("output:../../config:stdout").is_err());
+}
+
+#[test]
+fn utf16le_credentials_are_masked_before_output_is_saved_or_observed() {
+    let directory = Directory::new();
+    let secret = "fixture-🦀-quoted\"credential";
+    let store = Store::new(directory.path().join("logs"), Redactor::new(secret.into()));
+    for (bom, token) in [
+        ("\u{feff}", secret),
+        ("", "fixture-🦀-quoted\\\"credential"),
+    ] {
+        let mut logs = store.create().unwrap();
+        let path = store.resolve(&logs.stdout_ref).unwrap();
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let shown = observed.clone();
+        logs.stdout
+            .on_output(Arc::new(AtomicUsize::new(1)), move |bytes, _, _| {
+                shown.lock().unwrap().extend_from_slice(bytes);
+            });
+        let before = format!("{bom}before ");
+        let raw = utf16(&format!("{before}{token} normal neighbor\r\n"));
+        let split = utf16(&before).len() + 9; // middle of a code unit
+        logs.stdout.write(&raw[..split]).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), utf16(&before));
+        for chunk in raw[split..].chunks(3) {
+            logs.stdout.write(chunk).unwrap();
+        }
+        logs.stdout.finish().unwrap();
+        let expected = utf16(&format!("{before}[redacted] normal neighbor\r\n"));
+        assert_eq!(fs::read(&path).unwrap(), expected);
+        assert_eq!(*observed.lock().unwrap(), expected);
+    }
+}
+
+#[test]
+fn utf16le_output_preserves_code_units_around_aligned_matches() {
+    let directory = Directory::new();
+    let secret = "fixture-aligned";
+    let store = Store::new(directory.path().join("logs"), Redactor::new(secret.into()));
+    // These are unrelated characters when decoded: the byte sequence of the
+    // wide credential occurs only at an odd (non-code-unit) boundary here.
+    let mut neighbor = vec![b'!'];
+    neighbor.extend(utf16(secret));
+    neighbor.push(b'!');
+    let mut raw = neighbor.clone();
+    raw.extend(utf16(secret));
+    raw.extend(utf16(" normal tail\n"));
+    let mut logs = store.create().unwrap();
+    for chunk in raw.chunks(3) {
+        logs.stderr.write(chunk).unwrap();
+    }
+    logs.stderr.finish().unwrap();
+    neighbor.extend(utf16("[redacted] normal tail\n"));
+    assert_eq!(
+        fs::read(store.resolve(&logs.stderr_ref).unwrap()).unwrap(),
+        neighbor
+    );
+}
+
+#[test]
+fn utf16le_renewal_rechecks_alignment_in_the_saved_overlap() {
+    let directory = Directory::new();
+    let credentials = Redactor::empty();
+    let store = Store::new(directory.path().join("logs"), credentials.clone());
+    let mut logs = store.create().unwrap();
+    let before = "normal neighbor ".repeat(4);
+    // The overlap read starts on an odd byte even though the token starts
+    // on an even byte. The already saved prefix must be replaced on disk.
+    logs.stdout
+        .write(&utf16(&format!("{before}renewed-wide-")))
+        .unwrap();
+    credentials.add_secret("renewed-wide-fixture-token".into());
+    logs.stdout.write(&utf16("fixture-token after\n")).unwrap();
+    logs.stdout.finish().unwrap();
+    assert_eq!(
+        fs::read(store.resolve(&logs.stdout_ref).unwrap()).unwrap(),
+        utf16(&format!("{before}[redacted] after\n"))
+    );
 }
 
 #[test]

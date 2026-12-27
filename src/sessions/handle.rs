@@ -1,16 +1,11 @@
 use super::{Document, Input, Pending, Store, context, storage::Lease};
-use crate::{export::Archive, redact::Redactor};
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
-};
-use std::time::{Duration, Instant};
+use crate::{auth::AccountMask, export::Archive, redact::Redactor};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 mod autosave;
 mod receipts;
 mod save;
-
-const SAVE_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Clone)]
 pub struct Handle(Arc<Shared>);
@@ -18,9 +13,8 @@ pub struct Handle(Arc<Shared>);
 struct Shared {
     live: Mutex<Live>,
     io: Mutex<()>,
-    background_save: AtomicBool,
-    background_result: Mutex<Option<Result<(), String>>>,
     autosave: Arc<autosave::Autosave>,
+    account_mask: Option<Arc<AccountMask>>,
 }
 
 impl Drop for Shared {
@@ -50,10 +44,6 @@ pub enum Stage {
     Completion,
     Tool(String),
     ReadBatch(Vec<String>),
-    #[cfg(test)]
-    ToolBatch(Vec<String>),
-    #[cfg(test)]
-    ToolBatchResult(crate::json::Value),
     ToolFinished,
     ReadBatchFinished,
     Ready,
@@ -95,10 +85,20 @@ impl Handle {
                 last_ui_input: None,
             }),
             io: Mutex::new(()),
-            background_save: AtomicBool::new(false),
-            background_result: Mutex::new(None),
             autosave: Arc::default(),
+            account_mask: None,
         }))
+    }
+
+    /// Install the agent's mask before publishing or saving this handle.
+    pub(crate) fn with_account_mask(mut self, mask: Option<Arc<AccountMask>>) -> Self {
+        if let Some(mask) = mask {
+            let shared = Arc::get_mut(&mut self.0).expect("new session handle is not yet shared");
+            let live = shared.live.get_mut().unwrap();
+            live.redactor.include(mask.redactor());
+            shared.account_mask = Some(mask);
+        }
+        self
     }
 
     #[cfg(test)]
@@ -232,10 +232,6 @@ impl Handle {
         has_model: bool,
         stage: Stage,
     ) -> Result<(), String> {
-        #[cfg(test)]
-        if let Stage::ToolBatchResult(receipt) = &stage {
-            context::validate_batch_receipt(receipt)?;
-        }
         // Disk access is awaited first: a save in progress never holds up the
         // conversation's own history.
         let _io = self.0.io.lock().unwrap();
@@ -253,13 +249,8 @@ impl Handle {
         }
         let replacement = matches!(stage, Stage::Selection | Stage::Compaction)
             .then(|| (live.document.clone(), live.validated.clone()));
-        #[cfg(test)]
-        let is_batch_result = matches!(stage, Stage::ToolBatchResult(_));
-        #[cfg(not(test))]
-        let is_batch_result = false;
-        let preparation = (matches!(stage, Stage::Begin | Stage::Continue | Stage::Accept(_))
-            || is_batch_result)
-            .then(|| {
+        let preparation =
+            matches!(stage, Stage::Begin | Stage::Continue | Stage::Accept(_)).then(|| {
                 (
                     live.document.messages.len(),
                     live.document.events.len(),
@@ -306,16 +297,6 @@ impl Handle {
             Stage::Tool(id) => live.document.pending.tool = Some(live.redactor.text(&id)),
             Stage::ReadBatch(ids) => {
                 live.document.pending.reads = ids.iter().map(|id| live.redactor.text(id)).collect();
-            }
-            #[cfg(test)]
-            Stage::ToolBatch(ids) => {
-                live.document.pending.batch = ids.iter().map(|id| live.redactor.text(id)).collect();
-                live.document.pending.completed.clear();
-            }
-            #[cfg(test)]
-            Stage::ToolBatchResult(receipt) => {
-                let receipt = live.redactor.value(&receipt);
-                live.document.pending.completed.push(receipt);
             }
             Stage::ToolFinished => {
                 live.document.pending.tool = None;
@@ -407,37 +388,6 @@ impl Handle {
             self.flush_due_background()?;
         }
         Ok(())
-    }
-
-    /// Poll the completed save and schedule a due save without waiting for disk I/O.
-    pub fn flush_due_background(&self) -> Result<bool, String> {
-        if let Some(result) = self.0.background_result.lock().unwrap().take() {
-            let dirty = self.0.live.lock().unwrap().dirty.is_some();
-            if let Err(error) = result
-                && dirty
-            {
-                return Err(error);
-            }
-            return Ok(!dirty);
-        }
-        if self.0.background_save.load(Ordering::Acquire) {
-            return Ok(false);
-        }
-        let due = self
-            .0
-            .live
-            .lock()
-            .unwrap()
-            .dirty
-            .is_some_and(|since| since.elapsed() >= SAVE_INTERVAL);
-        if !due || self.0.background_save.swap(true, Ordering::AcqRel) {
-            return Ok(false);
-        }
-        if let Err(error) = self.0.autosave.request(&self.0) {
-            self.0.background_save.store(false, Ordering::Release);
-            return Err(error);
-        }
-        Ok(false)
     }
 
     pub fn flush(&self) -> Result<(), String> {

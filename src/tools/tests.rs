@@ -189,6 +189,113 @@ fn saved_large_output_can_be_read_in_full_and_cannot_be_modified_by_file_tools()
 }
 
 #[test]
+fn bash_rejects_an_unknown_timeout_before_launching() {
+    let root = Directory::new();
+    let tools = Tools::new(root.path()).unwrap();
+    let result = tools.execute("bash", r#"{"command":"printf ran > marker","timeout":1}"#);
+    assert!(!root.path().join("marker").exists(), "{result:?}");
+    assert!(
+        result
+            .get("error")
+            .and_then(Value::as_str)
+            .is_some_and(|error| error.contains("Unknown argument") && error.contains("timeout")),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn process_rejects_an_argument_not_used_by_the_selected_action() {
+    let root = Directory::new();
+    let tools = Tools::new(root.path()).unwrap();
+    let result = tools.execute("process", r#"{"action":"list","process_id":"one"}"#);
+    assert!(
+        result
+            .get("error")
+            .and_then(Value::as_str)
+            .is_some_and(|error| {
+                error.contains("process_id")
+                    && error.contains("does not apply")
+                    && error.contains("list")
+            }),
+        "{result:?}"
+    );
+    assert!(
+        tools
+            .execute("process", r#"{"action":"list"}"#)
+            .get("error")
+            .is_none()
+    );
+}
+
+#[test]
+fn coerced_edit_rejects_unknown_nested_arguments_before_writing() {
+    let root = Directory::new();
+    let tools = Tools::new(root.path()).unwrap();
+    let path = root.path().join("notes.txt");
+    fs::write(&path, "original").unwrap();
+    let files = r#"[{"path":"notes.txt","edits":[{"old_text":"original","new_text":"changed","count":1}]}]"#;
+    let raw = Value::object([("files", Value::string(files))]).encode();
+    let decoded = coerce::arguments("edit", &raw).unwrap();
+    let result = tools.execute("edit", &decoded);
+    assert_eq!(fs::read_to_string(path).unwrap(), "original", "{result:?}");
+    assert!(
+        result
+            .get("error")
+            .and_then(Value::as_str)
+            .is_some_and(|error| error.contains("files[0].edits[0].count")),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn runtime_validation_accepts_coerced_dynamic_maps() {
+    for (name, raw) in [
+        (
+            "bash",
+            r#"{"command":"echo ok","timeout_seconds":30,"env":"{\"AUDIT_E\":\"ok\",\"AUDIT_UNUSED\":null}"}"#,
+        ),
+        (
+            "web",
+            r#"{"action":"fetch","headers":"{\"X-Fixture\":\"ok\"}"}"#,
+        ),
+        (
+            "browser",
+            r#"{"action":"cdp","params":"{\"objectGroup\":\"test\"}"}"#,
+        ),
+    ] {
+        let decoded = coerce::arguments(name, raw).unwrap();
+        parse_test_arguments(name, &decoded).unwrap();
+    }
+}
+
+#[test]
+fn discovery_reports_brace_expansion_instead_of_an_empty_result() {
+    let root = Directory::new();
+    let tools = Tools::new(root.path()).unwrap();
+    fs::write(root.path().join("example.rs"), "sample").unwrap();
+    for (name, arguments) in [
+        ("list", r#"{"pattern":"*.{rs,md}"}"#),
+        ("search", r#"{"query":"sample","pattern":"*.{rs,md}"}"#),
+        ("list", r#"{"exclude":["{cache,target}/"]}"#),
+    ] {
+        let result = tools.execute(name, arguments);
+        assert!(
+            result
+                .get("error")
+                .and_then(Value::as_str)
+                .is_some_and(|error| error.contains("brace expansion")),
+            "{name} {arguments}: {result:?}"
+        );
+    }
+    let result = tools.execute("list", r#"{"pattern":"*.rs"}"#);
+    assert_eq!(
+        result.get("entries_returned"),
+        Some(&Value::number(1)),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn invalid_calls_return_errors_without_side_effects() {
     let directory = Directory::new();
     let tools = Tools::new(directory.path()).unwrap();

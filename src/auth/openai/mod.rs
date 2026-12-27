@@ -11,6 +11,7 @@ pub(crate) use flow::open_browser;
 #[cfg(test)]
 pub(crate) use native::sha256;
 
+use crate::backend::Failure;
 use crate::cancel::Cancellation;
 use crate::redact::Redactor;
 use std::path::PathBuf;
@@ -56,16 +57,17 @@ impl Store {
     }
 
     pub fn redactor(&self) -> Result<Redactor, String> {
-        Ok(self.redactor_report()?.0)
+        let redactor = Redactor::empty();
+        self.register_secrets(&redactor)?;
+        Ok(redactor)
     }
 
-    pub(crate) fn redactor_report(&self) -> Result<(Redactor, usize), String> {
-        let redactor = Redactor::empty();
+    pub(crate) fn register_secrets(&self, redactor: &Redactor) -> Result<usize, String> {
         let scan = self.files().records_report()?;
         for secret in scan.secrets {
             redactor.add_secret(secret);
         }
-        Ok((redactor, scan.invalid))
+        Ok(scan.invalid)
     }
 
     #[cfg(test)]
@@ -342,15 +344,14 @@ impl Session {
     /// is not near expiry, this answers from memory: the disk path takes the
     /// account lock and, on Windows, launches native permission and hashing
     /// helpers, which cost hundreds of milliseconds per request.
-    pub fn access_token(&self, cancel: &Cancellation) -> Result<String, String> {
+    pub fn access_token(&self, cancel: &Cancellation) -> Result<String, Failure> {
         if cancel.requested() {
             return Err("Operation cancelled".into());
         }
         if let Some(token) = self.cached_token() {
             return Ok(token);
         }
-        let token = self.stored_token(cancel)?;
-        Ok(token)
+        self.stored_token(cancel)
     }
 
     fn cached_token(&self) -> Option<String> {
@@ -379,7 +380,7 @@ impl Session {
             .map(|recorded| (token.to_owned(), expires_at, recorded));
     }
 
-    fn stored_token(&self, cancel: &Cancellation) -> Result<String, String> {
+    fn stored_token(&self, cancel: &Cancellation) -> Result<String, Failure> {
         if let Ok(mut cache) = self.tokens.lock() {
             cache.token = None;
         }
@@ -394,33 +395,51 @@ impl Session {
         if record.expires_at <= now.saturating_add(60) {
             if now < record.earliest_refresh_at {
                 if record.expires_at <= now {
-                    return Err("OpenAI token expired; wait briefly before retrying".into());
+                    let mut failure =
+                        Failure::temporary("OpenAI token expired; wait briefly before retrying");
+                    failure.retry_after = Some(std::time::Duration::from_secs(
+                        record.earliest_refresh_at - now,
+                    ));
+                    return Err(failure);
                 }
             } else {
-                record = match flow::refresh(&record, cancel) {
+                if cancel.requested() {
+                    return Err("Operation cancelled".into());
+                }
+                // The identity POST has a 30s deadline. Once started, let it
+                // finish and save any rotation under the same account lock.
+                let refresh_cancel = Cancellation::default();
+                record = match flow::refresh(&record, &refresh_cancel) {
                     Ok(updated) => updated,
-                    Err(error) if unusable_refresh(&error) => {
+                    Err(_) if cancel.requested() => return Err("Operation cancelled".into()),
+                    Err(error) if unusable_refresh(&error.message) => {
                         record.access_token.clear();
                         record.refresh_token.clear();
                         record.id_token.clear();
                         record.expires_at = 0;
                         record.earliest_refresh_at = 0;
-                        files.save_record(&record, cancel)?;
+                        files.save_record(&record, &refresh_cancel)?;
                         return Err("OpenAI session expired; sign in again".into());
                     }
-                    Err(error) if wire::machine_code(&error) == Some("invalid_client") => {
+                    Err(error) if wire::machine_code(&error.message) == Some("invalid_client") => {
                         return Err("OpenAI client configuration was rejected; check the saved registration".into());
                     }
                     Err(error) => return Err(error),
                 };
                 add_secrets(&self.redactor, &record);
-                files.save_record(&record, cancel)?;
+                files.save_record(&record, &refresh_cancel)?;
+                if cancel.requested() {
+                    return Err("Operation cancelled".into());
+                }
                 if !record.enabled() {
                     return Err("OpenAI plan-use grant was not renewed; sign in again".into());
                 }
             }
         }
         self.remember_token(&record.access_token, record.expires_at, cancel);
+        if cancel.requested() {
+            return Err("Operation cancelled".into());
+        }
         Ok(record.access_token)
     }
 

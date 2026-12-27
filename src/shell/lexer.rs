@@ -15,6 +15,8 @@ pub struct Spanned {
     pub token: Token,
     pub start: usize,
     pub end: usize,
+    /// An unquoted, unescaped word can be a shell keyword.
+    pub bare: bool,
     /// Original here-document body and closing line, if this is its target.
     pub body: Option<(usize, usize)>,
 }
@@ -26,6 +28,11 @@ pub struct Word(pub Vec<Part>);
 pub enum Part {
     Literal(String),
     Variable(String),
+    VariableDefault {
+        name: String,
+        fallback: String,
+        if_empty: bool,
+    },
     Status,
     Positional(usize),
     AllArguments,
@@ -117,6 +124,7 @@ impl Pending {
             token: Token::Word(Word(std::mem::take(&mut self.word))),
             start: self.start,
             end,
+            bare: self.plain,
             body: None,
         });
         self.unquoted.clear();
@@ -142,18 +150,33 @@ impl Pending {
 }
 
 pub fn tokenize(script: &str) -> Result<Vec<Spanned>, String> {
-    let mut chars = Cursor::new(script);
+    lex(&mut Cursor::new(script), None).map(|(tokens, _)| tokens)
+}
+
+#[derive(Clone, Copy)]
+enum Substitution {
+    Command,
+    InputProcess,
+}
+
+/// A substitution has its own quoting and here-documents. It ends at an
+/// unquoted `)` outside any parenthesized commands in that substitution.
+fn lex(
+    chars: &mut Cursor<'_>,
+    kind: Option<Substitution>,
+) -> Result<(Vec<Spanned>, usize), String> {
     let mut tokens = Vec::new();
     let mut pending = Pending::default();
     let mut quote = None;
     let mut documents = Vec::new();
-    loop {
+    let mut parentheses = 0;
+    let end = loop {
         let at = chars.position;
-        let Some(ch) = chars.next() else { break };
+        let Some(ch) = chars.next() else { break at };
         if quote != Some('\'')
             && ch == '$'
             && let Some(next) = chars.peek()
-            && let Some(part) = variable(next, &mut chars)?
+            && let Some(part) = variable(next, chars)?
         {
             pending.quoted(at);
             if !pending.literal.is_empty() {
@@ -210,21 +233,31 @@ pub fn tokenize(script: &str) -> Result<Vec<Spanned>, String> {
                     }
                 }
                 separator(&mut tokens, chars.position);
-                heredoc::bodies(&mut chars, &mut tokens, &mut documents)?;
+                heredoc::bodies(
+                    chars,
+                    &mut tokens,
+                    &mut documents,
+                    kind.is_some() && parentheses == 0,
+                )?;
                 continue;
             }
             if ch.is_whitespace() {
                 pending.flush(&mut tokens, at)?;
                 if ch == '\n' {
                     separator(&mut tokens, at);
-                    heredoc::bodies(&mut chars, &mut tokens, &mut documents)?;
+                    heredoc::bodies(
+                        chars,
+                        &mut tokens,
+                        &mut documents,
+                        kind.is_some() && parentheses == 0,
+                    )?;
                 }
                 continue;
             }
             if ch == '<' && chars.peek() == Some('<') {
                 pending.flush(&mut tokens, at)?;
                 chars.next();
-                heredoc::start(&mut chars, &mut tokens, at, &mut documents)?;
+                heredoc::start(chars, &mut tokens, at, &mut documents)?;
                 continue;
             }
             if ch == '<' && chars.peek() == Some('(') {
@@ -234,7 +267,7 @@ pub fn tokenize(script: &str) -> Result<Vec<Spanned>, String> {
                     );
                 }
                 chars.next();
-                let script = substitution(&mut chars, "input process")?;
+                let script = substitution(chars, Substitution::InputProcess)?;
                 if chars
                     .peek()
                     .is_some_and(|c| !c.is_whitespace() && !";&|<>()".contains(c))
@@ -247,22 +280,32 @@ pub fn tokenize(script: &str) -> Result<Vec<Spanned>, String> {
                     token: Token::InputProcess(script),
                     start: at,
                     end: chars.position,
+                    bare: false,
                     body: None,
                 });
                 continue;
             }
             if ";&|<>()".contains(ch) {
+                if kind.is_some() {
+                    match ch {
+                        '(' => parentheses += 1,
+                        ')' if parentheses == 0 => break at,
+                        ')' => parentheses -= 1,
+                        _ => {}
+                    }
+                }
                 let fd = if ch == '>' {
                     pending.descriptor()
                 } else {
                     None
                 };
                 pending.flush(&mut tokens, at)?;
-                let op = operator(ch, fd, &mut chars)?;
+                let op = operator(ch, fd, chars)?;
                 tokens.push(Spanned {
                     token: Token::Op(op),
                     start: at,
                     end: chars.position,
+                    bare: false,
                     body: None,
                 });
                 continue;
@@ -283,7 +326,7 @@ pub fn tokenize(script: &str) -> Result<Vec<Spanned>, String> {
         }
         pending.begin(at);
         pending.literal.push(ch);
-    }
+    };
     if quote.is_some() {
         return Err("unterminated quote".into());
     }
@@ -293,8 +336,17 @@ pub fn tokenize(script: &str) -> Result<Vec<Spanned>, String> {
             document.delimiter()
         ));
     }
-    pending.flush(&mut tokens, chars.position)?;
-    Ok(tokens)
+    if let Some(kind) = kind
+        && end == chars.position
+    {
+        let name = match kind {
+            Substitution::Command => "command",
+            Substitution::InputProcess => "input process",
+        };
+        return Err(format!("unterminated {name} substitution"));
+    }
+    pending.flush(&mut tokens, end)?;
+    Ok((tokens, end))
 }
 
 /// A newline or comment ends a command, except directly after `&&`, `||` or
@@ -311,6 +363,7 @@ fn separator(tokens: &mut Vec<Spanned>, at: usize) {
             token: Token::Op(";"),
             start: at,
             end: at,
+            bare: false,
             body: None,
         });
     }
@@ -385,102 +438,85 @@ fn variable(next: char, chars: &mut Cursor<'_>) -> Result<Option<Part>, String> 
         }
         '(' => {
             chars.next();
-            Part::Command(substitution(chars, "command")?)
+            if chars.rest().trim_start_matches("\\\n").starts_with('(') {
+                return Err("unsupported shell syntax: arithmetic expansion ($((...)))".into());
+            }
+            Part::Command(substitution(chars, Substitution::Command)?)
         }
         '{' => {
             chars.next();
-            let mut name = String::new();
-            let mut closed = false;
-            for c in chars.by_ref() {
-                if c == '}' {
-                    closed = true;
-                    break;
-                }
-                name.push(c);
-            }
-            if name.is_empty() || !closed {
-                return Err("empty or unterminated variable name".into());
-            }
-            Part::Variable(name)
+            braced_variable(chars)?
         }
         digit if digit.is_ascii_digit() => {
             chars.next();
             Part::Positional(digit.to_digit(10).unwrap() as usize)
         }
         start if start == '_' || start.is_ascii_alphabetic() => {
-            let mut name = String::new();
-            while chars
-                .peek()
-                .is_some_and(|c| c == '_' || c.is_ascii_alphanumeric())
-            {
-                name.push(chars.next().unwrap());
-            }
-            Part::Variable(name)
+            let name = identifier_prefix(chars.rest());
+            chars.advance(name.len());
+            Part::Variable(name.to_owned())
         }
         _ => return Ok(None),
     }))
 }
 
-/// The source text up to the `)` closing a `$(`. Quotes, comments and
-/// here-document bodies may hold an unbalanced `)` or quote, so they are skipped
-/// as the substitution's own interpreter will read them.
-fn substitution(chars: &mut Cursor<'_>, kind: &str) -> Result<String, String> {
-    let start = chars.position;
-    let mut depth = 1;
-    let mut inner_quote = None;
-    let mut word_start = true;
-    let mut documents = Vec::new();
-    loop {
-        let at = chars.position;
-        let Some(c) = chars.next() else {
-            return Err(format!("unterminated {kind} substitution"));
-        };
-        let starts_word =
-            std::mem::replace(&mut word_start, c.is_whitespace() || ";&|(".contains(c));
-        if c == '\\' && inner_quote != Some('\'') {
-            chars.next();
-            continue;
-        }
-        if c == '\'' || c == '"' {
-            if inner_quote == Some(c) {
-                inner_quote = None;
-            } else if inner_quote.is_none() {
-                inner_quote = Some(c);
-            }
-            continue;
-        }
-        if inner_quote.is_some() {
-            continue;
-        }
-        match c {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    let script = &chars.source[start..at];
-                    let tokens = tokenize(script)?;
-                    super::parser::parse(script, &tokens)?;
-                    return Ok(script.to_owned());
-                }
-            }
-            '#' if starts_word => {
-                while chars.peek().is_some_and(|c| c != '\n') {
-                    chars.next();
-                }
-            }
-            '<' if chars.peek() == Some('<') => {
-                chars.next();
-                if chars.peek() == Some('<') {
-                    chars.next();
-                } else {
-                    let (delimiter, _, strip_tabs) = heredoc::header(chars)?;
-                    documents.push((delimiter, strip_tabs));
-                }
-            }
-            '\n' => heredoc::skip_bodies(chars, &mut documents)?,
-            _ => {}
-        }
+/// Leading ASCII shell identifier, or the empty string if none starts here.
+pub(super) fn identifier_prefix(text: &str) -> &str {
+    let [first, rest @ ..] = text.as_bytes() else {
+        return "";
+    };
+    if *first != b'_' && !first.is_ascii_alphabetic() {
+        return "";
     }
+    let length = 1 + rest
+        .iter()
+        .take_while(|byte| **byte == b'_' || byte.is_ascii_alphanumeric())
+        .count();
+    &text[..length]
+}
+
+fn braced_variable(chars: &mut Cursor<'_>) -> Result<Part, String> {
+    let (text, _) = chars
+        .rest()
+        .split_once('}')
+        .ok_or("unterminated parameter expansion")?;
+    let name = identifier_prefix(text);
+    let suffix = &text[name.len()..];
+    let unsupported = || {
+        "unsupported parameter expansion: use ${NAME}, ${NAME-default} or ${NAME:-default}"
+            .to_owned()
+    };
+    if name.is_empty() {
+        return Err(unsupported());
+    }
+    chars.advance(text.len() + 1);
+    if suffix.is_empty() {
+        Ok(Part::Variable(name.to_owned()))
+    } else {
+        let (if_empty, fallback) = if let Some(fallback) = suffix.strip_prefix(":-") {
+            (true, fallback)
+        } else if let Some(fallback) = suffix.strip_prefix('-') {
+            (false, fallback)
+        } else {
+            return Err(unsupported());
+        };
+        Ok(Part::VariableDefault {
+            name: name.to_owned(),
+            fallback: fallback.to_owned(),
+            if_empty,
+        })
+    }
+}
+
+/// Validates the whole child script now, not when it is expanded at runtime.
+fn substitution(chars: &mut Cursor<'_>, kind: Substitution) -> Result<String, String> {
+    let start = chars.position;
+    let (tokens, end) = lex(chars, Some(kind))?;
+    let list = super::parser::parse(chars.source, &tokens)?;
+    if matches!(kind, Substitution::Command) && super::parser::is_bare_input_redirect(&list) {
+        return Err("unsupported shell syntax: read a file with $(<path); use $(cat <path)".into());
+    }
+    Ok(chars.source[start..end].to_owned())
 }
 
 /// Detects unquoted `{a,b}` or `{1..3}`, which Bash would expand. Literal

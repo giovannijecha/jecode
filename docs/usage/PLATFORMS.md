@@ -51,6 +51,10 @@ not need Node.js.
 - **Unix control sockets.** Interactive terminals need a native Unix temporary
   filesystem. Under WSL, Windows-backed mounts such as `/mnt/c` do not support
   them.
+- **Windows to WSL.** `wsl.exe` does not automatically pass Jecode's `JECODE_TMP`
+  and `TMPDIR` into the Linux command. Use a Linux temporary directory there,
+  or explicitly share and translate the Windows paths with `WSLENV` when the
+  command needs access to session files.
 - **Clipboard.** Copying uses a bundled helper on Windows and the
   terminal's OSC 52 support on Linux. See [Copy and export](COPY_AND_EXPORT.md#platform-requirements).
 - **Image attachments.** Windows uses a bundled helper. WSL tries Windows
@@ -66,7 +70,10 @@ not need Node.js.
   process groups. When process descriptors are unavailable, Linux rechecks
   session membership before signaling each process. A Linux descendant that
   calls `setsid` leaves that scope and keeps running. Many build daemons do
-  this on purpose.
+  this on purpose. On WSL, Windows processes launched through interop are
+  outside the Linux session too and can outlive `process stop`, a timeout,
+  or conversation exit. If Jecode needs to supervise a Windows process tree,
+  launch it from the native Windows build.
 - **Connection deadline.** The native HTTP adapters apply a 10-second connection
   deadline; on Linux it bounds each address attempt.
 - **Provider latency.** Both platforms keep HTTP adapters alive between requests

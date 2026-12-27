@@ -207,7 +207,8 @@ impl Agent {
         child.accounts = self.accounts.clone();
         child.auto_compact = self.auto_compact_preference();
         child.cache_retention = self.cache_retention_preference();
-        child.redactor.include(self.redactor.clone());
+        child.account_mask.clone_from(&self.account_mask);
+        child.include_credentials(self.redactor.clone());
         let handle = self
             .persistence
             .as_ref()

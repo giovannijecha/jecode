@@ -41,9 +41,10 @@ impl Options {
                 let Some(value) = value.as_str() else {
                     return Err("headers must be an object of strings".into());
                 };
-                if !is_token(name) || value.contains(['\r', '\n']) {
-                    return Err("Invalid HTTP header".into());
+                if !is_token(name) {
+                    return Err("Invalid HTTP header name".into());
                 }
+                crate::http::validate_header_value(value)?;
                 headers.push((name.clone(), value.to_string()));
             }
         }

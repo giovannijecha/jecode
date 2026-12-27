@@ -390,9 +390,16 @@ fn rejects_invalid_shapes_and_strips_only_inherited_credentials() {
 #[test]
 fn session_temporary_environment_is_consistent_on_every_platform() {
     let directory = Directory::new();
+    let area = crate::scratch::Area::new(
+        directory.path(),
+        directory.path().join("tmp"),
+        directory.path().to_path_buf(),
+        "123-1-0",
+    )
+    .unwrap();
     let (built, _, _) = command(
         directory.path(),
-        Some(directory.path()),
+        Some(&area),
         &Value::object([("executable", Value::string("fixture"))]),
     )
     .unwrap();

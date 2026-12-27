@@ -74,6 +74,35 @@ pub(super) fn handles(args: &[String]) -> bool {
     is_builtin(&args[0]) && !(args[0] == "env" && args.len() > 1)
 }
 
+pub(super) const SET_USAGE: &str = "set: expected at most one option (-e or +e)";
+
+pub(super) fn set_option(option: &str) -> Option<bool> {
+    match option {
+        "-e" => Some(true),
+        "+e" => Some(false),
+        _ => None,
+    }
+}
+
+fn set_mode(options: &[String]) -> Result<Option<bool>, &'static str> {
+    match options {
+        [] => Ok(None),
+        [option] => set_option(option).map(Some).ok_or(SET_USAGE),
+        _ => Err(SET_USAGE),
+    }
+}
+
+/// The expanded invocation may not have been knowable while parsing. Check
+/// before opening redirections, which must not mask an invalid `set`.
+pub(super) fn check_invocation(args: &[String]) -> Result<(), &'static str> {
+    if let [name, options @ ..] = args
+        && name == "set"
+    {
+        set_mode(options)?;
+    }
+    Ok(())
+}
+
 /// Runs a built-in command. Output is either returned or, for commands that
 /// move data (`cat`, `head`, `tail`, `tr`, `wc`), streamed through `io`.
 pub(super) fn run(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
@@ -118,11 +147,8 @@ pub(super) fn run(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
             ok(Vec::new())
         }
         "set" => {
-            match args.get(1).map(String::as_str) {
-                Some("-e") => shell.stop_on_error = true,
-                Some("+e") => shell.stop_on_error = false,
-                None => {}
-                _ => return Err("set: supported options are -e and +e".into()),
+            if let Some(value) = set_mode(&args[1..])? {
+                shell.stop_on_error = value;
             }
             ok(Vec::new())
         }

@@ -19,7 +19,7 @@ mod tests;
 
 use crate::attachments::{Inputs, Pool};
 use crate::auth::openai::Session;
-use crate::backend::{self, Backend, Service};
+use crate::backend::{self, Backend, Failure, Service};
 use crate::cancel::Cancellation;
 use crate::conversation::{self, Origin};
 use crate::effort::Effort;
@@ -116,7 +116,7 @@ impl Api {
         self
     }
 
-    fn catalog(&self) -> Result<Vec<backend::Model>, String> {
+    fn catalog(&self) -> Result<Vec<backend::Model>, Failure> {
         let response = self.get("/models")?;
         let catalog = match &self.credential {
             Credential::Account(_) => metadata::parse(&response)?,
@@ -130,7 +130,7 @@ impl Api {
         Ok(models)
     }
 
-    fn ensure_metadata(&self) -> Result<(), String> {
+    fn ensure_metadata(&self) -> Result<(), Failure> {
         if self
             .metadata
             .lock()
@@ -227,12 +227,11 @@ impl Service for Api {
         Arc::new(api)
     }
     fn catalog(&self) -> Result<Vec<backend::Model>, String> {
-        self.catalog()
+        self.catalog().map_err(|failure| failure.message)
     }
     fn models(&self, query: &str) -> Result<Vec<backend::Model>, String> {
         let query = query.to_ascii_lowercase();
-        Ok(self
-            .catalog()?
+        Ok(Service::catalog(self)?
             .into_iter()
             .filter(|model| {
                 model.id.to_ascii_lowercase().contains(&query)
@@ -241,7 +240,7 @@ impl Service for Api {
             .collect())
     }
     fn check_credential(&self) -> Result<(), String> {
-        self.catalog().map(|_| ())
+        Service::catalog(self).map(|_| ())
     }
     fn model_context(&self, model: &str) -> Option<backend::ModelContext> {
         self.model_context(model)
@@ -284,7 +283,7 @@ impl Backend for OpenAi {
         Inputs::default()
     }
     fn limits(&mut self) -> Result<Option<backend::Limits>, backend::Failure> {
-        self.api.ensure_metadata().map_err(backend::Failure::from)?;
+        self.api.ensure_metadata()?;
         Ok(self.known_limits())
     }
     fn known_limits(&self) -> Option<backend::Limits> {
@@ -370,7 +369,7 @@ impl Backend for OpenAi {
         let mut completion = stream.finish().map_err(|mut failure| {
             if let Some(response) = response {
                 failure.message = format!("{} (HTTP {})", failure.message, response.status);
-                failure.retry_after = response.retry_after;
+                failure.retry_after = failure.retry_after.or(response.retry_after);
                 if let Some(id) = response.request_id {
                     failure.message.push_str(&format!("; request id: {id}"));
                 }

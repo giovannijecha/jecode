@@ -15,18 +15,23 @@ const SubsystemCeiling = '10.0';
 // https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-openprocess
 // QueryFullProcessImageNameW: Windows Vista
 // https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-queryfullprocessimagenamew
+// File replacement: LocalFree and the ACL APIs require Windows XP;
+// GetFileInformationByHandleEx and SetFileInformationByHandle require Vista.
+// FileIdInfo (FILE_ID_INFO) requires Windows 8 / Server 2012, still below the floor.
+// https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info
 export const reviewedPInvokes = {
+  'advapi32.dll': ['EqualSid', 'GetAclInformation', 'GetSecurityDescriptorControl', 'GetSecurityInfo', 'SetSecurityInfo'],
   'kernel32.dll': [
     'CloseHandle', 'ClosePseudoConsole', 'CreateFileW', 'CreateIoCompletionPort',
     'CreateJobObject', 'CreatePipe', 'CreateProcessW', 'CreatePseudoConsole',
     'DeleteProcThreadAttributeList', 'DuplicateHandle', 'GetConsoleMode',
     'GetConsoleOutputCP', 'GetConsoleScreenBufferInfo', 'GetConsoleScreenBufferInfoEx', 'GetConsoleTitleW', 'GetCurrentProcess',
-    'GetExitCodeProcess', 'GetNamedPipeServerProcessId',
+    'GetExitCodeProcess', 'GetFileInformationByHandleEx', 'GetNamedPipeServerProcessId',
     'GetNumberOfConsoleInputEvents', 'GetQueuedCompletionStatus', 'GetStdHandle',
-    'InitializeProcThreadAttributeList', 'OpenProcess', 'QueryFullProcessImageNameW',
+    'InitializeProcThreadAttributeList', 'LocalFree', 'OpenProcess', 'QueryFullProcessImageNameW',
     'QueryInformationJobObject', 'ReadConsoleInputW',
     'ResizePseudoConsole', 'ResumeThread', 'SetConsoleMode', 'SetConsoleOutputCP', 'SetConsoleTitleW', 'SetHandleInformation',
-    'SetInformationJobObject', 'SetLastError', 'SetStdHandle', 'TerminateJobObject', 'TerminateProcess',
+    'SetFileInformationByHandle', 'SetInformationJobObject', 'SetLastError', 'SetStdHandle', 'TerminateJobObject', 'TerminateProcess',
     'UpdateProcThreadAttribute', 'WaitForSingleObject', 'WriteFile',
   ],
   'winhttp.dll': [
@@ -101,7 +106,7 @@ export function auditWindows(binary, mainBytes, outDir, build) {
   const files = embeddedFiles(outDir, mainBytes, bytes => bytes.toString('latin1', 0, 2) === 'MZ');
   requireFiles(files, [
     'jecode-shell.exe', 'jecode-supervisor.exe', 'jecode-pty.exe', 'jecode-terminal.exe',
-    'jecode-openai_crypto.exe', 'jecode-http.exe', 'jecode-clipboard_windows.exe',
+    'jecode-openai_crypto.exe', 'jecode-http.exe', 'jecode-clipboard_windows.exe', 'jecode-file_replace.exe',
   ], 'Windows');
   files.set('jecode.exe', binary);
   for (const [name, file] of files) checkImage(peImage(fs.readFileSync(file), name), build, name);

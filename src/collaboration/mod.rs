@@ -42,6 +42,7 @@ pub type Seen = (String, u64);
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
+    receipt_wake: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     parent: Mutex<Option<(Archive, Option<Handle>)>>,
 }
 
@@ -436,6 +437,19 @@ impl Observer {
             .unwrap()
             .as_ref()
             .map(|(archive, _)| archive.redactor.clone())
+    }
+
+    /// Registers a nonblocking wake signal for newly committed receipts.
+    /// It must not read the observer while publication holds its state lock.
+    pub(crate) fn on_receipt(&self, notify: impl Fn() + Send + Sync + 'static) {
+        *self.0.receipt_wake.lock().unwrap() = Some(Arc::new(notify));
+    }
+
+    fn wake_receipt_observer(&self) {
+        let notify = self.0.receipt_wake.lock().unwrap().clone();
+        if let Some(notify) = notify {
+            notify();
+        }
     }
 
     pub fn events_since(&self, cursor: usize) -> (usize, Vec<Value>) {

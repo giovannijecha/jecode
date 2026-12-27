@@ -231,10 +231,36 @@ pub(super) fn execute(
             let element = element_expr(required(arguments, "selector")?);
             let text = required(arguments, "text")?;
             let script = format!(
-                "(()=>{{const e={element};if(!e)return false;e.focus();if(!('value' in e))return false;e.value='';e.dispatchEvent(new Event('input',{{bubbles:true}}));return true}})()"
+                r#"(() => {{
+                    const e = {element};
+                    if (!e) return 'missing';
+                    const editable = () => (e instanceof HTMLTextAreaElement || (
+                        e instanceof HTMLInputElement &&
+                        ['text', 'search', 'tel', 'url', 'email', 'password'].includes(e.type)
+                    )) && !e.readOnly && !e.matches(':disabled');
+                    if (!editable()) return 'unsupported';
+                    const ready = () => editable() && e.getRootNode().activeElement === e;
+                    e.focus();
+                    if (!ready()) return 'not-ready';
+                    e.value = '';
+                    e.dispatchEvent(new Event('input', {{bubbles:true}}));
+                    return ready() ? 'ready' : 'not-ready';
+                }})()"#
             );
-            if evaluate(connection, &script, cancellation, timeout)? != Value::Bool(true) {
-                return Err("Browser input element not found".into());
+            match evaluate(connection, &script, cancellation, timeout)?.as_str() {
+                Some("ready") => {}
+                Some("missing") => return Err("Browser input element not found".into()),
+                Some("unsupported") => {
+                    return Err(
+                        "Browser fill supports only enabled, writable text inputs and textareas"
+                            .into(),
+                    );
+                }
+                _ => {
+                    return Err(
+                        "Browser fill could not keep the text input focused and writable".into(),
+                    );
+                }
             }
             connection.call(
                 "Input.insertText",

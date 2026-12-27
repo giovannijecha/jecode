@@ -32,6 +32,11 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+pub(super) fn is_account_record(name: &std::ffi::OsStr) -> bool {
+    let name = name.as_encoded_bytes();
+    name.starts_with(b"account-") && name.ends_with(b".json")
+}
+
 pub(crate) fn check_path(path: &Path, directory: bool, label: &str) -> Result<(), String> {
     let metadata =
         fs::symlink_metadata(path).map_err(|_| format!("Could not inspect {label} path"))?;

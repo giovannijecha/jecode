@@ -72,7 +72,10 @@ includes sensitive copies of:
   cookies and signed-in sessions.
 
 Conversations and command output hold project file contents, including files
-Git ignores such as `.env`.
+Git ignores such as `.env`. Jecode protects the attachment pool before new
+imports. New attachment originals, metadata and views use owner-only permissions
+on Unix and inherit a DACL restricted to the current account on Windows.
+Existing copies are not re-imported or rewritten.
 
 ## Boundaries
 

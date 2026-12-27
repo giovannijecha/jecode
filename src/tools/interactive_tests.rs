@@ -171,9 +171,12 @@ fn action(tools: &Tools, id: &str, name: &str, extra: &[(&str, Value)]) -> Value
     let mut arguments = Value::object([
         ("action", Value::string(name)),
         ("process_id", Value::string(id)),
-        ("wait_ms", Value::number(200)),
     ]);
     if let Value::Object(fields) = &mut arguments {
+        // Stop always uses the runtime's fixed wait for the process tree.
+        if matches!(name, "poll" | "write" | "resize" | "interrupt") {
+            fields.insert("wait_ms".into(), Value::number(200));
+        }
         for (name, value) in extra {
             fields.insert((*name).into(), value.clone());
         }

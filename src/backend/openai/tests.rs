@@ -159,6 +159,55 @@ fn large_stream_reaches_completion_beyond_the_process_capture_limit() {
 }
 
 #[test]
+fn explicit_quota_overrides_http_rate_limit_classification() {
+    for (field, marker) in [
+        ("code", "insufficient_quota"),
+        ("type", "insufficient_quota"),
+    ] {
+        let body = format!(
+            r#"{{"error":{{"{field}":"{marker}","message":"No credits for fixture-api-key","param":"model"}}}}"#
+        );
+        let (server, endpoint) = serve_with_headers(429, body, "Retry-After: 7\r\n");
+        let api = Api::fixture_api_key("fixture-api-key", &endpoint);
+        let failure = api
+            .post_stream("/responses", "{}", None, &mut |_| Ok(()))
+            .err()
+            .unwrap();
+        assert_eq!(failure.kind, backend::FailureKind::Terminal);
+        assert_eq!(failure.reason, None);
+        assert_eq!(failure.retry_after, Some(Duration::from_secs(7)));
+        for expected in ["HTTP 429", "req_fixture", "param: model", "[redacted]"] {
+            assert!(failure.message.contains(expected), "{failure:?}");
+        }
+        let diagnostic = failure.diagnostic.unwrap();
+        assert!(diagnostic.contains(marker));
+        assert!(!diagnostic.contains("fixture-api-key"));
+        server.finish().unwrap();
+    }
+}
+
+#[test]
+fn transient_catalog_failure_reaches_turn_preparation() {
+    let (server, endpoint) = serve_with_headers(
+        503,
+        r#"{"error":{"code":"server_error","message":"Temporarily unavailable"}}"#,
+        "Retry-After: 7\r\n",
+    );
+    let mut backend = OpenAi::with_api(
+        Api::fixture_api_key("fixture-api-key", &endpoint),
+        "model-a".into(),
+    )
+    .unwrap();
+    let failure = backend.prepare_turn().unwrap_err();
+    assert_eq!(failure.kind, backend::FailureKind::Temporary);
+    assert_eq!(failure.retry_after, Some(Duration::from_secs(7)));
+    assert!(failure.message.contains("req_fixture"));
+    assert!(failure.diagnostic.unwrap().contains("server_error"));
+    let (headers, _) = server.finish().unwrap();
+    assert!(headers[0].starts_with("GET /models "));
+}
+
+#[test]
 fn retry_after_survives_http_and_stream_failures() {
     for (status, body) in [
         (

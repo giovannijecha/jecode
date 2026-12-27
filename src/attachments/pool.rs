@@ -13,6 +13,8 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 mod collection;
+#[cfg(test)]
+mod permissions_tests;
 
 /// Largest file an attachment may hold.
 pub const LIMIT: u64 = 1024 * 1024 * 1024;
@@ -107,9 +109,18 @@ impl Pool {
         let id = super::new_id();
         let folder = self.directory.join(&id);
         let file = disk_name(name);
+        // Originals, views and metadata can contain sensitive data. Secure
+        // their common parent before creating any asset, including partials.
+        prepare_directory(&self.directory)?;
+        #[cfg(unix)]
+        let created = {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new().mode(0o700).create(&folder)
+        };
+        #[cfg(windows)]
+        let created = fs::create_dir(&folder);
+        created.map_err(|error| format!("Cannot create attachment directory: {error}"))?;
         let result = (|| {
-            fs::create_dir_all(&folder)
-                .map_err(|error| format!("Cannot create attachment storage: {error}"))?;
             let path = folder.join(&file);
             let size = copy(input, &path, cancellation)?;
             let attachment = describe(&id, name, &path, size)?;
@@ -262,9 +273,35 @@ fn describe(id: &str, name: &str, path: &Path, size: u64) -> Result<Attachment, 
     })
 }
 
+fn prepare_directory(path: &Path) -> Result<(), String> {
+    let failure = |error| format!("Cannot prepare private attachment storage: {error}");
+    crate::disk::ensure_private_directory(path).map_err(failure)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let metadata = fs::symlink_metadata(path).map_err(failure)?;
+        let mut permissions = metadata.permissions();
+        if permissions.mode() & 0o077 != 0 {
+            permissions.set_mode(permissions.mode() & !0o077);
+            fs::set_permissions(path, permissions).map_err(failure)?;
+        }
+    }
+    #[cfg(windows)]
+    crate::auth::protect_directory(path)
+        .map_err(|error| format!("Cannot prepare private attachment storage: {error}"))?;
+    Ok(())
+}
+
+fn private_file(path: &Path) -> std::io::Result<File> {
+    crate::disk::private_options()
+        .write(true)
+        .create_new(true)
+        .open(path)
+}
+
 fn copy(input: &mut dyn Read, path: &Path, cancellation: &Cancellation) -> Result<u64, String> {
-    let mut output = File::create_new(path)
-        .map_err(|error| format!("Cannot create attachment copy: {error}"))?;
+    let mut output =
+        private_file(path).map_err(|error| format!("Cannot create attachment copy: {error}"))?;
     let mut buffer = vec![0; 1024 * 1024];
     let mut size = 0u64;
     loop {
@@ -293,12 +330,11 @@ fn copy(input: &mut dyn Read, path: &Path, cancellation: &Cancellation) -> Resul
 
 fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let partial = path.with_extension("partial");
-    let result = File::create(&partial)
-        .and_then(|mut file| {
-            file.write_all(bytes)?;
-            file.sync_all()
-        })
-        .and_then(|_| fs::rename(&partial, path));
+    let mut file = private_file(&partial)
+        .map_err(|error| format!("Cannot write attachment metadata: {error}"))?;
+    let result = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let result = result.and_then(|()| fs::rename(&partial, path));
     if let Err(error) = result {
         let _ = fs::remove_file(&partial);
         return Err(format!("Cannot write attachment metadata: {error}"));

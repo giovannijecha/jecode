@@ -1,7 +1,7 @@
 //! Native HTTPS boundary for OpenAI requests.
 
 use super::{Api, Credential};
-use crate::backend::{Failure, FailureKind, FailureReason};
+use crate::backend::{Failure, FailureKind, FailureReason, quota_exhausted};
 use crate::json::{self, Value};
 use crate::redact::Redactor;
 use std::time::Duration;
@@ -16,11 +16,9 @@ pub(super) struct Response {
 }
 
 impl Api {
-    pub(super) fn get(&self, path: &str) -> Result<Value, String> {
-        let response = self
-            .raw("GET", path, None, None, &mut |_| Ok(()))
-            .map_err(|error| error.message)?;
-        json::parse(&response.body).map_err(|error| self.redactor().text(&error))
+    pub(super) fn get(&self, path: &str) -> Result<Value, Failure> {
+        let response = self.raw("GET", path, None, None, &mut |_| Ok(()))?;
+        json::parse(&response.body).map_err(|error| Failure::from(self.redactor().text(&error)))
     }
 
     pub(super) fn post_stream(
@@ -35,9 +33,7 @@ impl Api {
 
     pub(super) fn bearer(&self) -> Result<String, Failure> {
         match &self.credential {
-            Credential::Account(session) => session
-                .access_token(&self.cancellation)
-                .map_err(Failure::from),
+            Credential::Account(session) => session.access_token(&self.cancellation),
             Credential::ApiKey { key, .. } => Ok(key.clone()),
         }
     }
@@ -92,7 +88,7 @@ impl Api {
         )
         .map_err(|error| {
             let message = self.redactor().text(&error);
-            let mut failure = if observer_failed {
+            let mut failure = if observer_failed || self.cancellation.requested() {
                 Failure::from(message)
             } else {
                 Failure::temporary(message)
@@ -168,6 +164,8 @@ pub(super) fn failure(value: Option<&Value>, status: Option<u16>) -> Failure {
         .or(value)
         .unwrap_or(&Value::Null);
     let code = error.get("code").and_then(Value::as_str).unwrap_or("");
+    let kind = error.get("type").and_then(Value::as_str).unwrap_or("");
+    let markers = [code, kind];
     let param = error.get("param").and_then(Value::as_str).unwrap_or("");
     let detail = error
         .get("message")
@@ -196,21 +194,30 @@ pub(super) fn failure(value: Option<&Value>, status: Option<u16>) -> Failure {
     if !param.is_empty() {
         message.push_str(&format!("; param: {param}"));
     }
-    if code == "subscription_sharing_usage_limit_exceeded" {
+    if markers.contains(&"subscription_sharing_usage_limit_exceeded") {
         message.push_str(". Manage usage at https://chatgpt.com/settings/usage");
     }
-    let temporary = matches!(status, Some(408 | 425 | 500..=599))
-        || (status == Some(429) && code != "subscription_sharing_usage_limit_exceeded")
-        || matches!(
-            code,
-            "rate_limit_exceeded"
-                | "slow_down"
-                | "server_is_overloaded"
-                | "subscription_sharing_usage_unavailable"
-                | "subscription_sharing_user_unavailable"
-        );
+    let quota = status == Some(402) || markers.into_iter().any(quota_exhausted);
+    let rate_limited = !quota
+        && (status == Some(429)
+            || markers
+                .into_iter()
+                .any(|marker| matches!(marker, "rate_limit_exceeded" | "slow_down")));
+    let temporary = rate_limited
+        || matches!(status, Some(408 | 425 | 500..=599))
+        || markers.into_iter().any(|marker| {
+            matches!(
+                marker,
+                "server_error"
+                    | "server_is_overloaded"
+                    | "subscription_sharing_usage_unavailable"
+                    | "subscription_sharing_user_unavailable"
+            )
+        });
     Failure {
-        kind: if temporary {
+        kind: if quota {
+            FailureKind::Terminal
+        } else if temporary {
             FailureKind::Temporary
         } else if code == "context_length_exceeded" {
             FailureKind::Context
@@ -219,13 +226,7 @@ pub(super) fn failure(value: Option<&Value>, status: Option<u16>) -> Failure {
         } else {
             FailureKind::Terminal
         },
-        reason: if matches!(code, "rate_limit_exceeded" | "slow_down")
-            || (status == Some(429) && code != "subscription_sharing_usage_limit_exceeded")
-        {
-            Some(FailureReason::RateLimited)
-        } else {
-            None
-        },
+        reason: rate_limited.then_some(FailureReason::RateLimited),
         message,
         diagnostic: value.map(Value::encode),
         retry_after: None,

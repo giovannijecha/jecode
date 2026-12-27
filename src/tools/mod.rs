@@ -1,5 +1,6 @@
 mod access;
 mod addressed;
+mod arguments;
 mod attachment;
 pub(crate) mod coerce;
 mod configuration;
@@ -17,6 +18,7 @@ mod temporary;
 mod writes;
 
 pub(crate) use access::AgentReference;
+pub(crate) use arguments::validate_call;
 pub(crate) use files::read_text_page;
 pub(crate) use temporary::TemporaryLookup;
 #[cfg(test)]
@@ -36,7 +38,7 @@ pub fn encoded_size() -> usize {
 #[cfg(test)]
 pub use schema::definitions_for;
 pub use schema::encoded_size_for;
-pub(crate) use schema::{NO_BROWSER, advertised_definitions};
+pub(crate) use schema::{NO_BROWSER, NO_LIVE_ALERTS, advertised_definitions};
 
 use crate::cancel::Cancellation;
 #[cfg(test)]
@@ -58,13 +60,14 @@ use crate::mode::Mode;
 pub struct Tools {
     root: PathBuf,
     outputs: crate::output::Store,
+    // Stop owned processes before dropping their temporary-directory aliases.
+    processes: processes::Registry,
     temporary: Option<crate::scratch::Area>,
     /// Temporary areas of the agents above this one, nearest first.
     inherited_temporary: Vec<crate::scratch::Area>,
     /// This agent's collaborators, whose temporary files it can read.
     collaborators: std::sync::Arc<dyn TemporaryLookup>,
     attachments: Option<crate::attachments::Pool>,
-    processes: processes::Registry,
     browsers: crate::browser::Registry,
     browser_profiles: Option<PathBuf>,
 }
@@ -161,6 +164,7 @@ impl Tools {
         }
     }
 
+    /// Executes arguments already checked by the scheduler's `validate_call`.
     pub(crate) fn execute_parsed(
         &self,
         mode: Mode,
@@ -169,34 +173,13 @@ impl Tools {
         cancellation: &Cancellation,
     ) -> Execution {
         let result: Result<(Value, Option<crate::file_change::Change>), String> = (|| {
-            if !matches!(arguments, Value::Object(_)) {
-                return Err("Tool arguments must be a JSON object".into());
-            }
-            if name == "read" && arguments.get("paths").is_some() {
-                return Err(
-                    "Use one read per path. Send independent reads in the same response.".into(),
-                );
-            }
             if !mode.allows(name, arguments) {
                 return Ok((Mode::unavailable(name), None));
             }
-            if matches!(name, "bash" | "exec" | "process")
-                && arguments.get("notify_prefix").is_some()
-            {
-                return Err("notify_prefix was removed; use notify with prefix instead".into());
-            }
-            if matches!(name, "exec" | "bash") && arguments.get("persistent").is_some() {
-                return Err("The persistent option was removed; nothing was launched. Omit it to run in this conversation.".into());
-            }
             let named = arguments.get("path").and_then(Value::as_str);
-            let outside = match name {
-                "list" | "search" => named.and_then(|path| self.outside_base(path, true)),
-                "read" | "write" | "edit" => named.and_then(|path| self.outside_base(path, false)),
-                _ => None,
-            };
-            if mode == Mode::Inspect && outside.is_some() {
+            let Ok(outside) = self.file_tool_base(mode, name, named) else {
                 return Ok((Mode::unavailable("Access outside the project"), None));
-            }
+            };
             let base = outside.as_deref();
             match name {
                 "list" | "search" if named.is_some_and(crate::output::is_reference) => {
@@ -210,6 +193,7 @@ impl Tools {
                         &self.outputs.resolve(reference)?,
                         arguments,
                         cancellation,
+                        &self.outputs.redactor(),
                     )
                     .map(|value| (value, None))
                 }
@@ -234,22 +218,28 @@ impl Tools {
                         name,
                         args,
                         cancellation,
+                        &self.outputs.redactor(),
                     )
                     .map(|value| (value, None))
                 }
                 "read" => {
                     let path = required_string(arguments, "path")?;
-                    if arguments.get("encoding").is_some() && !crate::output::is_reference(path) {
-                        return Err("encoding requires a single output: reference".into());
-                    }
+                    let redactor = self.outputs.redactor();
                     if attachment::is_reference(path) {
-                        attachment::read(self.attachments.as_ref(), path, arguments, cancellation)
-                            .map(|value| (value, None))
+                        attachment::read(
+                            self.attachments.as_ref(),
+                            path,
+                            arguments,
+                            cancellation,
+                            &redactor,
+                        )
+                        .map(|value| (value, None))
                     } else if crate::output::is_reference(path) {
                         files::read_output_page(
                             &self.outputs.resolve(path)?,
                             arguments,
                             cancellation,
+                            &redactor,
                         )
                         .map(|value| (value, None))
                     } else {
@@ -262,6 +252,7 @@ impl Tools {
                             &root,
                             &arguments,
                             cancellation,
+                            &redactor,
                         )
                         .map(|value| (value, None))
                     }
@@ -273,17 +264,10 @@ impl Tools {
                         .into(),
                 ),
                 "bash" | "process" => {
-                    let temporary = self
-                        .temporary
-                        .as_ref()
-                        .filter(|_| name != "process")
-                        .map(|area| area.ensure())
-                        .transpose()?;
-
                     let context = shell::Context {
                         root: &self.root,
                         outputs: &self.outputs,
-                        temporary: temporary.as_deref(),
+                        temporary: self.temporary.as_ref(),
                         processes: &self.processes,
                     };
                     let result = if name == "process" {
@@ -340,28 +324,12 @@ impl Tools {
     }
 }
 
-/// Direct tool tests bypass the scheduler, not its retired-argument checks.
+/// Direct tool tests bypass the scheduler, not its argument checks.
 #[cfg(test)]
 pub(crate) fn parse_test_arguments(name: &str, raw: &str) -> Result<Value, String> {
     let arguments = json::parse(raw)?;
     validate_call(name, &arguments)?;
     Ok(arguments)
-}
-
-/// Rejects retired orchestration arguments so older prompts fail cleanly.
-pub(crate) fn validate_call(name: &str, arguments: &Value) -> Result<(), String> {
-    if name == "steps" {
-        return Err(
-            "The steps tool was removed. Send individual tool calls in the same response.".into(),
-        );
-    }
-    if arguments.get("parallel").is_some() {
-        return Err("The parallel argument was removed. Eligible read-only calls run in parallel automatically.".into());
-    }
-    if arguments.get("execution").is_some() {
-        return Err("The execution argument was removed. Eligible read-only calls run in parallel automatically and state-changing calls run in order.".into());
-    }
-    Ok(())
 }
 
 pub(crate) fn required_string<'a>(arguments: &'a Value, name: &str) -> Result<&'a str, String> {

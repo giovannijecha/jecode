@@ -1,8 +1,8 @@
 //! Bounded line previews and streaming literal matches, including long lines.
-use crate::{cancel::Cancellation, json::Value};
+use crate::{cancel::Cancellation, json::Value, redact::BytePatterns, tools::files::excerpt};
 use std::{
     collections::VecDeque,
-    io::{BufRead, Read},
+    io::{BufRead, Read, Seek, SeekFrom},
 };
 
 const PREVIEW: usize = 1024;
@@ -82,6 +82,8 @@ pub(super) struct Line {
     pub text: String,
     pub truncated: bool,
     pub match_byte: Option<u64>,
+    // Cleared once this raw preview has been masked for display.
+    preview_byte: Option<u64>,
 }
 
 impl Line {
@@ -229,6 +231,7 @@ impl<R: BufRead> Lines<R> {
             text,
             truncated: omitted_start + first > 0 || content_length > end,
             match_byte: found,
+            preview_byte: Some(start + (omitted_start + first) as u64),
         }))
     }
 
@@ -322,6 +325,51 @@ impl<R: BufRead> Lines<R> {
             text,
             truncated: preview_start > 0 || content_length > preview_start + end,
             match_byte,
+            preview_byte: Some(start + preview_start as u64),
         }))
+    }
+}
+
+impl<R: BufRead + Seek> Lines<R> {
+    pub fn mask_previews(
+        &mut self,
+        lines: &mut [Line],
+        patterns: &BytePatterns,
+    ) -> Result<(), String> {
+        if patterns.is_empty() {
+            return Ok(());
+        }
+        let mut sought = false;
+        for line in lines {
+            if let Some(start) = line.preview_byte.take()
+                && !line.text.is_empty()
+            {
+                let end = start + line.text.len() as u64;
+                // The pinned reader supplies bounded lookahead, including a
+                // possible match across lines. Metadata length is not an EOF
+                // bound (for example procfs can report zero for readable text).
+                let context = patterns.context(start..end, u64::MAX);
+                let bytes = excerpt::read_at(
+                    &mut self.reader,
+                    context.start,
+                    (context.end - context.start) as usize,
+                )?;
+                let observed = context.end.min(self.offset) - context.start;
+                let visible = (start - context.start) as usize..(end - context.start) as usize;
+                if (bytes.len() as u64) < observed
+                    || bytes.get(visible.clone()) != Some(line.text.as_bytes())
+                {
+                    return Err("The file changed while preparing text context".into());
+                }
+                line.text = excerpt::mask(&bytes, visible, patterns);
+                sought = true;
+            }
+        }
+        if sought {
+            self.reader
+                .seek(SeekFrom::Start(self.offset))
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
     }
 }

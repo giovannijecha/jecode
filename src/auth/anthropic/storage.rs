@@ -173,9 +173,7 @@ impl Files {
         let mut invalid = 0;
         for entry in fs::read_dir(&self.directory).map_err(|_| "Could not list Claude accounts")? {
             let entry = entry.map_err(|_| "Could not list Claude accounts")?;
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if !name.starts_with("account-") || !name.ends_with(".json") {
+            if !storage_io::is_account_record(&entry.file_name()) {
                 continue;
             }
             let value = match read_json(&entry.path()) {

@@ -1,5 +1,16 @@
 use super::{Failure, FailureKind};
 
+/// Explicit billing or plan exhaustion, not a short-lived request rate limit.
+pub(crate) fn quota_exhausted(code: &str) -> bool {
+    matches!(
+        code,
+        "insufficient_quota"
+            | "quota_exceeded"
+            | "billing_hard_limit_reached"
+            | "subscription_sharing_usage_limit_exceeded"
+    )
+}
+
 impl Failure {
     pub fn temporary(message: impl Into<String>) -> Self {
         Self {

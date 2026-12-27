@@ -1,5 +1,41 @@
 use super::*;
 
+const INLINE_RESULT_BYTES: usize = 4 * 1024;
+
+fn receipt_record(record: &Record, persistent: bool) -> Value {
+    let mut snapshot = record.value();
+    // A session-backed worker publishes ToolFinished only after checkpointing
+    // its full result in the child journal. A restored session ID alone does
+    // not establish that the child journal owns the result.
+    if persistent
+        && record.child_session.is_some()
+        && record.session_events.is_some()
+        && let Value::Object(fields) = &mut snapshot
+        && let Some(Value::Array(tools)) = fields.get_mut("tools")
+    {
+        // Log indices still address the same tool slots. Keep arguments,
+        // summaries, change counts, outcome fields and evidence references.
+        for tool in tools {
+            let bodies: &[&str] = match tool.get("name").and_then(Value::as_str) {
+                Some("read") => &["content"],
+                Some("bash" | "exec") => &["stdout", "stderr"],
+                _ => continue,
+            };
+            if let Value::Object(fields) = tool
+                && let Some(Value::Object(result)) = fields.get_mut("result")
+            {
+                result.retain(|key, value| {
+                    !bodies.contains(&key.as_str())
+                        || value
+                            .as_str()
+                            .is_none_or(|body| body.len() <= INLINE_RESULT_BYTES)
+                });
+            }
+        }
+    }
+    snapshot
+}
+
 impl Observer {
     pub(crate) fn update(
         &self,
@@ -159,7 +195,13 @@ impl Observer {
             ),
             (
                 "records",
-                Value::Array(state.records.iter().map(|record| record.value()).collect()),
+                Value::Array(
+                    state
+                        .records
+                        .iter()
+                        .map(|record| receipt_record(record, parent.1.is_some()))
+                        .collect(),
+                ),
             ),
             (
                 "after_message",
@@ -175,6 +217,7 @@ impl Observer {
         }
         state.receipts.push(event.clone());
         self.0.changed.notify_all();
+        self.wake_receipt_observer();
         Ok(event)
     }
 

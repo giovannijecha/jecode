@@ -21,6 +21,7 @@ pub struct Agent {
     cancellation: Cancellation,
     compatible_from: usize,
     redactor: crate::redact::Redactor,
+    account_mask: Option<Arc<crate::auth::AccountMask>>,
     events: Messages,
     persistence: Option<crate::sessions::Handle>,
     prepared: Option<crate::attachments::Prompt>,
@@ -35,7 +36,7 @@ pub struct Agent {
     inbox: crate::inbox::Inbox,
     accounting: Mutex<backend::Accounting>,
     collaboration: crate::collaboration::Observer,
-    modes: crate::mode::Modes,
+    modes: crate::sessions::Modes,
     child: bool,
     process_resume: processes::Resume,
     instruction_scope: project_instructions::Scope,
@@ -64,7 +65,7 @@ impl Agent {
             .div_ceil(usize::from(auto_percent))
     }
 
-    pub fn modes(&self) -> crate::mode::Modes {
+    pub fn modes(&self) -> crate::sessions::Modes {
         self.modes.clone()
     }
 
@@ -85,6 +86,7 @@ impl Agent {
             cancellation,
             compatible_from: 0,
             redactor,
+            account_mask: None,
             events: Arc::new(Mutex::new(Vec::new())),
             persistence: None,
             prepared: None,
@@ -99,7 +101,7 @@ impl Agent {
             inbox: crate::inbox::Inbox::default(),
             accounting: Mutex::default(),
             collaboration,
-            modes: crate::mode::Modes::default(),
+            modes: crate::sessions::Modes::default(),
             child: false,
             process_resume: processes::Resume::Automatic,
             instruction_scope: project_instructions::Scope::default(),

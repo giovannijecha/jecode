@@ -6,7 +6,8 @@ the `jecode` shell commands.
 ## Slash commands
 
 Type `/` to filter the command list or press Ctrl+G to open the same list
-without changing your draft (see [Keys](#keys)).
+without changing your draft (see [Keys](#keys)). An unrecognized command is
+not sent to the model, and its text remains available in the draft.
 **During a turn** says what happens if you run a command while the agent is
 working: *now* runs it immediately, *opens* shows the menu at once and applies
 conversation changes from the next turn, *waits* queues it until the turn
@@ -107,9 +108,6 @@ message also returns to the latest output.
 | Tab | Switch between **Output** and **Errors**. |
 | Home, End | Jump to the start, or follow new output. |
 | Up, Down, Page Up, Page Down, mouse wheel | Scroll the selected stream. |
-
-Questions from the agent have their own keys; see
-[Questions and plans](../usage/QUESTIONS_AND_PLANS.md#answer-questions).
 
 ## Command line
 

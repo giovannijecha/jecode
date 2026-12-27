@@ -4,68 +4,9 @@ Answer the agent's questions in the conversation. Use `/todo` to follow its plan
 
 ## Answer questions
 
-In the TUI, questions replace the composer and close any open menu or panel.
-Answer one question at a time. Jecode sends the answers together only when
-every question has an answer. You can type your own answer instead of choosing
-an option. For multiple choice, you can combine text with your picks.
-
-The highlight shows focus. A filled circle (`●`) marks a selection and `○` an
-unselected option. Nothing is preselected, even if marked `recommended`.
-
-| Key | Action |
-| --- | --- |
-| Up/Down | Move between options without choosing. |
-| Space | Select the highlighted option; for multiple choice, toggle it. |
-| Typing | Enter your own answer; Ctrl+J adds a line. |
-| Enter | Choose the highlighted option for single choice, or keep the toggled set for multiple choice; then move on, or send all answers on the last question. |
-| Tab, Shift+Tab, Left/Right | Switch questions (Left/Right only outside typed text). |
-| Esc or Ctrl+C | Dismiss the whole request and return to your draft. The agent learns that you dismissed it, not that you agreed. No partial answers are sent. |
-
-If the questions arrive while you are typing a draft, nothing is focused and
-Enter does nothing; your keys keep editing the draft until you pause or press
-an arrow key or Tab. Answers in progress and your draft keep separate text.
-Collaborators and background processes keep working while you answer.
-
-After you send, each answer appears under its question in the conversation.
-Pending questions and answers in progress survive `/resume`; tool calls the
-agent had planned after the question are recorded as not executed rather than
-replayed.
-
-Single prompts and pipes cannot ask questions, and collaborators never ask
-you directly.
-
-### Question format
-
-```json
-{
-  "questions": [
-    {
-      "id": "format",
-      "title": "Format",
-      "question": "Which format should the export use?",
-      "context": "The current exporter produces one file.",
-      "options": [
-        {"id": "csv", "label": "CSV", "description": "Open in a spreadsheet", "recommended": true},
-        {"id": "json", "label": "JSON", "description": "Keep nested fields"}
-      ]
-    },
-    {
-      "id": "fields",
-      "title": "Fields",
-      "question": "Which fields should be included?",
-      "multiple": true,
-      "options": [
-        {"id": "dates", "label": "Dates"},
-        {"id": "owners", "label": "Owners"}
-      ]
-    }
-  ]
-}
-```
-
-The result tells the model whether you answered, dismissed, stopped the turn or
-could not be asked. An answer lists, for each question ID, the chosen option IDs
-and any text you typed.
+Reply in the composer as you would to any other message. There is no separate
+question panel or response format. A single-prompt run ends with the agent's
+reply; use a follow-up in the conversation to answer a question.
 
 ## Plans
 

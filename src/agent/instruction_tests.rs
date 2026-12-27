@@ -146,6 +146,7 @@ fn resumed_requests_use_current_environment_and_keep_original_history() {
     assert!(!sent.encode().contains("Legacy harness instructions"));
     let temporary = resumed.tools.temporary_instructions();
     for (request, policy) in requests.iter().zip(["automatic", "none"]) {
+        assert!(!request.body.encode().contains(crate::tools::NO_LIVE_ALERTS));
         let system = request.body.get("messages").unwrap().as_array().unwrap()[0]
             .get("content")
             .and_then(Value::as_str)
@@ -161,6 +162,10 @@ fn resumed_requests_use_current_environment_and_keep_original_history() {
             match function.get("name").and_then(Value::as_str) {
                 Some("write") => assert!(description.contains("one-off verification")),
                 Some("bash") => assert!(description.contains("session temporary storage")),
+                Some("process") => assert_eq!(
+                    description.contains("watch with notify"),
+                    policy == "automatic"
+                ),
                 _ => {}
             }
         }

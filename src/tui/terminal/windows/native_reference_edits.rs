@@ -205,21 +205,27 @@ pub(super) fn sent(native: &mut Native, app: &mut App, columns: usize) {
         .expect("the long reference chip")
         .text
         .replace('\u{a0}', " ");
-    if LONG.len() + 2 > columns {
+    // The sent request leaves two cells on each side at these widths.
+    let text_width = columns - 4;
+    if LONG.len() + 2 > text_width {
         assert!(
-            long.ends_with("… ") && long.chars().count() <= columns,
+            long.ends_with("… ") && long.chars().count() <= text_width,
             "{long}"
         );
     } else {
         assert_eq!(long, format!(" {LONG} "));
     }
-    let shown = native.paint(app, "Check");
+    let opening = "→ Check";
+    let shown = native.paint(app, opening);
     assert!(shown.replace('\u{a0}', " ").contains(&long));
     let user = frame
         .live
         .iter()
-        .find(|line| line.plain().starts_with("Check"))
+        .find(|line| line.plain().starts_with(opening))
         .expect("the request row");
     assert_eq!(user.background, Some(theme::USER_SURFACE));
-    assert_eq!(user.spans[0].style, theme::MUTED.italic());
+    assert_eq!(user.spans[0].text, "→ ");
+    assert_eq!(user.spans[0].style, theme::STRONG);
+    assert!(user.spans[1].text.starts_with("Check"));
+    assert_eq!(user.spans[1].style, theme::MUTED.italic());
 }

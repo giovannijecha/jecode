@@ -1,5 +1,5 @@
 use super::{Failure, FailureKind as Kind};
-use crate::backend::FailureReason;
+use crate::backend::{FailureReason, quota_exhausted};
 use crate::json::Value;
 
 const KEY_HINT: &str = " Check your key with jecode setup.";
@@ -33,7 +33,8 @@ impl Failure {
     }
     pub fn api(value: &Value, status: u16) -> Self {
         let (detail, provider_marker) = provider_detail(value);
-        let code = value.get("error").and_then(|error| error.get("code"));
+        let error = value.get("error");
+        let code = error.and_then(|error| error.get("code"));
         let status = code
             .and_then(Value::as_usize)
             .and_then(|code| u16::try_from(code).ok())
@@ -47,7 +48,9 @@ impl Failure {
             .unwrap_or("")
             .to_ascii_lowercase();
         let text = detail.to_ascii_lowercase();
-        let markers = [marker.as_str(), provider_marker.as_str()];
+        let kind = field(error, "type").unwrap_or("").to_ascii_lowercase();
+        let markers = [marker.as_str(), provider_marker.as_str(), kind.as_str()];
+        let quota = status == 402 || markers.into_iter().any(quota_exhausted);
         let context = markers.iter().any(|marker| {
             matches!(
                 *marker,
@@ -96,7 +99,9 @@ impl Failure {
             message.push_str(" Reduce attachments or conversation size and retry.");
         }
         Self {
-            kind: if context {
+            kind: if quota {
+                Kind::Terminal
+            } else if context {
                 Kind::Context
             } else if temporary && text.contains("empty response") {
                 Kind::Empty
@@ -107,7 +112,7 @@ impl Failure {
             },
             reason: if status == 401 {
                 Some(FailureReason::RejectedKey)
-            } else if status == 429 || markers.contains(&"rate_limit_exceeded") {
+            } else if !quota && (status == 429 || markers.contains(&"rate_limit_exceeded")) {
                 Some(FailureReason::RateLimited)
             } else {
                 None
@@ -161,6 +166,7 @@ fn provider_detail(value: &Value) -> (String, String) {
         .map(|value| value.get("error").unwrap_or(value));
     let provider_marker = field(metadata, "provider_error_code")
         .or_else(|| field(underlying, "code"))
+        .or_else(|| field(underlying, "type"))
         .unwrap_or("")
         .to_ascii_lowercase();
     for (name, text) in [

@@ -140,9 +140,9 @@ A single prompt (`jecode "..."` or piped input) ends with its answer, and
 that stops its processes.
 
 On Windows, the supervised boundary includes the command and all its descendants
-in its Job Object. On Linux, stopping a command covers its private session;
-[a descendant that starts a separate session](PLATFORMS.md) can escape it. When the
-command's root exits while the boundary stays open, the result shows the root's exit
+in its Job Object. On Linux, stopping a command covers its private session,
+not [a separate Linux session or a Windows process launched via WSL interop](PLATFORMS.md).
+When the command's root exits while the boundary stays open, the result shows the root's exit
 code and, on Windows, which programs remain. A poll ends early after a short settling
 period. If no call reported the root exit, it is announced once after 500 ms, using
 the same idle-continuation rules as final process outcomes. `/process` shows the root

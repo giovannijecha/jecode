@@ -155,9 +155,10 @@ impl Agent {
             document.backend = backend.into();
             document.input = input.clone();
             document.messages = vec![system.clone()];
-            let next = Handle::new(old.store(), document, redactor.clone());
+            let next = Handle::new(old.store(), document, redactor.clone())
+                .with_account_mask(self.account_mask.clone());
             let session = SessionResources::prepare(next, redactor.clone())?;
-            session.handle.flush()?;
+            session.handle.flush_transferred_input(old)?;
             old.input(Input {
                 history: input.history.clone(),
                 ..Input::default()
@@ -204,6 +205,7 @@ impl Agent {
         }
         self.save_session()?;
         let (handle, status) = Handle::prepare_resume(current.store(), id, self.redactor.clone())?;
+        let handle = handle.with_account_mask(self.account_mask.clone());
         let document = handle.snapshot();
         let unselected = document.model.is_none();
         let saved = document
@@ -386,7 +388,8 @@ impl Agent {
         let live_attachments = document.input.attachment_ids();
         let mut redactor = self.redactor.clone();
         redactor.include(client.redactor());
-        let next = Handle::new(store, document, redactor.clone());
+        let next = Handle::new(store, document, redactor.clone())
+            .with_account_mask(self.account_mask.clone());
         let session = SessionResources::prepare(next, redactor.clone())?;
         self.collaboration.stop_all();
         self.tools.stop_browsers();

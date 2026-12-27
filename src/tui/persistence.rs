@@ -6,6 +6,13 @@ use crate::{
 };
 
 impl App {
+    pub(super) fn watch_autosave(&self) {
+        if let (Some(handle), Some(terminal)) = (&self.persistence, &self.terminal) {
+            let waker = terminal.waker();
+            handle.on_autosave_complete(move || waker.wake());
+        }
+    }
+
     /// Saved attachment staging becomes visible composer elements when the
     /// session opens in the TUI. Clear staging only after the editor owns it.
     pub(super) fn restore_staged(&mut self) {
@@ -37,8 +44,6 @@ impl App {
         if self.deletion_job.is_some() {
             return;
         }
-        let draft = super::drafts::draft;
-        let editor = &self.state.editor;
         // Capturing also lets the agent accept the queued prompts, so it runs
         // with or without session storage.
         self.state.queue.capture(|queued, paused| {
@@ -46,7 +51,9 @@ impl App {
                 return;
             };
             handle.capture_input(Input {
-                draft: draft(editor),
+                draft: self
+                    .saved_draft_before_new()
+                    .unwrap_or_else(|| super::drafts::draft(&self.state.editor)),
                 staged: vec![],
                 queued,
                 paused,
@@ -150,6 +157,7 @@ impl App {
                 self.archive = agent.archive();
                 self.todo_message_len = usize::MAX;
                 self.persistence = agent.sessions();
+                self.watch_autosave();
                 let handle = self.persistence.as_ref().unwrap();
                 let document = handle.snapshot();
                 let label = crate::sessions::label(&handle.store().code_for(&document.id));
@@ -296,6 +304,7 @@ impl App {
                 resume_collaboration(&mut self.state, &mut running, turn_recorded);
                 self.state.close_tools();
                 self.collaboration_observer = agent.collaboration();
+                self.watch_collaboration();
                 self.collaboration_records.clear();
                 self.collaboration_cursor = self.collaboration_observer.events_since(0).0;
                 self.state.collaboration = self

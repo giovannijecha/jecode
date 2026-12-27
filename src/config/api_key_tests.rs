@@ -2,6 +2,21 @@ use super::*;
 use crate::test_support::Directory;
 
 #[test]
+fn all_saved_keys_are_registered_even_without_a_configured_provider() {
+    let mut settings = Settings::unconfigured();
+    settings
+        .credentials
+        .insert("future-backend".into(), "fixture-unused-key".into());
+    settings.api_key = "fixture-startup-key".into();
+    let redactor = crate::redact::Redactor::empty();
+    settings.register_secrets(&redactor);
+    assert_eq!(
+        redactor.text("fixture-startup-key and fixture-unused-key"),
+        "[redacted] and [redacted]"
+    );
+}
+
+#[test]
 fn api_keys_coexist_with_subscription_accounts_and_scoped_openrouter_settings() {
     let directory = Directory::new();
     let store = Store::new(directory.path().to_path_buf());
