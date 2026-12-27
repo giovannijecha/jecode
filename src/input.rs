@@ -1,6 +1,36 @@
-use std::io::BufRead;
+use std::io::{self, BufRead, IsTerminal, Write};
 
 const INPUT_LIMIT: usize = 1024 * 1024;
+
+pub(crate) enum ConfirmError {
+    NonInteractive(String),
+    Io(String),
+}
+
+/// Asks before a destructive change. Without a terminal it never waits:
+/// `--yes` is required instead.
+pub(crate) fn confirm(yes: bool, question: &str, word: &str) -> Result<bool, ConfirmError> {
+    if yes {
+        return Ok(true);
+    }
+    if !io::stdin().is_terminal() {
+        let subject = question.lines().next().unwrap_or(question);
+        return Err(ConfirmError::NonInteractive(format!(
+            "confirmation needed ({subject}); without a terminal, add --yes"
+        )));
+    }
+    let mut status = io::stderr().lock();
+    write!(
+        status,
+        "{question}\nType {word} to confirm [Enter = cancel]: "
+    )
+    .and_then(|()| status.flush())
+    .map_err(|error| ConfirmError::Io(error.to_string()))?;
+    let line = read_line(&mut io::stdin().lock())
+        .map_err(ConfirmError::Io)?
+        .unwrap_or_default();
+    Ok(line.trim() == word)
+}
 
 pub fn read_line(input: &mut impl BufRead) -> Result<Option<String>, String> {
     let mut bytes = Vec::new();

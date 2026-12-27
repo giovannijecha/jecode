@@ -58,7 +58,7 @@ struct Endpoint {
 
 impl Endpoint {
     fn new() -> Result<Self, String> {
-        let id = crate::sessions::identifier();
+        let id = crate::storage::identifier();
         #[cfg(windows)]
         {
             Ok(Self {

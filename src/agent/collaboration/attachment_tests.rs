@@ -131,10 +131,7 @@ fn collaborators_read_parent_images_and_send_exact_bytes() {
         );
         parent.agent_tool(&action("close")).unwrap();
         let requests = fixture.finish();
-        let included = format!(
-            "data:image/png;base64,{}",
-            crate::attachments::base64::encode(&bytes)
-        );
+        let included = format!("data:image/png;base64,{}", crate::base64::encode(&bytes));
         assert!(requests[1].body.encode().contains(&included));
     }
 }

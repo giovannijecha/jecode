@@ -49,7 +49,7 @@ impl<R: BufRead, W: Write> Prompter for Terminal<'_, R, W> {
             .stdin(Stdio::inherit())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
-        let output = crate::auth::isolate_environment(&mut command)
+        let output = crate::redact::isolate_environment(&mut command)
             .output()
             .map_err(|error| format!("Could not read the key from the terminal: {error}"))?;
         match output.status.code() {
@@ -101,7 +101,7 @@ impl SignInMonitor {
             .stdin(Stdio::inherit())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let mut child = crate::auth::isolate_environment(&mut command)
+        let mut child = crate::redact::isolate_environment(&mut command)
             .spawn()
             .map_err(|error| format!("Could not monitor sign-in input: {error}"))?;
         let (stop, receiver) = mpsc::channel();

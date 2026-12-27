@@ -1,6 +1,7 @@
 //! Conversion between Jecode's durable transcript and stateless Responses input.
 
-use crate::attachments::{self, Kind, Pool, base64};
+use crate::attachments::{self, Kind, Pool};
+use crate::base64;
 use crate::conversation::ToolCall;
 use crate::effort::Effort;
 use crate::json::Value;

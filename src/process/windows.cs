@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 
@@ -352,13 +354,17 @@ public static class JecodeProcess {
             });
             ownerWatcher.IsBackground = true;
             ownerWatcher.Start();
+            var pipeSecurity = new PipeSecurity();
+            pipeSecurity.SetAccessRuleProtection(true, false);
+            pipeSecurity.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User,
+                PipeAccessRights.FullControl, AccessControlType.Allow));
             completion = new NamedPipeServerStream(pipeName, PipeDirection.Out, 1,
-                PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 4096, pipeSecurity);
             pendingConnection = completion.BeginWaitForConnection(null, null);
             // The input buffer lets the owner's stop request complete without
             // waiting for the stop watcher to read it.
             stopPipe = new NamedPipeServerStream(pipeName + "-stop", PipeDirection.In, 1,
-                PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 16, 0);
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 16, 0, pipeSecurity);
             pendingStop = stopPipe.BeginWaitForConnection(null, null);
             SendStage(2); // Command protocol and channels are available.
             string program = ReadString(protocol);

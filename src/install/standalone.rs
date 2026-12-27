@@ -149,7 +149,7 @@ pub fn replace(
     let staged = bin.join(format!(
         "{STAGE}-{}-{}{extension}",
         std::process::id(),
-        crate::sessions::now()
+        crate::storage::now()
     ));
     let result = (|| {
         let mut file = std::fs::OpenOptions::new()

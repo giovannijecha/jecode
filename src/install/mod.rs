@@ -92,19 +92,20 @@ pub fn uninstall(yes: bool, json: bool) -> Result<(), Failure> {
     if let Some(reason) = unmanaged(&owner) {
         return Err(Failure::Error(reason));
     }
-    let home = crate::config::Store::discover()?
-        .path()
-        .parent()
-        .map(|path| path.display().to_string())
-        .unwrap_or_default();
-    if !crate::manage::confirm(
+    let home = crate::storage::home_dir()?.display().to_string();
+    let confirmed = crate::input::confirm(
         yes,
         &format!(
             "Remove the {}?\nYour settings, credentials and conversations in {home} are kept.",
             owner.describe()
         ),
         "uninstall",
-    )? {
+    )
+    .map_err(|error| match error {
+        crate::input::ConfirmError::NonInteractive(message) => crate::cli::usage(message),
+        crate::input::ConfirmError::Io(message) => Failure::Error(message),
+    })?;
+    if !confirmed {
         return Err(Failure::Error("Cancelled; nothing was removed".into()));
     }
     let (text, value) = match &owner {

@@ -107,16 +107,7 @@ pub fn target(name: &str, arguments: &Value) -> String {
             .into();
     }
     if name == "exec" {
-        let executable = arguments
-            .get("executable")
-            .and_then(Value::as_str)
-            .unwrap_or("invalid arguments");
-        return match arguments.get("args").and_then(Value::as_array) {
-            Some(args) if !args.is_empty() => {
-                format!("{executable} {}", Value::Array(args.to_vec()).encode())
-            }
-            _ => executable.into(),
-        };
+        return crate::tools::exec::label(arguments);
     }
     if name == "read"
         && let Some(paths) = arguments.get("paths").and_then(Value::as_array)

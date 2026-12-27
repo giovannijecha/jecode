@@ -62,6 +62,7 @@ pub(super) fn spawn(
     if let Some(directory) = command.get_current_dir() {
         helper.current_dir(directory);
     }
+    crate::redact::isolate_environment(&mut helper);
     for (key, value) in command.get_envs() {
         if let Some(value) = value {
             helper.env(key, value);

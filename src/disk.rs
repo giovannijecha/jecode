@@ -149,3 +149,30 @@ pub fn sync_directory(_path: &Path) -> std::io::Result<()> {
         Ok(())
     }
 }
+
+/// Every folder from `home` down to `path` that exists is an ordinary
+/// directory. The owner creates them, so a replaced one is rejected before
+/// any descendant is followed for removal.
+pub(crate) fn inspect_owned(home: &Path, path: &Path) -> Result<(), String> {
+    let below = path
+        .strip_prefix(home)
+        .map_err(|_| "Owned session path is outside its home")?;
+    let mut current = home.to_path_buf();
+    for part in std::iter::once(None).chain(below.components().map(Some)) {
+        if let Some(part) = part {
+            current.push(part);
+        }
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) if linked(&metadata) || !metadata.is_dir() => {
+                return Err(format!(
+                    "Owned directory is not a regular directory: {}",
+                    current.display()
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(format!("Could not inspect owned directory: {error}")),
+        }
+    }
+    Ok(())
+}

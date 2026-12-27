@@ -77,7 +77,13 @@ pub(crate) fn succeeded(tool: &str, arguments: &Value, result: &Value) -> bool {
     };
     match tool {
         "list" | "search" => no_errors(),
-        "web" => no_errors() && !crate::web::http_error(result),
+        "web" => {
+            no_errors()
+                && !result
+                    .get("status")
+                    .and_then(Value::as_usize)
+                    .is_some_and(|status| status >= 400)
+        }
         "agent" if action == Some("wait") => result
             .get("records")
             .and_then(Value::as_array)

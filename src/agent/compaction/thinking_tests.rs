@@ -13,9 +13,7 @@ fn compaction_drops_retained_thinking_once_and_later_thinking_survives_resume() 
     let directory = Directory::new();
     let home = Directory::new();
     let shots = screenshots(&directory);
-    let encoded = shots
-        .each_ref()
-        .map(|bytes| crate::attachments::base64::encode(bytes));
+    let encoded = shots.each_ref().map(|bytes| crate::base64::encode(bytes));
     let fixture = HttpFixture::streaming(vec![
         catalog(),
         reply(&[signed("", "sig-1"), read("toolu_a", r#"{"path":"a.png"}"#)]),

@@ -77,7 +77,7 @@ fn a_pdf_read_starts_a_file_capable_socket_and_keeps_it_for_later_requests() {
                 "file_data",
                 Value::string(format!(
                     "data:application/pdf;base64,{}",
-                    crate::attachments::base64::encode(bytes)
+                    crate::base64::encode(bytes)
                 ))
             ),
         ])

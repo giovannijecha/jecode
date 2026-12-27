@@ -5,7 +5,7 @@ pub(crate) mod coerce;
 mod configuration;
 pub(crate) mod discovery;
 pub(crate) mod edit;
-mod exec;
+pub(crate) mod exec;
 mod files;
 mod interactive;
 pub(crate) mod legacy;
@@ -18,6 +18,7 @@ mod writes;
 
 pub(crate) use access::AgentReference;
 pub(crate) use files::read_text_page;
+pub(crate) use temporary::TemporaryLookup;
 #[cfg(test)]
 pub fn definitions() -> &'static Value {
     schema::definitions()
@@ -61,7 +62,7 @@ pub struct Tools {
     /// Temporary areas of the agents above this one, nearest first.
     inherited_temporary: Vec<crate::scratch::Area>,
     /// This agent's collaborators, whose temporary files it can read.
-    collaborators: crate::collaboration::Observer,
+    collaborators: std::sync::Arc<dyn TemporaryLookup>,
     attachments: Option<crate::attachments::Pool>,
     processes: processes::Registry,
     browsers: crate::browser::Registry,
@@ -83,7 +84,7 @@ impl Tools {
             root,
             temporary: None,
             inherited_temporary: Vec::new(),
-            collaborators: crate::collaboration::Observer::default(),
+            collaborators: temporary::no_collaborators(),
             attachments: None,
             processes: processes::Registry::default(),
             browsers: crate::browser::Registry::default(),

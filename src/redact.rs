@@ -1,5 +1,31 @@
 use crate::json::Value;
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+
+static REVISION: AtomicU64 = AtomicU64::new(1);
+
+/// Monotonic counter bumped whenever any redactor acquires a new secret or source.
+pub(crate) fn revision() -> u64 {
+    REVISION.load(Ordering::Acquire)
+}
+
+/// Every backend credential environment variable owned by Jecode.
+pub(crate) const CREDENTIAL_ENV: &[&str] = &[
+    "OPENROUTER_API_KEY",
+    "JECODE_OPENAI_API_KEY",
+    "JECODE_OPENAI_ACCESS_TOKEN",
+    "JECODE_ANTHROPIC_API_KEY",
+    "JECODE_ANTHROPIC_ACCESS_TOKEN",
+];
+
+/// Prevent backend credentials from reaching child tools and native helpers.
+pub(crate) fn isolate_environment(command: &mut Command) -> &mut Command {
+    for name in CREDENTIAL_ENV {
+        command.env_remove(name);
+    }
+    command
+}
 
 type Secrets = Arc<Mutex<Vec<(String, String)>>>;
 
@@ -70,7 +96,8 @@ impl Redactor {
     }
 
     pub fn byte_prefix(&self, bytes: &[u8], finish: bool) -> (usize, Vec<u8>) {
-        self.byte_patterns().prefix(bytes, finish, 0)
+        let (consumed, _, result) = self.byte_patterns().prefix_with_rewind(bytes, finish, 0);
+        (consumed, result)
     }
 
     pub(crate) fn byte_patterns(&self) -> BytePatterns {
@@ -97,7 +124,15 @@ impl BytePatterns {
 
     /// Bytes before `published` provide context only. Mask a match crossing
     /// that boundary without repeating any previously published bytes.
-    pub fn prefix(&self, bytes: &[u8], finish: bool, published: usize) -> (usize, Vec<u8>) {
+    /// Returns `(consumed, rewind, output)` where `rewind > 0` means a newly
+    /// added secret began `rewind` bytes before `published` so callers writing
+    /// to a seekable file can overwrite that plaintext prefix on disk.
+    pub fn prefix_with_rewind(
+        &self,
+        bytes: &[u8],
+        finish: bool,
+        published: usize,
+    ) -> (usize, usize, Vec<u8>) {
         let patterns = &self.0;
         // Hold back only a trailing fragment that could still start a secret,
         // so live readers see every byte that can no longer be masked.
@@ -116,11 +151,15 @@ impl BytePatterns {
         };
         let safe = bytes.len() - hold;
         let mut consumed = 0;
+        let mut rewind = 0;
         let mut result = Vec::new();
         while consumed < safe {
             if let Some(pattern) = patterns.iter().find(|pattern| {
                 consumed + pattern.len() > published && bytes[consumed..].starts_with(pattern)
             }) {
+                if consumed < published && rewind == 0 {
+                    rewind = published - consumed;
+                }
                 consumed += pattern.len();
                 result.extend_from_slice(b"[redacted]");
             } else {
@@ -130,7 +169,7 @@ impl BytePatterns {
                 consumed += 1;
             }
         }
-        (consumed, result)
+        (consumed, rewind, result)
     }
 }
 
@@ -151,6 +190,7 @@ impl Redactor {
         let mut secrets = self.sources[0].lock().unwrap();
         if !secrets.contains(&entry) {
             secrets.push(entry);
+            REVISION.fetch_add(1, Ordering::Release);
         }
     }
 
@@ -159,10 +199,15 @@ impl Redactor {
     }
 
     pub fn include(&mut self, other: Self) {
+        let mut added = false;
         for source in other.sources {
             if !self.sources.iter().any(|saved| Arc::ptr_eq(saved, &source)) {
                 self.sources.push(source);
+                added = true;
             }
+        }
+        if added {
+            REVISION.fetch_add(1, Ordering::Release);
         }
     }
 

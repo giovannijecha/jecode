@@ -24,7 +24,7 @@ pub fn clipboard_image(cancellation: &Cancellation) -> Result<Vec<u8>, String> {
     // Windows and WSL use the same clipboard through Windows interop.
     let mut command = powershell(POWERSHELL_CLIPBOARD);
     let stdout = run(&mut command, None, Duration::from_secs(20), cancellation)?;
-    super::base64::decode(std::str::from_utf8(&stdout).unwrap_or("!"))
+    crate::base64::decode(std::str::from_utf8(&stdout).unwrap_or("!"))
 }
 
 /// Produces a provider-ready image at most 2048 pixels on its long side: PNG,
@@ -177,7 +177,7 @@ fn windows_converted(stdout: Vec<u8>) -> Result<(&'static str, Vec<u8>), String>
         "jpg" => "jpg",
         _ => return Err("Image conversion failed".into()),
     };
-    Ok((extension, super::base64::decode(data)?))
+    Ok((extension, crate::base64::decode(data)?))
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -293,10 +293,7 @@ mod tests {
         let mut page = png;
         page.resize(600_000, 0);
         assert!(convert(&page, &Cancellation::default()).unwrap().1.len() < page.len());
-        let url = format!(
-            "data:image/png;base64,{}",
-            super::super::base64::encode(&page)
-        );
+        let url = format!("data:image/png;base64,{}", crate::base64::encode(&page));
         let mut message = crate::json::Value::object([(
             "annotations",
             crate::json::Value::Array(vec![crate::json::Value::string(&url)]),

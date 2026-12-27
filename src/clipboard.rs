@@ -133,7 +133,7 @@ fn terminal_packet(
     }
     Ok(Delivery::Terminal(format!(
         "\x1b]52;c;{}\x07",
-        crate::attachments::base64::encode(data)
+        crate::base64::encode(data)
     )))
 }
 

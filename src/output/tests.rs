@@ -53,6 +53,22 @@ fn credential_renewal_never_replays_published_bytes_or_drops_a_false_prefix() {
 }
 
 #[test]
+fn credential_renewal_overwrites_flushed_prefix_when_secret_completes_across_boundary() {
+    let directory = Directory::new();
+    let credentials = Redactor::new("initial-secret".into());
+    let store = Store::new(directory.path().join("logs"), credentials.clone());
+    let mut logs = store.create().unwrap();
+    logs.stdout.write(b"ok renewed-token-").unwrap();
+    credentials.add_secret("renewed-token-secret-tail-1234567890".into());
+    logs.stdout.write(b"secret-tail-1234567890 done").unwrap();
+    logs.stdout.finish().unwrap();
+    assert_eq!(
+        fs::read_to_string(store.resolve(&logs.stdout_ref).unwrap()).unwrap(),
+        "ok [redacted] done"
+    );
+}
+
+#[test]
 fn owned_outputs_are_lazy_and_cross_session_references_survive_reconfiguration() {
     let home = Directory::new();
     let project = Directory::new();
@@ -190,7 +206,14 @@ fn removal_cleans_orphans_and_leaves_unscoped_legacy_files() {
             ),
         ),
     ]));
-    let prepared = prepare_removal(&root, project.path(), &selected.id, &selected).unwrap();
+    let prepared = prepare_removal(
+        &root,
+        project.path(),
+        &selected.id,
+        &selected.id,
+        &selected.directory,
+    )
+    .unwrap();
     let removed = prepared.remove().unwrap();
     assert_eq!(removed.files, 5); // two streams, orphan, nested file, marker
     assert_eq!(removed.directories, 2);
@@ -214,10 +237,16 @@ fn absent_output_directory_is_not_created_during_removal() {
     let project = Directory::new();
     let root = home.path().join("missing");
     let selected = document(project.path());
-    let removed = prepare_removal(&root, project.path(), &selected.id, &selected)
-        .unwrap()
-        .remove()
-        .unwrap();
+    let removed = prepare_removal(
+        &root,
+        project.path(),
+        &selected.id,
+        &selected.id,
+        &selected.directory,
+    )
+    .unwrap()
+    .remove()
+    .unwrap();
     assert_eq!(removed.files, 0);
     assert_eq!(removed.directories, 0);
     assert!(!root.exists());
@@ -253,14 +282,41 @@ fn foreign_or_missing_marker_preserves_existing_output() {
         .encode(),
     )
     .unwrap();
-    assert!(prepare_removal(&root, project.path(), &selected.id, &selected).is_err());
+    assert!(
+        prepare_removal(
+            &root,
+            project.path(),
+            &selected.id,
+            &selected.id,
+            &selected.directory,
+        )
+        .is_err()
+    );
     assert!(store.create().is_err());
     assert!(owned.join(".jecode-output.json").exists());
     fs::write(&marker, b"{}").unwrap();
-    assert!(prepare_removal(&root, project.path(), &selected.id, &selected).is_err());
+    assert!(
+        prepare_removal(
+            &root,
+            project.path(),
+            &selected.id,
+            &selected.id,
+            &selected.directory,
+        )
+        .is_err()
+    );
     fs::write(&marker, original).unwrap();
     fs::remove_file(&marker).unwrap();
-    assert!(prepare_removal(&root, project.path(), &selected.id, &selected).is_err());
+    assert!(
+        prepare_removal(
+            &root,
+            project.path(),
+            &selected.id,
+            &selected.id,
+            &selected.directory,
+        )
+        .is_err()
+    );
     assert!(owned.exists());
 }
 
@@ -282,9 +338,15 @@ fn directory_links_block_output_removal_even_when_temporary_links_are_allowed() 
     drop(logs);
     let link = target.parent().unwrap().join("linked");
     crate::test_support::link_directory(project.path(), &link);
-    let error = prepare_removal(&root, project.path(), &selected.id, &selected)
-        .err()
-        .unwrap();
+    let error = prepare_removal(
+        &root,
+        project.path(),
+        &selected.id,
+        &selected.id,
+        &selected.directory,
+    )
+    .err()
+    .unwrap();
     assert!(
         error.contains("linked") && error.contains("retry"),
         "{error}"
@@ -320,7 +382,16 @@ fn linked_output_entry_blocks_removal_and_resolution_when_symlinks_are_available
             .resolve(&format!("output:{}:9-9-9:stdout", selected.id))
             .is_err()
     );
-    assert!(prepare_removal(&root, project.path(), &selected.id, &selected).is_err());
+    assert!(
+        prepare_removal(
+            &root,
+            project.path(),
+            &selected.id,
+            &selected.id,
+            &selected.directory,
+        )
+        .is_err()
+    );
     assert!(target.exists());
 }
 
@@ -349,7 +420,16 @@ fn linked_output_entry_blocks_removal_and_resolution() {
             .resolve(&format!("output:{}:9-9-9:stdout", selected.id))
             .is_err()
     );
-    assert!(prepare_removal(&root, project.path(), &selected.id, &selected).is_err());
+    assert!(
+        prepare_removal(
+            &root,
+            project.path(),
+            &selected.id,
+            &selected.id,
+            &selected.directory,
+        )
+        .is_err()
+    );
     assert!(target.exists());
 }
 
@@ -368,13 +448,27 @@ fn failed_final_directory_removal_restores_owner_for_retry() {
     )
     .unwrap();
     drop(store.create().unwrap());
-    let removal = prepare_removal(&root, project.path(), &selected.id, &selected).unwrap();
+    let removal = prepare_removal(
+        &root,
+        project.path(),
+        &selected.id,
+        &selected.id,
+        &selected.directory,
+    )
+    .unwrap();
     let owned = root.join(&selected.id).join("outputs");
     fs::write(owned.join("late-file"), b"late").unwrap();
     let error = removal.remove().err().unwrap();
     assert!(error.contains("Output ownership was restored"), "{error}");
     assert!(owned.join(".jecode-output.json").is_file());
-    let retry = prepare_removal(&root, project.path(), &selected.id, &selected).unwrap();
+    let retry = prepare_removal(
+        &root,
+        project.path(),
+        &selected.id,
+        &selected.id,
+        &selected.directory,
+    )
+    .unwrap();
     let removed = retry.remove().unwrap();
     assert_eq!(removed.files, 2); // late file and restored marker
     assert_eq!(removed.directories, 1);
@@ -398,7 +492,14 @@ fn parent_permissions_failure_retains_owner_for_retry() {
     )
     .unwrap();
     drop(store.create().unwrap());
-    let removal = prepare_removal(&root, project.path(), &selected.id, &selected).unwrap();
+    let removal = prepare_removal(
+        &root,
+        project.path(),
+        &selected.id,
+        &selected.id,
+        &selected.directory,
+    )
+    .unwrap();
     let previous = fs::metadata(&root).unwrap().permissions();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o500)).unwrap();
     let result = removal.remove();
@@ -413,9 +514,15 @@ fn parent_permissions_failure_retains_owner_for_retry() {
             .join(".jecode-output.json")
             .is_file()
     );
-    prepare_removal(&root, project.path(), &selected.id, &selected)
-        .unwrap()
-        .remove()
-        .unwrap();
+    prepare_removal(
+        &root,
+        project.path(),
+        &selected.id,
+        &selected.id,
+        &selected.directory,
+    )
+    .unwrap()
+    .remove()
+    .unwrap();
     assert!(!root.join(&selected.id).join("outputs").exists());
 }

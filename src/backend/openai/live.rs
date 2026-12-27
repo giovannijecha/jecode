@@ -160,7 +160,7 @@ fn live_tool_roundtrip_uses_context_and_selected_effort() {
 fn live_image_and_tool_roundtrip() {
     // Original 64x64 blue image generated with the Windows drawing API.
     const IMAGE: &str = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAACJSURBVHhe5cgxAQAADMOg+je9CYgEDh623dkSmoQmoUloEpqEJqFJaBKahCahSWgSmoQmoUloEpqEJqFJaBKahCahSWgSmoQmoUloEpqEJqFJaBKahCahSWgSmoQmoUloEpqEJqFJaBKahCahSWgSmoQmoUloEpqEJqFJaBKahCahSWgSmoQmYXlhqOHSNEsP9wAAAABJRU5ErkJggg==";
-    let bytes = crate::attachments::base64::decode(IMAGE).unwrap();
+    let bytes = crate::base64::decode(IMAGE).unwrap();
     live_tool_workload(Some(&bytes), "BLUE");
 }
 

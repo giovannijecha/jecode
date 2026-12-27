@@ -116,7 +116,12 @@ fn transport_output(stdout: &[u8], stderr: &[u8], exit: i32) -> process::Output 
 fn request_failures_retain_native_http_and_status_diagnostics() {
     let api = Api::fixture("http://127.0.0.1:1/chat/completions");
     let native = api
-        .response(transport_output(b"", b"native diagnostic", 26), None)
+        .response(
+            transport_output(b"", b"native diagnostic", 26),
+            None,
+            Vec::new(),
+            None,
+        )
         .unwrap_err();
     for detail in ["exit 26", "native diagnostic"] {
         assert!(native.message.contains(detail));
@@ -124,11 +129,9 @@ fn request_failures_retain_native_http_and_status_diagnostics() {
     let delay = Some(Duration::from_secs(2));
     let http = api
         .response(
-            transport_output(
-                b"HTTP/1.1 503 Unavailable\r\n\r\n{\"error\":{\"message\":\"overloaded\"}}\n503",
-                b"",
-                0,
-            ),
+            transport_output(b"", b"", 0),
+            Some(503),
+            b"{\"error\":{\"message\":\"overloaded\"}}".to_vec(),
             delay,
         )
         .unwrap_err();
@@ -137,7 +140,7 @@ fn request_failures_retain_native_http_and_status_diagnostics() {
     assert!(http.message.contains("HTTP 503"));
     assert!(http.message.contains("overloaded"));
     let invalid = api
-        .response(transport_output(&[0xff], b"", 0), None)
+        .response(transport_output(b"", b"", 0), Some(200), vec![0xff], None)
         .unwrap_err();
     assert!(invalid.message.contains("invalid UTF-8"));
 }
@@ -146,7 +149,7 @@ fn request_failures_retain_native_http_and_status_diagnostics() {
 fn native_http_failure_preserves_safe_diagnostic() {
     let api = Api::fixture("http://127.0.0.1:1/chat/completions");
     let output = transport_output(b"", b"Native HTTP request failed: SocketException", 1);
-    let error = api.response(output, None).unwrap_err();
+    let error = api.response(output, None, Vec::new(), None).unwrap_err();
     assert!(error.message.contains("native HTTP (exit 1)"));
     assert!(error.message.contains("SocketException"));
 }
@@ -156,7 +159,9 @@ fn invalid_native_request_is_terminal() {
     let api = Api::fixture("http://127.0.0.1:1/chat/completions");
     let output = transport_output(b"", b"Native HTTP request header is invalid", 1);
     assert_eq!(
-        api.response(output, None).unwrap_err().kind,
+        api.response(output, None, Vec::new(), None)
+            .unwrap_err()
+            .kind,
         crate::backend::FailureKind::Terminal
     );
 }
@@ -166,7 +171,9 @@ fn native_transport_failure_is_temporary() {
     let api = Api::fixture("http://127.0.0.1:1/chat/completions");
     let output = transport_output(b"", b"Native HTTP receive failed", 2);
     assert_eq!(
-        api.response(output, None).unwrap_err().kind,
+        api.response(output, None, Vec::new(), None)
+            .unwrap_err()
+            .kind,
         crate::backend::FailureKind::Temporary
     );
 }

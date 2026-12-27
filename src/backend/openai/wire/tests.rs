@@ -162,10 +162,7 @@ fn pdf_inline_limit_retains_a_local_reference_above_the_boundary() {
         .unwrap()
         .strip_prefix("data:application/pdf;base64,")
         .unwrap();
-    assert_eq!(
-        attachments::base64::decode(data).unwrap(),
-        b"%PDF-1.4\n%%EOF\n"
-    );
+    assert_eq!(crate::base64::decode(data).unwrap(), b"%PDF-1.4\n%%EOF\n");
     pdf.size += 1;
     let above = request(
         "model",

@@ -4,7 +4,7 @@ use crate::cli::{Failure, Resume, Run, Selection, Start, usage};
 use crate::config::{self, Settings, Store};
 use crate::session::SessionConfig;
 use crate::{setup, tools::Tools};
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 use std::path::Path;
 
 mod input;
@@ -183,7 +183,7 @@ pub fn run(run: Run) -> Result<(), Failure> {
         new_selection.mode.unwrap_or(settings.default_mode),
         process_resume,
     );
-    agent.include_credentials(account_redactor(config_home, &mut status)?);
+    agent.include_credentials(crate::auth::account_redactor(config_home, &mut status)?);
     for services in settings.configured_services(config_home) {
         agent.register_backend(services);
     }
@@ -225,35 +225,6 @@ pub fn run(run: Run) -> Result<(), Failure> {
         notice,
         run.selection,
     )?)
-}
-
-pub(crate) fn account_redactor(
-    home: &Path,
-    status: &mut impl Write,
-) -> Result<crate::redact::Redactor, String> {
-    let mut redactor = crate::redact::Redactor::empty();
-    for backend in crate::backend::available()
-        .iter()
-        .filter(|backend| crate::auth::account_backend(backend.id))
-    {
-        let (account_redactor, invalid) =
-            crate::auth::AccountStore::new(home.to_path_buf(), backend.id).redactor_report()?;
-        redactor.include(account_redactor);
-        if invalid > 0 {
-            writeln!(
-                status,
-                "Skipped {invalid} invalid {} account record(s); inspect the saved accounts.",
-                backend.name
-            )
-            .map_err(|error| {
-                format!(
-                    "Could not report invalid {} accounts: {error}",
-                    backend.name
-                )
-            })?;
-        }
-    }
-    Ok(redactor)
 }
 
 fn require_terminal() -> Result<(), String> {
@@ -368,7 +339,7 @@ mod tests {
             .unwrap();
         fs::write(home.join("accounts/openai/account-bad.json"), "{broken").unwrap();
         let mut status = Vec::new();
-        let redactor = account_redactor(home, &mut status).unwrap();
+        let redactor = crate::auth::account_redactor(home, &mut status).unwrap();
         assert_eq!(redactor.text("valid-access-token"), "[redacted]");
         assert!(
             String::from_utf8(status)
@@ -385,7 +356,7 @@ mod tests {
             .unwrap();
         crate::auth::anthropic::Store::fixture_account(home.to_path_buf(), "isolated-claude-token")
             .unwrap();
-        let redactor = account_redactor(home, &mut Vec::new()).unwrap();
+        let redactor = crate::auth::account_redactor(home, &mut Vec::new()).unwrap();
         assert_eq!(
             redactor.text("isolated-chatgpt-token isolated-claude-token"),
             "[redacted] [redacted]"

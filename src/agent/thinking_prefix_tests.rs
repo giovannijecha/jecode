@@ -251,9 +251,7 @@ fn screenshots_and_native_blocks_stay_in_the_signed_prefix_across_turns_and_resu
     let directory = Directory::new();
     let home = Directory::new();
     let shots = screenshots(&directory);
-    let encoded = shots
-        .each_ref()
-        .map(|bytes| crate::attachments::base64::encode(bytes));
+    let encoded = shots.each_ref().map(|bytes| crate::base64::encode(bytes));
     // JSON text in an array field is decoded for execution but must replay as sent.
     let first = [
         signed("Inspect the first screenshot", "sig-1"),

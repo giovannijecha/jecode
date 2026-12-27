@@ -52,7 +52,7 @@ fn sha1(message: &[u8]) -> [u8; 20] {
 fn the_fixture_handshake_digest_matches_the_rfc_example() {
     let digest = sha1(b"dGhlIHNhbXBsZSBub25jZQ==258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
     assert_eq!(
-        crate::attachments::base64::encode(&digest),
+        crate::base64::encode(&digest),
         "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
     );
 }
@@ -97,7 +97,7 @@ impl Peer {
 
     pub(super) fn accept_upgrade(&mut self, headers: &[(String, String)]) {
         let key = header(headers, "sec-websocket-key").unwrap();
-        let accept = crate::attachments::base64::encode(&sha1(
+        let accept = crate::base64::encode(&sha1(
             format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
         ));
         write!(

@@ -5,6 +5,7 @@ mod charges;
 #[cfg(test)]
 mod delegation_tests;
 mod failure;
+pub(crate) mod headers;
 pub(crate) mod openai;
 pub(crate) mod openrouter;
 mod providers;
@@ -236,6 +237,7 @@ pub struct BackendInfo {
     pub id: &'static str,
     pub name: &'static str,
     pub key_url: Option<&'static str>,
+    #[cfg(test)]
     pub credential_env: &'static [&'static str],
 }
 /// Checks credential syntax without contacting the backend.

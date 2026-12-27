@@ -30,7 +30,7 @@ fn unique(directory: &Path, stem: &str) -> PathBuf {
     directory.join(format!(
         "{stem}-{}-{}{extension}",
         std::process::id(),
-        crate::sessions::now()
+        crate::storage::now()
     ))
 }
 
@@ -216,7 +216,7 @@ if ($null -eq $value) { exit 0 }
     let Some((kind, encoded)) = output.split_once('\n') else {
         return Ok(0);
     };
-    let value = crate::attachments::base64::decode(encoded.trim())
+    let value = crate::base64::decode(encoded.trim())
         .ok()
         .and_then(|bytes| String::from_utf8(bytes).ok())
         .ok_or("Could not read the user PATH")?;
@@ -234,7 +234,7 @@ if ($env:JECODE_PATH_KEY -eq 'Environment') {
     [Environment]::SetEnvironmentVariable('JECODE_PATH_REFRESH', $null, 'User')
 }
 'ok'"#;
-    let encoded = crate::attachments::base64::encode(next.as_bytes());
+    let encoded = crate::base64::encode(next.as_bytes());
     let result = powershell(
         write,
         &[

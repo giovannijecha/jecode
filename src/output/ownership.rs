@@ -1,6 +1,6 @@
 use crate::disk::owned::{self, Marker};
 use crate::json::Value;
-use crate::sessions::layout;
+use crate::storage::layout;
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 
@@ -19,7 +19,7 @@ pub(super) struct Identity {
 
 impl Identity {
     pub fn new(project: PathBuf, session: &str) -> Result<Self, String> {
-        if !crate::sessions::valid_id(session) {
+        if !crate::storage::valid_id(session) {
             return Err("Invalid output session identifier".into());
         }
         let project = fs::canonicalize(project)
@@ -196,11 +196,12 @@ pub(crate) fn prepare_removal(
     sessions: &Path,
     project: &Path,
     session: &str,
-    document: &crate::sessions::Document,
+    document_id: &str,
+    document_directory: &Path,
 ) -> Result<Removal, String> {
     let identity = Identity::new(project.to_path_buf(), session)?;
-    if document.id != session
-        || fs::canonicalize(&document.directory).ok().as_ref() != Some(&identity.project)
+    if document_id != session
+        || fs::canonicalize(document_directory).ok().as_ref() != Some(&identity.project)
     {
         return Err("Output removal identity differs from the session".into());
     }

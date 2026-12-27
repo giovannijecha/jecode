@@ -77,7 +77,7 @@ impl Agent {
         let mut tools = tools;
         tools.include_credentials(redactor.clone());
         let collaboration = crate::collaboration::Observer::default();
-        tools.configure_collaborators(collaboration.clone());
+        tools.configure_collaborators(std::sync::Arc::new(collaboration.clone()));
         let mut agent = Self {
             client,
             accounts: std::collections::BTreeMap::new(),

@@ -8,10 +8,11 @@
 //! response; their references remain in history for later reads.
 
 use crate::attachments::{
-    Attachment, Inputs, Kind, PDF_INLINE_BYTES, Pool, active_view_start, base64, requested,
+    Attachment, Inputs, Kind, PDF_INLINE_BYTES, Pool, active_view_start, requested,
 };
 #[cfg(test)]
 pub use crate::attachments::{user_text, weight, weight_for};
+use crate::base64;
 use crate::json::Value;
 
 /// The OpenRouter PDF engine. Models with native file input read the PDF

@@ -46,10 +46,20 @@ static int read_line(int secret) {
     char *line = NULL;
     size_t capacity = 0;
     ssize_t count = getline(&line, &capacity, stdin);
-    int result = count < 0 ? 3 : 0;
+    int result = count < 0 ? 2 : 0;
     if (secret && tcsetattr(STDIN_FILENO, TCSANOW, &saved) < 0) result = 2;
     if (interrupted) result = 128 + interrupted;
-    if (!result && secret && fwrite(line, 1, (size_t)count, stdout) != (size_t)count) result = 2;
+    if (!result && secret) {
+        size_t visible = (size_t)count;
+        while (visible > 0 && (line[visible - 1] == '\n' || line[visible - 1] == '\r')) {
+            visible--;
+        }
+        if (visible > 512) {
+            result = 3;
+        } else if (fwrite(line, 1, (size_t)count, stdout) != (size_t)count) {
+            result = 2;
+        }
+    }
     free(line);
     return result;
 }

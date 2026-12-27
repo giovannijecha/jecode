@@ -4,6 +4,16 @@ use super::Observer;
 use crate::json::Value;
 use std::path::PathBuf;
 
+impl crate::tools::TemporaryLookup for Observer {
+    fn temporary_files(
+        &self,
+        agent: Option<&str>,
+        alias: &str,
+    ) -> Result<Vec<(String, PathBuf, PathBuf)>, String> {
+        Observer::temporary_files(self, agent, alias)
+    }
+}
+
 impl Observer {
     /// The collaborators of this conversation whose temporary areas hold
     /// `alias`, in the order they started, each with the area and the file;

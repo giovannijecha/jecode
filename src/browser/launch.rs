@@ -33,7 +33,7 @@ pub(super) fn start(
             "--no-default-browser-check",
             "about:blank",
         ]);
-    crate::auth::isolate_environment(&mut command);
+    crate::redact::isolate_environment(&mut command);
     if !visible {
         command.arg("--headless=new");
     }

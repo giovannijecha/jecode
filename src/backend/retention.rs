@@ -7,7 +7,7 @@
 use crate::json::Value;
 
 /// The request-only field naming the conversation's retention.
-pub const MARKER: &str = "jecode_cache_retention";
+pub(crate) use crate::conversation::RETENTION_MARKER as MARKER;
 
 /// Saved as `context.prompt_cache`. Adapters with explicit cache lifetimes
 /// (Claude models) apply it; others keep their provider's automatic caching.

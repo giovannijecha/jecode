@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub(super) use crate::attachments::base64::encode as base64;
+pub(super) use crate::base64::encode as base64;
 
 #[cfg(test)]
 mod dialog_tests;

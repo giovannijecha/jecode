@@ -250,6 +250,9 @@ fn omit_inline_binary(value: &mut Value) {
     }
 }
 
+/// The request-only field naming the conversation's prompt-cache retention.
+pub(crate) const RETENTION_MARKER: &str = "jecode_cache_retention";
+
 /// Returns a backend input projection, restoring opaque fields only for the
 /// exact backend and model that wrote them. The backend then materializes
 /// and removes local attachment metadata.
@@ -265,7 +268,7 @@ pub fn project(message: &Value, current: &Origin) -> Value {
     if fields.get("jecode_request_state") == Some(&Value::Bool(true)) {
         projected.insert("jecode_request_state".into(), Value::Bool(true));
     }
-    for key in ["jecode_cache_prefix", crate::backend::retention::MARKER] {
+    for key in ["jecode_cache_prefix", RETENTION_MARKER] {
         if let Some(value) = fields.get(key) {
             projected.insert(key.into(), value.clone());
         }

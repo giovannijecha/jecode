@@ -99,8 +99,21 @@ pub(super) fn command(
         Some(Value::String(text)) => Some(text.as_bytes().to_vec()),
         Some(_) => return Err("stdin must be a string".into()),
     };
-    let label = crate::events::target("exec", arguments);
+    let label = label(arguments);
     Ok((command, input, label))
+}
+
+pub(crate) fn label(arguments: &Value) -> String {
+    let executable = arguments
+        .get("executable")
+        .and_then(Value::as_str)
+        .unwrap_or("invalid arguments");
+    match arguments.get("args").and_then(Value::as_array) {
+        Some(args) if !args.is_empty() => {
+            format!("{executable} {}", Value::Array(args.to_vec()).encode())
+        }
+        _ => executable.into(),
+    }
 }
 
 /// The canonical working directory: `cwd` absolute or project-relative, the

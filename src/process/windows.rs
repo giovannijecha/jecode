@@ -50,7 +50,7 @@ fn configure(helper: &mut Command, command: &Command) {
     if let Some(directory) = command.get_current_dir() {
         helper.current_dir(ordinary_path(directory));
     }
-    crate::auth::isolate_environment(helper);
+    crate::redact::isolate_environment(helper);
     for (key, value) in command.get_envs() {
         if let Some(value) = value {
             helper.env(key, value);

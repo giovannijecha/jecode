@@ -6,7 +6,6 @@ mod calls;
 mod capacity;
 mod completion;
 mod failure;
-mod headers;
 mod models;
 mod served;
 mod stream;
@@ -22,6 +21,7 @@ use crate::json::Value;
 use crate::redact::Redactor;
 
 const BASE_URL: &str = "https://openrouter.ai/api/v1";
+#[cfg(test)]
 pub(super) const CREDENTIAL_ENV: &[&str] = &["OPENROUTER_API_KEY"];
 
 #[derive(Clone)]

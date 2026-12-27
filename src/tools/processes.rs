@@ -210,7 +210,7 @@ impl Registry {
         #[cfg(all(test, unix))]
         let capture_probe = started.capture_probe();
         let entry = Arc::new(Entry {
-            id: format!("process-{}", crate::sessions::identifier()),
+            id: format!("process-{}", crate::storage::identifier()),
             command: command.into(),
             streams,
             stop: Cancellation::default(),
