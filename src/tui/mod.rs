@@ -394,7 +394,9 @@ pub(crate) fn launch(
             let delay = delay.min(background.wait().unwrap_or(Duration::MAX));
             let delay = delay.min(decoder.wait().unwrap_or(Duration::MAX));
             if app.job.is_some()
+                || app.deletion_job.is_some()
                 || app.copy_job.is_some()
+                || app.auth_updates.is_some()
                 || !app.imports.is_empty()
                 || app.references_pending()
             {

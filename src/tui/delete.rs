@@ -52,9 +52,13 @@ impl App {
             .take()
             .ok_or("Session deletion requires a ready turn")?;
         let selected = id.to_string();
+        let waker = self.terminal.as_ref().map(super::terminal::Terminal::waker);
         self.deletion_job = Some(Job {
             task: thread::spawn(move || {
                 let result = agent.delete_session_selection(&selected, &backend, model, effort);
+                if let Some(waker) = waker {
+                    waker.wake();
+                }
                 (agent, result)
             }),
             id: id.into(),
