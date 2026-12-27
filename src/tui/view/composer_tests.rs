@@ -57,6 +57,7 @@ fn idle_composer_has_no_prefix_and_exactly_two_hairlines() {
         }));
     }
 }
+
 #[test]
 fn empty_composer_hint_sweeps_once_without_moving_the_caret() {
     for width in [5, 10, 80] {
@@ -81,14 +82,15 @@ fn empty_composer_hint_sweeps_once_without_moving_the_caret() {
         assert_ne!(lit, still);
         assert!(state.write_hint.moving());
         assert!(!state.advance_write_hint(105));
-        // A narrow label must not start a second sweep in the same appearance.
-        assert!(state.advance_write_hint(119));
-        if width < 15 {
-            assert_eq!(input(&state), still);
-        }
-        assert!(state.advance_write_hint(121));
+        // The last visible cell (including an ellipsis) gets the trailing highlight.
+        let end = 100 + text::cells(&still.plain()) + 6;
+        assert!(state.advance_write_hint(end - 1));
+        assert_ne!(input(&state), still);
+        assert!(state.advance_write_hint(end));
         assert_eq!(input(&state), still);
         assert!(!state.write_hint.moving());
+        state.width = 80;
+        assert!(!state.advance_write_hint(end + 1));
         assert!(!state.advance_write_hint(200));
     }
 }

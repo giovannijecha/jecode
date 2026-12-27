@@ -170,9 +170,23 @@ impl State {
             && self.activity.is_none()
             && self.width >= 2
             && self.height >= 2;
-        self.write_hint.advance(shown, frame)
+        let width = if shown {
+            placeholder_width(self.width)
+        } else {
+            0
+        };
+        self.write_hint.advance(width, frame)
     }
 }
+
+fn placeholder_width(columns: usize) -> usize {
+    if columns < 7 {
+        columns
+    } else {
+        input_width(columns)
+    }
+}
+
 pub(super) fn panel_open(state: &State) -> bool {
     state.interaction() != Interaction::Compose
 }

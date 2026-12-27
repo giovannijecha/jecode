@@ -88,38 +88,54 @@ fn band(label: &str, phase: usize, bold: bool) -> Line {
 }
 
 /// A single sweep per appearance of the empty, idle composer.
-#[derive(Default)]
-pub(super) struct WriteHint {
-    shown_at: Option<usize>,
-    phase: Option<usize>,
+#[derive(Default, PartialEq)]
+pub(super) enum WriteHint {
+    #[default]
+    Hidden,
+    Moving {
+        start: usize,
+        phase: usize,
+    },
+    Still,
 }
 
 impl WriteHint {
     pub const LABEL: &str = "Write a message";
 
     /// Advance before painting so the final, unlit frame is drawn before we stop waking.
-    pub fn advance(&mut self, shown: bool, frame: usize) -> bool {
-        let phase = if shown {
-            let phase = frame.saturating_sub(*self.shown_at.get_or_insert(frame));
-            // The ASCII label is fully unlit when the band is two cells past it.
-            (phase < LEAD + Self::LABEL.len() + 2).then_some(phase)
-        } else {
-            self.shown_at = None;
-            None
+    pub fn advance(&mut self, width: usize, frame: usize) -> bool {
+        let next = match *self {
+            _ if width == 0 => Self::Hidden,
+            Self::Hidden => Self::Moving {
+                start: frame,
+                phase: 0,
+            },
+            Self::Moving { start, .. } => {
+                let phase = frame.saturating_sub(start);
+                let cells = width.min(text::cells(Self::LABEL));
+                // Stop when the trailing edge clears the last visible cell.
+                if phase < LEAD + cells + 2 {
+                    Self::Moving { start, phase }
+                } else {
+                    Self::Still
+                }
+            }
+            Self::Still => return false,
         };
-        std::mem::replace(&mut self.phase, phase) != phase
+        let changed = *self != next;
+        *self = next;
+        changed
     }
 
     pub fn moving(&self) -> bool {
-        self.phase.is_some()
+        matches!(self, Self::Moving { .. })
     }
 
     pub fn line(&self, label: &str) -> Line {
-        // Unlike a live status, the sweep never wraps, even when the label is clipped.
-        self.phase.map_or_else(
-            || Line::new(label, S_BASE),
-            |phase| band(label, phase, false),
-        )
+        match *self {
+            Self::Moving { phase, .. } => band(label, phase, false),
+            _ => Line::new(label, S_BASE),
+        }
     }
 }
 

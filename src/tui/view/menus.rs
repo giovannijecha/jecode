@@ -26,9 +26,10 @@ pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
         // Align with the composer. Wrap rather than truncate, including sign-in links.
         Purpose::Loading => Box::new(move |_| {
             motion::shimmer(&menu.message, motion::frame(), false)
-                .wrap(columns, true)
-                .into_iter()
-                .map(|row| (row, Part::Keep))
+                .into_wrapped(columns, true)
+                // Keep the first line, but don't crowd out Esc with continuation rows.
+                .enumerate()
+                .map(|(i, row)| (row, if i == 0 { Part::Keep } else { Part::Row(i) }))
                 .collect()
         }),
         Purpose::Commands { .. } => Box::new(move |room| commands::palette(menu, columns, room)),

@@ -133,6 +133,20 @@ fn loading_starts_in_the_composers_cell_and_only_the_label_shimmers() {
 }
 
 #[test]
+fn loading_keeps_the_escape_hint_when_wrapped_rows_overflow() {
+    let state = State {
+        width: 24,
+        height: 4,
+        selector: Some(Selector::loading("Model", &"Loading… ".repeat(12), false)),
+        ..State::default()
+    };
+    let rows = frame(&state, "model", "dir").live;
+    assert!(rows[0].plain().contains("Model"));
+    assert!(rows[1].plain().starts_with("Loading…"));
+    assert!(rows.last().unwrap().plain().contains("Esc close"));
+}
+
+#[test]
 fn sign_in_link_wraps_without_losing_the_url_or_escape_control() {
     let url = "https://auth.openai.com/oauth/authorize?client_id=fixture&state=long-fixture-state";
     let mut menu = Selector::loading(
