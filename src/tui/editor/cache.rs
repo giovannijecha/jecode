@@ -48,13 +48,21 @@ impl Cache {
                 let from =
                     first_change(&self.chips, &chips).map_or(common, |start| start.min(common));
                 if edited || from < common {
-                    // Start before the edit boundary so combining marks and joins can
-                    // extend the preceding glyph, including at a wrapped row boundary.
-                    let row = self
+                    // Start at the beginning of the edited logical line so word-wrapping
+                    // can pull shortened words back onto earlier visual rows and combining
+                    // marks stay joined across wrapped boundaries.
+                    let mut row = self
                         .layout
                         .rows
                         .partition_point(|row| row.positions[0].0 < from)
                         .saturating_sub(1);
+                    while row > 0 {
+                        let start = self.layout.rows[row].positions[0].0;
+                        if start > 0 && source.as_bytes().get(start - 1) == Some(&b'\n') {
+                            break;
+                        }
+                        row -= 1;
+                    }
                     Rc::make_mut(&mut self.layout).reflow(source, row, columns, &labels, &chips);
                 }
             }

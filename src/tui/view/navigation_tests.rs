@@ -29,10 +29,14 @@ fn composer_position_tracks_the_caret_and_wrapping_without_changing_the_draft() 
     // Fifteen rows give the draft its smallest window, five rows.
     state.height = 15;
     let original = state.editor.text.clone();
+    // Edge-anchored scroll: stays stable inside the visible window, scrolls only past an edge.
     for (cursor, range, first) in [
         (0, "1–5 / 7", "one"),
-        ("one\ntwo\nthree\nfo".len(), "2–6 / 7", "two"),
+        ("one\ntwo\nthree\nfo".len(), "1–5 / 7", "one"),
+        ("one\ntwo\nthree\nfour\nfive\nsi".len(), "2–6 / 7", "two"),
         (original.len(), "3–7 / 7", "three"),
+        ("one\ntwo\nthree\nfo".len(), "3–7 / 7", "three"),
+        ("one\ntw".len(), "2–6 / 7", "two"),
     ] {
         state.editor.cursor = cursor;
         let frame = composer_frame(&state, "model", "directory");

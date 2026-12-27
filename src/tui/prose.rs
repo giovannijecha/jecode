@@ -1,12 +1,15 @@
 //! Only the opening row uses the reply's two-cell inset for a dot.
 use super::{line::Line, markdown, theme::BODY};
 
-// Leave room for a wide glyph even at the smallest terminal widths.
+// Leave room for a wide glyph at tiny widths, and symmetric two-cell margins
+// (`[2..columns - 2]`) once the terminal is at least 7 columns wide.
 fn width(columns: usize) -> usize {
     if columns < 4 {
         columns.max(2)
-    } else {
+    } else if columns < 7 {
         columns - 2
+    } else {
+        columns - 4
     }
 }
 

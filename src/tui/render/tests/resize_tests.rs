@@ -142,7 +142,8 @@ fn resizing_during_streaming_then_tools_and_finalization_never_saves_provisional
     let text = owned_transcript(&mut display, &mut screen, &state, settled);
     assert!(!text.contains("outside shell output"));
     assert!(!text.contains("provisional"));
-    assert_eq!(text.matches("retained paragraph").count(), 30);
+    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(normalized.matches("retained paragraph").count(), 30);
     assert_eq!(text.matches("A completed answer.").count(), 1);
     assert_eq!(text.matches("inspect-command").count(), 1);
     assert!(!text.contains("captured output"));

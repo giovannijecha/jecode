@@ -211,3 +211,33 @@ fn cached_layout_tracks_attachment_labels_public_text_changes_and_cursor_moves()
     assert_eq!(clone, editor);
     assert_fresh_layout(&clone, 15);
 }
+
+#[test]
+fn composer_word_wraps_and_pulls_shortened_words_back_across_incremental_edits() {
+    let mut editor = Editor::default();
+    editor.insert("hello worldwide");
+    let layout = editor.layout(10, true);
+    assert_eq!(
+        layout
+            .rows
+            .iter()
+            .map(|row| row.text.as_str())
+            .collect::<Vec<_>>(),
+        ["hello ", "worldwide"]
+    );
+    assert_fresh_layout(&editor, 10);
+    // Deleting "wide" pulls "world" back up onto the first row when width allows.
+    let mut editor = Editor::default();
+    editor.insert("hello worldwide");
+    assert_eq!(editor.layout(11, true).rows.len(), 2);
+    for _ in 0..4 {
+        editor.key(key(8, 0));
+        assert_fresh_layout(&editor, 11);
+    }
+    let layout = editor.layout(11, true);
+    assert_eq!(layout.rows[0].text, "hello world");
+    // An unbroken word longer than the width falls back cleanly without empty leading rows.
+    let long = Layout::new("abcdefghij", 10, 6, &[], &[]);
+    assert_eq!(long.rows[0].text, "abcdef");
+    assert_eq!(long.rows[1].text, "ghij");
+}
