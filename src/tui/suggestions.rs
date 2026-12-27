@@ -10,7 +10,7 @@ pub struct Suggestions {
 
 impl Suggestions {
     pub fn refresh(&mut self, draft: &str) {
-        self.panel = draft.starts_with('/');
+        self.panel = draft.starts_with('/') && !draft.trim().contains('\n');
         self.visible = self.panel && !draft.chars().any(char::is_whitespace);
         self.matches = if self.visible {
             commands::suggestions(draft)

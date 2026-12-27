@@ -176,7 +176,7 @@ fn inspect_warns_about_a_running_process_and_manual_stop_still_works() {
     };
     let launch = tool_call(
         "launch",
-        "exec",
+        "bash",
         Value::object([
             ("executable", Value::string(program)),
             (

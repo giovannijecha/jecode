@@ -139,7 +139,7 @@ fn command_and_process_budgets_advertise_the_same_bounded_preview_contract() {
     for tool in definitions().as_array().unwrap().iter().filter(|tool| {
         matches!(
             tool.get("name").and_then(Value::as_str),
-            Some("bash" | "process" | "exec")
+            Some("bash" | "process")
         )
     }) {
         let budget = tool
@@ -228,20 +228,25 @@ fn provider_regression_unbounded_offsets_have_no_platform_sized_schema_maximum()
 }
 
 #[test]
-fn exec_is_appended_without_moving_browser_and_advertises_structured_terminal_input() {
+fn bash_advertises_both_command_language_and_structured_terminal_input() {
     let tools = definitions().as_array().unwrap();
     assert_eq!(
         tools[6].get("name").and_then(Value::as_str),
         Some("browser")
     );
-    let exec = &tools[7];
-    assert_eq!(exec.get("name").and_then(Value::as_str), Some("exec"));
-    let parameters = exec.get("parameters").unwrap();
-    assert_eq!(
-        parameters.get("required"),
-        Some(&Value::Array(vec![Value::string("executable")]))
-    );
+    let bash = &tools[3];
+    assert_eq!(bash.get("name").and_then(Value::as_str), Some("bash"));
+    let parameters = bash.get("parameters").unwrap();
+    assert_eq!(parameters.get("required"), Some(&Value::Array(vec![])));
     let fields = parameters.get("properties").unwrap();
+    assert_eq!(
+        fields.get("command").unwrap().get("type"),
+        Some(&Value::string("string"))
+    );
+    assert_eq!(
+        fields.get("executable").unwrap().get("type"),
+        Some(&Value::string("string"))
+    );
     assert_eq!(
         fields
             .get("args")
@@ -357,7 +362,6 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
             "process",
             "web",
             "browser",
-            "exec",
             "list",
             "search",
             "agent",
@@ -438,7 +442,7 @@ fn alerts_are_explicit_and_never_advertised_in_inspect() {
                 let name = tool.get("name").unwrap().as_str().unwrap();
                 let properties = tool.get("parameters").unwrap().get("properties").unwrap();
                 assert!(properties.get("notify_prefix").is_none());
-                let supports = enabled && matches!(name, "bash" | "exec" | "process");
+                let supports = enabled && matches!(name, "bash" | "process");
                 assert_eq!(properties.get("notify").is_some(), supports, "{name}");
                 if supports {
                     found += 1;
@@ -456,7 +460,7 @@ fn alerts_are_explicit_and_never_advertised_in_inspect() {
                     }
                 }
             }
-            assert_eq!(found, if enabled { 3 } else { 0 });
+            assert_eq!(found, if enabled { 2 } else { 0 });
         }
     }
 }

@@ -52,7 +52,7 @@ available: `read` can open `history:`, `skill:`, `output:`, `tmp:` and authorize
 area. `search` also accepts a shared temporary file or a saved `output:` stream.
 Attaching an outside file shares the copy, not its containing directory.
 
-There is no `write` or `edit`, even for `tmp:`, and no `bash`, `exec` or `browser`.
+There is no `write` or `edit`, even for `tmp:`, and no `bash` or `browser`.
 Inspect limits model calls, not your own actions or Jecode's storage of
 conversations, tool results and attachments. Requests still go to the provider.
 Even a GET can disclose data in a URL or trigger a change on a remote service.

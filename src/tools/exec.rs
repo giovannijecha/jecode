@@ -72,6 +72,20 @@ pub(super) fn command(
     let mut command = Command::new(program);
     command.args(&args).current_dir(cwd);
     crate::redact::isolate_environment(&mut command);
+    apply_env(&mut command, arguments)?;
+    if let Some(temporary) = temporary {
+        crate::scratch::export(&mut command, temporary);
+    }
+    let input = match arguments.get("stdin") {
+        None => None,
+        Some(Value::String(text)) => Some(text.as_bytes().to_vec()),
+        Some(_) => return Err("stdin must be a string".into()),
+    };
+    let label = label(arguments);
+    Ok((command, input, label))
+}
+
+pub(super) fn apply_env(command: &mut Command, arguments: &Value) -> Result<(), String> {
     if let Some(value) = arguments.get("env") {
         let Value::Object(env) = value else {
             return Err("env must be an object of string values or null".into());
@@ -91,16 +105,7 @@ pub(super) fn command(
             }
         }
     }
-    if let Some(temporary) = temporary {
-        crate::scratch::export(&mut command, temporary);
-    }
-    let input = match arguments.get("stdin") {
-        None => None,
-        Some(Value::String(text)) => Some(text.as_bytes().to_vec()),
-        Some(_) => return Err("stdin must be a string".into()),
-    };
-    let label = label(arguments);
-    Ok((command, input, label))
+    Ok(())
 }
 
 pub(crate) fn label(arguments: &Value) -> String {

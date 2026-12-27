@@ -45,6 +45,13 @@ pub(super) fn write_with_change(
     // an operation that was previously allowed.
     let previous = previous_text(&path, content.len());
     check_cancelled(cancellation)?;
+    if previous
+        .as_ref()
+        .is_some_and(|old| old.as_deref() == Some(content))
+        && fs::metadata(&path).is_ok_and(|metadata| !metadata.permissions().readonly())
+    {
+        return Ok((edited(0, false), None));
+    }
     if let Err(error) = replace_file(&path, None, content, cancellation) {
         return Ok((failed(error), None));
     }

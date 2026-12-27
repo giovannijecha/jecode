@@ -247,7 +247,7 @@ each interface's cursor stays independent of delivery to the model. Separate
 commands; idle continuation uses the existing process-resume policy. The Watch state
 and listener registration share one lock, and callbacks run after releasing it.
 
-Every `bash` and `exec` launch, including interactive `exec`, has an
+Every `bash` launch, including interactive `bash` (`tty: true`), has an
 entry in the conversation's `tools/processes.rs` registry, with a monitor thread and
 a stop token; the launching call only waits for it. `/process` observes the registry
 through a weak handle with its own output cursors, so it cannot keep a process
@@ -442,7 +442,7 @@ Native fixtures and host checks are in [Development and testing](TESTING.md#nati
 
 ### Interactive terminal bridge
 
-`exec` with `tty: true` starts an owned native bridge. On Windows it uses ConPTY
+`bash` with `executable` and `tty: true` starts an owned native bridge. On Windows it uses ConPTY
 and current-user named pipes, and checks the opened pipe against the launched
 bridge's process ID before sending input. On Linux it uses a POSIX PTY
 and private Unix-domain sockets. Input and control use separate connections, so

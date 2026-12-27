@@ -70,8 +70,8 @@ impl Editor {
         // insertion. Keep potential slash commands visible even after edits.
         if !typed
             && super::paste::fold(&text)
-            && !self.text.trim_start().starts_with('/')
-            && !text.trim_start().starts_with('/')
+            && (!self.text.trim_start().starts_with('/') || self.text.trim().contains('\n'))
+            && (!text.trim_start().starts_with('/') || text.trim().contains('\n'))
         {
             return self.paste(format!("{before}{text}{after}"));
         }

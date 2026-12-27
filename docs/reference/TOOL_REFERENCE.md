@@ -21,8 +21,7 @@ Jecode derives [Trace rows](../usage/TOOL_ACTIVITY.md#read-a-trace-row) from the
 | `edit` | `path` and `edits`, or `files` | — |
 | `list` | — | `path`, `recursive`, `pattern`, `exclude`, `include_hidden`, `include_ignored`, `offset`, `limit` |
 | `search` | `query` | `path`, `pattern`, `regex`, `case_sensitive`, `context`, `include_hidden`, `include_ignored`, `offset`, `limit` |
-| `bash` | `command` | `timeout_seconds`, `wait_ms`, `output_limit_bytes`, `notify` |
-| `exec` | `executable` | `args`, `cwd`, `env`, `stdin`, `tty`, `cols`, `rows`, `wait_ms`, `timeout_seconds`, `output_limit_bytes`, `notify` (non-TTY) |
+| `bash` | `command` or `executable` | `args`, `cwd`, `env`, `stdin`, `tty`, `cols`, `rows`, `timeout_seconds`, `wait_ms`, `output_limit_bytes`, `notify` (non-TTY) |
 | `process` | `action` | `process_id`, `text`, `key`, `cols`, `rows`, `wait_ms`, `output_limit_bytes`, `output_mode`, `notify` (`watch`) |
 | `web` | `action`; `url` for `fetch` and `download`; `urls` or `crawl_id` for `crawl` | `method`, `headers`, `body`, `timeout_seconds`, `max_bytes`, `max_pages`, `max_depth`, `same_origin`, `path_prefix` |
 | `browser` | `action`; `url` for `navigate`; `key` for `press`; `text` for `fill`/`type`; `expression` for `evaluate`; `method` for `cdp` | `url`, `visible`, `profile`, `browser_id`, `tab_id`, `selector`, `text`, `key`, `modifiers`, `params`, `timeout_ms`, `x`, `y`, `delta_y`, `width`, `height`, `filter`, `limit`, `cursor` |
@@ -38,7 +37,7 @@ on what a tool returns, wait for that result before deciding what to send.
 Adjacent eligible read-only calls run automatically in parallel waves of up to
 four workers: `list`, `search`, ordinary `read`, `process list` and bodyless
 GET or HEAD requests for `web fetch` and `web download`. State-changing calls,
-`bash`, `exec`, `browser`, `agent`, `todo_list` and reads of `history:` or
+`bash`, `browser`, `agent`, `todo_list` and reads of `history:` or
 `skill:` always run in order, one at a time.
 
 Results always enter the conversation in the original call order. One failure
@@ -151,8 +150,9 @@ repeating the whole match. Use these excerpts to make the next exact match uniqu
 was saved. For a missing match, read the required section before retrying.
 
 `edit` requires UTF-8 text without NUL bytes. `write` can replace an existing
-binary file with the supplied content. Both refuse read-only files and paths
-outside the allowed roots.
+binary file with the supplied content, and skips touching disk when an existing
+writable file already has identical text (`changed: false`). Both refuse
+read-only files and paths outside the allowed roots.
 
 Large edits keep the original file and the replacements as a virtual view, so
 memory stays bounded regardless of file size; only per-edit range metadata grows
@@ -182,7 +182,8 @@ Absolute paths inside the project are accepted. In Inspect, the launch directory
   their depth relative to the listed directory. Recursive listings show shallower
   entries first. An `exclude` glob prunes matching entries before traversal;
   a trailing `/` matches only directories.
-- `query` is literal, non-empty, single-line text. `case_sensitive: false`
+- `query` is non-empty, single-line text. It matches literally by default, or
+  as an extended regular expression when `regex: true`. `case_sensitive: false`
   ignores ASCII case only.
 - Links and Windows junctions are listed but never followed.
 - An explicitly selected path bypasses its own hidden, ignored or excluded
@@ -231,11 +232,12 @@ Blocks have reusable `tmp:` paths. A single file such as a `text_path` from
 including collaborator references and absolute paths recognized in this area.
 Directory walks never extend to a collaborator's area or follow links.
 
-## bash and exec
+## bash
 
-Both tools require Full. The OS user's access applies outside the launch
-directory too. Every launch, including `exec` with `tty: true`, belongs to the
-[conversation](../usage/TOOLS.md#processes). To start a GUI, server or watcher
+`bash` requires Full. The OS user's access applies outside the launch
+directory too. Every launch, including `bash` with `executable` and `tty: true`,
+belongs to the [conversation](../usage/TOOLS.md#processes). Pass either
+`command` or `executable`, never both. To start a GUI, server or watcher
 without waiting, set `wait_ms: 0`, then verify readiness. For example, request
 the server's health endpoint and check its response. A process ID alone does
 not establish readiness.
@@ -274,20 +276,20 @@ conversation cleanup still stops them. A process that times out or is stopped
 keeps `root_process` in its result and completion report. Jecode never infers
 completion from output text.
 
-**bash** runs the [command language](SHELL.md) with closed stdin and a fresh
-state per call. Its environment drops `BASH_ENV`, `ENV` and provider
-credentials and sets `TERM=dumb`.
+With **`command`**, `bash` runs the [command language](SHELL.md) with closed
+stdin and a fresh state per call. Its environment drops `BASH_ENV`, `ENV` and
+provider credentials, sets `TERM=dumb`, and honors `cwd` and `env`.
 
-**exec** runs `executable` with `args` passed literally: no shell parsing,
-quoting or expansion. Details:
+With **`executable`**, `bash` runs one program directly with `args` passed
+literally: no shell parsing, quoting or expansion. Details:
 
 - A bare name is found through `PATH`. On Windows only the `PATH` entries are
   searched, in order; a name without a dot is tried as `name.exe`, and a dotted
   name such as `python3.11` is tried as written before adding `.exe`.
-- `cwd` is absolute or relative to the project. An executable path with a
-  directory resolves against `cwd`.
-- `env` maps names to strings to set, or to `null` to remove. Provider
-  credentials are removed first.
+- `cwd` is absolute or relative to the project (both modes). An executable path
+  with a directory resolves against `cwd`.
+- `env` maps names to strings to set, or to `null` to remove (both modes).
+  Provider credentials are removed first.
 - `stdin` sends a UTF-8 string and closes the stream; without it, stdin is
   closed at once.
 - `tty: true` starts an interactive terminal and always returns a
@@ -297,8 +299,9 @@ quoting or expansion. Details:
 
 ### Persistent launches
 
-`exec` and `bash` reject the retired `persistent` argument, even `persistent: false`.
-Omit it entirely. Setting `wait_ms: 0` changes only the wait, not ownership.
+`bash` rejects the retired `persistent` argument, even `persistent: false`, and
+the former `exec` tool name is rejected in favor of `bash` with `executable`.
+Omit `persistent` entirely. Setting `wait_ms: 0` changes only the wait, not ownership.
 The model's `process` tool cannot list, poll or stop legacy launches. Use the
 [manual controls](../usage/INTERFACE.md#legacy-launches) in the original
 conversation.
@@ -322,7 +325,7 @@ stop processes launched in Full or limit your own `/process` controls.
 Statuses are `running`, `stopping`, `exited`, `timed_out`, `stopped` and
 `unknown`. Only `exited` has an `exit_code`; it is the root process's code. A
 `running` result with `root_process` means the root has exited and descendants
-keep the process open; see [bash and exec](#bash-and-exec). `unknown` means
+keep the process open; see [bash](#bash). `unknown` means
 completion or cleanup could not be confirmed. An empty output preview says
 nothing about readiness; check `status`.
 
@@ -372,7 +375,7 @@ process running.
 
 ### Live alert filters
 
-In Full mode in the interactive TUI, `bash` and non-TTY `exec` accept `notify` at
+In Full mode in the interactive TUI, non-TTY `bash` accepts `notify` at
 launch. Use `process` with `action: "watch"` to configure one running command
 without relaunching it. For example:
 

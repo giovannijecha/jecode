@@ -141,7 +141,7 @@ fn execute(tools: &Tools, executable: &Path, args: &[&str], extra: &[(&str, Valu
             fields.insert((*name).into(), value.clone());
         }
     }
-    let result = tools.execute("exec", &arguments.encode());
+    let result = tools.execute("bash", &arguments.encode());
     assert!(
         result.get("error").is_none(),
         "PTY launch failed: {result:?}; bridge stderr (first 4096 bytes): {:?}",
@@ -286,7 +286,7 @@ fn terminal_exec_preserves_argv_cwd_env_and_streams_across_process_actions() {
     assert_eq!(text(&again, "status"), "exited");
     assert_eq!(text(&again, "stdout"), "");
     let invalid = tools.execute(
-        "exec",
+        "bash",
         &Value::object([
             ("executable", Value::string(fixture().to_string_lossy())),
             ("tty", Value::Bool(true)),

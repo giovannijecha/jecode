@@ -66,7 +66,7 @@ fn a_signaled_command_reports_an_exit_without_an_exit_code() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
     let launched = tools.execute(
-        "exec",
+        "bash",
         &Value::object([
             ("executable", Value::string("/bin/sh")),
             (

@@ -154,7 +154,7 @@ fn full_rejects_any_persistent_key_before_logged_or_terminal_exec() {
             let result = tools
                 .execute_in(
                     crate::mode::Mode::Full,
-                    "exec",
+                    "bash",
                     &arguments.encode(),
                     &Cancellation::default(),
                 )
@@ -187,7 +187,7 @@ fn full_rejects_any_persistent_key_before_logged_or_terminal_exec() {
     );
 
     // Without the retired key the same command must actually reach the fixture.
-    let result = tools.execute("exec", &command.encode());
+    let result = tools.execute("bash", &command.encode());
     assert_eq!(
         result.get("exit_code"),
         Some(&Value::number(0)),

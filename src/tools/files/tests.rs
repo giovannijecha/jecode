@@ -436,6 +436,29 @@ fn split_numbered_lines_resume_by_byte_without_repeating_the_prefix() {
     assert_eq!(format!("first\r\n{preview}{tail}"), source);
 }
 
+#[test]
+fn writing_identical_content_skips_disk_replacement_and_reports_unchanged() {
+    let directory = Directory::new();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    let first = write(
+        &root,
+        &arguments(&[("path", "same.txt"), ("content", "unchanged\n")]),
+    )
+    .unwrap();
+    assert_eq!(first.get("bytes_written"), Some(&Value::number(10)));
+    let second = write(
+        &root,
+        &arguments(&[("path", "same.txt"), ("content", "unchanged\n")]),
+    )
+    .unwrap();
+    assert_eq!(second.get("bytes_written"), Some(&Value::number(0)));
+    assert_eq!(second.get("changed"), Some(&Value::Bool(false)));
+    assert_eq!(
+        fs::read_to_string(root.join("same.txt")).unwrap(),
+        "unchanged\n"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn writing_a_broken_symlink_reports_a_clear_symlink_error() {

@@ -32,7 +32,7 @@ pub(super) fn execute(
     if text.contains('\0') {
         return Err("command must not contain NUL characters".into());
     }
-    let command = command(context.root, text, context.temporary)?;
+    let command = command(context.root, text, context.temporary, arguments)?;
     execute_command(context, arguments, cancellation, command, None, text)
 }
 
@@ -253,15 +253,22 @@ fn unknown_outcome(message: &str, [stdout_ref, stderr_ref]: [String; 2]) -> Valu
     ])
 }
 
-fn command(root: &Path, text: &str, temporary: Option<&Path>) -> Result<Command, String> {
+fn command(
+    root: &Path,
+    text: &str,
+    temporary: Option<&Path>,
+    arguments: &Value,
+) -> Result<Command, String> {
+    let cwd = super::exec::working_directory(root, arguments)?;
     let mut command = crate::shell::command(text)?;
     command
-        .current_dir(root)
+        .current_dir(cwd)
         .env_remove("BASH_ENV")
         .env_remove("ENV")
         .env_remove("JECODE_TMP")
         .env("TERM", "dumb");
-    crate::auth::isolate_environment(&mut command);
+    crate::redact::isolate_environment(&mut command);
+    super::exec::apply_env(&mut command, arguments)?;
     if let Some(temporary) = temporary {
         crate::scratch::export(&mut command, temporary);
     }
@@ -375,7 +382,7 @@ mod tests {
     #[test]
     fn shell_does_not_inherit_the_api_key_or_startup_script() {
         let directory = Directory::new();
-        let command = command(directory.path(), "true", None).unwrap();
+        let command = command(directory.path(), "true", None, &Value::object([])).unwrap();
         for variable in ["OPENROUTER_API_KEY", "BASH_ENV", "ENV"] {
             assert!(
                 command
@@ -439,5 +446,63 @@ mod tests {
         );
         assert_eq!(result.get("cancelled"), Some(&Value::Bool(true)));
         assert_eq!(result.get("timed_out"), Some(&Value::Bool(false)));
+    }
+
+    #[test]
+    fn bash_command_supports_cwd_and_env_and_rejects_mixed_or_retired_exec_calls() {
+        let directory = Directory::new();
+        let nested = directory.path().join("sub");
+        std::fs::create_dir(&nested).unwrap();
+        std::fs::write(nested.join("marker.txt"), "nested").unwrap();
+        let tools = crate::tools::Tools::new(directory.path()).unwrap();
+        let result = tools.execute(
+            "bash",
+            &Value::object([
+                (
+                    "command",
+                    Value::string("cat marker.txt; printf ':%s' \"$CUSTOM_VAR\""),
+                ),
+                ("cwd", Value::string("sub")),
+                ("env", Value::object([("CUSTOM_VAR", Value::string("ok"))])),
+                ("timeout_seconds", Value::number(10)),
+            ])
+            .encode(),
+        );
+        assert_eq!(
+            result.get("stdout").and_then(Value::as_str),
+            Some("nested:ok")
+        );
+        assert_eq!(result.get("exit_code").and_then(Value::as_usize), Some(0));
+
+        let both = tools.execute("bash", r#"{"command":"true","executable":"true"}"#);
+        assert!(
+            both.get("error")
+                .and_then(Value::as_str)
+                .is_some_and(|e| e.contains("not both"))
+        );
+
+        let neither = tools.execute("bash", "{}");
+        assert!(
+            neither
+                .get("error")
+                .and_then(Value::as_str)
+                .is_some_and(|e| e.contains("command or executable"))
+        );
+
+        let mixed = tools.execute("bash", r#"{"command":"true","tty":true}"#);
+        assert!(
+            mixed
+                .get("error")
+                .and_then(Value::as_str)
+                .is_some_and(|e| e.contains("require executable"))
+        );
+
+        let retired = tools.execute("exec", r#"{"executable":"true"}"#);
+        assert!(
+            retired
+                .get("error")
+                .and_then(Value::as_str)
+                .is_some_and(|e| e.contains("merged into bash"))
+        );
     }
 }

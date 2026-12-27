@@ -95,6 +95,9 @@ pub fn target(name: &str, arguments: &Value) -> String {
             .into();
     }
     if name == "bash" {
+        if arguments.get("executable").is_some() {
+            return crate::tools::exec::label(arguments);
+        }
         return arguments
             .get("command")
             .and_then(Value::as_str)

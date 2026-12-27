@@ -22,9 +22,9 @@ and limits.
 
 ## Available tools
 
-The main agent has 12 tools in Full when `browser` is available, 11 without it.
-[Inspect](MODES.md#inspect) offers 7 tools: it omits `write`, `edit`, `bash`,
-`exec` and `browser` and limits the actions for `agent`, `web` and `process`.
+The main agent has 11 tools in Full when `browser` is available, 10 without it.
+[Inspect](MODES.md#inspect) offers 7 tools: it omits `write`, `edit`, `bash`
+and `browser` and limits the actions for `agent`, `web` and `process`.
 
 | Tool | What it does |
 | --- | --- |
@@ -33,8 +33,7 @@ The main agent has 12 tools in Full when `browser` is available, 11 without it.
 | `edit` | Apply exact text replacements to one file, or to any number of files in one call. Each file changes all or nothing; with several files, one that fails does not stop or undo the others. |
 | `list` | List files and directories, optionally recursively and filtered by a pattern. |
 | `search` | Find literal or regular-expression text in project files, with line numbers and context. |
-| `bash` | Run commands in Jecode's own [command language](../reference/SHELL.md). |
-| `exec` | Run a program directly with exact arguments, optionally in an interactive terminal. |
+| `bash` | Run commands in Jecode's own [command language](../reference/SHELL.md), or run one executable directly with exact arguments and optional interactive terminal (`tty: true`). |
 | `process` | Check, control or stop commands left running in the background. |
 | `web` | Fetch, download or crawl web pages over HTTP(S). |
 | `browser` | Control an installed Chrome or Edge browser. |
@@ -86,13 +85,15 @@ traversal; a trailing `/` matches only directories.
 
 ## Commands
 
-Both command tools require Full and run as your operating-system user. Their
-starting directory does not limit where they can read or write.
+`bash` requires Full and runs as your operating-system user. Its starting
+directory does not limit where it can read or write.
 
-`bash` runs commands in Jecode's own command language, the same on every
+With `command`, `bash` runs Jecode's own command language, the same on every
 platform. It is not GNU Bash and never starts an installed shell; see
-[Command language](../reference/SHELL.md) for what it supports. `exec` runs one program with
-exact arguments and no shell parsing. Both start in the working folder and
+[Command language](../reference/SHELL.md) for what it supports. With
+`executable`, `bash` runs one program directly with exact `args` and no shell
+parsing (optionally with `stdin` or an interactive terminal via `tty: true`).
+Both modes support `cwd` and `env`, start in the working folder by default, and
 receive `JECODE_TMP` and `TMPDIR` pointing to the conversation's
 [temporary area](TEMPORARY.md), and `TEMP` and `TMP` too, except on Windows
 when its path is 260 characters or longer. Jecode removes registered provider
@@ -105,7 +106,7 @@ of it.
 
 ### Processes
 
-Every `bash` and `exec` process belongs to the conversation that started it.
+Every `bash` process belongs to the conversation that started it.
 This includes interactive terminals (`tty: true`), GUI applications, servers,
 watchers and their supervised descendants. They can keep running between turns,
 through model or mode changes and during compaction. Jecode stops them when you
@@ -119,7 +120,7 @@ input to an interactive program, interrupt or stop it. See
 [legacy launches](INTERFACE.md#legacy-launches) for applications started by
 older versions.
 
-By default, interactive `exec` returns a process ID immediately and other
+By default, interactive `bash` (`tty: true`) returns a process ID immediately and other
 commands wait up to 10 seconds. If still running, they return a process ID so the model
 can continue with independent work. The wait is not a timeout.
 

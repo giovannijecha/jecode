@@ -127,7 +127,7 @@ fn providers_distinguish_child_headless_and_interactive_catalogs() {
                         !text.contains("save the detailed rows in a file and print the fields")
                     })
             );
-            for working_tool in ["read", "write", "edit", "bash", "exec", "browser"] {
+            for working_tool in ["read", "write", "edit", "bash", "browser"] {
                 assert!(
                     names.contains(&working_tool),
                     "{provider}: missing {working_tool}"

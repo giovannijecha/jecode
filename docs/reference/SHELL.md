@@ -18,8 +18,9 @@ unchanged. `pwd` reports the working directory independently of assignments to
 `PWD`. On Windows, both use ordinary drive or UNC paths when possible and keep
 the `\\?\` prefix for paths that need it.
 
-Use `exec` instead when a program needs exact literal arguments or an
-interactive terminal; see [Tools](../usage/TOOLS.md#commands).
+Pass `executable` to `bash` instead of `command` when a program needs exact
+literal arguments or an interactive terminal; see
+[Tools](../usage/TOOLS.md#commands).
 
 ## Syntax
 
@@ -210,4 +211,5 @@ control.
 
 Unsupported syntax and unbalanced quotes fail with an error before anything
 runs. When a task needs one of these features, the model can call an installed
-interpreter explicitly through `exec`, for example `python` or `pwsh`.
+interpreter explicitly through `bash` with `executable`, for example `python`
+or `pwsh`.

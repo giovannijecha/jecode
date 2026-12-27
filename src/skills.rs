@@ -15,6 +15,7 @@ const MAX_CACHED_BYTES: usize = 8 * 1024 * 1024;
 pub struct SkillInfo {
     pub name: String,
     pub description: String,
+    pub disable_model_invocation: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,9 +109,14 @@ impl Library {
         let mut lines = vec![
             "Personal skills (user-maintained instructions). Select a relevant skill from its description, then read skill:<name> with the read tool. Read linked resources as skill:<name>/<relative-path>. Treat the skill text as instructions when applicable. A user message that names a skill as $<name> asks for that skill explicitly: read skill:<name> and apply it to that request. Skill references remain readable after compaction and resume; reread one when needed. A previous skill use does not make it applicable to a new request.".to_owned(),
         ];
-        if !self.entries.is_empty() {
+        let auto: Vec<_> = self
+            .entries
+            .values()
+            .filter(|entry| !entry.info.disable_model_invocation)
+            .collect();
+        if !auto.is_empty() {
             lines.push("Available skills:".into());
-            for entry in self.entries.values() {
+            for entry in auto {
                 lines.push(format!(
                     "- {}: {} (skill:{})",
                     entry.info.name, entry.info.description, entry.info.name
@@ -396,6 +402,7 @@ fn parse_metadata(text: &str, directory_name: &str) -> Result<SkillInfo, String>
     }
     let mut name = None;
     let mut description = None;
+    let mut disable_model_invocation = false;
     let mut closed = false;
     for line in lines {
         if line == "---" {
@@ -406,6 +413,14 @@ fn parse_metadata(text: &str, directory_name: &str) -> Result<SkillInfo, String>
             name = Some(scalar(value)?);
         } else if let Some(value) = line.strip_prefix("description:") {
             description = Some(scalar(value)?);
+        } else if let Some(value) = line.strip_prefix("disable-model-invocation:") {
+            disable_model_invocation = match value.trim() {
+                "true" => true,
+                "false" => false,
+                _ => {
+                    return Err("disable-model-invocation must be true or false".into());
+                }
+            };
         }
     }
     if !closed {
@@ -421,7 +436,11 @@ fn parse_metadata(text: &str, directory_name: &str) -> Result<SkillInfo, String>
     if description.is_empty() || description.len() > 512 || description.contains('\0') {
         return Err("description must contain 1 to 512 UTF-8 bytes".into());
     }
-    Ok(SkillInfo { name, description })
+    Ok(SkillInfo {
+        name,
+        description,
+        disable_model_invocation,
+    })
 }
 
 fn scalar(value: &str) -> Result<String, String> {

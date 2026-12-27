@@ -28,7 +28,7 @@ fn exec(tools: &Tools, script: &str, extra: &[(&str, Value)]) -> Value {
         ("args", Value::Array(args)),
     ];
     tools.execute(
-        "exec",
+        "bash",
         &Value::entries(fields.into_iter().chain(extra.iter().cloned())).encode(),
     )
 }

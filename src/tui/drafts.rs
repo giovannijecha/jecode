@@ -46,7 +46,8 @@ impl History {
 
 fn is_prompt(prompt: &Prompt) -> bool {
     !prompt.attachments.is_empty()
-        || (!prompt.text.trim().is_empty() && !prompt.text.trim_start().starts_with('/'))
+        || (!prompt.text.trim().is_empty()
+            && (!prompt.text.trim_start().starts_with('/') || prompt.text.trim().contains('\n')))
 }
 
 /// Why a second message waits in the composer.

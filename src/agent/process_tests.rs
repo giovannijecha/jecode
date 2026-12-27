@@ -230,7 +230,7 @@ fn background_exec_tree_survives_turns_and_mode_changes_but_not_runtime_drop() {
     let fixture = HttpFixture::new(vec![
         (
             200,
-            completion("", vec![tool_call("start", "exec", launch)]),
+            completion("", vec![tool_call("start", "bash", launch)]),
         ),
         (200, completion("Started", vec![])),
         (200, completion("No changes", vec![])),

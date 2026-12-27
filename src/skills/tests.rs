@@ -227,3 +227,58 @@ fn linked_package_and_header_cannot_expose_config_home() {
     assert!(library.list().is_empty());
     assert_eq!(library.warnings().len(), 2);
 }
+
+#[test]
+fn disable_model_invocation_hides_skill_from_automatic_catalog_but_allows_explicit_reads() {
+    let home = Directory::new();
+    let skills = home.path().join("skills");
+    for (name, body) in [
+        (
+            "auto_skill",
+            "---\nname: auto_skill\ndescription: Automatic skill.\n---\nAuto body\n",
+        ),
+        (
+            "manual_only",
+            "---\nname: manual_only\ndescription: Explicit only.\ndisable-model-invocation: true\n---\nManual body\n",
+        ),
+        (
+            "invalid_flag",
+            "---\nname: invalid_flag\ndescription: Bad flag.\ndisable-model-invocation: maybe\n---\n",
+        ),
+    ] {
+        let dir = skills.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("SKILL.md"), body).unwrap();
+    }
+    let mut library = Library::default();
+    library.configure(home.path());
+    library.refresh();
+    assert_eq!(library.list().len(), 2);
+    assert!(
+        library
+            .list()
+            .iter()
+            .any(|s| s.name == "manual_only" && s.disable_model_invocation)
+    );
+    assert!(
+        library
+            .warnings()
+            .iter()
+            .any(|w| w.contains("disable-model-invocation must be true or false"))
+    );
+    let instructions = library.instructions();
+    assert!(instructions.contains("auto_skill"));
+    assert!(!instructions.contains("manual_only"));
+    let read = library
+        .read(
+            "skill:manual_only",
+            &Value::object([]),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    assert!(
+        read.get("content")
+            .and_then(Value::as_str)
+            .is_some_and(|text| text.contains("Manual body"))
+    );
+}

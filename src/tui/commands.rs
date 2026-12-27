@@ -20,7 +20,10 @@ impl App {
         let mut prompt = self.state.editor.prompt();
         // Editing can expose a slash before a folded marker. Never interpret
         // invisible text as local command arguments, even in the busy path.
-        if self.state.editor.folded() && prompt.text.trim_start().starts_with('/') {
+        if self.state.editor.folded()
+            && prompt.text.trim_start().starts_with('/')
+            && !prompt.text.trim().contains('\n')
+        {
             self.warn("Remove the folded paste before running a command");
             return Ok(false);
         }
@@ -37,6 +40,7 @@ impl App {
             prompt = Prompt::plain(chosen);
         }
         let runs_now = prompt.attachments.is_empty()
+            && !prompt.text.trim().contains('\n')
             && prompt
                 .text
                 .split_whitespace()
@@ -67,7 +71,9 @@ impl App {
         prompt: Prompt,
         folded: Option<super::editor::Editor>,
     ) -> Result<bool, String> {
-        let command = prompt.attachments.is_empty() && prompt.text.trim_start().starts_with('/');
+        let command = prompt.attachments.is_empty()
+            && !prompt.text.trim().contains('\n')
+            && prompt.text.trim_start().starts_with('/');
         if command && self.run_immediate(&prompt.text) {
             return Ok(false);
         }

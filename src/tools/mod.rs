@@ -268,7 +268,11 @@ impl Tools {
                 }
                 "edit" if edit::several(arguments) => self.edit_files(arguments, cancellation),
                 "write" | "edit" => self.change_file(name, arguments, base, cancellation),
-                "bash" | "exec" | "process" => {
+                "exec" => Err(
+                    "The exec tool was merged into bash. Call bash with executable and args instead."
+                        .into(),
+                ),
+                "bash" | "process" => {
                     let temporary = self
                         .temporary
                         .as_ref()
@@ -282,22 +286,43 @@ impl Tools {
                         temporary: temporary.as_deref(),
                         processes: &self.processes,
                     };
-                    let result = match name {
-                        "bash" => shell::execute(context, arguments, cancellation),
-                        "process" => self.processes.execute(
+                    let result = if name == "process" {
+                        self.processes.execute(
                             arguments,
                             cancellation,
                             &self.outputs.redactor(),
-                        ),
-                        _ => match arguments.get("tty") {
-                            None | Some(Value::Bool(false)) => {
-                                exec::execute(context, arguments, cancellation)
+                        )
+                    } else {
+                        let has_command = arguments.get("command").is_some();
+                        let has_executable = arguments.get("executable").is_some();
+                        if has_command && has_executable {
+                            return Err("Specify either command or executable, not both".into());
+                        }
+                        if !has_command && !has_executable {
+                            return Err("bash requires either command or executable".into());
+                        }
+                        if has_command {
+                            if ["args", "stdin", "tty", "cols", "rows"]
+                                .iter()
+                                .any(|key| arguments.get(key).is_some())
+                            {
+                                return Err(
+                                    "args, stdin, tty, cols and rows require executable instead of command"
+                                        .into(),
+                                );
                             }
-                            Some(Value::Bool(true)) => {
-                                interactive::execute(context, arguments, cancellation)
+                            shell::execute(context, arguments, cancellation)
+                        } else {
+                            match arguments.get("tty") {
+                                None | Some(Value::Bool(false)) => {
+                                    exec::execute(context, arguments, cancellation)
+                                }
+                                Some(Value::Bool(true)) => {
+                                    interactive::execute(context, arguments, cancellation)
+                                }
+                                _ => Err("tty must be a boolean".into()),
                             }
-                            _ => Err("tty must be a boolean".into()),
-                        },
+                        }
                     }?;
                     Ok((result, None))
                 }

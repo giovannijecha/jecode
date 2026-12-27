@@ -81,7 +81,7 @@ fn resume_can_recover_an_undelivered_real_outcome_without_relaunching_the_comman
 fn root_launch(directory: &Directory) -> Value {
     tool_call(
         "start",
-        "exec",
+        "bash",
         Value::object([
             (
                 "executable",

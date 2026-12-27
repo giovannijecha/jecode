@@ -226,7 +226,7 @@ fn compaction_starts_with_the_meter_at_its_triggering_estimate() {
         };
         // Leave room for the tool exchange in the same summary portion
         // with the smaller browserless prompt.
-        let update = "Updated requirement. ".repeat(600);
+        let update = "Updated requirement. ".repeat(500);
         let probe = Agent::new(
             OpenRouter::fixture("http://127.0.0.1:1/chat/completions".into()),
             Tools::new(&workspace).unwrap(),
