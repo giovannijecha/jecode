@@ -93,7 +93,7 @@ fn read_source(
         let byte_offset = byte_offset
             .as_usize()
             .ok_or("byte_offset must be a nonnegative integer")? as u64;
-        if byte_offset > length {
+        if length != 0 && byte_offset > length {
             return Err("byte_offset exceeds the saved file length".into());
         }
         if encoding == Encoding::Utf16Le && !byte_offset.is_multiple_of(2) {
@@ -132,9 +132,6 @@ fn read_source(
     let start = reader
         .stream_position()
         .map_err(|error| error.to_string())?;
-    if start > length {
-        return Err("File changed while preparing the page".into());
-    }
     let patterns = encoding.byte_patterns(redactor);
     let alignment = encoding.alignment();
     let window = if encoding == Encoding::Utf8 {
@@ -142,9 +139,12 @@ fn read_source(
     } else {
         OUTPUT_LIMIT
     };
-    let end = start.saturating_add(window as u64).min(length);
-    let context = patterns.context(start..end, length);
-    let context_start = context.start / alignment as u64 * alignment as u64;
+    // procfs can report zero and sysfs can overstate size. Probe one byte
+    // beyond the page for EOF and one before a byte seek to accept exact EOF.
+    let end = start.saturating_add(window as u64);
+    let context = patterns.context(start..end, u64::MAX);
+    let before = start.saturating_sub(u64::from(byte_mode));
+    let context_start = context.start.min(before) / alignment as u64 * alignment as u64;
     if context_start != start {
         reader
             .seek(SeekFrom::Start(context_start))
@@ -152,9 +152,13 @@ fn read_source(
     }
     let mut bytes = Vec::new();
     reader
-        .take(context.end - context_start)
+        .take(context.end.saturating_add(1) - context_start)
         .read_to_end(&mut bytes)
         .map_err(|error| format!("Could not read file: {error}"))?;
+    let length = context_start.saturating_add(bytes.len() as u64);
+    if byte_mode && start > length {
+        return Err("byte_offset exceeds the saved file length".into());
+    }
     let local_start = (start - context_start) as usize;
     let local_end = ((end - context_start) as usize).min(bytes.len());
     let visible = bytes
@@ -262,6 +266,54 @@ fn read_source(
         );
     }
     Ok(Value::Object(fields))
+}
+
+#[test]
+fn overstated_length_stops_at_observed_eof() {
+    let read = |offset| {
+        read_source(
+            Cursor::new(b"abc"),
+            4096,
+            Encoding::Utf8,
+            &Value::object([("byte_offset", Value::number(offset))]),
+            &Cancellation::default(),
+            &Redactor::empty(),
+        )
+    };
+    for offset in [0, 3] {
+        let page = read(offset).unwrap();
+        assert_eq!(page.get("truncated"), Some(&Value::Bool(false)));
+        assert_eq!(page.get("next_byte_offset"), None);
+    }
+    assert!(read(4).is_err());
+}
+
+#[test]
+fn zero_metadata_length_does_not_hide_readable_pages() {
+    let source = b"first\nfixture-secret end\n";
+    let redactor = Redactor::empty();
+    redactor.add_secret("fixture-secret".into());
+    let read = |arguments: Value| {
+        read_source(
+            Cursor::new(source),
+            0,
+            Encoding::Utf8,
+            &arguments,
+            &Cancellation::default(),
+            &redactor,
+        )
+        .unwrap()
+    };
+    let first = read(Value::object([("limit", Value::number(1))]));
+    assert_eq!(first.get("content"), Some(&Value::string("1: first\n")));
+    assert_eq!(first.get("next_byte_offset"), Some(&Value::number(6)));
+    let second = read(Value::object([("offset", Value::number(2))]));
+    assert_eq!(
+        second.get("content"),
+        Some(&Value::string("2: [redacted] end\n"))
+    );
+    let tail = read(Value::object([("byte_offset", Value::number(10))]));
+    assert_eq!(tail.get("content"), Some(&Value::string(" end\n")));
 }
 
 /// Returns the raw endpoint, even for an empty rendered continuation. If an
