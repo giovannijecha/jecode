@@ -93,7 +93,7 @@ public static partial class JecodeHttp {
 
     // Kept reachable for as long as WinHTTP may call it.
     static readonly StatusCallback Status = OnStatus;
-    static readonly IntPtr[] Sessions = new IntPtr[2];
+    static readonly Dictionary<string, IntPtr> Sessions = new Dictionary<string, IntPtr>();
     static readonly Dictionary<string, IntPtr> Connections = new Dictionary<string, IntPtr>();
     // Whether the current attempt opened a connection. A failure without one
     // happened on a reused connection the server may already have closed.
@@ -193,80 +193,65 @@ public static partial class JecodeHttp {
         if (status == ConnectingToServer) opened = true;
     }
 
-    static string EnvVar(string upper, string lower) {
-        string value = Environment.GetEnvironmentVariable(upper);
-        if (!string.IsNullOrEmpty(value)) return value.Trim();
-        value = Environment.GetEnvironmentVariable(lower);
-        return string.IsNullOrEmpty(value) ? null : value.Trim();
-    }
-
     static bool Bypassed(Uri uri) {
-        string raw = EnvVar("NO_PROXY", "no_proxy");
+        string raw = Environment.GetEnvironmentVariable("NO_PROXY");
         if (string.IsNullOrEmpty(raw)) return false;
-        string host = uri.Host.ToLowerInvariant();
+        string host = uri.Host.Trim('[', ']');
         foreach (string item in raw.Split(',')) {
-            string entry = item.Trim().ToLowerInvariant();
-            if (entry.Length == 0) continue;
+            string entry = item.Trim();
             if (entry == "*") return true;
-            if (entry.StartsWith(".")) {
-                string bare = entry.Substring(1);
-                if (host == bare || host.EndsWith(entry)) return true;
-            } else if (host == entry || host.EndsWith("." + entry)) {
-                return true;
-            }
+            if (entry.StartsWith("*.", StringComparison.Ordinal)) entry = entry.Substring(2);
+            else if (entry.StartsWith(".", StringComparison.Ordinal)) entry = entry.Substring(1);
+            if (entry.Length != 0 && (host.Equals(entry, StringComparison.OrdinalIgnoreCase) ||
+                host.EndsWith("." + entry, StringComparison.OrdinalIgnoreCase))) return true;
         }
         return false;
     }
 
-    static string EnvProxy(Uri uri) {
-        if (uri.IsLoopback || Bypassed(uri)) return null;
-        string raw = uri.Scheme == "https"
-            ? (EnvVar("HTTPS_PROXY", "https_proxy") ?? EnvVar("HTTP_PROXY", "http_proxy"))
-            : EnvVar("HTTP_PROXY", "http_proxy");
-        if (string.IsNullOrEmpty(raw)) return null;
-        Uri proxy;
-        if (!Uri.TryCreate(raw.Contains("://") ? raw : "http://" + raw, UriKind.Absolute, out proxy))
-            return null;
-        if (proxy.Scheme != "http" || !string.IsNullOrEmpty(proxy.UserInfo)) return null;
-        return proxy.Host + ":" + proxy.Port.ToString(CultureInfo.InvariantCulture);
-    }
-
-    static readonly Dictionary<string, IntPtr> ProxySessions = new Dictionary<string, IntPtr>();
-
-    static IntPtr Session(Uri uri) {
-        string envProxy = EnvProxy(uri);
-        if (envProxy != null) {
-            IntPtr existing;
-            if (ProxySessions.TryGetValue(envProxy, out existing)) return existing;
-            IntPtr named = WinHttpOpen(null, NamedProxy, envProxy, "<local>", 0);
-            Require(named, "open");
-            uint proto = Http2;
-            WinHttpSetOption(named, EnableHttpProtocol, ref proto, sizeof(uint));
-            WinHttpSetStatusCallback(named, Status, ConnectNotifications, IntPtr.Zero);
-            ProxySessions[envProxy] = named;
-            return named;
+    // Both HTTP and WebSocket upgrades use this route. Only ordinary HTTP
+    // sessions enable HTTP/2 and connection notifications.
+    static IntPtr OpenSession(Uri uri, bool socket) {
+        uint access = AutomaticProxy;
+        string proxy = null;
+        if (uri.IsLoopback || Bypassed(uri)) {
+            access = NoProxy;
+        } else {
+            string raw = Environment.GetEnvironmentVariable(uri.Scheme == "https" ? "HTTPS_PROXY" : "HTTP_PROXY");
+            if (!string.IsNullOrWhiteSpace(raw)) {
+                raw = raw.Trim();
+                if (raw.Contains("://") && !raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Native HTTP supports only http:// proxies; unset or change HTTP(S)_PROXY");
+                Uri address;
+                if (!Uri.TryCreate(raw.Contains("://") ? raw : "http://" + raw, UriKind.Absolute, out address) ||
+                    address.UserInfo.Length != 0 || address.Host.Length == 0)
+                    throw new InvalidDataException("Native HTTP proxy address is invalid");
+                access = NamedProxy;
+                proxy = address.Host + ":" + address.Port.ToString(CultureInfo.InvariantCulture);
+            }
         }
-        int index = uri.IsLoopback ? 0 : 1;
-        if (Sessions[index] != IntPtr.Zero) return Sessions[index];
-        IntPtr session = WinHttpOpen(null, uri.IsLoopback ? NoProxy : AutomaticProxy, null, null, 0);
+        string key = access.ToString(CultureInfo.InvariantCulture) + ":" + proxy;
+        IntPtr session;
+        if (Sessions.TryGetValue(key, out session)) return session;
+        session = WinHttpOpen(null, access, proxy, null, 0);
         Require(session, "open");
+        if (socket) return session;
+        Sessions[key] = session;
         uint protocol = Http2;
         // Older systems reject the option and stay on HTTP/1.1.
         WinHttpSetOption(session, EnableHttpProtocol, ref protocol, sizeof(uint));
         WinHttpSetStatusCallback(session, Status, ConnectNotifications, IntPtr.Zero);
-        Sessions[index] = session;
         return session;
     }
 
     static IntPtr Connection(Uri uri) {
-        string key = uri.Host + ":" + uri.Port.ToString(CultureInfo.InvariantCulture);
+        string key = uri.Scheme + "://" + uri.Host + ":" + uri.Port.ToString(CultureInfo.InvariantCulture);
         IntPtr connection;
         if (Connections.TryGetValue(key, out connection)) return connection;
         if (Connections.Count >= ConnectionHandleLimit) {
             foreach (IntPtr handle in Connections.Values) WinHttpCloseHandle(handle);
             Connections.Clear();
         }
-        connection = WinHttpConnect(Session(uri), uri.Host, checked((ushort)uri.Port), 0);
+        connection = WinHttpConnect(OpenSession(uri, false), uri.Host, checked((ushort)uri.Port), 0);
         Require(connection, "connect");
         Connections[key] = connection;
         return connection;

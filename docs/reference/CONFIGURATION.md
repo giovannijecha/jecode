@@ -203,15 +203,16 @@ Rules for the file:
 
 ## Network proxies
 
-HTTP proxy settings follow the platform:
+Set `HTTPS_PROXY` for HTTPS and `HTTP_PROXY` for HTTP on Windows or Linux.
+Lowercase names also work. Use an HTTP proxy without credentials, as
+`http://host:port` or `host:port`. Other schemes fail rather than bypass the proxy.
+Without a proxy for the requested scheme, Windows uses the system proxy
+configuration (WinHTTP automatic proxy) and Linux connects directly.
 
-- **Windows** uses the system proxy configuration (WinHTTP automatic proxy).
-- **Linux** reads `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (or their lowercase
-  forms). Only `http://` proxies without credentials are supported; a proxy URL
-  with another scheme makes the request fail rather than bypass the proxy.
-
-`HTTP_PROXY` and `HTTPS_PROXY` have no effect on Windows. Loopback
-addresses never use a proxy.
+Loopback addresses always connect directly. `NO_PROXY` bypasses both environment
+and system proxies for a comma-separated list of hosts or domains. `example.com`,
+`.example.com` and `*.example.com` cover the domain and its subdomains. Use `*`
+to bypass all proxies.
 
 OpenAI conversations first try a WebSocket to the same host, using the same proxy
 route. If the connection is refused, does not open within 15 seconds or keeps

@@ -49,12 +49,12 @@ impl ResponseHeaders {
         }
         self.pending.extend_from_slice(bytes);
         loop {
-            let Some(end) = self
-                .pending
+            let header_bytes = &self.pending[..self.pending.len().min(MAX_HEADER_BYTES)];
+            let Some(end) = header_bytes
                 .windows(4)
                 .position(|window| window == b"\r\n\r\n")
             else {
-                if self.pending.len() > MAX_HEADER_BYTES {
+                if self.pending.len() >= MAX_HEADER_BYTES {
                     return Err(format!("{} HTTP headers are too large", self.provider));
                 }
                 return Ok(());
@@ -118,6 +118,23 @@ impl ResponseHeaders {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn header_limit_is_independent_of_chunk_boundaries_and_body_size() {
+        let mut wire = b"HTTP/1.1 200 OK\r\nX-Test: ".to_vec();
+        wire.resize(MAX_HEADER_BYTES - 3, b'x');
+        wire.extend_from_slice(b"\r\n\r\n");
+        for split in [0, MAX_HEADER_BYTES - 1] {
+            let mut headers = ResponseHeaders::new("Test", None, 0, false);
+            headers.feed(&wire[..split], &mut |_| Ok(())).unwrap();
+            assert!(headers.feed(&wire[split..], &mut |_| Ok(())).is_err());
+        }
+        let mut headers = ResponseHeaders::new("Test", None, 0, true);
+        let mut valid = b"HTTP/1.1 200 OK\r\n\r\n".to_vec();
+        valid.extend(vec![b'x'; MAX_HEADER_BYTES]);
+        headers.feed(&valid, &mut |_| Ok(())).unwrap();
+        assert_eq!(headers.body.len(), MAX_HEADER_BYTES);
+    }
 
     #[test]
     fn fragmented_headers_and_server_delay_do_not_enter_sse() {
