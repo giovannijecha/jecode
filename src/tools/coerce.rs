@@ -3,6 +3,7 @@
 //! the text parses to it, the call uses the value, so the model does not pay
 //! a request to resend it.
 
+use super::schema::parameters;
 use crate::json::{self, Value};
 
 /// The call's arguments with JSON-text arrays and objects decoded where the
@@ -12,14 +13,6 @@ pub(crate) fn arguments(name: &str, arguments: &str) -> Option<String> {
     let schema = parameters(name)?;
     let mut value = json::parse(arguments).ok()?;
     coerce(&mut value, schema).then(|| value.encode())
-}
-
-fn parameters(name: &str) -> Option<&'static Value> {
-    super::schema::definitions()
-        .as_array()?
-        .iter()
-        .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name))?
-        .get("parameters")
 }
 
 /// Reconstruct recorded arguments for cards and instruction scope, never execution.

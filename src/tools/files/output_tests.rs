@@ -103,6 +103,56 @@ fn windows_output_pages_use_saved_stream_coordinates() {
 }
 
 #[test]
+fn saved_utf16_pages_mask_across_the_raw_window_with_surrogate_and_bom_offsets() {
+    let root = Directory::new();
+    let secret = "fixture-🦀-saved-output-token";
+    let prefix = "a".repeat(OUTPUT_LIMIT / 2 - 1 - "fixture-🦀-".encode_utf16().count());
+    let raw = utf16(&format!("\u{feff}{prefix}{secret} normal neighbor\r\n"));
+    let (tools, path, _) = fixture(&root, &raw, &[]);
+    // Simulate an existing stream written before this credential was registered.
+    tools.outputs().redactor().add_secret(secret.into());
+    let first = read(&tools, &path, "utf-16le", "");
+    assert_eq!(
+        first.get("next_byte_offset"),
+        Some(&Value::number(OUTPUT_LIMIT))
+    );
+    assert_eq!(
+        first.get("bytes_returned"),
+        Some(&Value::number(OUTPUT_LIMIT))
+    );
+    assert_eq!(first.get("next_offset"), Some(&Value::number(1)));
+    assert_eq!(first.get("partial_line"), Some(&Value::Bool(true)));
+    assert_eq!(
+        first
+            .get("content")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .strip_prefix(&format!("1: {prefix}")),
+        Some("[redacted]")
+    );
+    let second = read(
+        &tools,
+        &path,
+        "utf-16le",
+        &format!(r#", "byte_offset":{OUTPUT_LIMIT}"#),
+    );
+    assert_eq!(
+        second.get("content").and_then(Value::as_str),
+        Some(" normal neighbor\r\n")
+    );
+    assert_eq!(
+        second.get("bytes_returned"),
+        Some(&Value::number(raw.len() - OUTPUT_LIMIT))
+    );
+    assert_eq!(second.get("truncated"), Some(&Value::Bool(false)));
+    assert_eq!(
+        fs::read(tools.outputs().resolve(&path).unwrap()).unwrap(),
+        raw
+    );
+}
+
+#[test]
 fn byte_pages_ignore_even_the_largest_valid_line_offset() {
     let root = Directory::new();
     let (tools, path, _) = fixture(&root, b"a\nb\n", &[]);

@@ -156,14 +156,22 @@ impl Panel {
 }
 
 impl App {
+    pub(super) fn watch_collaboration(&self) {
+        if let Some(terminal) = &self.terminal {
+            let waker = terminal.waker();
+            self.collaboration_observer.on_receipt(move || waker.wake());
+        }
+    }
+
+    pub(super) fn collaboration_ready(&self) -> bool {
+        self.collaboration_auto_resume
+            && self.collaboration_return_pending
+            && self.can_dispatch()
+            && self.state.queue.is_empty()
+    }
+
     pub(super) fn start_collaboration_continuation(&mut self) -> bool {
-        if !self.collaboration_auto_resume
-            || !self.collaboration_return_pending
-            || !self.idle()
-            || !self.state.queue.is_empty()
-            || self.state.selector.is_some()
-            || self.state.quitting.is_some()
-        {
+        if !self.collaboration_ready() {
             return false;
         }
         if self
@@ -267,6 +275,7 @@ impl App {
     pub(super) fn reset_agents_observer(&mut self) {
         if let Some(agent) = &self.agent {
             self.collaboration_observer = agent.collaboration();
+            self.watch_collaboration();
         }
         self.collaboration_cursor = 0;
         self.collaboration_records.clear();

@@ -373,11 +373,17 @@ pub struct Pattern {
 }
 
 impl Pattern {
-    pub fn new(pattern: &str) -> Self {
-        Self {
-            tokens: tokens(pattern.trim_start_matches('/').as_bytes()),
-            anchored: pattern.contains('/'),
+    pub fn new(pattern: &str) -> Result<Self, &'static str> {
+        let bytes = pattern.trim_start_matches('/').as_bytes();
+        if bytes.contains(&b'{') && has_brace_expansion(bytes) {
+            return Err(
+                "Path globs do not support brace expansion; use separate globs or escape literal braces",
+            );
         }
+        Ok(Self {
+            tokens: tokens(bytes),
+            anchored: pattern.contains('/'),
+        })
     }
 
     pub fn matches(
@@ -392,6 +398,33 @@ impl Pattern {
         };
         match_tokens(&self.tokens, text.as_bytes(), Some(cancellation))
     }
+}
+
+/// Discovery rejects unimplemented brace lists and ranges, but ordinary
+/// literal braces, escaped characters, character classes and ignore rules
+/// retain their meaning.
+fn has_brace_expansion(mut pattern: &[u8]) -> bool {
+    let mut groups = Vec::new();
+    while let Some((&byte, rest)) = pattern.split_first() {
+        pattern = rest;
+        match byte {
+            b'\\' if !pattern.is_empty() => pattern = &pattern[1..],
+            b'[' => {
+                if let Some((_, used)) = class(pattern) {
+                    pattern = &pattern[used..];
+                }
+            }
+            b'{' => groups.push(false),
+            b'}' if groups.pop() == Some(true) => return true,
+            b',' | b'.' if byte == b',' || pattern.first() == Some(&b'.') => {
+                if let Some(expands) = groups.last_mut() {
+                    *expands = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 #[cfg(test)]

@@ -1,18 +1,22 @@
 use super::{edit::steps as edit_steps, required_string};
 use crate::cancel::Cancellation;
-use crate::{file_change::MAX_DIFF_BYTES, json::Value};
-use std::fs::{self, OpenOptions};
+use crate::{file_change::MAX_DIFF_BYTES, json::Value, redact::Redactor};
+use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 mod encoding;
+pub(super) mod excerpt;
 mod locking;
+#[cfg(test)]
+mod masking_tests;
 mod mismatch;
 #[cfg(test)]
 mod output_tests;
 mod page;
 #[cfg(test)]
 mod parent_tests;
+mod staging;
 mod streaming;
 pub(crate) use page::read_text_page;
 pub(super) use page::{read_output_page, read_page};
@@ -24,7 +28,7 @@ pub(super) fn read(
     cancellation: &crate::cancel::Cancellation,
 ) -> Result<Value, String> {
     let path = existing_path(root, required_string(arguments, "path")?)?;
-    read_page(&path, arguments, cancellation)
+    read_page(&path, arguments, cancellation, &Redactor::empty())
 }
 
 #[cfg(test)]
@@ -66,17 +70,27 @@ pub(super) fn edit(root: &Path, arguments: &Value) -> Result<Value, String> {
     edit_with_change(root, arguments, &Cancellation::default()).map(|(result, _)| result)
 }
 
-pub(super) fn edit_with_change(
+#[cfg(test)]
+fn edit_with_change(
     root: &Path,
     arguments: &Value,
     cancellation: &Cancellation,
+) -> Result<(Value, Option<crate::file_change::Change>), String> {
+    edit_with_diagnostics(root, arguments, cancellation, &Redactor::empty())
+}
+
+pub(super) fn edit_with_diagnostics(
+    root: &Path,
+    arguments: &Value,
+    cancellation: &Cancellation,
+    redactor: &Redactor,
 ) -> Result<(Value, Option<crate::file_change::Change>), String> {
     check_cancelled(cancellation)?;
     let path = existing_path(root, required_string(arguments, "path")?)?;
     let edits = edit_steps(arguments)?;
     let _lock = locking::acquire(&path, cancellation)?;
     if fs::metadata(&path).is_ok_and(|metadata| metadata.len() > MAX_DIFF_BYTES as u64) {
-        return streaming::edit(&path, &edits, cancellation);
+        return streaming::edit(&path, &edits, cancellation, redactor);
     }
     let content = read_text(&path, cancellation)?;
     let mut updated = content.clone();
@@ -84,13 +98,15 @@ pub(super) fn edit_with_change(
         check_cancelled(cancellation)?;
         let Some(position) = updated.find(old) else {
             return Ok((
-                mismatch::result(
+                mismatch::bounded(
                     &content,
                     &edit_mismatch_error(
                         index,
                         "old text was not found",
                         "use exact current text from the supplied file context or read the file",
                     ),
+                    8192,
+                    &redactor.byte_patterns(),
                 ),
                 None,
             ));
@@ -98,6 +114,7 @@ pub(super) fn edit_with_change(
         // Include overlapping matches, which are ambiguous too.
         let next = position + updated[position..].chars().next().unwrap().len_utf8();
         if let Some(second) = updated[next..].find(old).map(|found| next + found) {
+            let patterns = redactor.byte_patterns();
             let mut result = mismatch::bounded(
                 &content,
                 &edit_mismatch_error(
@@ -106,6 +123,7 @@ pub(super) fn edit_with_change(
                     "include more exact surrounding text from the supplied file context or read the file",
                 ),
                 if content.len() <= 4096 { 8192 } else { 1024 },
+                &patterns,
             );
             mismatch::matches(
                 &mut result,
@@ -113,6 +131,7 @@ pub(super) fn edit_with_change(
                 updated.len() as u64,
                 [position as u64, second as u64],
                 old.len(),
+                &patterns,
                 |start, size| Ok(updated.as_bytes()[start as usize..start as usize + size].to_vec()),
             )?;
             return Ok((result, None));
@@ -327,24 +346,21 @@ fn replace_file(
         fs::create_dir_all(parent)
             .map_err(|error| format!("Could not create the parent directory: {error}"))?;
     }
-    let temporary = crate::disk::temporary_beside(path);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
+    let mut stage = staging::StagedFile::create(path, metadata.is_some(), content.len() as u64)
         .map_err(|error| format!("Could not create temporary file: {error}"))?;
     let result = (|| -> Result<(), String> {
+        #[cfg(not(windows))]
         if let Some(metadata) = metadata {
-            file.set_permissions(metadata.permissions())
+            stage
+                .set_permissions(metadata.permissions())
                 .map_err(|error| error.to_string())?;
         }
         for block in content.as_bytes().chunks(64 * 1024) {
             check_cancelled(cancellation)?;
-            file.write_all(block).map_err(|error| error.to_string())?;
+            stage.write_all(block).map_err(|error| error.to_string())?;
         }
         check_cancelled(cancellation)?;
-        file.sync_all().map_err(|error| error.to_string())?;
-        drop(file);
+        stage.sync_all().map_err(|error| error.to_string())?;
         check_cancelled(cancellation)?;
         if let Some(expected) = expected
             && read_text(path, cancellation)? != expected
@@ -353,11 +369,8 @@ fn replace_file(
                 "The file changed while the edit was being prepared; read it and retry".into(),
             );
         }
-        fs::rename(&temporary, path).map_err(|error| error.to_string())
+        stage.commit().map_err(|error| error.to_string())
     })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
     result.map_err(|error| format!("Could not replace file: {error}"))
 }
 

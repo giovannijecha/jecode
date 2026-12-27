@@ -31,7 +31,7 @@ impl Tools {
         if name == "write" {
             files::write_with_change(&root, &arguments, cancellation)
         } else {
-            files::edit_with_change(&root, &arguments, cancellation)
+            files::edit_with_diagnostics(&root, &arguments, cancellation, &self.outputs.redactor())
         }
     }
 

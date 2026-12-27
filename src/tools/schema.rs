@@ -2,15 +2,18 @@ use crate::{json::Value, mode::Mode};
 mod inspect;
 pub(crate) const INSPECT: &str = "jecode_inspect";
 use std::sync::OnceLock;
+pub(super) mod actions;
 mod collaboration;
 mod web;
 mod work;
 
 pub(crate) const NO_BROWSER: &str = "jecode_no_browser";
+pub(crate) const NO_LIVE_ALERTS: &str = "jecode_no_live_alerts";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Audience {
     Child,
+    Single,
     Main,
 }
 
@@ -35,25 +38,29 @@ pub fn encoded_size_for(delegation: bool, system: Option<&Value>) -> usize {
 
 fn advertised(delegation: bool, system: Option<&Value>) -> &'static (Value, usize) {
     // Browser availability is pinned at creation.
-    let audience = if delegation {
-        Audience::Main
-    } else {
-        Audience::Child
-    };
     let browser = system.and_then(|value| value.get(NO_BROWSER)) != Some(&Value::Bool(true));
     let mode = if system.and_then(|s| s.get(INSPECT)) == Some(&Value::Bool(true)) {
         Mode::Inspect
     } else {
         Mode::Full
     };
+    let audience = if !delegation {
+        Audience::Child
+    } else if mode == Mode::Full
+        && system.and_then(|s| s.get(NO_LIVE_ALERTS)) == Some(&Value::Bool(true))
+    {
+        Audience::Single
+    } else {
+        Audience::Main
+    };
     catalog(audience, browser, mode)
 }
 
 fn catalog(audience: Audience, browser: bool, mode: Mode) -> &'static (Value, usize) {
-    type Slots = [OnceLock<(Value, usize)>; 2];
-    static FULL: Slots = [const { OnceLock::new() }; 2];
-    static WITHOUT_BROWSER: Slots = [const { OnceLock::new() }; 2];
-    static ANALYSIS: Slots = [const { OnceLock::new() }; 2];
+    type Slots = [OnceLock<(Value, usize)>; 3];
+    static FULL: Slots = [const { OnceLock::new() }; 3];
+    static WITHOUT_BROWSER: Slots = [const { OnceLock::new() }; 3];
+    static ANALYSIS: Slots = [const { OnceLock::new() }; 3];
     let slots = match (mode, browser) {
         (Mode::Inspect, _) => &ANALYSIS,
         (Mode::Full, true) => &FULL,
@@ -68,6 +75,14 @@ fn catalog(audience: Audience, browser: bool, mode: Mode) -> &'static (Value, us
 
 pub(super) fn definitions() -> &'static Value {
     &catalog(Audience::Main, true, Mode::Full).0
+}
+
+pub(super) fn parameters(name: &str) -> Option<&'static Value> {
+    definitions()
+        .as_array()?
+        .iter()
+        .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name))?
+        .get("parameters")
 }
 
 #[cfg(test)]
@@ -116,6 +131,16 @@ fn notify() -> Value {
     ])
 }
 
+fn command_properties<const N: usize>(entries: [(&str, Value); N], live_alerts: bool) -> Value {
+    Value::Object(
+        entries
+            .into_iter()
+            .chain(live_alerts.then(|| ("notify", notify())))
+            .map(|(name, spec)| (name.into(), spec))
+            .collect(),
+    )
+}
+
 fn choices(items: &[&str]) -> Value {
     Value::object([
         ("type", Value::string("string")),
@@ -158,7 +183,7 @@ fn replacements() -> Value {
 }
 
 fn build_definitions(audience: Audience, browser: bool, mode: Mode) -> Value {
-    let mut tools = base_definitions(browser);
+    let mut tools = base_definitions(browser, audience == Audience::Main);
     if !browser {
         tools.retain(|tool| tool.get("name").and_then(Value::as_str) != Some("browser"));
     }
@@ -192,7 +217,17 @@ pub(super) fn tool(name: &str, description: &str, properties: Value, required: &
     ])
 }
 
-fn base_definitions(browser: bool) -> Vec<Value> {
+fn base_definitions(browser: bool, live_alerts: bool) -> Vec<Value> {
+    let mut process_actions = vec!["list", "poll", "stop", "write", "resize", "interrupt"];
+    if live_alerts {
+        process_actions.extend(["watch", "unwatch"]);
+    }
+    let tty_notify = if live_alerts { " and notify" } else { "" };
+    let watch = if live_alerts {
+        "watch with notify adds or replaces a live filter; unwatch removes it. "
+    } else {
+        ""
+    };
     vec![
         tool(
             "read",
@@ -267,14 +302,18 @@ fn base_definitions(browser: bool) -> Vec<Value> {
         ),
         tool(
             "bash",
-            concat!(
+            &[
+                concat!(
                 "Run a command in the project directory: pass command for Jecode's built-in command language (quotes, $variables, ${variable:-default}, ;, newlines, &&, ||, pipes, for/while/until, if, { ...; }, redirects incl. 2>&1 and &>, here-documents, * ? [...] globs, standalone <(command); built-ins: cat, cd, command -v, cp, echo, env, export, grep, head, ls, mkdir, mktemp, mv, printenv, printf, pwd, rm, seq, sleep, tail, test, touch, tr -d, wc -l/-c, break [N]; no persistent shell state; stdin closed), ",
                 "OR pass executable (with optional args, stdin, or tty:true with cols/rows) to run one executable directly with literal argv and no shell (bare names use PATH; on Windows .exe executables; relative paths resolve from cwd). ",
                 "Both modes share cwd (relative to project, default '.'), env (string sets, null removes after stripping provider credentials), and \"$JECODE_TMP\" for session temporary storage (also TMPDIR, TEMP, TMP). ",
                 "Omit wait_ms on non-TTY calls to wait up to 10 seconds for final status, byte counts, head/tail previews and saved refs (interrupting this default wait stops execution; after 10 seconds returns yielded:true and process_id). ",
-                "Explicit wait_ms or tty:true returns process_id for process poll/write/resize/interrupt/stop; interruption ends only the wait. For servers use wait_ms:0 then check readiness. With tty:true omit stdin and notify; stdout combines child streams, stderr carries bridge diagnostics.",
-            ),
-            Value::object([
+                "Explicit wait_ms or tty:true returns process_id for process poll/write/resize/interrupt/stop; interruption ends only the wait. For servers use wait_ms:0 then check readiness. With tty:true omit stdin",
+                ),
+                tty_notify,
+                "; stdout combines child streams, stderr carries bridge diagnostics.",
+            ].concat(),
+            command_properties([
                 ("command", string()),
                 ("executable", string()),
                 ("args", strings()),
@@ -325,45 +364,23 @@ fn base_definitions(browser: bool) -> Vec<Value> {
                     ]),
                 ),
                 ("output_limit_bytes", integer(1, None)),
-                ("notify", notify()),
-            ]),
+            ], live_alerts),
             &[],
         ),
         tool(
             "process",
-            concat!(
+            &[
+                concat!(
                 "Manage conversation processes. For bash and process, output_limit_bytes defaults to 16 KiB per stream (max 256 KiB); full logs stay saved. list: IDs, status, elapsed time, commands and output refs. poll waits up to wait_ms (default 0) for the next unread window; root exit also ends the wait. ",
                 "output_mode:tail skips to newest unread bytes and reports skipped bytes. Poll until drained or read saved refs with byte_offset. exit_code only after exit. ",
-                "wait_cancelled ends the wait, not execution. stop terminates the tree; poll if stopping. ",
-                "watch with notify adds or replaces a live filter; unwatch removes it. ",
-                "TTY: write text or one key, resize cols/rows, interrupt for Ctrl+C. Text segments are confirmed in order by the control pipe, not the command. Unconfirmed input may arrive; later bytes are withheld, no retries. Inspect before resending.",
-            ),
-            Value::object([
-                (
-                    "action",
-                    Value::object([
-                        ("type", Value::string("string")),
-                        (
-                            "enum",
-                            Value::Array(
-                                [
-                                    "list",
-                                    "poll",
-                                    "stop",
-                                    "write",
-                                    "resize",
-                                    "interrupt",
-                                    "watch",
-                                    "unwatch",
-                                ]
-                                .map(Value::string)
-                                .into(),
-                            ),
-                        ),
-                    ]),
+                "wait_cancelled ends the wait, not execution. stop terminates the supervised tree and waits up to 10 seconds (no wait_ms); poll if stopping. Windows processes launched via WSL interop are outside Linux supervision. ",
                 ),
+                watch,
+                "TTY: write text or one key, resize cols/rows, interrupt for Ctrl+C. Text segments are confirmed in order by the control pipe, not the command. Unconfirmed input may arrive; later bytes are withheld, no retries. Inspect before resending.",
+            ].concat(),
+            command_properties([
+                ("action", choices(&process_actions)),
                 ("process_id", string()),
-                ("notify", notify()),
                 ("text", string()),
                 (
                     "key",
@@ -408,7 +425,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
                         ),
                     ]),
                 ),
-            ]),
+            ], live_alerts),
             &["action"],
         ),
         web::web(browser),

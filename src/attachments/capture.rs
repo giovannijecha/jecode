@@ -39,6 +39,7 @@ pub fn clipboard_image(cancellation: &Cancellation) -> Result<Vec<u8>, String> {
 
 /// Produces a provider-ready image at most 2048 pixels on its long side: PNG,
 /// or quality-85 JPEG when the PNG exceeds 512 KiB and the JPEG is smaller.
+/// Applies embedded orientation when the platform decoder exposes it.
 /// Returns the file extension and the bytes.
 pub fn convert(
     data: &[u8],
@@ -154,6 +155,17 @@ $buffer = New-Object System.IO.MemoryStream
 [Console]::OpenStandardInput().CopyTo($buffer)
 $buffer.Position = 0
 $source = [System.Drawing.Image]::FromStream($buffer)
+if ($source.PropertyIdList -contains 0x0112) {
+  $tag = $source.GetPropertyItem(0x0112)
+  if ($tag.Type -eq 3 -and $tag.Value.Length -eq 2) {
+    $orientation = [BitConverter]::ToUInt16($tag.Value, 0)
+    if ($orientation -ge 2 -and $orientation -le 8) {
+      $transform = @('RotateNoneFlipX', 'Rotate180FlipNone', 'Rotate180FlipX',
+        'Rotate90FlipX', 'Rotate90FlipNone', 'Rotate270FlipX', 'Rotate270FlipNone')[$orientation - 2]
+      $source.RotateFlip([System.Drawing.RotateFlipType]$transform)
+    }
+  }
+}
 $scale = [Math]::Min(1.0, 2048.0 / [Math]::Max($source.Width, $source.Height))
 $width = [Math]::Max(1, [int]($source.Width * $scale))
 $height = [Math]::Max(1, [int]($source.Height * $scale))
@@ -279,9 +291,11 @@ mod tests {
         assert_eq!(extension, "png");
         let detected = crate::attachments::media::detect(&png, "x", true);
         assert_eq!(
-            (detected.media.as_str(), detected.width, detected.height),
-            ("image/png", Some(2048), Some(7))
+            (detected.media.as_str(), detected.width),
+            ("image/png", Some(2048))
         );
+        // Native converters can truncate or round the short side by one pixel.
+        assert!(matches!(detected.height, Some(6 | 7)));
         let root = crate::test_support::Directory::new();
         let pool = crate::attachments::Pool::new(root.path().to_path_buf());
         let attachment = pool.import_bytes("scan.bmp", &bmp(5, 4)).unwrap();
@@ -309,6 +323,41 @@ mod tests {
             (detected.media.as_str(), detected.width, detected.height),
             ("image/jpeg", Some(2048), Some(1024))
         );
+    }
+
+    #[test]
+    #[ignore = "runs the native image converter on the host"]
+    fn native_jpeg_view_applies_exif_orientation_without_changing_original() {
+        // 48×32 JPEG of red, green, blue and yellow rectangles, drawn with System.Drawing.
+        let jpeg = crate::base64::decode(concat!(
+            "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4R",
+            "DgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
+            "FBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAgADADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAA",
+            "AAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAk",
+            "M2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKT",
+            "lJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QA",
+            "HwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdh",
+            "cRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hp",
+            "anN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk",
+            "5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD50ooor8MP9Uz7Gooor8SP+Y8KKKKAPy8ooor/AKMz+5T+g2ii",
+            "iv8AlXP3AKKKKAP/2Q==",
+        ))
+        .unwrap();
+        // An APP1 EXIF segment containing only Orientation=6 (90° clockwise).
+        let exif = b"\xff\xe1\0\x22Exif\0\0II\x2a\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+        let mut original = [&jpeg[..2], exif, &jpeg[2..]].concat();
+        // Keep the existing size-based view policy: a small JPEG stays direct.
+        original.resize(512 * 1024 + 1, 0);
+        let root = crate::test_support::Directory::new();
+        let pool = crate::attachments::Pool::new(root.path().to_path_buf());
+        let image = pool.import_bytes("rotate.jpg", &original).unwrap();
+        let stored = pool.load(&image.id).unwrap();
+        assert_eq!(std::fs::read(stored.path).unwrap(), original);
+        assert_eq!((image.width, image.height), (Some(48), Some(32)));
+        let (media, view) = pool.view(&image).unwrap().unwrap();
+        assert_eq!(media, "image/png");
+        let view = crate::attachments::media::detect(&view, "view", true);
+        assert_eq!((view.width, view.height), (Some(32), Some(48)));
     }
 
     #[test]

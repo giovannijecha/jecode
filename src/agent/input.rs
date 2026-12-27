@@ -28,6 +28,7 @@ impl Agent {
         if self.cancellation.requested() {
             return Err("Operation cancelled".into());
         }
+        self.refresh_credential_mask()?;
         let before = self.messages.lock().unwrap().len();
         self.messages
             .lock()

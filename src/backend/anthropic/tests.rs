@@ -271,6 +271,63 @@ fn native_tool_stream_replays_signed_thinking_for_same_account_and_model() {
 }
 
 #[test]
+fn transient_catalog_failure_reaches_turn_preparation() {
+    let fixture = HttpFixture::streaming(vec![Response::Http(
+        503,
+        vec![("Retry-After".into(), "7".into()), ("Request-Id".into(), "req_fixture".into())],
+        crate::json::parse(r#"{"type":"error","error":{"type":"api_error","message":"Unavailable for fixture-anthropic-token"}}"#).unwrap(),
+    )]);
+    let failure = client(&fixture).prepare_turn().unwrap_err();
+    assert_eq!(failure.kind, FailureKind::Temporary);
+    assert_eq!(failure.retry_after, Some(Duration::from_secs(7)));
+    assert!(failure.message.contains("req_fixture"));
+    assert!(failure.message.contains("[redacted]"));
+    assert!(!failure.message.contains("fixture-anthropic-token"));
+    assert!(fixture.finish()[0].headers[0].starts_with("GET /v1/models?limit=100 "));
+}
+
+#[test]
+fn monthly_spend_limit_is_not_a_retryable_rate_limit() {
+    let fixture = HttpFixture::new(vec![(429, crate::json::parse(r#"{"type":"error","error":{"type":"rate_limit_error","message":"Number of requests has exceeded your monthly spending limit"}}"#).unwrap())]);
+    let failure = client(&fixture)
+        .sample(&[], false, None, None, &mut |_| Ok(()))
+        .err()
+        .unwrap();
+    assert_eq!(failure.kind, FailureKind::Terminal);
+    assert_eq!(failure.reason, None);
+    assert!(failure.message.contains("monthly spending limit"));
+    fixture.finish();
+}
+
+#[test]
+fn tool_block_followed_by_stream_error_never_returns_a_completion() {
+    for (kind, expected) in [
+        ("api_error", FailureKind::Temporary),
+        ("overloaded_error", FailureKind::Temporary),
+        ("insufficient_quota", FailureKind::Terminal),
+    ] {
+        let data = format!(
+            concat!(
+                "data: {{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"tool_use\",\"id\":\"toolu_failed\",\"name\":\"write\",\"input\":{{}}}}}}\n\n",
+                "data: {{\"type\":\"content_block_stop\",\"index\":0}}\n\n",
+                "data: {{\"type\":\"error\",\"error\":{{\"type\":\"{}\",\"message\":\"Fixture failure\"}}}}\n\n"
+            ),
+            kind
+        );
+        let fixture = HttpFixture::streaming(vec![Response::Stream(vec![(Duration::ZERO, data)])]);
+        let failure = client(&fixture)
+            .sample(&[], true, None, None, &mut |_| Ok(()))
+            .err()
+            .unwrap();
+        assert_eq!(failure.kind, expected, "{failure:?}");
+        assert_eq!(failure.reason, None);
+        assert!(failure.message.contains("Fixture failure"));
+        assert!(failure.message.contains("HTTP 200"));
+        fixture.finish();
+    }
+}
+
+#[test]
 fn rate_limit_and_retry_header_are_preserved() {
     let fixture = HttpFixture::streaming(vec![Response::Http(
         429,

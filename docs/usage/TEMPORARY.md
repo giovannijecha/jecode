@@ -31,8 +31,13 @@ use `write`, `edit` or commands, even inside this area.
   `"$JECODE_TMP/probes/check.sh"`.
   `TEMP` and `TMP` point there too, except on Windows when the area's path is
   260 characters or longer, as can happen for a collaborator's area under a long
-  home path; then they keep their inherited values. Programs that ignore those
-  variables still need explicit output paths.
+  home path; then they keep their inherited values. On Linux, a long session
+  path can give `TMPDIR`, `TMP` and `TEMP` a short private link under `/tmp` so
+  programs have room for Unix socket names. The files are in the same session
+  area; `JECODE_TMP` is unchanged. Use `tmp:` or `JECODE_TMP` for references
+  that must work after resume. If the short link cannot be created, the
+  variables keep the session path. Programs that ignore them still need
+  explicit output paths.
 - `read` and `search` on a `tmp:path` missing from the agent's own area fall
   back to the areas of the agents above it or, for a main agent, its collaborators.
   `tmp:<agent>:path`, for example `tmp:a2:report.txt`, names one collaborator's
@@ -47,8 +52,8 @@ use `write`, `edit` or commands, even inside this area.
   screenshots, logs and unnamed browser profiles here.
 
 The model is told the area's location in every request, including after
-compaction and resume. Links, junctions and paths that escape the area are
-rejected. Images and PDFs read from the area are copied into
+compaction and resume. File tools reject links and junctions inside the area
+and paths that escape it. Images and PDFs read from the area are copied into
 [attachment storage](ATTACHMENTS.md) so the model can read the stored copy
 even if the original changes or disappears.
 

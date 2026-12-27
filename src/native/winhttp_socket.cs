@@ -45,13 +45,7 @@ public static partial class JecodeHttp {
                 int count = Number(Required(input));
                 if (count > 1000) throw new InvalidDataException("Native HTTP request is invalid");
                 var exchange = new Exchange();
-                for (int i = 0; i < count; i++) {
-                    string name = DecodeText(Required(input));
-                    string value = DecodeText(Required(input));
-                    if (!Token(name) || value.IndexOfAny(new char[] { '\r', '\n', '\0' }) >= 0)
-                        throw new InvalidDataException("Native HTTP request header is invalid");
-                    exchange.Headers.Add(new string[] { name, value });
-                }
+                for (int i = 0; i < count; i++) ReadHeader(input, exchange);
                 IntPtr socket = Upgrade(uri, exchange);
                 Touch();
                 int check = idleLimit / 4 + 1;

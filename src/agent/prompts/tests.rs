@@ -37,16 +37,44 @@ fn each_request_uses_only_the_sections_for_its_capabilities() {
                     Some(policy)
                 );
                 let tools = crate::tools::advertised_definitions(!child, Some(&message));
-                let offers = |name| {
+                let definition = |name| {
                     tools
                         .as_array()
                         .unwrap()
                         .iter()
-                        .any(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
+                        .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
                 };
+                let offers = |name| definition(name).is_some();
                 assert_eq!(offers("agent"), !child);
                 assert_eq!(offers("bash"), mode == Mode::Full);
                 assert_eq!(offers("browser"), mode == Mode::Full && browser);
+
+                let properties = |name| {
+                    definition(name)
+                        .and_then(|tool| tool.get("parameters"))
+                        .and_then(|parameters| parameters.get("properties"))
+                };
+                let process = properties("process").unwrap();
+                let actions = process
+                    .get("action")
+                    .unwrap()
+                    .get("enum")
+                    .unwrap()
+                    .as_array()
+                    .unwrap();
+                let live = mode == Mode::Full && follow_up == TUI;
+                assert_eq!(
+                    [
+                        properties("bash")
+                            .and_then(|bash| bash.get("notify"))
+                            .is_some(),
+                        process.get("notify").is_some(),
+                        actions.contains(&Value::string("watch")),
+                        actions.contains(&Value::string("unwatch")),
+                    ],
+                    [live; 4],
+                    "live alerts: {mode:?} child={child} resume={policy}"
+                );
 
                 let mut sections = vec![CORE, if child { COLLABORATOR } else { PERSONA }];
                 if offers("bash") {

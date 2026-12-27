@@ -32,6 +32,9 @@ if (-not [IO.Path]::IsPathRooted($InstallRoot)) {
     throw 'InstallRoot must be an absolute directory path.'
 }
 $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
+if (-not $NoPath -and $InstallRoot.Contains(';')) {
+    throw 'InstallRoot contains a PATH separator. Choose another directory or use -NoPath.'
+}
 $binaryDirectory = Join-Path $InstallRoot 'bin'
 $installedBinary = Join-Path $binaryDirectory 'jecode.exe'
 $ownerFile = Join-Path $InstallRoot '.jecode-install'
@@ -90,25 +93,73 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 function Add-DirectoryFirst {
-    param([string] $ExistingPath, [string] $Directory)
-    $remaining = @(foreach ($entry in ($ExistingPath -split ';')) {
-        if ([string]::IsNullOrWhiteSpace($entry)) { continue }
-        $normalized = [Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"')).TrimEnd('\')
-        if (-not $normalized.Equals($Directory.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) {
+    param([string] $ExistingPath, [string] $Directory, [switch] $ExpandEntries)
+    if (-not $ExistingPath) { return $Directory }
+    $target = $Directory.TrimEnd('\')
+    # Split only outside quotes. Preserve even empty entries and an unmatched quoted tail.
+    $quoted = $false
+    $start = 0
+    $remaining = @(for ($i = 0; $i -le $ExistingPath.Length; $i++) {
+        if ($i -lt $ExistingPath.Length) {
+            if ($ExistingPath[$i] -eq '"') { $quoted = -not $quoted }
+            if ($quoted -or $ExistingPath[$i] -ne ';') { continue }
+        }
+        $entry = $ExistingPath.Substring($start, $i - $start)
+        $start = $i + 1
+        if ($quoted) { $entry; continue }
+        $normalized = $entry.Trim().Trim('"')
+        if ($ExpandEntries) { $normalized = [Environment]::ExpandEnvironmentVariables($normalized) }
+        if (-not $normalized.TrimEnd('\').Equals($target, [StringComparison]::OrdinalIgnoreCase)) {
             $entry
         }
     })
     (@($Directory) + @($remaining)) -join ';'
 }
 
+function Add-RegistryPathDirectory {
+    param([Microsoft.Win32.RegistryKey] $Key, [string] $Directory)
+    $existing = $Key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    $kind = [Microsoft.Win32.RegistryValueKind]::String
+    if ($null -ne $existing) { $kind = $Key.GetValueKind('Path') }
+    $expand = $kind -eq [Microsoft.Win32.RegistryValueKind]::ExpandString
+    if (-not $expand -and $kind -ne [Microsoft.Win32.RegistryValueKind]::String) {
+        throw 'The user PATH registry value is not a string. It was left unchanged.'
+    }
+    $updated = Add-DirectoryFirst -ExistingPath $existing -Directory $Directory -ExpandEntries:$expand
+    if ($updated -ceq $existing) { return $false }
+    $Key.SetValue('Path', $updated, $kind)
+    return $true
+}
+
+function Send-EnvironmentChanged {
+    # RegistryKey.SetValue does not broadcast WM_SETTINGCHANGE as Environment.SetEnvironmentVariable does.
+    if (-not ('Jecode.Installer.EnvironmentChange' -as [type])) {
+        Add-Type -Namespace Jecode.Installer -Name EnvironmentChange -MemberDefinition @'
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, UIntPtr wParam,
+        string setting, uint flags, uint timeout, out UIntPtr result);
+
+    public static void Notify() {
+        const int HWND_BROADCAST = 0xffff, WM_SETTINGCHANGE = 0x001a, SMTO_ABORTIFHUNG = 2;
+        UIntPtr result;
+        SendMessageTimeoutW(new IntPtr(HWND_BROADCAST), WM_SETTINGCHANGE, UIntPtr.Zero,
+            "Environment", SMTO_ABORTIFHUNG, 1000, out result);
+    }
+'@
+    }
+    [Jecode.Installer.EnvironmentChange]::Notify()
+}
+
 if ($NoPath) {
     Write-Host "Installed: $installedBinary"
     Write-Host 'PATH was left unchanged.'
 } else {
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    $updatedUserPath = Add-DirectoryFirst -ExistingPath $userPath -Directory $binaryDirectory
-    [Environment]::SetEnvironmentVariable('Path', $updatedUserPath, 'User')
-    $env:Path = Add-DirectoryFirst -ExistingPath $env:Path -Directory $binaryDirectory
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+    try {
+        $changed = Add-RegistryPathDirectory -Key $key -Directory $binaryDirectory
+    } finally { $key.Dispose() }
+    if ($changed) { Send-EnvironmentChanged }
+    $env:Path = Add-DirectoryFirst -ExistingPath $env:Path -Directory $binaryDirectory -ExpandEntries
     $resolvedCommand = Get-Command jecode -ErrorAction Stop
     if ($resolvedCommand.CommandType -ne 'Application' -or $resolvedCommand.Source -ne $installedBinary) {
         Write-Warning "Another command overrides jecode: $($resolvedCommand.Source). Run $installedBinary directly or adjust your shell configuration."

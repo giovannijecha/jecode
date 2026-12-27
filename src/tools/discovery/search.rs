@@ -4,12 +4,13 @@ use super::{
     text::{Failure, Line, Lines, Matcher},
     walk::Walk,
 };
-use crate::{cancel::Cancellation, json::Value, tools::optional_number};
+use crate::{cancel::Cancellation, json::Value, redact::Redactor, tools::optional_number};
 use std::{collections::VecDeque, io::BufReader};
 
 pub(super) fn run<'a>(
     arguments: &Value,
     cancellation: &Cancellation,
+    redactor: &Redactor,
     walk: impl FnOnce() -> Result<Walk<'a>, String>,
 ) -> Result<Value, String> {
     let query = super::super::required_string(arguments, "query")?;
@@ -21,6 +22,7 @@ pub(super) fn run<'a>(
     let matcher = Matcher::new(query, sensitive, regex)?;
     let context = optional_number(arguments, "context", 2, 0, 10)?;
     let mut walk = walk()?;
+    let patterns = redactor.byte_patterns();
     let mut page = Page::new(arguments, 100, 1000, &walk)?;
     let mut searched = 0usize;
     'files: while let Some(entry) = walk.next()? {
@@ -86,10 +88,17 @@ pub(super) fn run<'a>(
             window.push_back(line);
             if window.len() > context {
                 let hit = window.len() - context - 1;
-                if window[hit].match_byte.is_some()
-                    && !page.offer_match(&path, window.make_contiguous(), hit)
-                {
-                    break 'files;
+                if window[hit].match_byte.is_some() {
+                    match page.offer_match(&path, window.make_contiguous(), hit, |window| {
+                        lines.mask_previews(window, &patterns)
+                    }) {
+                        Ok(true) => {}
+                        Ok(false) => break 'files,
+                        Err(error) => {
+                            walk.error(&entry.relative, error);
+                            continue 'files;
+                        }
+                    }
                 }
             }
         }
@@ -98,10 +107,17 @@ pub(super) fn run<'a>(
         let tail = window.make_contiguous();
         for hit in tail.len().saturating_sub(context)..tail.len() {
             let start = hit.saturating_sub(context);
-            if tail[hit].match_byte.is_some()
-                && !page.offer_match(&path, &tail[start..], hit - start)
-            {
-                break 'files;
+            if tail[hit].match_byte.is_some() {
+                match page.offer_match(&path, &mut tail[start..], hit - start, |window| {
+                    lines.mask_previews(window, &patterns)
+                }) {
+                    Ok(true) => {}
+                    Ok(false) => break 'files,
+                    Err(error) => {
+                        walk.error(&entry.relative, error);
+                        break;
+                    }
+                }
             }
         }
     }

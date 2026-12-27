@@ -21,8 +21,13 @@ impl Tools {
         {
             let arguments = Value::object([("path", Value::string(path))]);
             let (root, arguments) = self.file_arguments(&arguments, false)?;
-            let attachment =
-                super::attachment::read_file(Some(pool), &root, &arguments, cancellation)?;
+            let attachment = super::attachment::read_file(
+                Some(pool),
+                &root,
+                &arguments,
+                cancellation,
+                &self.outputs.redactor(),
+            )?;
             if let (Value::Object(result), Value::Object(attachment)) = (&mut result, attachment) {
                 result.extend(attachment);
             }

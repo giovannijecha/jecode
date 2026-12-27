@@ -58,7 +58,7 @@ pub(super) fn browser() -> Value {
         concat!(
             "Control installed Chromium via CDP (JECODE_BROWSER overrides executable). open defaults to headless, temporary; visible:true for login or 2FA, profile for persistence. width+height set page viewport on open before url, or screenshot. ",
             "Defaults to newest browser_id and an available tab_id. snapshot returns refs (@1), role, name and state. selector accepts refs or CSS; wait takes selector/text. ",
-            "press sends a key or chord; modifiers bitmask Alt=1 Ctrl=2 Meta=4 Shift=8. type sends key events (newline Enter, tab Tab); selector focuses once, then page focus applies. fill replaces a value without per-key events. ",
+            "press sends a key or chord; modifiers bitmask Alt=1 Ctrl=2 Meta=4 Shift=8. type sends key events (newline Enter, tab Tab); selector focuses once, then page focus applies. fill replaces the value of an enabled, writable text input or textarea without per-key events; selects and non-text inputs are unsupported. ",
             "screenshot saves to tmp:browser/ with an attachment ref. logs defaults to console/errors, max 200/page; pass next_cursor as cursor; missed counts evictions. cdp sends raw methods.",
         ),
         Value::object([

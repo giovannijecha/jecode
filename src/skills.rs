@@ -1,4 +1,4 @@
-use crate::{cancel::Cancellation, json::Value};
+use crate::{cancel::Cancellation, json::Value, redact::Redactor};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -149,6 +149,7 @@ impl Library {
         reference: &str,
         arguments: &Value,
         cancellation: &Cancellation,
+        redactor: &Redactor,
     ) -> Result<Value, String> {
         let (name, relative) = parse_reference(reference)?;
         let key = format!("{name}/{relative}");
@@ -203,7 +204,8 @@ impl Library {
         }
         let snapshots = self.snapshots.borrow();
         let snapshot = &snapshots[&key];
-        let mut page = crate::tools::read_text_page(&snapshot.text, arguments, cancellation)?;
+        let mut page =
+            crate::tools::read_text_page(&snapshot.text, arguments, cancellation, redactor)?;
         if let Value::Object(fields) = &mut page {
             fields.insert("skill_reference".into(), Value::string(reference));
             fields.insert(

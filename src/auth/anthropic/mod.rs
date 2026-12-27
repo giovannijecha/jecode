@@ -3,6 +3,7 @@
 mod flow;
 mod storage;
 
+use crate::backend::Failure;
 use crate::cancel::Cancellation;
 use crate::redact::Redactor;
 use std::path::PathBuf;
@@ -45,16 +46,17 @@ impl Store {
     }
 
     pub fn redactor(&self) -> Result<Redactor, String> {
-        Ok(self.redactor_report()?.0)
+        let redactor = Redactor::empty();
+        self.register_secrets(&redactor)?;
+        Ok(redactor)
     }
 
-    pub(crate) fn redactor_report(&self) -> Result<(Redactor, usize), String> {
-        let redactor = Redactor::empty();
+    pub(crate) fn register_secrets(&self, redactor: &Redactor) -> Result<usize, String> {
         let (secrets, invalid) = self.files().secrets_report()?;
         for secret in secrets {
             redactor.add_secret(secret);
         }
-        Ok((redactor, invalid))
+        Ok(invalid)
     }
 
     pub fn accounts(&self) -> Result<Vec<Account>, String> {
@@ -115,6 +117,8 @@ impl Store {
             redactor,
             #[cfg(test)]
             _fixture_dir: None,
+            #[cfg(test)]
+            fixture_refresh_endpoint: None,
         }
     }
 
@@ -142,6 +146,8 @@ pub struct Session {
     redactor: Redactor,
     #[cfg(test)]
     _fixture_dir: Option<std::sync::Arc<crate::test_support::Directory>>,
+    #[cfg(test)]
+    fixture_refresh_endpoint: Option<String>,
 }
 
 impl Session {
@@ -163,7 +169,7 @@ impl Session {
         Ok(Account::from(&record))
     }
 
-    pub fn access_token(&self, cancel: &Cancellation) -> Result<String, String> {
+    pub fn access_token(&self, cancel: &Cancellation) -> Result<String, Failure> {
         if cancel.requested() {
             return Err("Operation cancelled".into());
         }
@@ -175,9 +181,20 @@ impl Session {
             return Err("Claude account is signed out; sign in again".into());
         }
         if record.expires_at <= storage::now()?.saturating_add(60) {
-            record = match flow::refresh(&record, cancel) {
+            if cancel.requested() {
+                return Err("Operation cancelled".into());
+            }
+            // Commit a valid rotation under this lock even when the turn is
+            // cancelled. The detached identity request has a 30s deadline.
+            record = match flow::refresh(
+                &record,
+                &Cancellation::default(),
+                #[cfg(test)]
+                self.fixture_refresh_endpoint.as_deref(),
+            ) {
                 Ok(record) => record,
-                Err(error) if flow::invalid_grant(&error) => {
+                Err(_) if cancel.requested() => return Err("Operation cancelled".into()),
+                Err(error) if flow::invalid_grant(&error.message) => {
                     record.clear();
                     files.save_record(&record)?;
                     return Err("Claude session expired; sign in again".into());
@@ -186,6 +203,9 @@ impl Session {
             };
             add_secrets(&self.redactor, &record);
             files.save_record(&record)?;
+        }
+        if cancel.requested() {
+            return Err("Operation cancelled".into());
         }
         Ok(record.access_token)
     }

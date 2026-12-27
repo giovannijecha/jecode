@@ -61,6 +61,7 @@ impl App {
         self.archive = agent.archive();
         self.todo_message_len = usize::MAX;
         self.persistence = agent.sessions();
+        self.watch_autosave();
         self.state.effort = agent.effort().name().into();
         self.state.clear();
         self.input_dirty = true;

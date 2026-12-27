@@ -41,6 +41,8 @@ fn retired_commands_stay_local_and_cannot_clean_session_files() {
             "{name}"
         );
         assert!(app.state.selector.is_none() && app.state.information.is_none());
+        assert_eq!(app.state.editor.text, name);
+        assert!(app.state.queue.is_empty() && app.worker.is_none());
     }
     assert!(path.join("keep").exists());
     assert!(fixture.finish().is_empty());

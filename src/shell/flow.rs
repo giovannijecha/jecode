@@ -338,8 +338,16 @@ impl Shell {
         } else {
             self.program(&args)
         };
-        let io = self.redirected(io, &simple.redirects)?;
-        self.attach(&mut command, &io, &local_env)?;
+        // Let the child reject an invalid expanded `set` without the parent
+        // opening redirections first. Its exit status is available from `wait`.
+        let redirected;
+        let io = if builtins::check_invocation(&args).is_ok() {
+            redirected = self.redirected(io, &simple.redirects)?;
+            &redirected
+        } else {
+            io
+        };
+        self.attach(&mut command, io, &local_env)?;
         Ok(Some(command))
     }
 

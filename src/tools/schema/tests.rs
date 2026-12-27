@@ -432,11 +432,11 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
 }
 
 #[test]
-fn alerts_are_explicit_and_never_advertised_in_inspect() {
-    for audience in [Audience::Child, Audience::Main] {
-        let full = &catalog(audience, true, Mode::Full).0;
-        let inspect = &catalog(audience, true, Mode::Inspect).0;
-        for (tools, enabled) in [(full, true), (inspect, false)] {
+fn only_the_full_interactive_catalog_advertises_live_alerts() {
+    for audience in [Audience::Child, Audience::Single, Audience::Main] {
+        for mode in Mode::ALL {
+            let tools = &catalog(audience, true, mode).0;
+            let enabled = mode == Mode::Full && audience == Audience::Main;
             let mut found = 0;
             for tool in tools.as_array().unwrap() {
                 let name = tool.get("name").unwrap().as_str().unwrap();

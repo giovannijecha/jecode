@@ -152,13 +152,7 @@ public static partial class JecodeHttp {
         if ((uri.Scheme != "http" && uri.Scheme != "https") ||
             uri.UserInfo.Length != 0 || uri.Host.Length == 0)
             throw new InvalidDataException("Native HTTP URL is invalid");
-        for (int i = 0; i < count; i++) {
-            string name = DecodeText(Required(input));
-            string value = DecodeText(Required(input));
-            if (!Token(name) || value.IndexOfAny(new char[] { '\r', '\n', '\0' }) >= 0)
-                throw new InvalidDataException("Native HTTP request header is invalid");
-            exchange.Headers.Add(new string[] { name, value });
-        }
+        for (int i = 0; i < count; i++) ReadHeader(input, exchange);
         exchange.Body = new byte[Number(Required(input))];
         for (int filled = 0; filled < exchange.Body.Length;) {
             int read = input.Read(exchange.Body, filled, exchange.Body.Length - filled);
@@ -439,6 +433,17 @@ public static partial class JecodeHttp {
     static string DecodeText(string line) {
         return new UTF8Encoding(false, true).GetString(Convert.FromBase64String(line));
     }
+    static void ReadHeader(Stream input, Exchange exchange) {
+        string name = DecodeText(Required(input));
+        string value = DecodeText(Required(input));
+        if (!Token(name)) throw new InvalidDataException("Native HTTP request header is invalid");
+        foreach (char c in value) {
+            if (c != '\t' && (c < ' ' || c > '~'))
+                throw new InvalidDataException("Native HTTP request header is invalid");
+        }
+        exchange.Headers.Add(new string[] { name, value });
+    }
+
     static bool Token(string value) {
         if (value.Length == 0) return false;
         foreach (char c in value) {

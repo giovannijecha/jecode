@@ -19,6 +19,18 @@ public static class JecodeWindowsCommand {
         throw new System.IO.FileNotFoundException("Executable was not found on PATH", program);
     }
 
+    public static string QuoteArgument(string value) {
+        // wsl.exe recognizes plain options only when unquoted. Keep quoting
+        // everything except simple tokens, including metacharacters for cmd.exe.
+        if (value.Length == 0) return Quote(value);
+        foreach (char c in value) {
+            if (!(c >= 'A' && c <= 'Z') && !(c >= 'a' && c <= 'z') &&
+                !(c >= '0' && c <= '9') && c != '-' && c != '_' && c != '.' && c != '/')
+                return Quote(value);
+        }
+        return value;
+    }
+
     public static string Quote(string value) {
         var result = new System.Text.StringBuilder("\"");
         int slashes = 0;

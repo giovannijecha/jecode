@@ -34,7 +34,8 @@ impl Agent {
             document.mode = Some(self.new_session_mode());
             document.backend = self.backend_id().into();
             let attachments = store.attachments();
-            let handle = Handle::new(store, document, self.redactor.clone());
+            let handle = Handle::new(store, document, self.redactor.clone())
+                .with_account_mask(self.account_mask.clone());
             let session = SessionResources::prepare(handle, self.redactor.clone())?;
             self.tools.configure_attachments(attachments);
             self.context.reset_projection();
@@ -92,6 +93,7 @@ impl Agent {
         if self.prepared.is_some() {
             return Err("A prompt is already prepared".into());
         }
+        self.refresh_credential_mask()?;
         if self.needs_configuration() {
             self.client.prepare()?;
         }

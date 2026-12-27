@@ -9,7 +9,7 @@
 //! command execution. The paste counts as a drop only when every path is an
 //! existing regular file, so prose and directories stay text.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const MAX_TEXT: usize = 64 * 1024;
 const MAX_PATHS: usize = 64;
@@ -109,10 +109,30 @@ fn split(text: &str, escapes: bool) -> Option<Vec<String>> {
 }
 
 fn native(word: &str) -> Option<PathBuf> {
+    drop_file(word, |path| {
+        std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
+    })
+}
+
+fn drop_file(word: &str, is_file: impl FnOnce(&Path) -> bool) -> Option<PathBuf> {
     let path = PathBuf::from(local(word)?);
-    std::fs::metadata(&path)
-        .is_ok_and(|metadata| metadata.is_file())
-        .then_some(path)
+    // The terminal sends paths as ordinary paste text. Do not wait on a
+    // network share on the input thread merely to decide if this is a drop.
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        let bytes = path.as_os_str().as_encoded_bytes();
+        let network_or_device = bytes
+            .get(..2)
+            .is_some_and(|pair| pair.iter().all(|byte| matches!(byte, b'/' | b'\\')))
+            || bytes.starts_with(b"\\??\\");
+        if network_or_device
+            && !matches!(path.components().next(), Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::VerbatimDisk(_)))
+        {
+            return None;
+        }
+    }
+    is_file(&path).then_some(path)
 }
 
 /// The local form of an absolute path or `file:` URI. Relative words are
@@ -305,6 +325,24 @@ mod tests {
         assert_eq!(dropped(&quoted), Some(vec![file.clone()]));
         assert_eq!(dropped("report final.pdf"), None);
         assert_eq!(dropped(&directory.path().display().to_string()), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn network_paste_is_text_without_a_filesystem_probe() {
+        for path in [
+            r"\\audit.invalid\share\file.txt",
+            "//audit.invalid/share/file.txt",
+            r#""\\?\UNC\audit.invalid\share\file.txt""#,
+            "file:////audit.invalid/share/file.txt",
+        ] {
+            assert_eq!(
+                dropped_with(path, &|word| drop_file(word, |_| panic!(
+                    "probed a pasted network path"
+                ))),
+                None
+            );
+        }
     }
 
     #[test]

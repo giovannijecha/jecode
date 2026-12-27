@@ -95,9 +95,19 @@ impl Page {
         true
     }
 
-    pub(super) fn offer_match(&mut self, path: &str, window: &[Line], hit: usize) -> bool {
+    pub(super) fn offer_match(
+        &mut self,
+        path: &str,
+        window: &mut [Line],
+        hit: usize,
+        mask: impl FnOnce(&mut [Line]) -> Result<(), String>,
+    ) -> Result<bool, String> {
         if !self.requested() {
-            return !self.more;
+            return Ok(!self.more);
+        }
+        if let Err(error) = mask(window) {
+            self.seen = self.seen.saturating_sub(1);
+            return Err(error);
         }
         if let Some(Value::Object(block)) = self.rows.last_mut()
             && block.get("path").and_then(Value::as_str) == Some(path)
@@ -111,20 +121,20 @@ impl Page {
             let overlap = end + 1 - window[0].number;
             if !extend_block(lines, window, hit, overlap, &mut self.remaining) {
                 self.more = true;
-                return false;
+                return Ok(false);
             }
             self.returned += 1;
-            return true;
+            return Ok(true);
         }
         let lines = window
             .iter()
             .enumerate()
             .map(|(i, line)| line.value(i == hit))
             .collect();
-        self.push_row(Value::object([
+        Ok(self.push_row(Value::object([
             ("path", Value::string(path)),
             ("lines", Value::Array(lines)),
-        ]))
+        ])))
     }
 
     pub fn finish(self, walk: Walk<'_>, files_searched: Option<usize>) -> Result<Value, String> {

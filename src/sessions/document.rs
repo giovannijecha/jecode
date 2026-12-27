@@ -123,19 +123,20 @@ impl Document {
 
     /// Display only, never a selector. Keep old titles separate from the first request.
     pub fn preview(&self) -> String {
-        let first = self
-            .messages
+        self.first_request_preview()
+            .unwrap_or_else(|| Self::preview_text(&self.input.draft.prompt().display()))
+    }
+
+    pub(super) fn first_request_preview(&self) -> Option<String> {
+        self.messages
             .iter()
             .find(|m| m.get("role").and_then(Value::as_str) == Some("user"))
             .and_then(|m| m.get("content"))
-            .and_then(Value::as_str);
-        let draft;
-        let text = if let Some(text) = first {
-            text
-        } else {
-            draft = self.input.draft.prompt().display();
-            &draft
-        };
+            .and_then(Value::as_str)
+            .map(Self::preview_text)
+    }
+
+    fn preview_text(text: &str) -> String {
         // Stop even in the middle of a very long word: this runs on each save.
         let mut space = true;
         let mut preview: String = text

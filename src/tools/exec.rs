@@ -25,7 +25,7 @@ pub(super) fn execute(
 /// The caller owns launch, supervision, and output retention.
 pub(super) fn command(
     root: &Path,
-    temporary: Option<&Path>,
+    temporary: Option<&crate::scratch::Area>,
     arguments: &Value,
 ) -> Result<(Command, Option<Vec<u8>>, String), String> {
     let executable = super::required_string(arguments, "executable")?;
@@ -77,7 +77,7 @@ pub(super) fn command(
     crate::redact::isolate_environment(&mut command);
     apply_env(&mut command, arguments)?;
     if let Some(temporary) = temporary {
-        crate::scratch::export(&mut command, temporary);
+        temporary.export(&mut command)?;
     }
     let input = match arguments.get("stdin") {
         None => None,

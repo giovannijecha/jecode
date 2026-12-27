@@ -1,5 +1,5 @@
 //! Native directory listing and literal text search.
-use crate::{cancel::Cancellation, json::Value};
+use crate::{cancel::Cancellation, json::Value, redact::Redactor};
 use std::path::{Path, PathBuf};
 
 mod page;
@@ -19,8 +19,9 @@ pub(super) fn search_output(
     path: &Path,
     arguments: &Value,
     cancellation: &Cancellation,
+    redactor: &Redactor,
 ) -> Result<Value, String> {
-    search::run(arguments, cancellation, || {
+    search::run(arguments, cancellation, redactor, || {
         Walk::start(
             Path::new(""),
             path.to_path_buf(),
@@ -40,8 +41,9 @@ pub(super) fn temporary(
     name: &str,
     arguments: &Value,
     cancellation: &Cancellation,
+    redactor: &Redactor,
 ) -> Result<Value, String> {
-    discover(name, arguments, cancellation, |recursive| {
+    discover(name, arguments, cancellation, redactor, |recursive| {
         let source = file.map_or(Source::Temporary, Source::TemporaryFile);
         Walk::start(root, path, source, arguments, recursive, cancellation)
     })
@@ -54,7 +56,14 @@ fn execute(
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
-    execute_at(root, false, name, arguments, cancellation)
+    execute_at(
+        root,
+        false,
+        name,
+        arguments,
+        cancellation,
+        &Redactor::empty(),
+    )
 }
 
 pub(super) fn execute_at(
@@ -63,8 +72,9 @@ pub(super) fn execute_at(
     name: &str,
     arguments: &Value,
     cancellation: &Cancellation,
+    redactor: &Redactor,
 ) -> Result<Value, String> {
-    discover(name, arguments, cancellation, |recursive| {
+    discover(name, arguments, cancellation, redactor, |recursive| {
         Walk::new(root, arguments, recursive, name == "search", cancellation)
             .map(|walk| walk.with_absolute_results(outside))
     })
@@ -74,10 +84,11 @@ fn discover<'a>(
     name: &str,
     arguments: &Value,
     cancellation: &Cancellation,
+    redactor: &Redactor,
     walk: impl FnOnce(bool) -> Result<Walk<'a>, String>,
 ) -> Result<Value, String> {
     if name == "search" {
-        return search::run(arguments, cancellation, || walk(true));
+        return search::run(arguments, cancellation, redactor, || walk(true));
     }
     let recursive = boolean(arguments, "recursive", false)?;
     let mut walk = walk(recursive)?

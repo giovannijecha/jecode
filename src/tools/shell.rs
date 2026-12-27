@@ -16,7 +16,7 @@ mod windows_tests;
 pub(super) struct Context<'a> {
     pub root: &'a Path,
     pub outputs: &'a crate::output::Store,
-    pub temporary: Option<&'a Path>,
+    pub temporary: Option<&'a crate::scratch::Area>,
     pub processes: &'a super::processes::Registry,
 }
 
@@ -256,7 +256,7 @@ fn unknown_outcome(message: &str, [stdout_ref, stderr_ref]: [String; 2]) -> Valu
 fn command(
     root: &Path,
     text: &str,
-    temporary: Option<&Path>,
+    temporary: Option<&crate::scratch::Area>,
     arguments: &Value,
 ) -> Result<Command, String> {
     let cwd = super::exec::working_directory(root, arguments)?;
@@ -270,7 +270,7 @@ fn command(
     crate::redact::isolate_environment(&mut command);
     super::exec::apply_env(&mut command, arguments)?;
     if let Some(temporary) = temporary {
-        crate::scratch::export(&mut command, temporary);
+        temporary.export(&mut command)?;
     }
     Ok(command)
 }

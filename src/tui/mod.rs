@@ -129,7 +129,7 @@ struct App {
     process_auto_resume: bool,
     collaboration_observer: crate::collaboration::Observer,
     /// The conversation's mode, shared with the agent and its collaborators.
-    modes: crate::mode::Modes,
+    modes: crate::sessions::Modes,
     todo_message_len: usize,
     collaboration_cursor: usize,
     /// The record revisions `state.collaboration` shows.
@@ -217,6 +217,8 @@ impl App {
             clipboard_image: None,
         };
         app.watch_processes();
+        app.watch_autosave();
+        app.watch_collaboration();
         app.refresh_agents();
         app.refresh_mode();
         app.refresh_todo();
@@ -296,11 +298,23 @@ pub(crate) fn launch(
     let mut pending = None;
     let mut drawn_clock = None;
     loop {
-        app.terminal
-            .as_mut()
-            .unwrap()
-            .check()
-            .map_err(terminal_error)?;
+        let terminal = app.terminal.as_mut().unwrap();
+        terminal.check().map_err(terminal_error)?;
+        // Collect a bounded burst. Clear coalesced wakes before polling their
+        // owners, so anything arriving after its poll can wake the next pass.
+        let events: Vec<_> = pending
+            .take()
+            .into_iter()
+            .chain(terminal.input.try_iter().take(64))
+            .filter(|event| {
+                if matches!(event, Input::Wake) {
+                    terminal.acknowledge_wake();
+                    false
+                } else {
+                    true
+                }
+            })
+            .collect();
         dirty |= if app.setup.is_some() {
             app.poll_setup()
         } else {
@@ -328,19 +342,7 @@ pub(crate) fn launch(
             }
             dirty = true;
         }
-        // Consume complete geometry snapshots before painting. Bound this pass
-        // so key bursts cannot starve worker events or the display.
-        let events: Vec<_> = pending
-            .take()
-            .into_iter()
-            .chain(app.terminal.as_ref().unwrap().input.try_iter().take(64))
-            .collect();
         for event in events {
-            // Worker events were polled above; a wake carries no input.
-            if matches!(event, Input::Wake) {
-                app.terminal.as_ref().unwrap().acknowledge_wake();
-                continue;
-            }
             let (forwarded, light) = background.feed(event);
             if let Some(light) = light {
                 app.terminal_background(light);
@@ -389,12 +391,24 @@ pub(crate) fn launch(
             } else {
                 delay
             };
-            let delay = app
-                .process_update_due
-                .map_or(delay, |due| delay.min(due.saturating_duration_since(now)));
+            let autosave_due = if app.deletion_job.is_none() {
+                app.persistence
+                    .as_ref()
+                    .and_then(|handle| handle.autosave_deadline(now))
+            } else {
+                None
+            };
+            let delay = [app.process_update_due, autosave_due]
+                .into_iter()
+                .flatten()
+                .map(|due| due.saturating_duration_since(now))
+                .fold(delay, Duration::min);
             let delay = delay.min(background.wait().unwrap_or(Duration::MAX));
             let delay = delay.min(decoder.wait().unwrap_or(Duration::MAX));
-            if app.job.is_some()
+            // Input (such as Esc out of a panel) can unblock work after the poll above.
+            if app.queue_ready() || app.collaboration_ready() {
+                Duration::ZERO
+            } else if app.job.is_some()
                 || app.deletion_job.is_some()
                 || app.copy_job.is_some()
                 || app.auth_updates.is_some()

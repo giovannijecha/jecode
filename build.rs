@@ -132,6 +132,7 @@ fn windows(out: &Path, assets: &mut Vec<(String, PathBuf)>) {
         &["src/tui/terminal.cs", "src/native/terminal_entry.cs"],
     );
     compile("openai_crypto", &[], &["src/auth/openai/native.cs"]);
+    compile("file_replace", &[], &["src/tools/files/staging/windows.cs"]);
     compile(
         "http",
         &[],

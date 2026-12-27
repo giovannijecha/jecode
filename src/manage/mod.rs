@@ -52,11 +52,9 @@ impl Context {
     pub fn redactor(&self) -> Result<crate::redact::Redactor, Failure> {
         let redactor = crate::auth::account_redactor(&self.home, &mut io::stderr())?;
         if let Some(settings) = self.store.load()? {
-            for key in settings.credentials.values() {
-                redactor.add_secret(key.clone());
-            }
-            redactor.add_secret(settings.api_key.clone());
+            settings.register_secrets(&redactor);
         }
+        redactor.register_environment();
         Ok(redactor)
     }
 

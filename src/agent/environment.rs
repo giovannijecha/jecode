@@ -123,6 +123,9 @@ impl Agent {
             if !browser {
                 fields.insert(crate::tools::NO_BROWSER.into(), Value::Bool(true));
             }
+            if mode == Mode::Full && self.background_resume() == "none" {
+                fields.insert(crate::tools::NO_LIVE_ALERTS.into(), Value::Bool(true));
+            }
         }
         message
     }

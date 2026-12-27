@@ -7,11 +7,13 @@ use std::process::Command;
 
 mod accounts;
 pub mod anthropic;
+mod credential_mask;
 pub(crate) mod landing;
 pub(crate) mod oauth;
 pub mod openai;
 pub(crate) mod storage_io;
 pub use accounts::{Account, AccountSession, AccountStore, SignInUpdate, account_backend};
+pub(crate) use credential_mask::AccountMask;
 pub(crate) use openai::open_browser;
 
 /// A stable credential scope for saved measurements and provider-owned history.
@@ -34,16 +36,29 @@ pub(crate) fn protect_file(path: &std::path::Path) -> Result<(), String> {
     openai::native::protect(path, false)
 }
 
+#[cfg(windows)]
+pub(crate) fn protect_directory(path: &std::path::Path) -> Result<(), String> {
+    openai::native::protect(path, true)
+}
+
 /// Saved subscription account secrets across every account-backed provider.
 pub(crate) fn account_redactor(
     home: &std::path::Path,
     status: &mut impl std::io::Write,
 ) -> Result<crate::redact::Redactor, String> {
-    let mut redactor = crate::redact::Redactor::empty();
+    let redactor = crate::redact::Redactor::empty();
+    refresh_account_redactor(home, &redactor, status)?;
+    Ok(redactor)
+}
+
+/// Adds rotated values to the existing shared mask without forgetting earlier ones.
+pub(crate) fn refresh_account_redactor(
+    home: &std::path::Path,
+    redactor: &crate::redact::Redactor,
+    status: &mut impl std::io::Write,
+) -> Result<(), String> {
     for (id, name) in [("openai", "OpenAI"), ("anthropic", "Anthropic")] {
-        let (account_redactor, invalid) =
-            AccountStore::new(home.to_path_buf(), id).redactor_report()?;
-        redactor.include(account_redactor);
+        let invalid = AccountStore::new(home.to_path_buf(), id).register_secrets(redactor)?;
         if invalid > 0 {
             writeln!(
                 status,
@@ -52,7 +67,7 @@ pub(crate) fn account_redactor(
             .map_err(|error| format!("Could not report invalid {name} accounts: {error}"))?;
         }
     }
-    Ok(redactor)
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

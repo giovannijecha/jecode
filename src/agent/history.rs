@@ -35,7 +35,8 @@ impl Agent {
             "read" if args.get("paths").is_none() => match AgentReference::from_args(args) {
                 Some(AgentReference::History(path)) => self.read_history(path, args),
                 Some(AgentReference::Skill(path)) => {
-                    self.skills.read(path, args, &self.cancellation)
+                    self.skills
+                        .read(path, args, &self.cancellation, &self.redactor)
                 }
                 None => return direct(),
             },
@@ -107,7 +108,7 @@ impl Agent {
         };
         drop(messages);
         let mut page =
-            crate::tools::read_text_page(&self.redact(&text), arguments, &self.cancellation)?;
+            crate::tools::read_text_page(&text, arguments, &self.cancellation, &self.redactor)?;
         if let Value::Object(fields) = &mut page {
             fields.insert("history_reference".into(), Value::string(path));
             if let Some(source) = source {

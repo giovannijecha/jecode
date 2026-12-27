@@ -53,6 +53,7 @@ fn reads_are_paged_and_stable_until_refresh() {
             "skill:review/references/details.md",
             &args,
             &Cancellation::default(),
+            &Redactor::empty(),
         )
         .unwrap();
     assert_eq!(
@@ -66,6 +67,7 @@ fn reads_are_paged_and_stable_until_refresh() {
             "skill:review/references/details.md",
             &Value::object([("offset", Value::number(2))]),
             &Cancellation::default(),
+            &Redactor::empty(),
         )
         .unwrap();
     assert_eq!(
@@ -78,6 +80,7 @@ fn reads_are_paged_and_stable_until_refresh() {
             "skill:review/references/details.md",
             &args,
             &Cancellation::default(),
+            &Redactor::empty(),
         )
         .unwrap();
     assert_eq!(
@@ -96,7 +99,7 @@ fn midturn_catalog_refresh_keeps_read_resources_until_next_turn() {
     let args = Value::object([]);
     let read = |library: &Library, name: &str| {
         library
-            .read(name, &args, &Cancellation::default())
+            .read(name, &args, &Cancellation::default(), &Redactor::empty())
             .unwrap()
             .get("content")
             .and_then(Value::as_str)
@@ -122,7 +125,12 @@ fn midturn_catalog_refresh_keeps_read_resources_until_next_turn() {
     library.refresh();
     assert!(
         library
-            .read("skill:old", &args, &Cancellation::default())
+            .read(
+                "skill:old",
+                &args,
+                &Cancellation::default(),
+                &Redactor::empty()
+            )
             .is_err()
     );
 }
@@ -145,12 +153,22 @@ fn invalid_resource_paths_cannot_escape_or_open_config() {
     ] {
         assert!(
             library
-                .read(reference, &args, &Cancellation::default())
+                .read(
+                    reference,
+                    &args,
+                    &Cancellation::default(),
+                    &Redactor::empty()
+                )
                 .is_err()
         );
     }
     let main = library
-        .read("skill:safe", &args, &Cancellation::default())
+        .read(
+            "skill:safe",
+            &args,
+            &Cancellation::default(),
+            &Redactor::empty(),
+        )
         .unwrap();
     assert!(
         main.get("content")
@@ -199,7 +217,8 @@ fn linked_library_is_usable_but_linked_resource_escape_is_rejected() {
             .read(
                 "skill:linked/escape/config.json",
                 &Value::object([]),
-                &Cancellation::default()
+                &Cancellation::default(),
+                &Redactor::empty(),
             )
             .is_err()
     );
@@ -274,6 +293,7 @@ fn disable_model_invocation_hides_skill_from_automatic_catalog_but_allows_explic
             "skill:manual_only",
             &Value::object([]),
             &Cancellation::default(),
+            &Redactor::empty(),
         )
         .unwrap();
     assert!(

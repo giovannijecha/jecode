@@ -26,6 +26,85 @@ fn explicit_backend_environment_reaches_the_supervised_child() {
     assert!(output.input_error.is_none());
 }
 
+fn inspect_windows_argv(args: &[&str]) -> String {
+    let directory = crate::test_support::Directory::new();
+    // A native argv probe needs neither script execution nor PowerShell modules.
+    let source = directory.path().join("probe.cs");
+    let probe = directory.path().join("inspect argv.exe");
+    std::fs::write(
+        &source,
+        r#"using System;
+class Probe {
+    static void Main(string[] args) {
+        Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+        Console.Write(Environment.CommandLine);
+        foreach (string arg in args) Console.Write("\0" + arg);
+    }
+}"#,
+    )
+    .unwrap();
+    let compiler = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+        .join("Microsoft.NET/Framework64/v4.0.30319/csc.exe");
+    let compiled = Command::new(compiler)
+        .current_dir(directory.path())
+        .args(["/nologo", "/out:inspect argv.exe", "probe.cs"])
+        .output()
+        .unwrap();
+    assert!(compiled.status.success(), "{compiled:?}");
+    let mut command = Command::new(probe);
+    command.args(args);
+    let output = run_observed(
+        &mut command,
+        None,
+        Duration::from_secs(10),
+        4096,
+        &Cancellation::default(),
+        None,
+        &mut |_| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let mut fields = stdout.split('\0');
+    let line = fields.next().unwrap();
+    assert_eq!(fields.collect::<Vec<_>>(), args, "{line:?}");
+    line.to_owned()
+}
+
+#[test]
+fn supervised_windows_argv_leaves_plain_flags_unquoted() {
+    let line = inspect_windows_argv(&[
+        "--list",
+        "--quiet",
+        "",
+        "with\ttab",
+        r#"say \"hi""#,
+        r"C:\Windows SDK\",
+        r"C:\Windows\",
+    ]);
+    assert!(line.contains(" --list --quiet "), "{line:?}");
+}
+
+#[test]
+fn supervised_windows_argv_keeps_metacharacters_and_controls_quoted() {
+    let args = [
+        "a&b|c<d>e^(f)",
+        "%literal%!bang!",
+        "flag=value",
+        "\u{1b}control",
+        "a\r\nb",
+    ];
+    let line = inspect_windows_argv(&args);
+    for arg in args {
+        assert!(line.contains(&format!(" \"{arg}\"")), "{line:?}");
+    }
+}
+
 #[test]
 fn supervised_bare_program_uses_path_order_without_current_directory() {
     let directory = crate::test_support::Directory::new();

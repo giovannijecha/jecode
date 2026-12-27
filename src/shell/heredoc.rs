@@ -33,6 +33,7 @@ pub(super) fn start(
             token: Token::Op("<<<"),
             start: at,
             end: chars.position,
+            bare: false,
             body: None,
         });
         return Ok(());
@@ -42,6 +43,7 @@ pub(super) fn start(
         token: Token::Op("<<"),
         start: at,
         end: chars.position,
+        bare: false,
         body: None,
     });
     documents.push(Document {
@@ -54,6 +56,7 @@ pub(super) fn start(
         token: Token::Word(Word(Vec::new())),
         start: chars.position,
         end: chars.position,
+        bare: false,
         body: None,
     });
     Ok(())
@@ -61,7 +64,7 @@ pub(super) fn start(
 
 /// What follows `<<` or `<<-`: the delimiter, whether any of it is quoted, and
 /// whether the body's leading tabs are stripped.
-pub(super) fn header(chars: &mut Cursor<'_>) -> Result<(String, bool, bool), String> {
+fn header(chars: &mut Cursor<'_>) -> Result<(String, bool, bool), String> {
     let strip_tabs = chars.peek() == Some('-');
     if strip_tabs {
         chars.next();
@@ -100,81 +103,50 @@ pub(super) fn header(chars: &mut Cursor<'_>) -> Result<(String, bool, bool), Str
     Ok((delimiter, quoted, strip_tabs))
 }
 
-/// After a newline inside `$(...)`, skips the pending bodies as plain text. As
-/// in Bash, the substitution may close directly after a delimiter: `EOF)`.
-pub(super) fn skip_bodies(
-    chars: &mut Cursor<'_>,
-    documents: &mut Vec<(String, bool)>,
-) -> Result<(), String> {
-    for (delimiter, strip_tabs) in documents.drain(..) {
-        loop {
-            let rest = chars.rest();
-            let Some(line) = rest.split_inclusive('\n').next() else {
-                return Err(format!(
-                    "here-document is missing its closing {delimiter} line"
-                ));
-            };
-            let content = if strip_tabs {
-                line.trim_start_matches('\t')
-            } else {
-                line
-            };
-            let indent = line.len() - content.len();
-            if let Some(after) = content.strip_prefix(&delimiter)
-                && after.starts_with(')')
-            {
-                chars.advance(indent + delimiter.len());
-                return Ok(());
-            }
-            chars.advance(line.len());
-            if content.trim_end_matches('\n').trim_end_matches('\r') == delimiter {
-                break;
-            }
-        }
-    }
-    Ok(())
-}
-
 /// After a newline, reads the pending bodies in the order they were opened.
+/// The final delimiter can sit directly before a substitution's `)`: `EOF)`.
 pub(super) fn bodies(
     chars: &mut Cursor<'_>,
     tokens: &mut [Spanned],
     documents: &mut Vec<Document>,
+    can_close_substitution: bool,
 ) -> Result<(), String> {
-    for document in documents.drain(..) {
+    let mut documents = documents.drain(..).peekable();
+    while let Some(document) = documents.next() {
+        let can_close_substitution = can_close_substitution && documents.peek().is_none();
         let body_start = chars.position;
         let mut text = String::new();
         loop {
-            let mut line = String::new();
-            let mut ended = false;
-            for ch in chars.by_ref() {
-                if ch == '\n' {
-                    ended = true;
-                    break;
-                }
-                line.push(ch);
-            }
+            let line = chars.rest().split_inclusive('\n').next().unwrap_or("");
             let content = if document.strip_tabs {
                 line.trim_start_matches('\t')
             } else {
-                &line
+                line
             };
-            if content.trim_end_matches('\r') == document.delimiter {
+            if can_close_substitution
+                && content
+                    .strip_prefix(&document.delimiter)
+                    .is_some_and(|after| after.starts_with(')'))
+            {
+                chars.advance(line.len() - content.len() + document.delimiter.len());
                 break;
             }
-            if !ended {
+            chars.advance(line.len());
+            if content.trim_end_matches('\n').trim_end_matches('\r') == document.delimiter {
+                break;
+            }
+            if !content.ends_with('\n') {
                 return Err(format!(
                     "here-document is missing its closing {} line",
                     document.delimiter
                 ));
             }
             text.push_str(content);
-            text.push('\n');
         }
         let parts = if document.quoted {
             vec![Part::Literal(text)]
         } else {
-            expanded(&text)?
+            expanded(&text, chars.substitution_depth)?
         };
         tokens[document.token].token = Token::Word(Word(parts));
         tokens[document.token].body = Some((body_start, chars.position));
@@ -184,8 +156,8 @@ pub(super) fn bodies(
 
 /// An unquoted body: `$` expansions apply and `\` escapes `$`, `` ` ``, `\`
 /// and newline; quotes are ordinary characters.
-fn expanded(text: &str) -> Result<Vec<Part>, String> {
-    let mut chars = Cursor::new(text);
+fn expanded(text: &str, substitution_depth: usize) -> Result<Vec<Part>, String> {
+    let mut chars = Cursor::new(text, substitution_depth);
     let mut parts = Vec::new();
     let mut literal = String::new();
     while let Some(ch) = chars.next() {

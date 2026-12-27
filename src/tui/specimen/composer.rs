@@ -59,6 +59,12 @@ pub(super) fn states(columns: usize) -> Vec<(&'static str, State)> {
         "add rate limiting to /login\nreturn 429 with a Retry-After header\nkeep the window in config\nlog blocked attempts\ncover it with tests\nupdate the docs\nmention it in the changelog",
     );
 
+    let mut variation = state(columns);
+    let prefix = "p".repeat(columns.saturating_sub(4));
+    variation.editor.insert(&format!("{prefix}葛\u{e0100}Z"));
+    // Put the caret on Z at the wrap edge, not on the selector.
+    variation.editor.cursor -= 1;
+
     let mut work = state(columns);
     working(&mut work, 12.4);
     work.editor.insert("next draft");
@@ -136,6 +142,7 @@ pub(super) fn states(columns: usize) -> Vec<(&'static str, State)> {
         ("Context capacity unknown", unknown),
         ("Next request estimate as compaction starts", estimate),
         ("Typing a long draft", typing),
+        ("Ideographic variation at the wrap edge", variation),
         ("Working", work),
         ("Working with a queued draft", queue),
         ("Working past an hour", long),

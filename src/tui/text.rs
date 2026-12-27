@@ -7,10 +7,10 @@ pub(super) fn url_host(url: &str) -> Option<&str> {
     authority.rsplit('@').next()
 }
 
-// Terminal cell widths: common combining marks take none, East Asian wide
-// characters and default-presentation emoji such as ✅ take two, and text
-// symbols such as ✓ take one. The original message remains untouched in the
-// conversation archive.
+// Terminal cell widths: common combining marks and variation selectors take no
+// cells of their own. East Asian wide characters and default-presentation emoji
+// such as ✅ take two, and text symbols such as ✓ take one. The original message
+// remains untouched in the conversation archive.
 pub fn width(character: char) -> usize {
     match character as u32 {
         0x0300..=0x036f
@@ -21,7 +21,8 @@ pub fn width(character: char) -> usize {
         | 0x3099..=0x309a
         | 0xfe00..=0xfe0f
         | 0xfe20..=0xfe2f
-        | 0x1f3fb..=0x1f3ff => 0,
+        | 0x1f3fb..=0x1f3ff
+        | 0xe0100..=0xe01ef => 0,
         // A lone regional indicator still draws as a wide letter.
         0x1f1e6..=0x1f1ff => 2,
         code if code >= 0x1100 && wide::contains(code) => 2,
@@ -219,6 +220,7 @@ mod tests {
         let cases = [
             ("e\u{301}", 1),
             ("\u{754c}", 2),
+            ("葛\u{e0100}", 2),
             ("✅", 2),
             ("❌", 2),
             ("❎", 2),

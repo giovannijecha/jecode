@@ -167,13 +167,22 @@ static int http_token(const char *text) {
     return 1;
 }
 
+static int http_field_value(const char *text) {
+    if (!text) return 0;
+    for (; *text; text++) {
+        unsigned char byte = (unsigned char)*text;
+        if (byte != '\t' && (byte < ' ' || byte > '~')) return 0;
+    }
+    return 1;
+}
+
 static struct header *read_headers(long count) {
     struct header *headers = calloc((size_t)count + 1, sizeof(*headers));
     if (!headers) fail('E', "Native HTTP is out of memory");
     for (long i = 0; headers && i < count; i++) {
         headers[i].name = decoded_line();
         headers[i].value = decoded_line();
-        if (!http_token(headers[i].name) || !headers[i].value) {
+        if (!http_token(headers[i].name) || !http_field_value(headers[i].value)) {
             fail('E', "Native HTTP request header is invalid");
             free_headers(headers, i + 1);
             return NULL;

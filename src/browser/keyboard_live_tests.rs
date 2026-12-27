@@ -87,6 +87,118 @@ fn live_chromium_press_shortcuts_and_reverse_tab() {
 
 #[test]
 #[ignore = "requires installed Chromium"]
+fn live_chromium_fill_rejects_unsupported_controls_without_mutating_them() {
+    let session = Session::new();
+    session.value(r#"
+        document.body.insertAdjacentHTML('beforeend', `
+            <select id="color"><option value="red">Red</option><option value="green" selected>Green</option></select>
+            <input id="day" type="date" value="2025-03-01">
+            <input id="locked" readonly value="locked">
+            <fieldset disabled><input id="disabled" value="disabled"></fieldset>`);
+        editor.value = 'original';
+        editor.focus();
+        true
+    "#);
+    for (selector, text) in [
+        ("#color", "red"),
+        ("#day", "2025-04-01"),
+        ("#locked", "changed"),
+        ("#disabled", "changed"),
+    ] {
+        let result = session.attempt(
+            "fill",
+            &[
+                ("selector", Value::string(selector)),
+                ("text", Value::string(text)),
+            ],
+        );
+        assert!(
+            result
+                .as_ref()
+                .is_err_and(|error| error.contains("text input")),
+            "{selector}: {result:?}"
+        );
+        assert_eq!(
+            session.value("[color.value, day.value, locked.value, disabled.value, editor.value, document.activeElement.id, events.length]"),
+            crate::json::parse(r#"["green","2025-03-01","locked","disabled","original","editor",0]"#).unwrap(),
+        );
+    }
+    for text in ["replacement", ""] {
+        let result = session.run(
+            "fill",
+            &[
+                ("selector", Value::string("#editor")),
+                ("text", Value::string(text)),
+            ],
+        );
+        assert_eq!(result.get("filled"), Some(&Value::Bool(true)));
+        assert_eq!(session.value("editor.value"), Value::string(text));
+    }
+}
+
+#[test]
+#[ignore = "requires installed Chromium"]
+fn live_chromium_fill_rejects_truncation_before_replacing_the_draft() {
+    let session = Session::new();
+    session.value("editor.focus(); entry.maxLength = 3; entry.value = 'old'; true");
+    let fill = |text: &str| {
+        session.attempt(
+            "fill",
+            &[
+                ("selector", Value::string("#entry")),
+                ("text", Value::string(text)),
+            ],
+        )
+    };
+    let result = fill("ab😀");
+    assert!(
+        result.as_ref().is_err_and(|e| e.contains("maxlength")),
+        "{result:?}"
+    );
+    assert_eq!(session.value("entry.value"), Value::string("old"));
+    assert_eq!(
+        session.value("document.activeElement.id"),
+        Value::string("editor")
+    );
+    assert_eq!(session.value("events.length"), Value::number(0));
+    fill("a😀").unwrap();
+    assert_eq!(session.value("entry.value"), Value::string("a😀"));
+}
+
+#[test]
+#[ignore = "requires installed Chromium"]
+fn live_chromium_fill_replaces_without_publishing_an_intermediate_clear() {
+    let session = Session::new();
+    session.value("editor.value = 'draft'; editor.oninput = () => { if (!editor.value) after.focus(); }; true");
+    session.run(
+        "fill",
+        &[
+            ("selector", Value::string("#editor")),
+            ("text", Value::string("replacement")),
+        ],
+    );
+    assert_eq!(session.value("editor.value"), Value::string("replacement"));
+    assert_eq!(session.value("after.value"), Value::string(""));
+    assert_eq!(
+        session.value("events.filter(e => e.type === 'input').length"),
+        Value::number(1)
+    );
+    session.value("entry.type = 'email'; entry.value = 'old@example.org'; true");
+    session.run(
+        "fill",
+        &[
+            ("selector", Value::string("#entry")),
+            ("text", Value::string("new@example.org")),
+        ],
+    );
+    assert_eq!(
+        session.value("entry.value"),
+        Value::string("new@example.org")
+    );
+}
+
+#[test]
+#[ignore = "requires installed Chromium"]
 fn live_chromium_type_runs_keyboard_input_sequences() {
     let session = Session::new();
     session.run(

@@ -112,7 +112,6 @@ impl Input {
         });
     }
 
-    #[cfg(test)]
     pub fn meaningful(&self) -> bool {
         !self.draft.text.is_empty()
             || !self.staged.is_empty()

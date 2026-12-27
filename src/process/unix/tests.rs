@@ -257,6 +257,43 @@ fn input_eof_arrives_while_the_owner_remains_alive() {
     assert!(output.stdout.is_empty());
 }
 
+fn assert_no_supervision_children(input: Option<&str>) {
+    // `cat` reads the child list of its own thread before consuming stdin.
+    let mut command = Command::new("cat");
+    command.args(["/proc/thread-self/children", "-"]);
+    let output = process::run_observed(
+        &mut command,
+        input.map(|text| text.as_bytes().to_vec()),
+        Duration::from_secs(2),
+        input.map_or(4096, |text| text.len() + 4096),
+        &Cancellation::default(),
+        None,
+        &mut |_| Ok(()),
+    )
+    .unwrap();
+    assert!(!output.timed_out);
+    assert_eq!(output.exit_code, Some(0));
+    assert_eq!(output.input_error, None);
+    assert_eq!(
+        std::str::from_utf8(&output.stdout).unwrap(),
+        input.unwrap_or_default(),
+        "the target must not inherit children from the supervisor"
+    );
+}
+
+#[test]
+fn target_sees_no_supervision_children() {
+    assert_no_supervision_children(None);
+}
+
+#[test]
+fn target_with_stdin_sees_no_supervision_children() {
+    // More than the pipe can buffer, so the input relay must still exist
+    // when the target reads its own child list before consuming stdin.
+    let input = "stdin canary\n".repeat(32_768);
+    assert_no_supervision_children(Some(&input));
+}
+
 #[test]
 fn reopening_stdin_reads_input_and_reaches_eof() {
     for input in [Vec::new(), b"canary\n".to_vec()] {

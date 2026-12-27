@@ -1,4 +1,6 @@
 use crate::json::Value;
+use std::borrow::Cow;
+use std::ops::Range;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -48,45 +50,13 @@ impl Redactor {
         secrets
     }
 
-    fn patterns(&self) -> Vec<Vec<u8>> {
-        self.secrets()
-            .into_iter()
-            .flat_map(|(raw, escaped)| [raw.into_bytes(), escaped.into_bytes()])
-            .filter(|pattern| !pattern.is_empty())
-            .collect()
-    }
-
     pub(crate) fn boundary_overlap(&self) -> Option<usize> {
-        self.patterns()
-            .iter()
-            .map(|pattern| pattern.len())
-            .max()
-            .map(|length| length - 1)
+        let patterns = self.byte_patterns();
+        (!patterns.is_empty()).then(|| patterns.overlap())
     }
 
-    /// Masks matches that intersect a byte window. A match that began before
-    /// the window is omitted; its replacement belongs to the preceding page.
     pub(crate) fn byte_window(&self, bytes: &[u8], start: usize, end: usize) -> Vec<u8> {
-        let patterns = self.patterns();
-        let mut result = Vec::new();
-        let mut index = 0;
-        while index < bytes.len() {
-            if let Some(pattern) = patterns
-                .iter()
-                .find(|pattern| bytes[index..].starts_with(pattern))
-            {
-                if (start..end).contains(&index) {
-                    result.extend_from_slice(b"[redacted]");
-                }
-                index += pattern.len();
-            } else {
-                if (start..end).contains(&index) {
-                    result.push(bytes[index]);
-                }
-                index += 1;
-            }
-        }
-        result
+        self.byte_patterns().window(bytes, start..end)
     }
 
     pub fn empty() -> Self {
@@ -96,30 +66,137 @@ impl Redactor {
     }
 
     pub fn byte_prefix(&self, bytes: &[u8], finish: bool) -> (usize, Vec<u8>) {
-        let (consumed, _, result) = self.byte_patterns().prefix_with_rewind(bytes, finish, 0);
+        let (consumed, _, result) = self
+            .byte_patterns()
+            .prefix_with_rewind(bytes, finish, 0, false);
         (consumed, result)
     }
 
     pub(crate) fn byte_patterns(&self) -> BytePatterns {
-        BytePatterns(self.patterns())
+        BytePatterns::new(
+            self.secrets()
+                .into_iter()
+                .flat_map(|(raw, escaped)| [raw.into_bytes(), escaped.into_bytes()])
+                .map(|bytes| Pattern { bytes, wide: false })
+                .collect(),
+        )
+    }
+
+    /// Process streams are unlabeled: recognize both UTF-8 and UTF-16LE
+    /// sequences without guessing the stream's encoding or transcoding it.
+    pub(crate) fn output_byte_patterns(&self) -> BytePatterns {
+        let utf8 = self.byte_patterns();
+        let wide = utf8.utf16le();
+        let mut entries = utf8.entries;
+        entries.extend(wide.entries);
+        BytePatterns::new(entries)
     }
 }
 
+pub(crate) const BYTE_MARKER: &str = "[redacted]";
+
+struct Pattern {
+    bytes: Vec<u8>,
+    wide: bool,
+}
+
 /// One snapshot for both boundary detection and masking, even during renewal.
-pub(crate) struct BytePatterns(Vec<Vec<u8>>);
+pub(crate) struct BytePatterns {
+    entries: Vec<Pattern>,
+    overlap: usize,
+}
 
 impl BytePatterns {
+    fn new(mut entries: Vec<Pattern>) -> Self {
+        entries.sort_by_key(|pattern| std::cmp::Reverse(pattern.bytes.len()));
+        let overlap = entries.first().map_or(0, |pattern| pattern.bytes.len() - 1);
+        Self { entries, overlap }
+    }
+
     pub fn count(&self) -> usize {
-        self.0.len()
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 
     pub fn overlap(&self) -> usize {
-        self.0
-            .iter()
-            .map(Vec::len)
-            .max()
-            .unwrap_or(0)
-            .saturating_sub(1)
+        self.overlap
+    }
+
+    /// Convert a UTF-8 snapshot to a saved stream's explicit byte encoding.
+    pub(crate) fn encoded(&self, encode: impl Fn(&str) -> Option<Vec<u8>>) -> Self {
+        self.reencode(encode, false)
+    }
+
+    pub(crate) fn utf16le(&self) -> Self {
+        self.reencode(|text| Some(utf16le_bytes(text).collect()), true)
+    }
+
+    fn reencode(&self, encode: impl Fn(&str) -> Option<Vec<u8>>, wide: bool) -> Self {
+        Self::new(
+            self.entries
+                .iter()
+                .filter_map(|pattern| encode(std::str::from_utf8(&pattern.bytes).unwrap()))
+                .map(|bytes| Pattern { bytes, wide })
+                .collect(),
+        )
+    }
+
+    pub(crate) fn context(&self, window: Range<u64>, length: u64) -> Range<u64> {
+        let overlap = self.overlap as u64;
+        window.start.saturating_sub(overlap)..window.end.saturating_add(overlap).min(length)
+    }
+
+    /// Match against the context, not a clipped window. Merge overlapping
+    /// matches so none of their bytes can be returned as literal text.
+    pub(crate) fn spans<'a>(
+        &'a self,
+        bytes: &'a [u8],
+        window: Range<usize>,
+        alignment: usize,
+    ) -> impl Iterator<Item = Range<usize>> + 'a {
+        let first = window.start.saturating_sub(self.overlap) / alignment * alignment;
+        let end = if self.is_empty() || window.is_empty() {
+            first
+        } else {
+            window.end
+        };
+        let mut matches = (first..end)
+            .step_by(alignment)
+            .filter_map(move |start| {
+                let pattern = self
+                    .entries
+                    .iter()
+                    .find(|p| bytes[start..].starts_with(&p.bytes))?;
+                let end = start + pattern.bytes.len();
+                (end > window.start).then_some(start..end)
+            })
+            .peekable();
+        std::iter::from_fn(move || {
+            let mut range = matches.next()?;
+            while matches.peek().is_some_and(|next| next.start < range.end) {
+                range.end = range.end.max(matches.next().unwrap().end);
+            }
+            Some(range)
+        })
+    }
+
+    /// A match that began before the UTF-8 window is omitted; its marker
+    /// belongs to the preceding window, not to the continuation.
+    pub(crate) fn window(&self, bytes: &[u8], window: Range<usize>) -> Vec<u8> {
+        let mut result = Vec::new();
+        let mut index = window.start;
+        for span in self.spans(bytes, window.clone(), 1) {
+            if span.start >= index {
+                result.extend_from_slice(&bytes[index..span.start]);
+                result.extend_from_slice(BYTE_MARKER.as_bytes());
+            }
+            index = span.end.min(window.end);
+        }
+        result.extend_from_slice(&bytes[index..window.end]);
+        result
     }
 
     /// Bytes before `published` provide context only. Mask a match crossing
@@ -132,8 +209,10 @@ impl BytePatterns {
         bytes: &[u8],
         finish: bool,
         published: usize,
+        odd_start: bool,
     ) -> (usize, usize, Vec<u8>) {
-        let patterns = &self.0;
+        let patterns = &self.entries;
+        let aligned = |p: &Pattern, start: usize| !p.wide || start.is_multiple_of(2) != odd_start;
         // Hold back only a trailing fragment that could still start a secret,
         // so live readers see every byte that can no longer be masked.
         let hold = if finish {
@@ -142,10 +221,11 @@ impl BytePatterns {
             (1..=bytes.len().min(self.overlap()))
                 .rev()
                 .find(|&length| {
-                    let suffix = &bytes[bytes.len() - length..];
-                    patterns
-                        .iter()
-                        .any(|pattern| pattern.len() > length && pattern.starts_with(suffix))
+                    let start = bytes.len() - length;
+                    let suffix = &bytes[start..];
+                    patterns.iter().any(|p| {
+                        aligned(p, start) && p.bytes.len() > length && p.bytes.starts_with(suffix)
+                    })
                 })
                 .unwrap_or(0)
         };
@@ -154,14 +234,20 @@ impl BytePatterns {
         let mut rewind = 0;
         let mut result = Vec::new();
         while consumed < safe {
-            if let Some(pattern) = patterns.iter().find(|pattern| {
-                consumed + pattern.len() > published && bytes[consumed..].starts_with(pattern)
+            if let Some(pattern) = patterns.iter().find(|p| {
+                aligned(p, consumed)
+                    && consumed + p.bytes.len() > published
+                    && bytes[consumed..].starts_with(&p.bytes)
             }) {
                 if consumed < published && rewind == 0 {
                     rewind = published - consumed;
                 }
-                consumed += pattern.len();
-                result.extend_from_slice(b"[redacted]");
+                consumed += pattern.bytes.len();
+                if pattern.wide {
+                    result.extend(utf16le_bytes(BYTE_MARKER));
+                } else {
+                    result.extend_from_slice(BYTE_MARKER.as_bytes());
+                }
             } else {
                 if consumed >= published {
                     result.push(bytes[consumed]);
@@ -171,6 +257,10 @@ impl BytePatterns {
         }
         (consumed, rewind, result)
     }
+}
+
+pub(crate) fn utf16le_bytes(text: &str) -> impl Iterator<Item = u8> + '_ {
+    text.encode_utf16().flat_map(u16::to_le_bytes)
 }
 
 impl Redactor {
@@ -191,6 +281,18 @@ impl Redactor {
         if !secrets.contains(&entry) {
             secrets.push(entry);
             REVISION.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    pub(crate) fn register_environment(&self) {
+        for name in CREDENTIAL_ENV {
+            if let Ok(value) = std::env::var(name) {
+                let trimmed = value.trim();
+                if trimmed != value {
+                    self.add_secret(trimmed.to_owned());
+                }
+                self.add_secret(value);
+            }
         }
     }
 
@@ -242,6 +344,37 @@ impl Redactor {
             return value.clone();
         }
         mask_value(value, &secrets)
+    }
+
+    /// Masks an outbound conversation from one credential snapshot. Borrow
+    /// the original request when nothing matches so replay need not copy it.
+    pub(crate) fn values<'a>(&self, values: &'a [Value]) -> Cow<'a, [Value]> {
+        let secrets = self.secrets();
+        if secrets.is_empty() || !values.iter().any(|value| contains_secret(value, &secrets)) {
+            return Cow::Borrowed(values);
+        }
+        Cow::Owned(
+            values
+                .iter()
+                .map(|value| mask_value(value, &secrets))
+                .collect(),
+        )
+    }
+}
+
+fn contains_secret(value: &Value, secrets: &[(String, String)]) -> bool {
+    let matches = |text: &str| {
+        secrets
+            .iter()
+            .any(|(raw, escaped)| text.contains(raw) || text.contains(escaped))
+    };
+    match value {
+        Value::String(text) => matches(text),
+        Value::Array(values) => values.iter().any(|value| contains_secret(value, secrets)),
+        Value::Object(entries) => entries
+            .iter()
+            .any(|(key, value)| matches(key) || contains_secret(value, secrets)),
+        _ => false,
     }
 }
 

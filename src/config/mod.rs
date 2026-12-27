@@ -151,6 +151,16 @@ impl Settings {
         })
     }
 
+    pub(crate) fn register_secrets(&self, redactor: &crate::redact::Redactor) {
+        for key in self
+            .credentials
+            .values()
+            .chain(std::iter::once(&self.api_key))
+        {
+            redactor.add_secret(key.clone());
+        }
+    }
+
     pub fn credential_for(&self, backend_id: &str) -> Option<&str> {
         if backend_id == self.backend_id && !self.api_key.is_empty() {
             Some(&self.api_key)

@@ -5,7 +5,10 @@ use crate::{
     events::Event,
     json::Value,
 };
-use std::time::{Duration, Instant};
+use std::{
+    collections::BTreeSet,
+    time::{Duration, Instant},
+};
 
 /// What a provider request is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,10 +89,12 @@ impl Agent {
         } else {
             self.client.maintenance_effort(Effort::Medium)
         };
+        self.refresh_credential_mask()?;
         let mut text = super::streaming::Text::new(self.redactor.clone());
+        let messages = self.redactor.values(messages);
         let result = self.client.sample_with_effort(
             effort,
-            messages,
+            &messages,
             tools,
             output_tokens,
             self.tools.attachments(),
@@ -194,6 +199,27 @@ impl Agent {
         }
         match result {
             Ok(mut completion) => {
+                // Reject malformed batches before they enter the archive. A
+                // duplicate ID cannot be paired with adjacent tool results.
+                let mut ids = BTreeSet::new();
+                if completion
+                    .calls
+                    .iter()
+                    .any(|call| call.id.is_empty() || !ids.insert(call.id.as_str()))
+                {
+                    return Err("The provider returned empty or duplicate tool call IDs".into());
+                }
+                // A stored ID must still identify the same call after masking.
+                // Distinct sensitive IDs can otherwise collapse in the journal.
+                if completion
+                    .calls
+                    .iter()
+                    .any(|call| self.redactor.text(&call.id) != call.id)
+                {
+                    return Err(
+                        "The provider returned a tool call ID containing a known credential".into(),
+                    );
+                }
                 decode_json_text_arguments(&mut completion);
                 Ok(Some(completion))
             }

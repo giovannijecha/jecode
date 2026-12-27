@@ -17,7 +17,7 @@ mod wire;
 
 use crate::attachments::{Inputs, Pool};
 use crate::auth::anthropic::Session;
-use crate::backend::{self, Backend, Service};
+use crate::backend::{self, Backend, Failure, Service};
 use crate::cancel::Cancellation;
 use crate::conversation::{self, Origin};
 use crate::effort::Effort;
@@ -94,7 +94,7 @@ impl Api {
         api
     }
 
-    fn catalog(&self) -> Result<Vec<backend::Model>, String> {
+    fn catalog(&self) -> Result<Vec<backend::Model>, Failure> {
         let mut result = metadata::Catalog::default();
         let mut next = Some("/v1/models?limit=100".to_owned());
         while let Some(path) = next.take() {
@@ -166,7 +166,7 @@ impl Api {
         })
     }
 
-    fn ensure_metadata(&self) -> Result<(), String> {
+    fn ensure_metadata(&self) -> Result<(), Failure> {
         if self
             .metadata
             .lock()
@@ -236,12 +236,11 @@ impl Service for Api {
         Arc::new(api)
     }
     fn catalog(&self) -> Result<Vec<backend::Model>, String> {
-        self.catalog()
+        self.catalog().map_err(|failure| failure.message)
     }
     fn models(&self, query: &str) -> Result<Vec<backend::Model>, String> {
         let query = query.to_ascii_lowercase();
-        Ok(self
-            .catalog()?
+        Ok(Service::catalog(self)?
             .into_iter()
             .filter(|model| {
                 model.id.to_ascii_lowercase().contains(&query)
@@ -250,7 +249,7 @@ impl Service for Api {
             .collect())
     }
     fn check_credential(&self) -> Result<(), String> {
-        self.catalog().map(|_| ())
+        Service::catalog(self).map(|_| ())
     }
     fn redactor(&self) -> Redactor {
         self.redactor()
@@ -301,7 +300,7 @@ impl Backend for Anthropic {
         }
     }
     fn limits(&mut self) -> Result<Option<backend::Limits>, backend::Failure> {
-        self.api.ensure_metadata().map_err(backend::Failure::from)?;
+        self.api.ensure_metadata()?;
         Ok(self.known_limits())
     }
     fn known_limits(&self) -> Option<backend::Limits> {

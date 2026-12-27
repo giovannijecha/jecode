@@ -350,6 +350,7 @@ fn search_supports_extended_regex_with_gitignore_case_folding_and_byte_offsets()
         &root.join("code.rs"),
         &Value::object([("byte_offset", hit.get("byte_offset").unwrap().clone())]),
         &Cancellation::default(),
+        &crate::redact::Redactor::empty(),
     )
     .unwrap();
     assert!(
@@ -413,6 +414,7 @@ fn long_line_search_streams_across_utf8_and_chunk_boundaries_and_can_be_read_aga
         &root.join("long.txt"),
         &Value::object([("byte_offset", matched.get("byte_offset").unwrap().clone())]),
         &Cancellation::default(),
+        &crate::redact::Redactor::empty(),
     )
     .unwrap();
     assert!(

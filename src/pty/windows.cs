@@ -13,6 +13,7 @@ using Microsoft.Win32.SafeHandles;
 public static partial class JecodePty {
     const uint CreateSuspended = 0x00000004;
     const uint ExtendedStartup = 0x00080000;
+    const uint DuplicateSameAccess = 0x00000002;
     const int PseudoConsoleAttribute = 0x00020016;
     const uint Infinite = 0xffffffff;
 
@@ -42,6 +43,11 @@ public static partial class JecodePty {
 
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool CreatePipe(out IntPtr read, out IntPtr write, IntPtr security, uint size);
+    [DllImport("kernel32.dll")]
+    static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool DuplicateHandle(IntPtr sourceProcess, IntPtr source, IntPtr targetProcess,
+        out IntPtr target, uint access, bool inherit, uint options);
     [DllImport("kernel32.dll")]
     static extern int CreatePseudoConsole(Coord size, IntPtr input, IntPtr output, uint flags, out IntPtr console);
     [DllImport("kernel32.dll")]
@@ -85,7 +91,7 @@ public static partial class JecodePty {
     static ProcessInfo StartChild(string program, string[] arguments, IntPtr console) {
         string executable = JecodeWindowsCommand.ResolveProgram(program);
         var command = new StringBuilder(JecodeWindowsCommand.Quote(program));
-        foreach (string argument in arguments) command.Append(' ').Append(JecodeWindowsCommand.Quote(argument));
+        foreach (string argument in arguments) command.Append(' ').Append(JecodeWindowsCommand.QuoteArgument(argument));
         IntPtr bytes = IntPtr.Zero;
         InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref bytes);
         if (bytes == IntPtr.Zero) throw new IOException("Could not size ConPTY startup attributes");
@@ -218,10 +224,10 @@ public static partial class JecodePty {
                 && GetNamedPipeServerProcessId(GetStdHandle(-10), out actual)
                 && actual == expected ? 0 : 125;
         }
-        IntPtr inputRead = IntPtr.Zero, inputWrite = IntPtr.Zero;
+        IntPtr inputRead = IntPtr.Zero, inputWrite = IntPtr.Zero, interruptWrite = IntPtr.Zero;
         IntPtr outputRead = IntPtr.Zero, outputWrite = IntPtr.Zero, console = IntPtr.Zero;
         ProcessInfo child = new ProcessInfo();
-        FileStream input = null, output = null;
+        FileStream input = null, interrupt = null, output = null;
         NamedPipeServerStream control = null, inputChannel = null;
         Thread reader = null;
         object gate = new object();
@@ -242,8 +248,15 @@ public static partial class JecodePty {
             CheckHr(CreatePseudoConsole(new Coord(cols, rows), inputRead, outputWrite, 0, out console));
             state.Handle = console;
             Close(ref inputRead); Close(ref outputWrite);
+            // FileStream buffers aren't safe to share between the paste and
+            // interrupt threads. Give each its own writer without a shared lock.
+            IntPtr self = GetCurrentProcess();
+            Check(DuplicateHandle(self, inputWrite, self, out interruptWrite,
+                0, false, DuplicateSameAccess), "DuplicateHandle ConPTY input");
             input = new FileStream(new SafeFileHandle(inputWrite, true), FileAccess.Write);
             inputWrite = IntPtr.Zero;
+            interrupt = new FileStream(new SafeFileHandle(interruptWrite, true), FileAccess.Write);
+            interruptWrite = IntPtr.Zero;
             output = new FileStream(new SafeFileHandle(outputRead, true), FileAccess.Read);
             outputRead = IntPtr.Zero;
             string[] arguments = new string[args.Length - 4];
@@ -269,7 +282,7 @@ public static partial class JecodePty {
             inputReader.IsBackground = true;
             inputReader.Start();
             var controller = new Thread(() => {
-                try { ControlLoop(control, input, state, sequence); }
+                try { ControlLoop(control, interrupt, state, sequence); }
                 catch (Exception ex) {
                     lock (gate) controlFailure = ex;
                     TerminateProcess(child.Process, 125);
@@ -305,8 +318,10 @@ public static partial class JecodePty {
             if (control != null) control.Dispose();
             if (inputChannel != null) inputChannel.Dispose();
             if (input != null) input.Dispose();
+            if (interrupt != null) interrupt.Dispose();
             if (output != null) output.Dispose();
-            Close(ref inputRead); Close(ref inputWrite); Close(ref outputRead); Close(ref outputWrite);
+            Close(ref inputRead); Close(ref inputWrite); Close(ref interruptWrite);
+            Close(ref outputRead); Close(ref outputWrite);
         }
     }
     [DllImport("kernel32.dll", SetLastError = true)]

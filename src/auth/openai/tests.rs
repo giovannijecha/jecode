@@ -202,7 +202,7 @@ fn corrupt_inactive_record_does_not_hide_valid_accounts_or_their_secrets() {
             .text("valid-access-token orphan-access-token"),
         "[redacted] [redacted]"
     );
-    assert_eq!(store.redactor_report().unwrap().1, 2);
+    assert_eq!(store.register_secrets(&Redactor::empty()).unwrap(), 2);
     store.activate("fixture-client").unwrap();
     assert_eq!(
         store.active().unwrap().unwrap().client_id(),
@@ -423,14 +423,117 @@ fn concurrent_refresh_reloads_rotated_tokens_under_one_lock() {
 }
 
 #[test]
-fn refresh_errors_clear_only_confirmed_unusable_tokens() {
+fn rotated_credentials_survive_in_flight_cancellation() {
     use crate::test_support::server::{Server, accept};
-    use std::io::Write;
+    use std::{io::Write, time::Duration};
     let _fixture_lock = FIXTURE_SERIAL.lock().unwrap();
-    for (code, status, clears) in [
-        ("refresh_token_reused", 400, true),
-        ("invalid_client", 401, false),
-        ("service_unavailable", 503, false),
+    let session = Session::fixture("old-access");
+    let files = session.store.files();
+    let mut record = files
+        .record(
+            &session.client_id,
+            &session.subject,
+            &Cancellation::default(),
+        )
+        .unwrap();
+    record.expires_at = 0;
+    files
+        .save_record(&record, &Cancellation::default())
+        .unwrap();
+
+    let cancel = Cancellation::default();
+    let remote_cancel = cancel.clone();
+    let server = Server::start(move |listener, stop| {
+        let mut stream = accept(&listener, &stop).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&request_body(&stream))
+                .contains("refresh_token=fixture-refresh")
+        );
+        remote_cancel.cancel();
+        let response = r#"{"access_token":"rotated-access","refresh_token":"rotated-refresh","token_type":"Bearer","expires_in":3600}"#;
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+            response.len()
+        );
+        drop(stream);
+        assert!(
+            accept(&listener, &stop).is_err(),
+            "refresh was posted twice"
+        );
+    });
+    wire::set_fixture(Some(server.endpoint.clone()));
+    let outcome = session.access_token(&cancel);
+    wire::set_fixture(None);
+    server.finish();
+    // Release the global wire fixture guard before assertions so a failed case
+    // doesn't poison other tests using the loopback route.
+    drop(_fixture_lock);
+    assert_eq!(outcome.unwrap_err().message, "Operation cancelled");
+    let saved = files
+        .record(
+            &session.client_id,
+            &session.subject,
+            &Cancellation::default(),
+        )
+        .unwrap();
+    assert_eq!(saved.refresh_token, "rotated-refresh");
+    assert_eq!(saved.access_token, "rotated-access");
+    assert_eq!(
+        session.access_token(&Cancellation::default()).unwrap(),
+        "rotated-access"
+    );
+}
+
+#[test]
+fn refresh_errors_clear_only_confirmed_unusable_tokens() {
+    use crate::backend::{FailureKind, FailureReason};
+    use crate::test_support::server::{Server, accept};
+    use std::{io::Write, time::Duration};
+    let _fixture_lock = FIXTURE_SERIAL.lock().unwrap();
+    for (code, status, clears, kind, reason) in [
+        (
+            "refresh_token_reused",
+            400,
+            true,
+            FailureKind::Terminal,
+            None,
+        ),
+        ("invalid_client", 401, false, FailureKind::Terminal, None),
+        ("", 503, false, FailureKind::Terminal, None),
+        ("api_error", 503, false, FailureKind::Terminal, None),
+        (
+            "service_unavailable",
+            503,
+            false,
+            FailureKind::Temporary,
+            None,
+        ),
+        (
+            "rate_limit_exceeded",
+            429,
+            false,
+            FailureKind::Temporary,
+            Some(FailureReason::RateLimited),
+        ),
+        (
+            "insufficient_quota",
+            429,
+            false,
+            FailureKind::Terminal,
+            None,
+        ),
+        (
+            r#"{"code":"rate_limit_exceeded","type":"insufficient_quota"}"#,
+            429,
+            false,
+            FailureKind::Terminal,
+            None,
+        ),
+        ("gateway_timeout", 504, false, FailureKind::Terminal, None),
     ] {
         let session = Session::fixture("old-access");
         let files = session.store.files();
@@ -445,7 +548,13 @@ fn refresh_errors_clear_only_confirmed_unusable_tokens() {
         files
             .save_record(&record, &Cancellation::default())
             .unwrap();
-        let response = format!("{{\"error\":\"{code}\"}}");
+        let response = if code.is_empty() {
+            String::new()
+        } else if code.starts_with('{') {
+            format!(r#"{{"error":{code}}}"#)
+        } else {
+            format!(r#"{{"error":"{code}","error_description":"sensitive-fixture-text"}}"#)
+        };
         let server = Server::start(move |listener, stop| {
             let mut stream = accept(&listener, &stop).unwrap();
             stream
@@ -453,13 +562,20 @@ fn refresh_errors_clear_only_confirmed_unusable_tokens() {
                 .unwrap();
             let body = request_body(&stream);
             assert!(String::from_utf8_lossy(&body).contains("refresh_token=fixture-refresh"));
-            write!(stream, "HTTP/1.1 {status} Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
+            write!(stream, "HTTP/1.1 {status} Error\r\nContent-Type: application/json\r\nRetry-After: 7\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
         });
         wire::set_fixture(Some(server.endpoint.clone()));
         let result = session.access_token(&Cancellation::default());
         wire::set_fixture(None);
         server.finish();
-        assert!(result.is_err(), "{code}");
+        let failure = result.unwrap_err();
+        assert_eq!(failure.kind, kind, "{code}: {failure:?}");
+        assert_eq!(failure.reason, reason, "{code}: {failure:?}");
+        if failure.kind == FailureKind::Temporary {
+            assert_eq!(failure.retry_after, Some(Duration::from_secs(7)));
+        }
+        assert!(!failure.message.contains("sensitive-fixture-text"));
+        assert!(failure.diagnostic.is_none());
         let stored = files
             .record(
                 session.client_id(),
@@ -467,7 +583,11 @@ fn refresh_errors_clear_only_confirmed_unusable_tokens() {
                 &Cancellation::default(),
             )
             .unwrap();
-        assert_eq!(!stored.enabled(), clears, "{code}: {result:?}");
+        assert_eq!(!stored.enabled(), clears, "{code}: {failure:?}");
+        assert_eq!(
+            stored.refresh_token,
+            if clears { "" } else { "fixture-refresh" }
+        );
     }
     assert!(!unusable_refresh(
         "OpenAI identity request failed: invalid_client"
@@ -510,7 +630,7 @@ fn cancelled_access_does_not_return_a_cached_token() {
     assert_eq!(session.access_token(&cancel).unwrap(), "fixture-access");
     cancel.cancel();
     assert_eq!(
-        session.access_token(&cancel).unwrap_err(),
+        session.access_token(&cancel).unwrap_err().message,
         "Operation cancelled"
     );
 }

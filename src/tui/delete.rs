@@ -91,6 +91,7 @@ impl App {
             .join()
             .map_err(|_| "Session deletion worker failed".to_string())?;
         self.persistence = agent.sessions();
+        self.watch_autosave();
         self.archive = agent.archive();
         self.agent = Some(agent);
         self.refresh_context();

@@ -183,7 +183,11 @@ pub fn run(run: Run) -> Result<(), Failure> {
         new_selection.mode.unwrap_or(settings.default_mode),
         process_resume,
     );
-    agent.include_credentials(crate::auth::account_redactor(config_home, &mut status)?);
+    let account_mask = crate::auth::AccountMask::new(config_home, &mut status)?;
+    let credentials = account_mask.redactor();
+    settings.register_secrets(&credentials);
+    credentials.register_environment();
+    agent.use_account_mask(account_mask);
     for services in settings.configured_services(config_home) {
         agent.register_backend(services);
     }

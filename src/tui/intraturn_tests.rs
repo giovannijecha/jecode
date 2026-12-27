@@ -90,6 +90,37 @@ fn a_selected_command_is_completed_before_it_waits_for_the_active_turn() {
 }
 
 #[test]
+fn an_unknown_slash_submit_keeps_text_and_caret_without_queueing() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let (release, gate) = mpsc::channel();
+    let fixture = HttpFixture::streaming(vec![gated(gate)]);
+    let mut app = app(&home, &directory, &fixture);
+    start(&mut app, "active");
+    app.input(Decoded::Text("/wrong  arguments  ".into()))
+        .unwrap();
+    app.state.editor.cursor = 3;
+    let draft = app.state.editor.clone();
+    key(&mut app, 13, 0);
+    assert!(app.state.queue.is_empty());
+    assert_eq!(app.state.editor, draft);
+    assert!(
+        app.state
+            .notice
+            .as_ref()
+            .unwrap()
+            .text
+            .contains("Unknown command")
+    );
+    assert!(!app.state.suggestions.panel);
+    release.send(()).unwrap();
+    wait_until(&mut app, |app| app.worker.is_none());
+    assert_eq!(app.state.editor, draft);
+    assert_eq!(rows(&app), ["user: active", "assistant: Active."]);
+    assert_eq!(fixture.finish().len(), 1);
+}
+
+#[test]
 fn an_open_panel_does_not_defer_delivery_and_no_completion_shows_between_responses() {
     let home = Directory::new();
     let directory = Directory::new();

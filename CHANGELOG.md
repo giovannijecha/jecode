@@ -36,7 +36,7 @@ Changes since 0.15.2. Before upgrading, review the tool contract changes below.
   edge-anchored scrolling and multi-line drafts or folded pastes starting with
   `/` (sent as ordinary messages rather than slash commands) are fixed. TUI
   event coalescing, viewport diffing and overlay state management were
-  streamlined, and core internal module cycles were eliminated.
+  streamlined, and several internal module dependencies were removed.
 
 ## 0.15.2
 

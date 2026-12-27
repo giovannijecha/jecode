@@ -212,7 +212,6 @@ fn interactive_bash_job_groups_end_on_stop_and_conversation_change() {
                 &Value::object([
                     ("action", Value::string("stop")),
                     ("process_id", Value::string(&id)),
-                    ("wait_ms", Value::number(200)),
                 ])
                 .encode(),
             );

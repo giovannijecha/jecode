@@ -1,6 +1,55 @@
-//! Shared OAuth URL/form/base64url codecs for account sign-in flows.
+//! Shared OAuth encoding and identity rejection handling.
 
+use crate::backend::{Failure, FailureReason, quota_exhausted, retry::retry_delay};
 use std::collections::BTreeMap;
+
+/// Keep provider field precedence unless a more specific quota marker rules out retry.
+pub(super) fn identity_code<'a>(
+    error: &'a crate::json::Value,
+    fields: [&str; 2],
+) -> Option<&'a str> {
+    error.as_str().or_else(|| {
+        fields
+            .into_iter()
+            .filter_map(|field| error.get(field)?.as_str())
+            .min_by_key(|code| !quota_exhausted(code))
+    })
+}
+
+pub(super) fn identity_rejection(
+    provider: &str,
+    status: u16,
+    code: Option<&str>,
+    safe_code: Option<&str>,
+    retry_after: Option<&str>,
+) -> Failure {
+    // Never echo arbitrary identity error text: it can contain credentials.
+    let detail = safe_code.map_or_else(|| format!("HTTP {status}"), str::to_owned);
+    let message = format!("{provider} identity request failed: {detail}");
+    // A rotating POST must not be replayed after a lost response, gateway
+    // failure or unqualified internal error. Only clear rejections can retry.
+    let retryable = safe_code.is_none()
+        && !code.is_some_and(quota_exhausted)
+        && match status {
+            425 | 429 => true,
+            500 | 503 => {
+                matches!(
+                    code,
+                    Some("temporarily_unavailable" | "service_unavailable" | "overloaded_error")
+                ) || (status == 500 && matches!(code, Some("server_error" | "api_error")))
+            }
+            _ => false,
+        };
+    let mut failure = if retryable {
+        let mut failure = Failure::temporary(message);
+        failure.reason = (status == 429).then_some(FailureReason::RateLimited);
+        failure
+    } else {
+        Failure::from(message)
+    };
+    failure.retry_after = retry_after.and_then(retry_delay);
+    failure
+}
 
 pub(crate) fn base64url(bytes: &[u8]) -> String {
     crate::base64::encode(bytes)

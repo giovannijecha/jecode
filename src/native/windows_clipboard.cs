@@ -86,6 +86,7 @@ public static class JecodeWindowsClipboard {
             Console.OpenStandardInput().CopyTo(input);
             input.Position = 0;
             using (Image source = Image.FromStream(input)) {
+                ApplyOrientation(source);
                 double scale = Math.Min(1.0, (double)MaxDimension / Math.Max(source.Width, source.Height));
                 int width = Math.Max(1, (int)(source.Width * scale));
                 int height = Math.Max(1, (int)(source.Height * scale));
@@ -131,6 +132,25 @@ public static class JecodeWindowsClipboard {
             }
         }
         return 0;
+    }
+
+    static void ApplyOrientation(Image source) {
+        const int OrientationTag = 0x0112;
+        if (Array.IndexOf(source.PropertyIdList, OrientationTag) < 0) return;
+        PropertyItem tag = source.GetPropertyItem(OrientationTag);
+        if (tag == null || tag.Type != 3 || tag.Value == null || tag.Value.Length != 2) return;
+        RotateFlipType transform;
+        switch (BitConverter.ToUInt16(tag.Value, 0)) {
+            case 2: transform = RotateFlipType.RotateNoneFlipX; break;
+            case 3: transform = RotateFlipType.Rotate180FlipNone; break;
+            case 4: transform = RotateFlipType.Rotate180FlipX; break;
+            case 5: transform = RotateFlipType.Rotate90FlipX; break;
+            case 6: transform = RotateFlipType.Rotate90FlipNone; break;
+            case 7: transform = RotateFlipType.Rotate270FlipX; break;
+            case 8: transform = RotateFlipType.Rotate270FlipNone; break;
+            default: return;
+        }
+        source.RotateFlip(transform);
     }
 
     static ImageCodecInfo FindJpegCodec() {

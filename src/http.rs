@@ -22,6 +22,8 @@ pub(crate) fn run(
     cancellation: &Cancellation,
     observer: &mut dyn FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<Output, String> {
+    // Native adapters validate before connecting and report invalid input as
+    // terminal. An Err here instead means the adapter or observer failed.
     pool::run(
         wire_request(&request),
         pool::Limits {
@@ -34,6 +36,18 @@ pub(crate) fn run(
     )
 }
 
+/// The two native request APIs do not agree on the wire encoding of non-ASCII text.
+pub(crate) fn validate_header_value(value: &str) -> Result<(), &'static str> {
+    if value
+        .bytes()
+        .all(|byte| matches!(byte, b'\t' | b' '..=b'~'))
+    {
+        Ok(())
+    } else {
+        Err("Invalid HTTP header value: expected printable ASCII or tab")
+    }
+}
+
 /// Native adapters reserve exit 2 for transport failures that may clear on retry.
 pub(crate) fn retryable(output: &Output) -> bool {
     output.exit_code == Some(2)
@@ -43,29 +57,12 @@ pub(crate) fn retryable(output: &Output) -> bool {
 pub(crate) fn socket_opening(url: &str, headers: &[(&str, &str)]) -> Vec<u8> {
     let mut input = encode(wire_url(url).as_bytes());
     input.push('\n');
-    input.push_str(&headers.len().to_string());
-    input.push('\n');
-    for (name, value) in headers {
-        input.push_str(&encode(name.as_bytes()));
-        input.push('\n');
-        input.push_str(&encode(value.as_bytes()));
-        input.push('\n');
-    }
+    write_headers(&mut input, headers);
     input.into_bytes()
 }
 
 fn wire_request(request: &Request<'_>) -> Vec<u8> {
     let body = request.body.unwrap_or_default();
-    // The adapters frame the actual bytes. Caller-supplied framing could leave
-    // part of this body in front of the next request on a reused connection.
-    let headers: Vec<_> = request
-        .headers
-        .iter()
-        .filter(|(name, _)| {
-            !name.eq_ignore_ascii_case("Content-Length")
-                && !name.eq_ignore_ascii_case("Transfer-Encoding")
-        })
-        .collect();
     let mut input = String::new();
     input.push_str(&encode(wire_url(request.url).as_bytes()));
     input.push('\n');
@@ -77,6 +74,24 @@ fn wire_request(request: &Request<'_>) -> Vec<u8> {
         .map_or(0, |timeout| timeout.as_millis().max(1));
     input.push_str(&timeout.to_string());
     input.push('\n');
+    write_headers(&mut input, request.headers);
+    input.push_str(&body.len().to_string());
+    input.push('\n');
+    let mut input = input.into_bytes();
+    input.extend_from_slice(body);
+    input
+}
+
+fn write_headers(input: &mut String, headers: &[(&str, &str)]) {
+    // The adapters derive Host from the URL and frame the actual body bytes.
+    let headers: Vec<_> = headers
+        .iter()
+        .filter(|(name, _)| {
+            !name.eq_ignore_ascii_case("Host")
+                && !name.eq_ignore_ascii_case("Content-Length")
+                && !name.eq_ignore_ascii_case("Transfer-Encoding")
+        })
+        .collect();
     input.push_str(&headers.len().to_string());
     input.push('\n');
     for (name, value) in headers {
@@ -85,11 +100,6 @@ fn wire_request(request: &Request<'_>) -> Vec<u8> {
         input.push_str(&encode(value.as_bytes()));
         input.push('\n');
     }
-    input.push_str(&body.len().to_string());
-    input.push('\n');
-    let mut input = input.into_bytes();
-    input.extend_from_slice(body);
-    input
 }
 
 fn encode(bytes: &[u8]) -> String {
@@ -158,8 +168,10 @@ impl Decoder {
         }
         for line in lines {
             let (name, value) = line.split_once(':').ok_or("Invalid HTTP header")?;
-            self.headers
-                .push((name.to_string(), value.trim().to_string()));
+            self.headers.push((
+                name.to_string(),
+                value.trim_matches([' ', '\t']).to_string(),
+            ));
         }
         self.ready = true;
         let body = self.pending.split_off(end + 4);

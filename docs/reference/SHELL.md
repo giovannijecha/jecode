@@ -26,7 +26,9 @@ literal arguments or an interactive terminal; see
 
 - **Quoting and variables.** Single and double quotes, backslash escapes,
   `$NAME`, `${NAME}`, `${NAME-default}`, `${NAME:-default}`, `$?`, `$$`, `$!`,
-  `$0`–`$9` and `$@`. `"$@"` expands to one word per positional argument.
+  `$0`–`$9` and `$@`. Braced expansions accept only variable names and the two
+  literal default forms shown here. `"$@"` expands to one word per positional
+  argument.
 - **Command substitution.** `$(command)` runs in a separate interpreter and
   captures up to 1 MiB of UTF-8 output, with trailing newlines removed. In an
   assignment-only command such as `x=$(command)`, `$?` is the substituted
@@ -117,8 +119,13 @@ only `-d`. A few behaviors to know:
   access for the current user without running the candidate. It skips inaccessible
   files and continues searching `PATH`.
 - `cat -n` and `cat --number` number lines, continuing across all inputs in the call.
-- `set -e` ignores a failure that a later `&&` or `||` handles, including
-  failures inside a group or loop on its left, as in Bash.
+- `set -e` stops on unhandled failures. It ignores a failure that a later `&&`
+  or `||` handles, including failures inside a group or loop on its left.
+  `set +e` disables this behavior; `set` with no arguments leaves it unchanged.
+  Other options (including `set -euo pipefail`) and extra arguments are errors.
+  If the parser can tell the invocation is invalid, nothing in that script
+  runs. If expansion reveals the error at runtime, the current interpreter
+  exits with status `2`, even on the left of `||` or in a condition.
 - `ls -d` and `ls --directory` list directory operands themselves. Combine `-d`
   with `-l` to see metadata for those operands. Other letters in a combined
   option such as `-lah` do not change the listing. `--` ends option parsing:
@@ -206,10 +213,16 @@ This prints `Got status 1` and returns status `0`.
 
 The interpreter is deliberately small. It does not do unquoted word splitting,
 brace expansion, functions, aliases, arrays, traps, arithmetic expansion
-(`$(( ))`), backtick substitution or interactive job
-control.
+(`$((...))`), backtick substitution or interactive job control. Pipeline
+negation with a bare `!` and a bare `continue` in command position are not
+supported. This does not affect `test !`, `[ ! ... ]` or arguments containing
+those words. Use `$(cat <file)` instead of Bash's `$(<file)` shorthand.
 
-Unsupported syntax and unbalanced quotes fail with an error before anything
-runs. When a task needs one of these features, the model can call an installed
-interpreter explicitly through `bash` with `executable`, for example `python`
-or `pwsh`.
+The interpreter parses the entire script before running any command, including
+scripts inside substitutions and expansions in unquoted here-documents.
+Substitutions and compound commands each support up to 32 levels of nesting.
+Excess nesting, unsupported syntax and unbalanced quotes stop that script with status `2`.
+Single-quoted or escaped syntax stays literal; double quotes still allow `$`
+expansions. When a task needs a feature outside this language, the model can
+call an installed interpreter explicitly through `bash` with `executable`, for
+example `python` or `pwsh`.

@@ -57,8 +57,29 @@ fn patterns_follow_gitignore_syntax() {
 }
 
 #[test]
+fn explicit_globs_reject_expansion_but_preserve_literal_braces() {
+    for glob in ["*.{rs,md}", "part{01..09}.txt", "*{one,{two,three}}"] {
+        assert!(Pattern::new(glob).is_err(), "{glob}");
+    }
+    let cancellation = crate::cancel::Cancellation::default();
+    for (glob, text) in [
+        (r"*.\{rs,md\}", "example.{rs,md}"),
+        ("*.[{]rs,md[}]", "example.{rs,md}"),
+        ("*{test}.rs", "example{test}.rs"),
+    ] {
+        assert!(
+            Pattern::new(glob)
+                .unwrap()
+                .matches(text, &cancellation)
+                .unwrap()
+        );
+    }
+    assert!(pattern("*.{rs,md}", "example.{rs,md}"));
+}
+
+#[test]
 fn many_wildcards_do_not_backtrack_and_explicit_matching_is_cancellable() {
-    let pattern = Pattern::new(&format!("{}b", "*a".repeat(40)));
+    let pattern = Pattern::new(&format!("{}b", "*a".repeat(40))).unwrap();
     let cancellation = crate::cancel::Cancellation::default();
     assert!(
         !pattern

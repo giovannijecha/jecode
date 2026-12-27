@@ -154,3 +154,27 @@ fn references_keep_their_workspace_relative_suffix() {
         Some(Path::new("web/src/../app.ts")),
     );
 }
+
+#[cfg(windows)]
+#[test]
+fn addressed_unc_paths_skip_probes_unless_lexically_inside_the_workspace() {
+    let root = Path::new(r"\\?\UNC\audit-a.invalid\share\workspace");
+    for path in [
+        r"\\audit-b.invalid\share\workspace\file",
+        r"\\?\UNC\audit-a.invalid\other\workspace\file",
+        r"\\audit-a.invalid\share\workspace\..\file",
+        r"\\\audit-a.invalid\share\workspace\file",
+    ] {
+        assert_eq!(
+            addressed_suffix(root, Path::new(path), |_| panic!("would resolve {path}")),
+            None,
+        );
+    }
+    let alias = Path::new(r"\\AUDIT-A.INVALID\Share\Workspace");
+    let file = alias.join("missing.txt");
+    assert_eq!(
+        addressed_suffix(root, &file, |prefix| (prefix == alias)
+            .then(|| root.to_path_buf())),
+        Some(Path::new("missing.txt")),
+    );
+}

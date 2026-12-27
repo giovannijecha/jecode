@@ -196,10 +196,10 @@ impl AccountStore {
         }
     }
 
-    pub(crate) fn redactor_report(&self) -> Result<(Redactor, usize), String> {
+    pub(crate) fn register_secrets(&self, redactor: &Redactor) -> Result<usize, String> {
         match self.backend.as_str() {
-            "openai" => openai::Store::new(self.home.clone()).redactor_report(),
-            "anthropic" => anthropic::Store::new(self.home.clone()).redactor_report(),
+            "openai" => openai::Store::new(self.home.clone()).register_secrets(redactor),
+            "anthropic" => anthropic::Store::new(self.home.clone()).register_secrets(redactor),
             _ => Err(self.unknown()),
         }
     }

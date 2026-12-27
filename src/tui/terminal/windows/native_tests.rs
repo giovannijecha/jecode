@@ -40,6 +40,9 @@ mod native_background;
 #[path = "native_active_history.rs"]
 mod native_active_history;
 
+#[path = "native_idle.rs"]
+mod native_idle;
+
 #[path = "native_auth_panels.rs"]
 mod native_auth_panels;
 
@@ -351,6 +354,17 @@ fn native_console_fixture() {
     if scenario == "stop-terminal" {
         fixtures::direct_input(&path);
         restored(&path);
+        return;
+    }
+    if scenario.starts_with("idle-") {
+        match scenario.as_str() {
+            "idle-autosave" => native_idle::autosave(&path),
+            "idle-collaboration" => native_idle::collaboration(&path),
+            "idle-dispatch" => native_idle::dispatch(&path),
+            _ => panic!("Unknown idle fixture {scenario}"),
+        }
+        restored(&path);
+        println!("NATIVE_IDLE_RESTORED");
         return;
     }
     if scenario == "active-long-history" {

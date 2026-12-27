@@ -1,7 +1,7 @@
 //! Paths a call names explicitly, so their project instructions
 //! can join the conversation. This is instruction scope, not permission: it
-//! never decides whether a call may run, and a refused call still names its
-//! path.
+//! never decides whether a call may run. A refused call can still name paths
+//! within the workspace, but never triggers a lookup on a foreign UNC share.
 
 use super::{Tools, edit};
 use crate::json::{self, Value};
@@ -23,7 +23,9 @@ impl Tools {
         if self.own_area(path) {
             return None;
         }
-        let relative = addressed_suffix(&self.root, Path::new(path))?;
+        let relative = addressed_suffix(&self.root, Path::new(path), |prefix| {
+            fs::canonicalize(prefix).ok()
+        })?;
         relative
             .components()
             .any(|component| matches!(component, Component::Normal(_)))
@@ -78,7 +80,14 @@ impl Tools {
     }
 }
 
-fn addressed_suffix<'a>(root: &Path, path: &'a Path) -> Option<&'a Path> {
+fn addressed_suffix<'a>(
+    root: &Path,
+    path: &'a Path,
+    mut resolve: impl FnMut(&Path) -> Option<PathBuf>,
+) -> Option<&'a Path> {
+    if super::access::foreign_unc(root, path) {
+        return None;
+    }
     if !path.is_absolute() {
         return Some(path);
     }
@@ -89,7 +98,7 @@ fn addressed_suffix<'a>(root: &Path, path: &'a Path) -> Option<&'a Path> {
     // an absolute Windows path without the canonical verbatim prefix.
     let ancestors = path.ancestors().skip(1).collect::<Vec<_>>();
     for prefix in ancestors.into_iter().rev() {
-        if fs::canonicalize(prefix).is_ok_and(|resolved| resolved == root) {
+        if resolve(prefix).is_some_and(|resolved| resolved == root) {
             return path.strip_prefix(prefix).ok();
         }
     }

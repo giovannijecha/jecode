@@ -1,7 +1,5 @@
 //! Exact large-text edits with bounded working memory and a staged replacement.
 use super::*;
-use std::io::Seek;
-use std::mem::DropGuard;
 
 #[cfg(test)]
 mod measurements;
@@ -64,30 +62,22 @@ fn locate(
     Ok((position, second))
 }
 
-fn mismatch(source: &mut fs::File, length: u64, error: &str, limit: u64) -> Result<Value, String> {
-    source.rewind().map_err(|error| error.to_string())?;
-    let mut context = Vec::new();
-    source
-        .take(limit)
-        .read_to_end(&mut context)
-        .map_err(|error| error.to_string())?;
-    let valid = match std::str::from_utf8(&context) {
-        Ok(_) => context.len(),
-        Err(error) => error.valid_up_to(),
-    };
-    let mut result = super::mismatch::bounded(
-        std::str::from_utf8(&context[..valid]).unwrap(),
+fn mismatch(
+    source: &mut fs::File,
+    length: u64,
+    error: &str,
+    limit: u64,
+    patterns: &crate::redact::BytePatterns,
+) -> Result<Value, String> {
+    let head = excerpt::read_window(0..length.min(limit), length, patterns, |pos, size| {
+        excerpt::read_at(source, pos, size)
+    })?;
+    Ok(super::mismatch::receipt(
+        length,
         error,
-        limit as usize,
-    );
-    if let Value::Object(fields) = &mut result {
-        fields.insert("current_bytes".into(), Value::number(length));
-        fields.insert(
-            "context_complete".into(),
-            Value::Bool(valid as u64 == length),
-        );
-    }
-    Ok(result)
+        head.text,
+        head.end == length,
+    ))
 }
 
 fn unchanged(path: &Path, file: &fs::File, expected: &fs::Metadata) -> Result<(), String> {
@@ -130,6 +120,7 @@ pub(super) fn edit(
     path: &Path,
     edits: &[(&str, &str)],
     cancellation: &Cancellation,
+    redactor: &Redactor,
 ) -> Result<(Value, Option<crate::file_change::Change>), String> {
     check_cancelled(cancellation)?;
     let mut original = fs::File::open(path).map_err(|error| error.to_string())?;
@@ -160,11 +151,13 @@ pub(super) fn edit(
             None
         };
         if let Some((reason, initial_advice)) = reason {
+            let patterns = redactor.byte_patterns();
             let mut result = mismatch(
                 &mut original,
                 metadata.len(),
                 &edit_mismatch_error(index, reason, initial_advice),
                 if second.is_some() { 1024 } else { 8192 },
+                &patterns,
             )?;
             if let Some(second) = second {
                 super::mismatch::matches(
@@ -173,6 +166,7 @@ pub(super) fn edit(
                     view.len(),
                     [position.unwrap(), second],
                     old.len(),
+                    &patterns,
                     |start, size| {
                         view.read_range(&mut original, start, size)
                             .map_err(|error| error.to_string())
@@ -192,30 +186,27 @@ pub(super) fn edit(
     }
     // All matching and sequential composition is complete before any staging
     // write. Materialize the final view once, independent of the edit count.
-    let temporary = DropGuard::new(crate::disk::temporary_beside(path), |file| {
-        let _ = fs::remove_file(file);
-    });
-    let mut output = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(temporary.as_path())
+    let mut stage = staging::StagedFile::create(path, true, view.len())
         .map_err(|error| format!("Could not stage file: {error}"))?;
     let staged = (|| -> Result<(), String> {
-        copy_cancellable(view.reader(&mut original), &mut output, cancellation)?;
-        output
+        #[cfg(windows)]
+        unchanged(path, &original, &metadata)?;
+        copy_cancellable(view.reader(&mut original), &mut stage, cancellation)?;
+        #[cfg(not(windows))]
+        stage
             .set_permissions(metadata.permissions())
             .map_err(|error| error.to_string())?;
         check_cancelled(cancellation)?;
-        output.sync_all().map_err(|error| error.to_string())
+        stage.sync_all().map_err(|error| error.to_string())
     })();
-    drop(output);
     staged.map_err(|error| format!("Could not stage file: {error}"))?;
     let result = (|| -> Result<(), String> {
         check_cancelled(cancellation)?;
         unchanged(path, &original, &metadata)?;
         drop(original);
         check_cancelled(cancellation)?;
-        fs::rename(temporary.as_path(), path)
+        stage
+            .commit()
             .map_err(|error| format!("Could not replace file: {error}"))
     })();
     match result {

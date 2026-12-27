@@ -449,6 +449,28 @@ fn error_events_keep_their_status_and_retry_delay_and_the_connection() {
 }
 
 #[test]
+fn statusless_server_error_after_a_tool_item_is_temporary() {
+    let server = Server::start(|listener, stop| {
+        let mut peer = Peer::new(server::accept(&listener, &stop).unwrap());
+        peer.upgrade();
+        peer.message().unwrap();
+        peer.send(r#"{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"failed-call","name":"write","arguments":"{}"}}"#);
+        peer.send(r#"{"type":"error","error":{"type":"server_error","message":"Try again"}}"#);
+        peer.message().unwrap();
+        peer.answer("Recovered");
+    });
+    let backend = backend(&server.endpoint);
+    let failure = sample(&backend, "prompt").err().unwrap();
+    assert_eq!(failure.kind, FailureKind::Temporary);
+    assert!(failure.message.contains("Try again"));
+    assert!(failure.diagnostic.unwrap().contains("server_error"));
+    let recovered = sample(&backend, "again").unwrap();
+    assert_eq!(recovered.text, "Recovered");
+    assert!(recovered.calls.is_empty());
+    server.finish();
+}
+
+#[test]
 fn an_expired_connection_is_replaced_within_the_same_request() {
     let server = Server::start(|listener, stop| {
         let mut first = Peer::new(server::accept(&listener, &stop).unwrap());

@@ -406,7 +406,9 @@ fn symbolic_links_cannot_escape_the_file_tool_root() {
 #[test]
 fn split_numbered_lines_resume_by_byte_without_repeating_the_prefix() {
     let source = format!("first\r\n{}\nend", "🦀".repeat(17_000));
-    let read = |args| read_text_page(&source, &args, &Cancellation::default()).unwrap();
+    let read = |args| {
+        read_text_page(&source, &args, &Cancellation::default(), &Redactor::empty()).unwrap()
+    };
     let page = read(Value::object([("offset", Value::number(2))]));
     assert_eq!(page.get("partial_line"), Some(&Value::Bool(true)));
     assert_eq!(page.get("truncated"), Some(&Value::Bool(true)));

@@ -1,5 +1,6 @@
 //! Decode one bounded window. Line seeks and continuation tokens always use
 //! the saved bytes, not the UTF-8 bytes of the displayed text.
+use crate::redact::{BytePatterns, Redactor};
 use std::borrow::Cow;
 use std::io::{self, BufRead};
 
@@ -13,6 +14,21 @@ pub(super) enum Encoding {
 }
 
 impl Encoding {
+    pub(super) fn byte_patterns(self, redactor: &Redactor) -> BytePatterns {
+        let utf8 = redactor.byte_patterns();
+        match self {
+            Self::Utf8 => utf8,
+            Self::Utf16Le => utf8.utf16le(),
+            Self::Windows1252 => {
+                utf8.encoded(|text| text.chars().map(encode_windows_1252).collect())
+            }
+        }
+    }
+
+    pub(super) fn alignment(self) -> usize {
+        if self == Self::Utf16Le { 2 } else { 1 }
+    }
+
     pub(super) fn skip_line(self, reader: &mut impl BufRead) -> io::Result<bool> {
         if self != Self::Utf16Le {
             return reader.skip_until(b'\n').map(|n| n != 0);
@@ -98,17 +114,28 @@ impl Encoding {
     }
 }
 
+// Outside 80..9F the code points equal the byte values. Undefined
+// positions are not replacement characters or Latin-1 controls.
+const WINDOWS_1252_SPECIAL: [char; 32] = [
+    '€', '\0', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\0', 'Ž', '\0', '\0', '‘',
+    '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\0', 'ž', 'Ÿ',
+];
+
+fn encode_windows_1252(c: char) -> Option<u8> {
+    match c as u32 {
+        0..=0x7f | 0xa0..=0xff => Some(c as u8),
+        _ => WINDOWS_1252_SPECIAL
+            .iter()
+            .position(|&special| c == special)
+            .map(|pos| 0x80 + pos as u8),
+    }
+}
+
 fn windows_1252(byte: u8) -> Result<char, &'static str> {
-    // Outside 80..9F the code points equal the byte values. Undefined
-    // positions are not replacement characters or Latin-1 controls.
-    const SPECIAL: [char; 32] = [
-        '€', '\0', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\0', 'Ž', '\0', '\0',
-        '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\0', 'ž', 'Ÿ',
-    ];
     if !(0x80..=0x9f).contains(&byte) {
         return Ok(char::from(byte));
     }
-    match SPECIAL[usize::from(byte - 0x80)] {
+    match WINDOWS_1252_SPECIAL[usize::from(byte - 0x80)] {
         '\0' => Err("Undefined Windows-1252 byte in saved output"),
         c => Ok(c),
     }

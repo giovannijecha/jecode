@@ -49,6 +49,8 @@ pub struct Spool {
     redactor: Arc<Mutex<Redactor>>,
     pending: Vec<u8>,
     published: usize,
+    // UTF-16LE matches start at an even byte of the stream, not the chunk.
+    odd_start: bool,
     cached: Option<(u64, BytePatterns)>,
 }
 
@@ -133,6 +135,7 @@ impl Store {
                 redactor: self.redactor.clone(),
                 pending: vec![],
                 published: 0,
+                odd_start: false,
                 cached: None,
             })
         };
@@ -218,6 +221,7 @@ impl Spool {
             redactor: Arc::new(Mutex::new(Redactor::empty())),
             pending: vec![],
             published: 0,
+            odd_start: false,
             cached: None,
         }
     }
@@ -258,7 +262,7 @@ impl Spool {
                 let previous_count = previous.as_ref().map(|(_, patterns)| patterns.count());
                 // Release the store lock before scanning: other processes and the
                 // opposite stream can continue capturing output independently.
-                let patterns = self.redactor.lock().unwrap().byte_patterns();
+                let patterns = self.redactor.lock().unwrap().output_byte_patterns();
                 let changed = previous_count.is_some_and(|count| count != patterns.count());
                 self.cached = Some((revision, patterns));
                 changed
@@ -276,9 +280,10 @@ impl Spool {
             context.extend_from_slice(&self.pending[self.published..]);
             self.pending = context;
             self.published = overlap;
+            self.odd_start = !(end - overlap as u64).is_multiple_of(2);
         }
         let (consumed, rewind, redacted) =
-            patterns.prefix_with_rewind(&self.pending, finish, self.published);
+            patterns.prefix_with_rewind(&self.pending, finish, self.published, self.odd_start);
         if rewind > 0 {
             let end = self.file.stream_position()?;
             let start = end.saturating_sub(rewind as u64);
@@ -296,6 +301,7 @@ impl Spool {
         }
         self.pending.drain(..consumed);
         self.published = self.published.saturating_sub(consumed);
+        self.odd_start ^= !consumed.is_multiple_of(2);
         Ok(())
     }
 }

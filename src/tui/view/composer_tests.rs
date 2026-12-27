@@ -4,6 +4,7 @@ use crate::{
     tui::{
         activity::Activity,
         selector::Selector,
+        terminal::Key,
         theme::{CURSOR, DIM, HAIRLINE},
     },
 };
@@ -55,6 +56,46 @@ fn idle_composer_has_no_prefix_and_exactly_two_hairlines() {
         } else {
             value
         }));
+    }
+}
+
+#[test]
+fn ideographic_variation_keeps_the_next_character_and_caret_on_the_draft_row() {
+    let left = Key {
+        code: 37,
+        modifiers: 0,
+        character: 0,
+    };
+    for width in [44, 80] {
+        let prefix = "p".repeat(width - 4);
+        for glyph in ["葛", "葛\u{e0100}"] {
+            let mut state = State {
+                width,
+                ..State::default()
+            };
+            let draft = format!("{prefix}{glyph}Z");
+            assert!(state.editor.insert(&draft));
+            assert!(state.editor.key(left));
+            let f = frame(&state, "model", "dir");
+            let (row, column) = f.cursor.unwrap();
+            assert_eq!(f.live[row].plain(), draft);
+            assert_eq!(column, width - 2);
+            let caret = f.live[row].spans.last().unwrap();
+            assert_eq!((caret.text.as_str(), caret.style), ("Z", CURSOR));
+
+            assert!(state.editor.key(left));
+            assert_eq!(state.editor.cursor, prefix.len());
+            let f = frame(&state, "model", "dir");
+            let (row, column) = f.cursor.unwrap();
+            assert_eq!(column, width - 4);
+            assert!(
+                f.live[row]
+                    .spans
+                    .iter()
+                    .any(|span| { span.text == glyph && span.style == CURSOR })
+            );
+            assert_eq!(state.editor.text, draft);
+        }
     }
 }
 

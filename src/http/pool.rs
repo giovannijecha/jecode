@@ -163,6 +163,9 @@ fn exchange(
     let started = Instant::now();
     let mut last_activity = started;
     let mut accepted = false;
+    // The first data frame is the complete response head. WinHTTP already
+    // returns header text; the Linux adapter forwards the raw header octets.
+    let mut raw_head = cfg!(target_os = "linux");
     let mut report = Report::new(limits.output);
     while !cancellation.requested() {
         // A zero wait still receives queued frames. Only inactivity yields to
@@ -182,6 +185,11 @@ fn exchange(
         match frame {
             Ok(Frame::Accepted) => accepted = true,
             Ok(Frame::Data(bytes)) => {
+                let bytes = if std::mem::take(&mut raw_head) {
+                    utf8_response_head(bytes)
+                } else {
+                    bytes
+                };
                 report.keep(&bytes);
                 if let Err(error) = observer(&bytes) {
                     return Outcome::Discard(Err(error));
@@ -221,6 +229,22 @@ fn exchange(
     }
     report.cancelled = true;
     Outcome::Discard(Ok(report.finish(None, Vec::new())))
+}
+
+fn utf8_response_head(bytes: Vec<u8>) -> Vec<u8> {
+    if std::str::from_utf8(&bytes).is_ok() {
+        return bytes;
+    }
+    // HTTP allows opaque high bytes in field values. Map legacy octets to
+    // Unicode as Latin-1 without reinterpreting already valid UTF-8 lines.
+    let mut text = String::with_capacity(bytes.len());
+    for line in bytes.split_inclusive(|&byte| byte == b'\n') {
+        match std::str::from_utf8(line) {
+            Ok(line) => text.push_str(line),
+            Err(_) => text.extend(line.iter().copied().map(char::from)),
+        }
+    }
+    text.into_bytes()
 }
 
 /// The bounded `Output` of one exchange; the observer sees every byte.

@@ -260,8 +260,7 @@ impl Files {
         let mut secrets = vec![];
         for entry in fs::read_dir(&self.directory).map_err(|_| "Could not list OpenAI accounts")? {
             let entry = entry.map_err(|_| "Could not list OpenAI accounts")?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with("account-") || !name.ends_with(".json") {
+            if !storage_io::is_account_record(&entry.file_name()) {
                 continue;
             }
             match read_json(&entry.path()) {

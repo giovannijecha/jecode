@@ -12,7 +12,7 @@ mode but never have `agent`.
 ## Arguments
 
 See [Scheduling](#scheduling) for how calls in one response are grouped and ordered.
-Jecode derives [Trace rows](../usage/TOOL_ACTIVITY.md#read-a-trace-row) from the operation and its result. Calls do not need display labels.
+Unknown arguments are rejected before the tool executes. Jecode derives [Trace rows](../usage/TOOL_ACTIVITY.md#read-a-trace-row) from the operation and its result. Calls do not need display labels.
 
 | Tool | Required | Optional |
 | --- | --- | --- |
@@ -271,8 +271,9 @@ call returns a `running` result with `yielded: true` and these native facts:
 | `waiting_for` | What keeps the process open: `supervised descendant processes` on Windows; on Unix, `command output held open by descendant processes`. |
 | `descendants` | Windows only: `running`, the Job Object's process count, and up to 16 `processes` with `pid` and `image`. Console hosts end with their console clients and are not counted; a job left with only console hosts reports no root exit. |
 
-A root exit does not release the descendants. A timeout, `process stop` or
-conversation cleanup still stops them. A process that times out or is stopped
+A root exit does not release descendants in the [supervised boundary](../usage/PLATFORMS.md).
+A timeout, `process stop` or conversation cleanup still stops those processes.
+A process that times out or is stopped
 keeps `root_process` in its result and completion report. Jecode never infers
 completion from output text.
 
@@ -317,7 +318,7 @@ stop processes launched in Full or limit your own `/process` controls.
 | `poll` | New output and status for `process_id`. Optional `wait_ms`, default 0. The wait also ends when the root process exits during it while descendants keep running. |
 | `watch` | Attach or replace a [filter](#live-alert-filters) on a running non-TTY `process_id` with `notify`. Only future lines qualify. |
 | `unwatch` | Remove the filter for `process_id` without stopping the command. |
-| `stop` | Stop the process and its descendants, waiting up to 10 seconds. If the status is `stopping`, poll again. |
+| `stop` | Stop the supervised process tree, waiting up to 10 seconds. If the status is `stopping`, poll again. |
 | `write` | Send `text`, or one `key`, to an interactive process. Keys: Enter, Tab, Escape, Backspace, Up, Down, Left, Right, Home, End, Delete, Ctrl+C, Ctrl+D, Ctrl+Z. Text of any length is delivered in order, 64 KiB at a time, each part confirmed before the next. If a part is not confirmed or Ctrl+C interrupts the write, the error says how many bytes were confirmed first; no later part is queued. |
 | `resize` | Resize an interactive process to `cols` by `rows` (1–1000). |
 | `interrupt` | Send the terminal interrupt, as Ctrl+C would. |
@@ -410,7 +411,10 @@ See [live process alerts](../usage/TOOLS.md#live-process-alerts).
 
 - `fetch` and `download` default to GET. Inspect permits only GET or HEAD
   without `body`. In Full a `body` without `method` selects POST. HEAD saves
-  only the response headers. `headers` values are strings.
+  only the response headers.
+- `headers` is an object of strings. Values must contain only printable ASCII
+  or horizontal tabs; other characters are rejected before sending. `Host`
+  comes from each request URL, not from `headers`.
 - `timeout_seconds` is a total budget per request (default 30 seconds),
   including redirects and the response body. Receiving data does not restart
   the clock.
@@ -493,9 +497,13 @@ Actions: `open`, `tabs`, `navigate`, `snapshot`, `click`, `fill`, `press`, `type
   current key may already have acted; inspect the page before retrying.
   A key that navigates replaces the page later keys
   would reach: send those in a new call after `wait`.
-- `fill` replaces an input's value using text insertion, without per-character
-  keyboard events. Use `type` and `press` when verifying an editor, shortcuts or
-  keyboard navigation. For example, after clicking cell A1,
+- `fill` selects and replaces the value of an enabled, writable textarea or
+  text input (`text`, `search`, `tel`, `url`, `email`, `password`) without
+  per-character keyboard events. It does not first send an empty value.
+  If the text exceeds the field's `maxlength`, `fill` rejects it before insertion
+  rather than silently truncating it.
+  Use `type` and `press` when verifying an editor, shortcuts or keyboard
+  navigation. For example, after clicking cell A1,
   `{"action":"type","text":"first\nsecond\tthird"}` types `first`, presses
   Enter, types `second`, presses Tab, then types `third` wherever focus moved.
 - A JavaScript dialog (`alert`, `confirm`, `prompt`, `beforeunload`) blocks its page.

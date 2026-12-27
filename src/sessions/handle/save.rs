@@ -8,7 +8,7 @@ use std::{sync::Arc, time::Instant};
 /// A checkpoint copied out of the live document.
 struct Record {
     document: Document,
-    preview: String,
+    first_request_preview: Option<String>,
     messages_from: usize,
     messages: Vec<Value>,
     events_from: usize,
@@ -16,16 +16,29 @@ struct Record {
 }
 
 impl Handle {
+    /// A draft already in a journal must be written to its successor before
+    /// the source is cleared, even if the successor has no conversation yet.
+    pub(crate) fn flush_transferred_input(&self, source: &Self) -> Result<(), String> {
+        let preserve_input = source.0.live.lock().unwrap().lease.is_some();
+        let _io = self.0.io.lock().unwrap();
+        self.save_locked_io_preserving_input(preserve_input)
+    }
+
+    pub(super) fn save_locked_io(&self) -> Result<(), String> {
+        self.save_locked_io_preserving_input(false)
+    }
+
     /// Copies under the `live` lock only the state and the history the
     /// journal lacks; the write and its sync run after the lock is released.
     /// The caller holds the `io` lock.
-    pub(super) fn save_locked_io(&self) -> Result<(), String> {
-        let (record, store, lease, revision, validated) = {
+    fn save_locked_io_preserving_input(&self, preserve_input: bool) -> Result<(), String> {
+        let (mut record, store, lease, revision, validated, masking) = {
             let mut live = self.0.live.lock().unwrap();
             if live.deleted || live.dirty.is_none() {
                 return Ok(());
             }
-            if !live.document.meaningful() && live.lease.is_none() {
+            let keep_input = preserve_input && live.document.input.meaningful();
+            if !keep_input && !live.document.meaningful() && live.lease.is_none() {
                 live.dirty = None;
                 return Ok(());
             }
@@ -44,8 +57,14 @@ impl Handle {
                 .unwrap_or((0, 0));
             let mut document = live.document.without_history();
             document.updated = now();
+            let masking = self
+                .0
+                .account_mask
+                .as_ref()
+                .filter(|_| document.input.meaningful() || !document.input.history.is_empty())
+                .map(|mask| (mask, live.redactor.clone()));
             let record = Record {
-                preview: live.document.preview(),
+                first_request_preview: live.document.first_request_preview(),
                 messages_from: messages,
                 messages: live.document.messages[messages..].to_vec(),
                 events_from: events,
@@ -58,9 +77,20 @@ impl Handle {
                 live.lease.clone(),
                 live.revision,
                 validated,
+                masking,
             )
         };
+        // Refresh after taking the input snapshot. The live lock is free
+        // throughout the scan; an error leaves the input dirty for retry.
+        if let Some((mask, redactor)) = &masking {
+            mask.refresh()?;
+            record.document.input = record.document.input.redacted(redactor);
+        }
         let document = &record.document;
+        // Draft-only previews must also use the masked input before truncation.
+        let preview = record
+            .first_request_preview
+            .unwrap_or_else(|| document.preview());
         let lease = match lease {
             Some(lease) => lease,
             None => {
@@ -77,7 +107,7 @@ impl Handle {
                 events_from: record.events_from,
                 events: &record.events,
             },
-            &record.preview,
+            &preview,
             validated.prompts,
         );
         if result.is_ok() {
@@ -85,6 +115,9 @@ impl Handle {
             live.validated = validated;
             live.document.updated = document.updated;
             if live.revision == revision {
+                if masking.is_some() {
+                    live.document.input = record.document.input;
+                }
                 live.dirty = None;
             }
         }

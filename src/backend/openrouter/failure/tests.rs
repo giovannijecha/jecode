@@ -134,6 +134,34 @@ fn api_status_classifies_rate_limits_and_rejected_keys_without_reading_diagnosti
 }
 
 #[test]
+fn forwarded_quota_overrides_generic_provider_code() {
+    let value = crate::json::parse(
+        r#"{"error":{"metadata":{"provider_error_code":"provider_error",
+           "raw":{"error":{"type":"insufficient_quota"}}}}}"#,
+    )
+    .unwrap();
+    let failure = Failure::api(&value, 429);
+    assert_eq!(failure.kind, Kind::Terminal);
+    assert_eq!(failure.reason, None);
+}
+
+#[test]
+fn forwarded_insufficient_quota_is_terminal_even_under_a_429() {
+    let mut value = provider_error("No credits remain", "insufficient_quota", "model");
+    let Value::Object(root) = &mut value else {
+        unreachable!()
+    };
+    let Some(Value::Object(error)) = root.get_mut("error") else {
+        unreachable!()
+    };
+    error.insert("code".into(), Value::number(429));
+    let failure = Failure::api(&value, 429);
+    assert_eq!(failure.kind, Kind::Terminal);
+    assert_eq!(failure.reason, None);
+    assert!(failure.message.contains("insufficient_quota"));
+}
+
+#[test]
 fn provider_regression_nested_error_keeps_diagnostics_and_redacts_credentials() {
     let fixture = HttpFixture::new(vec![(
         400,
