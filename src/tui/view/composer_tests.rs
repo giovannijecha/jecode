@@ -4,7 +4,7 @@ use crate::{
     tui::{
         activity::Activity,
         selector::Selector,
-        theme::{CURSOR, HAIRLINE},
+        theme::{CURSOR, DIM, HAIRLINE},
     },
 };
 
@@ -57,6 +57,78 @@ fn idle_composer_has_no_prefix_and_exactly_two_hairlines() {
         }));
     }
 }
+
+#[test]
+fn empty_composer_hint_sweeps_once_without_moving_the_caret() {
+    for width in [5, 10, 80] {
+        let mut state = State {
+            width,
+            ..State::default()
+        };
+        let input = |state: &State| {
+            let f = frame(state, "model", "dir");
+            let (row, column) = f.cursor.unwrap();
+            assert_eq!(column, 0);
+            let line = &f.live[row];
+            assert_eq!(line.spans[0].style, CURSOR);
+            line.clone()
+        };
+        let still = input(&state);
+        assert!(state.advance_write_hint(100));
+        assert_eq!(input(&state), still);
+        assert!(state.advance_write_hint(105));
+        let lit = input(&state);
+        assert_eq!(lit.plain(), still.plain());
+        assert_ne!(lit, still);
+        assert!(state.write_hint.moving());
+        assert!(!state.advance_write_hint(105));
+        // The last visible cell (including an ellipsis) gets the trailing highlight.
+        let end = 100 + text::cells(&still.plain()) + 6;
+        assert!(state.advance_write_hint(end - 1));
+        assert_ne!(input(&state), still);
+        assert!(state.advance_write_hint(end));
+        assert_eq!(input(&state), still);
+        assert!(!state.write_hint.moving());
+        state.width = 80;
+        assert!(!state.advance_write_hint(end + 1));
+        assert!(!state.advance_write_hint(200));
+    }
+}
+
+#[test]
+fn the_write_hint_stops_for_drafts_turns_and_panels() {
+    let mut state = State::default();
+    assert!(state.advance_write_hint(0));
+    state.editor.insert("draft");
+    assert!(state.advance_write_hint(5));
+    assert!(!state.write_hint.moving());
+    assert!(
+        frame(&state, "model", "dir").live[1]
+            .plain()
+            .starts_with("draft")
+    );
+
+    state.editor = Default::default();
+    assert!(state.advance_write_hint(6));
+    state.activity = Some(Activity::new());
+    assert!(state.advance_write_hint(7));
+    assert!(!state.write_hint.moving());
+    let f = frame(&state, "model", "dir");
+    let queue = &f.live[f.cursor.unwrap().0];
+    assert_eq!(queue.plain(), "Queue a message");
+    assert!(queue.spans[1..].iter().all(|span| span.style == DIM));
+
+    state.activity = None;
+    assert!(state.advance_write_hint(8));
+    state.selector = Some(Selector::loading("Model", "Loading…", false));
+    assert!(state.advance_write_hint(9));
+    assert!(!state.write_hint.moving());
+    assert!(!state.advance_write_hint(100));
+    state.selector = None;
+    assert!(state.advance_write_hint(101));
+    assert!(state.write_hint.moving());
+}
+
 #[test]
 fn multiline_drafts_keep_the_visible_caret_and_range_after_resize() {
     let mut s = State::default();

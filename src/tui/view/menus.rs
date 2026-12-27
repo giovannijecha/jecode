@@ -14,7 +14,11 @@ use crate::tui::{
 };
 
 pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
-    let width = panel::text_width(columns);
+    let width = if matches!(menu.purpose, Purpose::Loading) {
+        columns
+    } else {
+        panel::text_width(columns)
+    };
     let working = matches!(menu.purpose, Purpose::Sessions { working: true, .. });
     let title = if working {
         "Deleting conversation…"
@@ -23,15 +27,13 @@ pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
     };
     let body: panel::Body = match menu.purpose {
         Purpose::Key(_) | Purpose::AutoCompact => Box::new(|_| Vec::new()),
-        // The message wraps so a sign-in link stays whole.
+        // Align with the composer. Wrap rather than truncate, including sign-in links.
         Purpose::Loading => Box::new(move |_| {
-            let frame = motion::frame();
-            let mut line = motion::caret(frame, None);
-            line.push(" ", MUTED);
-            line = line.append(motion::shimmer(&menu.message, frame, false));
-            line.wrap(width, true)
-                .into_iter()
-                .map(|row| (panel::indent(row, columns), Part::Keep))
+            motion::shimmer(&menu.message, motion::frame(), false)
+                .into_wrapped(columns, true)
+                // Keep the first line, but don't crowd out Esc with continuation rows.
+                .enumerate()
+                .map(|(i, row)| (row, if i == 0 { Part::Keep } else { Part::Row(i) }))
                 .collect()
         }),
         Purpose::Commands { .. } => Box::new(move |room| commands::palette(menu, columns, room)),
@@ -156,6 +158,9 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
         Purpose::Key(_) => vec![key("Enter", "validate and save"), close[0]],
         Purpose::AutoCompact => vec![key("Enter", "save"), close[0]],
         Purpose::Loading if menu.title == "Sign out" => vec![],
+        Purpose::Loading if width < "Esc ".len() + back.len() => {
+            return vec![panel::keycap("Esc").shortened(width)];
+        }
         Purpose::Loading => close.to_vec(),
         Purpose::Models { .. } => vec![
             key("↑↓", "move").optional(),

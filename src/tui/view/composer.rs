@@ -102,6 +102,15 @@ fn measured(state: &State, sheet: &Sheet, columns: usize, height: usize) -> (Row
         let caret = cursor.map(|(row, col)| (parts.len() + row, col));
         parts.extend(field.iter().cloned().map(|line| (line, Part::Draft)));
         let keys = (sheet.tail)(sheet.total.is_none_or(|total| total > capacity));
+        // On two rows a read-only sheet can keep its content and controls, not also its title.
+        if height == 2
+            && caret.is_none()
+            && !sheet.confirming
+            && !body.is_empty()
+            && keys.last().is_some_and(|line| !line.spans.is_empty())
+        {
+            parts[0].1 = Part::Chrome;
+        }
         let last = keys.len().saturating_sub(1);
         for (i, key) in keys.into_iter().enumerate() {
             let part = if sheet.confirming {

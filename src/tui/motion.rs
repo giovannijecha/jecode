@@ -1,9 +1,8 @@
-//! The one motion clock: the working caret blinks and a single shimmer band
-//! runs through the status row and running badges at the same speed.
+//! One motion clock and a shared shimmer band for live labels and the composer hint.
 use super::{
     line::Line,
     text,
-    theme::{ACCENT, LIT, S_BASE, S0, S1, S2, Style},
+    theme::{S_BASE, S0, S1, S2},
 };
 use std::time::Duration;
 
@@ -62,65 +61,87 @@ pub fn loading(state: &super::state::State) -> bool {
             .is_some_and(|menu| matches!(menu.purpose, super::selector::Purpose::Loading))
 }
 
-/// `>` fixed, `_` on for 400 ms and off for 400 ms. `tone` recolours both
-/// glyphs, as retries do in `WARNING`.
-pub fn caret(frame: usize, tone: Option<Style>) -> Line {
-    let mut line = Line::new(">", tone.unwrap_or(ACCENT).bold());
-    let lit = (frame / 4).is_multiple_of(2);
-    line.push(if lit { "_" } else { " " }, tone.unwrap_or(LIT).bold());
-    line
-}
+const LEAD: usize = 4;
 
 /// `label` with a five-cell band `S0 S1 S2 S1 S0` over `S_BASE`, one cell
 /// per frame; the band enters and leaves past both ends.
 pub fn shimmer(label: &str, frame: usize, bold: bool) -> Line {
-    band(
-        label,
-        frame,
-        if bold { S_BASE.bold() } else { S_BASE },
-        bold,
-    )
+    let cycle = text::cells(label) + 2 * LEAD;
+    band(label, frame % cycle, bold)
 }
 
-fn band(label: &str, frame: usize, base: Style, bold: bool) -> Line {
-    let cells = text::cells(label);
-    let centre = (frame % (cells + 8)) as isize - 4;
+fn band(label: &str, phase: usize, bold: bool) -> Line {
+    let centre = phase as isize - LEAD as isize;
     let mut line = Line::default();
     let mut at = 0isize;
     for glyph in text::glyphs(label) {
-        let lit = |style: Style| if bold { style.bold() } else { style };
         let style = match (at - centre).unsigned_abs() {
-            0 => lit(S2),
-            1 => lit(S1),
-            2 => lit(S0),
-            _ => base,
+            0 => S2,
+            1 => S1,
+            2 => S0,
+            _ => S_BASE,
         };
-        line.push(glyph.text, style);
+        line.push(glyph.text, if bold { style.bold() } else { style });
         at += glyph.cells as isize;
     }
     line
 }
 
+/// A single sweep per appearance of the empty, idle composer.
+#[derive(Default, PartialEq)]
+pub(super) enum WriteHint {
+    #[default]
+    Hidden,
+    Moving {
+        start: usize,
+        phase: usize,
+    },
+    Still,
+}
+
+impl WriteHint {
+    pub const LABEL: &str = "Write a message";
+
+    /// Advance before painting so the final, unlit frame is drawn before we stop waking.
+    pub fn advance(&mut self, width: usize, frame: usize) -> bool {
+        let next = match *self {
+            _ if width == 0 => Self::Hidden,
+            Self::Hidden => Self::Moving {
+                start: frame,
+                phase: 0,
+            },
+            Self::Moving { start, .. } => {
+                let phase = frame.saturating_sub(start);
+                let cells = width.min(text::cells(Self::LABEL));
+                // Stop when the trailing edge clears the last visible cell.
+                if phase < LEAD + cells + 2 {
+                    Self::Moving { start, phase }
+                } else {
+                    Self::Still
+                }
+            }
+            Self::Still => return false,
+        };
+        let changed = *self != next;
+        *self = next;
+        changed
+    }
+
+    pub fn moving(&self) -> bool {
+        matches!(self, Self::Moving { .. })
+    }
+
+    pub fn line(&self, label: &str) -> Line {
+        match *self {
+            Self::Moving { phase, .. } => band(label, phase, false),
+            _ => Line::new(label, S_BASE),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_caret_blinks_400_ms_on_and_400_ms_off() {
-        let frames: Vec<_> = (0..9).map(|frame| caret(frame, None).plain()).collect();
-        assert_eq!(frames[..4], [">_", ">_", ">_", ">_"]);
-        assert_eq!(frames[4..8], ["> ", "> ", "> ", "> "]);
-        assert_eq!(frames[8], ">_");
-        assert_eq!(caret(0, None).spans[0].style, ACCENT.bold());
-        assert_eq!(caret(0, None).spans.last().unwrap().style, LIT.bold());
-        let warning = caret(0, Some(crate::tui::theme::WARNING));
-        assert!(
-            warning
-                .spans
-                .iter()
-                .all(|span| span.style == crate::tui::theme::WARNING.bold())
-        );
-    }
 
     #[test]
     fn the_shimmer_band_moves_one_cell_per_frame_and_wraps() {

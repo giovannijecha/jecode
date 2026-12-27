@@ -3,6 +3,7 @@
 use super::{panel, window};
 use crate::tui::{
     line::Line,
+    motion::WriteHint,
     state::State,
     text,
     theme::{BADGE_IDLE, CURSOR, DIM, LIT, STRONG},
@@ -14,28 +15,46 @@ pub(super) struct Input {
     pub position: String,
 }
 
+fn placeholder(state: &State, columns: usize) -> Line {
+    let width = super::super::placeholder_width(columns);
+    let busy = state.activity.is_some();
+    let label = if busy {
+        "Queue a message"
+    } else {
+        WriteHint::LABEL
+    };
+    let label = if width == columns {
+        text::clip(label, width)
+    } else {
+        text::ellipsize(label, width)
+    };
+    if busy {
+        Line::new(&label, DIM)
+    } else {
+        state.write_hint.line(&label)
+    }
+}
+
 /// The draft's visible window and caret.
 pub(super) fn input(state: &State, columns: usize, limit: usize) -> Input {
     let editor = &state.editor;
-    let placeholder = if state.activity.is_some() {
-        "Queue a message"
-    } else {
-        "Write a message"
-    };
-    let limit = limit.clamp(1, window(state));
+    if editor.text.is_empty() {
+        editor.set_scroll(0);
+        return Input {
+            lines: vec![placeholder(state, columns).caret(0, CURSOR)],
+            cursor: (0, 0),
+            position: String::new(),
+        };
+    }
     if columns < 7 {
         let (value, column) = editor.viewport(columns, false);
-        let line = if editor.text.is_empty() {
-            Line::new(&text::clip(placeholder, columns), DIM).caret(0, CURSOR)
-        } else {
-            Line::new(&value, STRONG).caret(column, CURSOR)
-        };
         return Input {
-            lines: vec![line],
+            lines: vec![Line::new(&value, STRONG).caret(column, CURSOR)],
             cursor: (0, column),
             position: String::new(),
         };
     }
+    let limit = limit.clamp(1, window(state));
     let width = super::super::input_width(columns);
     let layout = editor.layout(width, true);
     let total = layout.rows.len();
@@ -52,18 +71,14 @@ pub(super) fn input(state: &State, columns: usize, limit: usize) -> Input {
     let mut cursor = (0, 0);
     for index in start..end {
         let mut line = Line::default();
-        if editor.text.is_empty() {
-            line.push(&text::ellipsize(placeholder, width), DIM);
-        } else {
-            let row = &layout.rows[index];
-            let mut at = 0;
-            for label in &row.labels {
-                line.push(&row.text[at..label.start], STRONG);
-                line.push_on(&row.text[label.clone()], LIT, BADGE_IDLE);
-                at = label.end;
-            }
-            line.push(&row.text[at..], STRONG);
+        let row = &layout.rows[index];
+        let mut at = 0;
+        for label in &row.labels {
+            line.push(&row.text[at..label.start], STRONG);
+            line.push_on(&row.text[label.clone()], LIT, BADGE_IDLE);
+            at = label.end;
         }
+        line.push(&row.text[at..], STRONG);
         if index == layout.cursor.0 {
             let column = layout.cursor.1.min(columns.saturating_sub(1));
             line = line.caret(column, CURSOR);

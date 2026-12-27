@@ -5,6 +5,7 @@ use crate::{
     effort::Effort,
     sessions::Summary,
     tui::{
+        motion,
         selector::{Purpose, Selector},
         state::Kind,
         theme::{ACCENT, CURSOR, USER_SURFACE},
@@ -102,6 +103,69 @@ fn every_menu_replaces_the_composer_with_a_titled_sheet_and_its_keys() {
             assert!(column < state.width);
         }
         assert_eq!(state.editor, draft);
+    }
+}
+
+#[test]
+fn loading_starts_in_the_composers_cell_and_only_the_label_shimmers() {
+    let label = "Loading model catalog…";
+    for width in [24, 80] {
+        let mut state = State {
+            width,
+            ..State::default()
+        };
+        let (row, column) = frame(&state, "model", "dir").cursor.unwrap();
+        assert_eq!(column, 0);
+        state.selector = Some(Selector::loading("Model", label, false));
+        motion::set_frame(0);
+        let still = frame(&state, "model", "dir");
+        motion::set_frame(8);
+        let lit = frame(&state, "model", "dir");
+        motion::set_frame(0);
+        assert_eq!(lit.cursor, None);
+        assert_eq!(lit.live[row].plain(), label);
+        assert!(lit.live[row - 1].plain().contains("Model"));
+        assert!(lit.live[row + 1].plain().contains("Esc close"));
+        assert_ne!(lit.live[row], still.live[row]);
+        assert_eq!(lit.live[..row], still.live[..row]);
+        assert_eq!(lit.live[row + 1..], still.live[row + 1..]);
+    }
+}
+
+#[test]
+fn loading_keeps_the_escape_hint_when_wrapped_rows_overflow() {
+    let state = State {
+        width: 24,
+        height: 4,
+        selector: Some(Selector::loading("Model", &"Loading… ".repeat(12), false)),
+        ..State::default()
+    };
+    let rows = frame(&state, "model", "dir").live;
+    assert!(rows[0].plain().contains("Model"));
+    assert!(rows[1].plain().starts_with("Loading…"));
+    assert!(rows.last().unwrap().plain().contains("Esc close"));
+}
+
+#[test]
+fn a_two_row_loading_panel_keeps_the_message_and_escape() {
+    for (width, hint) in [(3, "Esc"), (7, "Esc"), (9, "Esc close"), (24, "Esc close")] {
+        let state = State {
+            width,
+            height: 2,
+            selector: Some(Selector::loading("Model", "Loading model catalog…", false)),
+            ..State::default()
+        };
+        let rows: Vec<_> = frame(&state, "model", "dir")
+            .live
+            .iter()
+            .map(Line::plain)
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert!(
+            rows[0].starts_with(&"Loading"[..width.min(7)]),
+            "{width}: {rows:?}"
+        );
+        assert!(rows[1].contains(hint), "{width}: {rows:?}");
     }
 }
 
