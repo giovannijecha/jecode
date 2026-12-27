@@ -14,7 +14,11 @@ use crate::tui::{
 };
 
 pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
-    let width = panel::text_width(columns);
+    let width = if matches!(menu.purpose, Purpose::Loading) {
+        columns
+    } else {
+        panel::text_width(columns)
+    };
     let working = matches!(menu.purpose, Purpose::Sessions { working: true, .. });
     let title = if working {
         "Deleting conversation…"
@@ -154,6 +158,9 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
         Purpose::Key(_) => vec![key("Enter", "validate and save"), close[0]],
         Purpose::AutoCompact => vec![key("Enter", "save"), close[0]],
         Purpose::Loading if menu.title == "Sign out" => vec![],
+        Purpose::Loading if width < "Esc ".len() + back.len() => {
+            return vec![panel::keycap("Esc").shortened(width)];
+        }
         Purpose::Loading => close.to_vec(),
         Purpose::Models { .. } => vec![
             key("↑↓", "move").optional(),

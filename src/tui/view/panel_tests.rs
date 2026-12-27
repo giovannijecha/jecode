@@ -147,6 +147,29 @@ fn loading_keeps_the_escape_hint_when_wrapped_rows_overflow() {
 }
 
 #[test]
+fn a_two_row_loading_panel_keeps_the_message_and_escape() {
+    for (width, hint) in [(3, "Esc"), (7, "Esc"), (9, "Esc close"), (24, "Esc close")] {
+        let state = State {
+            width,
+            height: 2,
+            selector: Some(Selector::loading("Model", "Loading model catalog…", false)),
+            ..State::default()
+        };
+        let rows: Vec<_> = frame(&state, "model", "dir")
+            .live
+            .iter()
+            .map(Line::plain)
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert!(
+            rows[0].starts_with(&"Loading"[..width.min(7)]),
+            "{width}: {rows:?}"
+        );
+        assert!(rows[1].contains(hint), "{width}: {rows:?}");
+    }
+}
+
+#[test]
 fn sign_in_link_wraps_without_losing_the_url_or_escape_control() {
     let url = "https://auth.openai.com/oauth/authorize?client_id=fixture&state=long-fixture-state";
     let mut menu = Selector::loading(
