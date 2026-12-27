@@ -7,9 +7,6 @@ use crate::{
 use std::collections::{BTreeSet, HashMap};
 
 pub enum Record {
-    Question {
-        request: crate::ask::Request,
-    },
     Collaboration {
         event: Value,
     },
@@ -227,11 +224,6 @@ fn hidden(event: &Value, index: usize, returned: &BTreeSet<usize>) -> bool {
 
 fn append_event(records: &mut Vec<Record>, event: &Value) {
     match event.get("type").and_then(Value::as_str) {
-        Some("user_question") => {
-            if let Ok(request) = crate::ask::Request::from_event(event) {
-                records.push(Record::Question { request });
-            }
-        }
         Some("collaboration") => records.push(Record::Collaboration {
             event: event.clone(),
         }),

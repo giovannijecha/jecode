@@ -25,7 +25,9 @@ use crate::json::Value;
 use crate::redact::Redactor;
 use std::sync::{Arc, Mutex};
 
+#[cfg(test)]
 pub const CREDENTIAL_ENV: &[&str] = &["JECODE_ANTHROPIC_ACCESS_TOKEN"];
+#[cfg(test)]
 pub const API_CREDENTIAL_ENV: &[&str] = &["JECODE_ANTHROPIC_API_KEY"];
 
 #[derive(Clone)]

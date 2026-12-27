@@ -4,7 +4,8 @@
 //! attachment references for binary content. Request materialization restores
 //! those URLs so OpenRouter can reuse the parsed result on later turns.
 
-use crate::attachments::{Pool, base64};
+use crate::attachments::Pool;
+use crate::base64;
 use crate::json::Value;
 
 const REFERENCE: &str = "jecode_attachment";

@@ -105,10 +105,12 @@ impl Api {
             }
             headers.push(("accept", "application/json"));
         }
-        let mut decoder = Headers {
-            collect_body: body.is_none(),
-            ..Headers::default()
-        };
+        let mut decoder = crate::backend::headers::ResponseHeaders::new(
+            "Anthropic",
+            Some("request-id"),
+            DIAGNOSTIC_LIMIT,
+            body.is_none(),
+        );
         let mut observer_failed = false;
         let output = crate::http::run(
             crate::http::Request {
@@ -195,92 +197,6 @@ impl Api {
             },
             text,
         ))
-    }
-}
-
-#[derive(Default)]
-struct Headers {
-    pending: Vec<u8>,
-    body: Vec<u8>,
-    status: Option<u16>,
-    request_id: Option<String>,
-    retry_after: Option<Duration>,
-    ready: bool,
-    collect_body: bool,
-}
-
-impl Headers {
-    fn feed(
-        &mut self,
-        bytes: &[u8],
-        observer: &mut dyn FnMut(&[u8]) -> Result<(), String>,
-    ) -> Result<(), String> {
-        if self.ready {
-            return self.body(bytes, observer);
-        }
-        self.pending.extend_from_slice(bytes);
-        loop {
-            let Some(end) = self
-                .pending
-                .windows(4)
-                .position(|bytes| bytes == b"\r\n\r\n")
-            else {
-                if self.pending.len() > 64 * 1024 {
-                    return Err("Anthropic HTTP headers are too large".into());
-                }
-                return Ok(());
-            };
-            let header = self.pending.drain(..end + 4).collect::<Vec<_>>();
-            let header = std::str::from_utf8(&header)
-                .map_err(|_| "Anthropic returned invalid HTTP headers")?;
-            let status = header
-                .lines()
-                .next()
-                .and_then(|line| line.split_whitespace().nth(1))
-                .and_then(|value| value.parse::<u16>().ok())
-                .ok_or("Anthropic returned invalid HTTP status")?;
-            self.status = Some(status);
-            self.request_id = header.lines().find_map(|line| {
-                let (name, value) = line.split_once(':')?;
-                (name.eq_ignore_ascii_case("request-id")
-                    && value.trim().bytes().all(|byte| byte.is_ascii_graphic()))
-                .then(|| value.trim().to_owned())
-            });
-            self.retry_after = header.lines().find_map(|line| {
-                let (name, value) = line.split_once(':')?;
-                name.eq_ignore_ascii_case("retry-after")
-                    .then(|| crate::backend::retry::retry_delay(value.trim()))
-                    .flatten()
-            });
-            if (100..200).contains(&status) {
-                continue;
-            }
-            self.ready = true;
-            let rest = std::mem::take(&mut self.pending);
-            return self.body(&rest, observer);
-        }
-    }
-
-    fn body(
-        &mut self,
-        bytes: &[u8],
-        observer: &mut dyn FnMut(&[u8]) -> Result<(), String>,
-    ) -> Result<(), String> {
-        if self
-            .status
-            .is_some_and(|status| (200..300).contains(&status))
-        {
-            if self.collect_body {
-                self.body.extend_from_slice(bytes);
-            }
-            observer(bytes)
-        } else {
-            let keep = bytes
-                .len()
-                .min(DIAGNOSTIC_LIMIT.saturating_sub(self.body.len()));
-            self.body.extend_from_slice(&bytes[..keep]);
-            Ok(())
-        }
     }
 }
 

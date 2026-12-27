@@ -1,7 +1,8 @@
 //! Canonical transcript and attachment mapping for Messages.
 
-use crate::attachments::{self, Attachment, Kind, Pool, base64};
+use crate::attachments::{self, Attachment, Kind, Pool};
 use crate::backend::CacheRetention;
+use crate::base64;
 use crate::conversation::ToolCall;
 use crate::effort::Effort;
 use crate::json::Value;

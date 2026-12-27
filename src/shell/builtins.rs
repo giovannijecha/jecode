@@ -11,8 +11,6 @@ use format::printf;
 mod grep;
 #[path = "builtins/predicates.rs"]
 mod predicates;
-#[path = "builtins/regex.rs"]
-mod regex;
 #[path = "builtins/text.rs"]
 mod text;
 #[path = "builtins/wc.rs"]
@@ -401,19 +399,40 @@ fn seq(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
     }
 }
 
-/// Runs a script file in a fresh shell with its own positional arguments;
-/// its state and `exit` do not reach the caller.
+/// Runs `-c <script>` or a script file in a fresh shell with its own positional
+/// arguments; its state and `exit` do not reach the caller.
 fn script(shell: &mut Shell, args: &[String], io: &Io) -> Outcome {
-    let Some(path) = args.get(1) else {
-        return Err(format!("{}: expected script path", args[0]));
+    let mut index = 1;
+    while let Some(flag) = args.get(index) {
+        if matches!(flag.as_str(), "--noprofile" | "--norc") {
+            index += 1;
+        } else {
+            break;
+        }
+    }
+    let Some(first) = args.get(index) else {
+        return Err(format!("{}: expected -c command or script path", args[0]));
     };
-    let text =
-        fs::read_to_string(shell.path(path)).map_err(|e| format!("{}: {path}: {e}", args[0]))?;
+    let (text, arg_zero, positional) = if first == "-c" {
+        let Some(command) = args.get(index + 1) else {
+            return Err(format!("{}: -c requires a command string", args[0]));
+        };
+        let arg_zero = args
+            .get(index + 2)
+            .cloned()
+            .unwrap_or_else(|| args[0].clone());
+        let positional = args.get(index + 3..).unwrap_or_default().to_vec();
+        (command.clone(), arg_zero, positional)
+    } else {
+        let text = fs::read_to_string(shell.path(first))
+            .map_err(|e| format!("{}: {first}: {e}", args[0]))?;
+        (text, first.clone(), args[index + 1..].to_vec())
+    };
     let mut child = Shell::with(shell.cwd.clone(), Variables::clone(&shell.variables));
     // A fresh interpreter starts with PWD naming its actual directory.
     child.update_pwd();
-    child.positional = args[2..].to_vec();
-    child.arg_zero = path.clone();
+    child.positional = positional;
+    child.arg_zero = arg_zero;
     let status = child.run_script(&text, io);
     shell.broken_output |= child.broken_output;
     Ok((status, Vec::new(), Vec::new()))

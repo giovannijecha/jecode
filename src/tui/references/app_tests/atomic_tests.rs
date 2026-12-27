@@ -2,7 +2,7 @@
 //! drafts and the fields that keep ordinary editing.
 
 use super::*;
-use crate::{ask::Request, attachments::Prompt, json, tui::ask::Panel, tui::theme};
+use crate::{attachments::Prompt, tui::theme};
 
 const LEFT: u16 = 37;
 const RIGHT: u16 = 39;
@@ -202,20 +202,8 @@ fn references_typed_by_hand_and_text_typed_beside_chips() {
     nothing_sent(&app);
 }
 
-fn question() -> Request {
-    Request::parse(
-        "ask",
-        &json::parse(
-            r#"{"questions":[{"id":"file","title":"File","question":"Which file?",
-            "options":[{"id":"a","label":"A"}]}]}"#,
-        )
-        .unwrap(),
-    )
-    .unwrap()
-}
-
 #[test]
-fn filters_and_ask_answers_keep_character_editing() {
+fn filters_keep_character_editing() {
     let (home, project) = (Directory::new(), Directory::new());
     skill(&home, "review", "Inspect a change");
     let mut app = app(&home, &project);
@@ -227,16 +215,5 @@ fn filters_and_ask_answers_keep_character_editing() {
         "x @AGENTS.m"
     );
     key(&mut app, ESC);
-    app.state.editor.take();
-
-    let request = question();
-    app.state.ask_panel = Some(Panel::new(&request, None));
-    app.state.question = Some(request);
-    paste(&mut app, "see @AGENTS.md");
-    key(&mut app, BACKSPACE);
-    key(&mut app, LEFT);
-    let editor = &app.state.ask_panel.as_ref().unwrap().entry().editor;
-    assert_eq!(editor.text, "see @AGENTS.m");
-    assert_eq!(editor.cursor, "see @AGENTS.".len());
-    assert!(app.state.editor.text.is_empty());
+    assert!(app.state.selector.is_none());
 }

@@ -9,7 +9,11 @@ use super::text;
 use crate::attachments::{self, Attachment, MARKER, Prompt};
 use chips::outside;
 pub use layout::Layout;
-use std::{cell::RefCell, ops::Range, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    ops::Range,
+    rc::Rc,
+};
 
 const LIMIT: usize = 1024 * 1024;
 
@@ -25,6 +29,8 @@ pub struct Editor {
     /// stays plain, editable text until a space or any other action ends it.
     typing: Option<usize>,
     layout: RefCell<cache::Cache>,
+    /// Transient first visible visual row in the composer viewport.
+    scroll: Cell<usize>,
 }
 
 impl Clone for Editor {
@@ -37,6 +43,7 @@ impl Clone for Editor {
             goal: self.goal,
             typing: self.typing,
             layout: RefCell::default(),
+            scroll: Cell::new(0),
         }
     }
 }
@@ -104,6 +111,15 @@ impl Editor {
         self.pastes.clear();
         self.goal = None;
         self.typing = None;
+        self.scroll.set(0);
+    }
+
+    pub(in crate::tui) fn scroll(&self) -> usize {
+        self.scroll.get()
+    }
+
+    pub(in crate::tui) fn set_scroll(&self, row: usize) {
+        self.scroll.set(row);
     }
 
     pub fn prompt(&self) -> Prompt {

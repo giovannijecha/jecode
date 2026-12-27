@@ -68,6 +68,7 @@ fn skills(filter: &str, catalog: &[(&str, &str)], notes: Vec<String>, columns: u
         .map(|(name, description)| SkillInfo {
             name: (*name).into(),
             description: (*description).into(),
+            disable_model_invocation: false,
         })
         .collect();
     let mut menu = Selector::skills(origin, &catalog, notes);

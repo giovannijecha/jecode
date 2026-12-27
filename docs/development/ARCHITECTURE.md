@@ -88,10 +88,12 @@ repeated-command refusals or validation of model output.
 
 ### Tool scheduling
 
-Up to four adjacent eligible reads run together automatically: `list`,
-`search`, `read` (except `history:` and `skill:` references),
-`process list` and `web fetch` or `download` using GET
-or HEAD without a body.
+One deterministic scheduler governs every tool call. Adjacent eligible
+read-only calls run together automatically in waves of up to four workers:
+`list`, `search`, `read` (except `history:` and `skill:` references),
+`process list` and `web fetch` or `download` using GET or HEAD without a body.
+All state-changing calls, commands, plans, delegation and `history:` or
+`skill:` reads run serially in call order.
 
 The scheduler decodes arguments once per call during dispatch. The current
 wave and at most one lookahead hold these values, not the entire response.
@@ -99,30 +101,18 @@ Events use a masked copy; the original call stays intact for provider replay.
 Workers check the current conversation mode when they execute, not when the
 scheduler looks ahead.
 
-`agent/execution/scheduling.rs` keeps adjacent automatic and explicitly
-parallel calls in separate groups. `execution: serial` forces order without
-requiring success. `execution: after_success` depends on the entire previous
-group or single call in the same response. A group can span several waves of
-four workers. Plans, delegation, questions and `history:` or `skill:` reads
-always run alone. No path-based independence is inferred.
+`agent/execution/scheduling.rs` classifies each call into a parallel read wave
+or serial execution, rejecting retired `steps`, `parallel` and `execution`
+scheduling arguments. Duplicate tool call IDs split a parallel wave.
 
-`agent/execution/parallel.rs` runs both kinds of group. Automatic reads save
-one checkpoint for the completed group, then publish results in source order.
-Declared calls may have side effects, so the controller saves each receipt
-before announcing its completion, without waiting for slower calls. Both
-paths drain all started workers before another group starts and keep the
-model's results in source order.
+`agent/execution/parallel.rs` runs each read wave, saves one checkpoint for the
+completed wave, and publishes results in source order while draining every
+started worker before the next wave or serial call begins.
 
-`execute_calls` combines the success returned by each wave without reading
-back history. Skipped calls get a native `not_executed` receipt without a
-started checkpoint. No dependency state crosses a model response. Archived
-sequence receipts still supply Trace rows, changes, plan and skill history.
-
-`conversation/outcome.rs` distinguishes confirmed operation success from a
-provider error. A poll can successfully report a failed process. An unfinished
-command cannot satisfy a dependency. Live execution and recovery build the same
-tool messages. Declared calls checkpoint the error flag before masking can
-hide result keys. Replay preserves existing flags.
+`conversation/outcome.rs` marks provider tool errors for call failures and
+failed commands while preserving status reports (such as process polls) as
+ordinary tool results. Live execution and recovery build the same tool messages,
+and replay preserves existing flags.
 
 Collaborators send the main conversation's cache key (`prompt_cache_key`,
 OpenRouter `session_id`), since they share most of its request prefix.
@@ -257,7 +247,7 @@ each interface's cursor stays independent of delivery to the model. Separate
 commands; idle continuation uses the existing process-resume policy. The Watch state
 and listener registration share one lock, and callbacks run after releasing it.
 
-Every `bash` and `exec` launch, including interactive `exec`, has an
+Every `bash` launch, including interactive `bash` (`tty: true`), has an
 entry in the conversation's `tools/processes.rs` registry, with a monitor thread and
 a stop token; the launching call only waits for it. `/process` observes the registry
 through a weak handle with its own output cursors, so it cannot keep a process
@@ -328,7 +318,7 @@ records, append-only receipts and worker handles. Each collaborator runs an
 ordinary `Agent` on its own thread with an independent backend, tool resources,
 input queue and saved conversation. It receives focused instructions instead of
 the parent conversation, and keeps the model and effort it was created
-with. Collaborator tool catalogs omit `agent` and `ask_user`. Dispatch
+with. Collaborator tool catalogs omit `agent`. Dispatch
 rejects delegation from a collaborator independently of the provider.
 
 Assignment updates are versioned and delivered through the input queue at model
@@ -437,7 +427,7 @@ They call OS APIs directly; the Rust code uses no `unsafe` and no FFI.
 | Unix processes | A C guardian owns a process group, watches a private owner pipe and cleans up descendants on cancellation, timeout or owner loss. Commands with supplied stdin use one extra relay process to forward the private FIFO into an anonymous pipe; reopening `/dev/stdin` then preserves data and EOF. The relay shares the command's process group and holds no owner-control or capture pipe. |
 | HTTPS and cryptography | Windows uses WinHTTP and .NET cryptography; Linux uses sockets with the system libssl and libcrypto. Request bodies and tokens travel to the adapter on stdin, never in arguments or files. On Windows, account cryptography and owner-only ACL changes share one helper per process, which exits after 10 idle seconds. Requests support cancellation and a 15-second I/O deadline; an interrupted request discards the helper before another can use it. The HTTP adapter stays alive between requests, one process per request in flight, so all HTTP traffic skips process startup and reuses open connections; it exits after 5 idle minutes or with Jecode, and cancellation discards it. WinHTTP manages its connections; Linux uses an owned HTTP parser and a cache of up to four connections, checked before reuse. Linux uses system OpenSSL for TLS, including certificate and hostname checks. Only GET and HEAD may be resent transparently after a reused connection fails before response headers; POST failures are returned to the caller because the server may already have applied them. OpenAI conversations use one more adapter in socket mode: WinHTTP on Windows and `native/linux_http_socket.h` on Linux. |
 | Terminal input | Windows reads `CONIN$` through a C# adapter; Unix uses `termios` and `/dev/tty` with a guardian that restores terminal modes. |
-| Clipboard and images | Windows PowerShell on Windows and WSL, or the X11/Wayland and GdkPixbuf adapter on Linux desktops; see [Attachments](../usage/ATTACHMENTS.md#platform-requirements). |
+| Clipboard and images | Bundled .NET helper on Windows, X11/Wayland and GdkPixbuf on Linux, and Windows PowerShell through interop before Linux fallback on WSL; see [Attachments](../usage/ATTACHMENTS.md#platform-requirements). |
 
 Guardians stop owned descendants on cancellation, timeout or owner loss. On
 Linux, descendants that start a new session leave that cleanup boundary. Losing
@@ -452,7 +442,7 @@ Native fixtures and host checks are in [Development and testing](TESTING.md#nati
 
 ### Interactive terminal bridge
 
-`exec` with `tty: true` starts an owned native bridge. On Windows it uses ConPTY
+`bash` with `executable` and `tty: true` starts an owned native bridge. On Windows it uses ConPTY
 and current-user named pipes, and checks the opened pipe against the launched
 bridge's process ID before sending input. On Linux it uses a POSIX PTY
 and private Unix-domain sockets. Input and control use separate connections, so

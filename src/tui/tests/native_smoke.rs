@@ -164,27 +164,7 @@ fn work_tools_windows_smoke() {
         (
             200,
             completion(
-                "",
-                vec![tool_call(
-                    "ask-1",
-                    "ask_user",
-                    json::parse(
-                        r#"{"questions":[{"id":"scope","title":"Export scope",
-                            "question":"Which rows should the CSV include?","options":[
-                            {"id":"visible","label":"Visible rows","recommended":true},
-                            {"id":"all","label":"All report rows"}]},
-                            {"id":"formats","title":"Formats","question":"Which formats?",
-                            "multiple":true,"options":[{"id":"csv","label":"CSV"},
-                            {"id":"xlsx","label":"XLSX"}]}]}"#,
-                    )
-                    .unwrap(),
-                )],
-            ),
-        ),
-        (
-            200,
-            completion(
-                "Answer recorded. Inspect /todo and the Trace receipts, then quit with Ctrl+Q.",
+                "Plan recorded. Inspect /todo and the Trace receipts, then quit with Ctrl+Q.",
                 vec![],
             ),
         ),
@@ -193,8 +173,7 @@ fn work_tools_windows_smoke() {
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(directory.path()).unwrap(),
     );
-    // Send a prompt, choose Visible rows in the first question, then select
-    // CSV in the second and submit. Inspect /todo and quit with Ctrl+Q.
+    // Send a prompt, inspect /todo and quit with Ctrl+Q.
     launch(
         agent,
         config(&directory),
@@ -205,20 +184,5 @@ fn work_tools_windows_smoke() {
     )
     .unwrap();
     let requests = fixture.finish();
-    assert_eq!(requests.len(), 3);
-    let answer = requests[2]
-        .body
-        .get("messages")
-        .and_then(Value::as_array)
-        .unwrap()
-        .iter()
-        .find(|message| message.get("tool_call_id").and_then(Value::as_str) == Some("ask-1"))
-        .and_then(|message| message.get("content"))
-        .and_then(Value::as_str)
-        .expect("the final request must contain the Ask result");
-    let expected = json::parse(
-        r#"{"outcome":"answered","answers":[{"id":"scope","choices":["visible"],"text":""},{"id":"formats","choices":["csv"],"text":""}]}"#,
-    )
-    .unwrap();
-    assert_eq!(json::parse(answer).unwrap(), expected);
+    assert_eq!(requests.len(), 2);
 }

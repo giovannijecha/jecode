@@ -105,9 +105,9 @@ fn requests_fill_the_row_including_empty_paragraph_breaks() {
             .iter()
             .all(|row| row.background == Some(USER_SURFACE))
     );
-    assert_eq!(blocks[0][0].plain(), "one");
-    assert_eq!(blocks[0][1].plain(), "");
-    assert_eq!(blocks[0][2].plain(), "three");
+    assert_eq!(blocks[0][0].plain(), "→ one");
+    assert_eq!(blocks[0][1].plain(), "  ");
+    assert_eq!(blocks[0][2].plain(), "  three");
     assert_eq!(blocks[1][0], Line::default());
     assert_eq!(blocks[1][1].plain(), "● answer");
     assert!(blocks[1][1].spans[0].background.is_none());

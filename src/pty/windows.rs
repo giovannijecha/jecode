@@ -109,7 +109,7 @@ fn verify_server(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .creation_flags(crate::process::CREATE_NO_WINDOW);
-    crate::auth::isolate_environment(&mut verifier);
+    crate::redact::isolate_environment(&mut verifier);
     let mut child = verifier
         .spawn()
         .map_err(|e| format!("Could not start terminal identity verifier: {e}"))?;

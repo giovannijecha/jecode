@@ -10,7 +10,9 @@ use crate::effort::Effort;
 use crate::json::Value;
 use crate::mode::Mode;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 
 // Deliberately no Debug implementation: settings contain a plaintext credential.
 #[derive(Clone)]
@@ -300,18 +302,12 @@ fn validate_saved_key(backend_id: &str, key: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn directory(
     override_path: Option<PathBuf>,
     user_home: Option<PathBuf>,
 ) -> Result<PathBuf, String> {
-    let path = match override_path {
-        Some(path) => path,
-        None => user_home.ok_or("Could not locate your home directory; set JECODE_HOME to an absolute configuration directory")?.join(".jecode"),
-    };
-    if !path.is_absolute() {
-        return Err("The Jecode configuration directory must be an absolute path".into());
-    }
-    Ok(path)
+    crate::storage::resolve_home_dir(override_path, user_home)
 }
 
 pub fn environment_settings(

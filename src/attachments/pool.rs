@@ -135,7 +135,7 @@ impl Pool {
                 fields.insert("format".into(), Value::string("jecode.attachment"));
                 fields.insert("version".into(), Value::number(1));
                 fields.insert("file".into(), Value::string(&file));
-                fields.insert("imported".into(), Value::number(crate::sessions::now()));
+                fields.insert("imported".into(), Value::number(crate::storage::now()));
                 if let Some(source) = &source {
                     fields.insert("source".into(), Value::string(source.to_string_lossy()));
                 }

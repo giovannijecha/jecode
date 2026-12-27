@@ -51,7 +51,7 @@ impl Adapter {
         if let Some(folder) = executable.parent() {
             command.current_dir(folder);
         }
-        crate::auth::isolate_environment(&mut command);
+        crate::redact::isolate_environment(&mut command);
         let mut child = command
             .spawn()
             .map_err(|error| format!("Could not start the native HTTP adapter: {error}"))?;

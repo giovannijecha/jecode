@@ -89,12 +89,7 @@ fn root() -> Result<PathBuf, String> {
     return Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".tmp/native-tests"));
     #[cfg(not(test))]
     {
-        let store = crate::config::Store::discover()?;
-        Ok(store
-            .path()
-            .parent()
-            .ok_or("Could not locate Jecode storage")?
-            .join("cache/native"))
+        Ok(crate::storage::home_dir()?.join("cache/native"))
     }
 }
 

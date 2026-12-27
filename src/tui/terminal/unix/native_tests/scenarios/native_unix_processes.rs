@@ -45,7 +45,7 @@ pub(super) fn recover(path: &Path) {
                   test \"$line\" = finish || exit 10; printf 'NATIVE_''PTY_END\\n'";
     let exec = tool_call(
         "native-pty",
-        "exec",
+        "bash",
         Value::object([
             ("executable", Value::string("/bin/sh")),
             (

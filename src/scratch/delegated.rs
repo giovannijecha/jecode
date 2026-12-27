@@ -4,7 +4,7 @@
 
 use super::{OWNERSHIP, relative};
 use crate::json::Value;
-use crate::sessions::layout;
+use crate::storage::layout;
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 

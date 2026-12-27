@@ -64,7 +64,6 @@ impl Draft {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Input {
     pub draft: Draft,
-    pub question: Option<crate::ask::Draft>,
     /// Attachments staged by the line-based chat for its next message.
     pub staged: Vec<Attachment>,
     pub queued: Vec<Prompt>,
@@ -140,10 +139,6 @@ impl Input {
             |prompt: &Prompt| Prompt::new(redactor.text(&prompt.text), prompt.attachments.clone());
         Self {
             draft: draft(&self.draft),
-            question: self
-                .question
-                .as_ref()
-                .map(|question| question.redacted(redactor)),
             staged: self.staged.clone(),
             queued: self.queued.iter().map(prompt).collect(),
             paused: self.paused.as_ref().map(draft),
@@ -155,12 +150,6 @@ impl Input {
     pub(super) fn value(&self) -> Value {
         Value::object([
             ("draft", self.draft.value()),
-            (
-                "question",
-                self.question
-                    .as_ref()
-                    .map_or(Value::Null, crate::ask::Draft::value),
-            ),
             (
                 "staged",
                 Value::Array(self.staged.iter().map(Attachment::value).collect()),
@@ -187,10 +176,6 @@ impl Input {
         let history = prompt_list(value, "history", 50)?;
         Ok(Self {
             draft: Draft::parse(required(value, "draft")?)?,
-            question: match required(value, "question")? {
-                Value::Null => None,
-                value => Some(crate::ask::Draft::parse(value)?),
-            },
             staged: match required(value, "staged")? {
                 Value::Array(values) => values
                     .iter()

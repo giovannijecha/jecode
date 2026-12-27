@@ -8,31 +8,51 @@ use std::process::Command;
 mod accounts;
 pub mod anthropic;
 pub(crate) mod landing;
+pub(crate) mod oauth;
 pub mod openai;
+pub(crate) mod storage_io;
 pub use accounts::{Account, AccountSession, AccountStore, SignInUpdate, account_backend};
 pub(crate) use openai::open_browser;
 
 /// A stable credential scope for saved measurements and provider-owned history.
-/// Only the OS-computed digest is retained beside conversation data.
+/// Only the digest is retained beside conversation data.
 pub(crate) fn key_scope(
     key: &str,
-    cancellation: &crate::cancel::Cancellation,
+    _cancellation: &crate::cancel::Cancellation,
 ) -> Result<String, String> {
-    let digest = openai::native::sha256(key.as_bytes(), cancellation)?;
-    Ok(format!(
-        "key-sha256:{}",
-        crate::attachments::base64::encode(&digest)
-    ))
+    let digest = crate::identity::sha256_bytes(key.as_bytes())?;
+    Ok(format!("key-sha256:{}", crate::base64::encode(&digest)))
 }
 
 /// Prevent backend credentials from reaching child tools and native helpers.
 pub fn isolate_environment(command: &mut Command) -> &mut Command {
-    for backend in crate::backend::available() {
-        for name in backend.credential_env {
-            command.env_remove(name);
+    crate::redact::isolate_environment(command)
+}
+
+#[cfg(windows)]
+pub(crate) fn protect_file(path: &std::path::Path) -> Result<(), String> {
+    openai::native::protect(path, false)
+}
+
+/// Saved subscription account secrets across every account-backed provider.
+pub(crate) fn account_redactor(
+    home: &std::path::Path,
+    status: &mut impl std::io::Write,
+) -> Result<crate::redact::Redactor, String> {
+    let mut redactor = crate::redact::Redactor::empty();
+    for (id, name) in [("openai", "OpenAI"), ("anthropic", "Anthropic")] {
+        let (account_redactor, invalid) =
+            AccountStore::new(home.to_path_buf(), id).redactor_report()?;
+        redactor.include(account_redactor);
+        if invalid > 0 {
+            writeln!(
+                status,
+                "Skipped {invalid} invalid {name} account record(s); inspect the saved accounts."
+            )
+            .map_err(|error| format!("Could not report invalid {name} accounts: {error}"))?;
         }
     }
-    command
+    Ok(redactor)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

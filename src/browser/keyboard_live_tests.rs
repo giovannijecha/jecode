@@ -338,7 +338,11 @@ fn live_chromium_dialog_opened_by_a_key_is_reported_and_can_be_answered() {
 #[ignore = "requires installed Chromium"]
 fn live_chromium_dialog_closed_elsewhere_unblocks_the_original_connection() {
     let session = Session::new();
-    let port = session.registry.browsers.lock().unwrap()[0].port;
+    let port = session.registry.browsers.lock().unwrap()[0]
+        .browser
+        .lock()
+        .unwrap()
+        .port;
     let targets = super::transport::http_get(port, "/json/list").unwrap();
     let url = targets
         .as_array()

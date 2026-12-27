@@ -138,7 +138,13 @@ impl Store {
         }
         ancillary.sort();
         kept.sort();
-        let output = output::prepare_removal(&self.bucket, &self.directory, id, document)?;
+        let output = output::prepare_removal(
+            &self.bucket,
+            &self.directory,
+            id,
+            &document.id,
+            &document.directory,
+        )?;
         let scratch = self.temporary_area(id)?.prepare_removal()?;
         let collaboration = RetainedCollaboration::prepare(&self.collaboration(id), document)?;
         // Draft attachments are left to the regular grace period: a fresh
@@ -366,32 +372,7 @@ fn sidecar(name: &str) -> bool {
     })
 }
 
-/// Every folder from `home` down to `path` that exists is an ordinary
-/// directory. The owner creates them, so a replaced one is rejected before
-/// any descendant is followed for removal.
-pub(crate) fn inspect_owned(home: &Path, path: &Path) -> Result<(), String> {
-    let below = path
-        .strip_prefix(home)
-        .map_err(|_| "Owned session path is outside its home")?;
-    let mut current = home.to_path_buf();
-    for part in std::iter::once(None).chain(below.components().map(Some)) {
-        if let Some(part) = part {
-            current.push(part);
-        }
-        match fs::symlink_metadata(&current) {
-            Ok(metadata) if crate::disk::linked(&metadata) || !metadata.is_dir() => {
-                return Err(format!(
-                    "Owned directory is not a regular directory: {}",
-                    current.display()
-                ));
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(format!("Could not inspect owned directory: {error}")),
-        }
-    }
-    Ok(())
-}
+pub(crate) use crate::disk::inspect_owned;
 
 fn inspect_file(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {

@@ -1,12 +1,14 @@
 use super::native;
+pub(super) use crate::auth::storage_io::now;
+use crate::auth::storage_io::{self, ReadError, hex};
 use crate::cancel::Cancellation;
-use crate::json::{self, Value};
+use crate::json::Value;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 const LIMIT: usize = 128 * 1024;
+const LABEL: &str = "OpenAI account";
 
 #[derive(Clone)]
 pub(super) struct Record {
@@ -318,139 +320,20 @@ impl Files {
 
     fn atomic(&self, path: &Path, value: &Value) -> Result<(), String> {
         self.ensure()?;
-        if path.exists() {
-            check_path(path, false)?;
-        }
-        let bytes = format!("{}\n", value.encode()).into_bytes();
-        if bytes.len() > LIMIT {
-            return Err("OpenAI account record exceeds size limit".into());
-        }
-        let random = native::random(12, &Cancellation::default())?;
-        let temporary = self.directory.join(format!(".pending-{}", hex(&random)));
-        #[cfg(unix)]
-        let file = {
-            use std::os::unix::fs::OpenOptionsExt;
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&temporary)
-        };
-        #[cfg(windows)]
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary);
-        let mut file = file.map_err(|_| "Could not create OpenAI account record")?;
-        let outcome = (|| {
-            protect_file(&temporary)?;
-            file.write_all(&bytes)
-                .and_then(|_| file.sync_all())
-                .map_err(|_| "Could not write OpenAI account record")?;
-            drop(file);
-            fs::rename(&temporary, path).map_err(|_| "Could not replace OpenAI account record")?;
-            protect_file(path)?;
-            #[cfg(unix)]
-            File::open(&self.directory)
-                .and_then(|directory| directory.sync_all())
-                .map_err(|_| "Could not sync OpenAI account directory")?;
-            Ok(())
-        })();
-        if outcome.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        outcome
-    }
-}
-
-pub(super) fn now() -> Result<u64, String> {
-    Ok(SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| "System clock is invalid")?
-        .as_secs())
-}
-
-enum ReadError {
-    Invalid(&'static str),
-    Io(String),
-}
-
-impl From<ReadError> for String {
-    fn from(error: ReadError) -> Self {
-        match error {
-            ReadError::Invalid(message) => message.into(),
-            ReadError::Io(message) => message,
-        }
+        storage_io::atomic_write(&self.directory, path, value, LIMIT, LABEL)
     }
 }
 
 fn read_json(path: &Path) -> Result<Option<Value>, ReadError> {
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(meta) => meta,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => {
-            return Err(ReadError::Io(
-                "Could not inspect OpenAI account record".into(),
-            ));
-        }
-    };
-    if !metadata.is_file() {
-        return Err(ReadError::Io(
-            "OpenAI account path has an unexpected type".into(),
-        ));
-    }
-    if metadata.len() > LIMIT as u64 {
-        return Err(ReadError::Invalid("Invalid OpenAI account record"));
-    }
-    check_path(path, false).map_err(ReadError::Io)?;
-    protect_file(path).map_err(ReadError::Io)?;
-    let mut bytes = Vec::new();
-    File::open(path)
-        .map_err(|_| ReadError::Io("Could not read OpenAI account record".into()))?
-        .take(LIMIT as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| ReadError::Io("Could not read OpenAI account record".into()))?;
-    if bytes.len() > LIMIT {
-        return Err(ReadError::Invalid(
-            "OpenAI account record exceeds size limit",
-        ));
-    }
-    let text = String::from_utf8(bytes)
-        .map_err(|_| ReadError::Invalid("Invalid OpenAI account record encoding"))?;
-    Ok(Some(json::parse(&text).map_err(|_| {
-        ReadError::Invalid("Invalid OpenAI account record JSON")
-    })?))
+    storage_io::read_json(path, LIMIT, LABEL)
 }
 
 fn check_path(path: &Path, directory: bool) -> Result<(), String> {
-    let metadata =
-        fs::symlink_metadata(path).map_err(|_| "Could not inspect OpenAI account path")?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if metadata.file_attributes() & 0x400 != 0 {
-            return Err("OpenAI account path contains a link or junction".into());
-        }
-    }
-    if metadata.file_type().is_symlink()
-        || (directory && !metadata.is_dir())
-        || (!directory && !metadata.is_file())
-    {
-        return Err("OpenAI account path has an unexpected type".into());
-    }
-    Ok(())
+    storage_io::check_path(path, directory, LABEL)
 }
 
 fn protect_file(path: &Path) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-            .map_err(|_| "Could not protect OpenAI account record")?;
-    }
-    #[cfg(windows)]
-    native::protect(path, false)?;
-    Ok(())
+    storage_io::protect_file(path, LABEL)
 }
 
 fn valid_uuid(id: &str) -> bool {
@@ -468,8 +351,4 @@ fn valid_uuid(id: &str) -> bool {
         })
         && bytes[14] == b'4'
         && b"89abAB".contains(&bytes[19])
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

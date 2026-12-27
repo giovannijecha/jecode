@@ -112,12 +112,7 @@ impl App {
 
     pub(super) fn open_todo(&mut self) {
         self.refresh_todo();
-        self.close_ask();
-        self.state.agents_panel = None;
-        self.state.processes = None;
-        self.state.selector = None;
-        self.state.information = None;
-        self.state.suggestions.dismiss();
+        self.state.close_panels();
         let selected = self
             .state
             .todo_plan
@@ -136,12 +131,28 @@ impl App {
     }
 
     pub(super) fn todo_scroll(&mut self, amount: i16) {
-        for _ in 0..amount.unsigned_abs().min(30) {
-            self.todo_key(Key {
-                code: if amount < 0 { 38 } else { 40 },
-                modifiers: 0,
-                character: 0,
-            });
+        let steps = usize::from(amount.unsigned_abs().min(30));
+        if steps == 0 {
+            return;
+        }
+        let Some(panel) = &mut self.state.todo_panel else {
+            return;
+        };
+        let Some(plan) = &self.state.todo_plan else {
+            return;
+        };
+        let filtered = panel.filtered(plan, &self.state.collaboration);
+        let last = filtered.len().saturating_sub(1);
+        let at = panel.selected.min(last);
+        let next = if amount < 0 {
+            at.saturating_sub(steps)
+        } else {
+            (at + steps).min(last)
+        };
+        if next != at {
+            panel.selected = next;
+            panel.expanded = None;
+            panel.offset = 0;
         }
     }
 

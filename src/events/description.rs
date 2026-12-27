@@ -2,12 +2,7 @@ use crate::json::Value;
 
 /// The operational target of this invocation.
 pub fn target(name: &str, arguments: &Value) -> String {
-    if name == "ask_user"
-        && let Ok(request) = crate::ask::Request::parse("", arguments)
-    {
-        return request.subject();
-    }
-    if matches!(name, "ask_user" | "todo_list") {
+    if name == "todo_list" {
         return arguments
             .get("title")
             .and_then(Value::as_str)
@@ -100,6 +95,9 @@ pub fn target(name: &str, arguments: &Value) -> String {
             .into();
     }
     if name == "bash" {
+        if arguments.get("executable").is_some() {
+            return crate::tools::exec::label(arguments);
+        }
         return arguments
             .get("command")
             .and_then(Value::as_str)
@@ -107,16 +105,7 @@ pub fn target(name: &str, arguments: &Value) -> String {
             .into();
     }
     if name == "exec" {
-        let executable = arguments
-            .get("executable")
-            .and_then(Value::as_str)
-            .unwrap_or("invalid arguments");
-        return match arguments.get("args").and_then(Value::as_array) {
-            Some(args) if !args.is_empty() => {
-                format!("{executable} {}", Value::Array(args.to_vec()).encode())
-            }
-            _ => executable.into(),
-        };
+        return crate::tools::exec::label(arguments);
     }
     if name == "read"
         && let Some(paths) = arguments.get("paths").and_then(Value::as_array)

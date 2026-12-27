@@ -1,5 +1,43 @@
 # Release notes
 
+## 0.15.3
+
+Changes since 0.15.2. Before upgrading, review the tool contract changes below.
+
+- **Breaking change: unified `bash` tool and retired `ask_user` / `exec` / `execution`.**
+  `exec` is merged into [`bash`](docs/reference/TOOL_REFERENCE.md#bash): pass
+  either `command` (portable built-in command language, now with `cwd` and
+  `env`) or `executable` (direct invocation with `args`, `stdin`, `tty`,
+  `cols` and `rows`). `process` remains separate for managing running
+  background and terminal processes. `ask_user` and the per-call `execution`
+  scheduling option are retired; tool calls use one deterministic scheduler.
+  Historical sessions containing `ask_user` or `exec` events continue to load
+  and render without rewriting saved files.
+
+- **Search, write and skills.** `search` supports extended regular expressions
+  (`regex: true`) through a zero-dependency engine with ASCII case folding.
+  `write` skips rewriting an existing writable file when its content is
+  unchanged (`bytes_written: 0, changed: false`). Skills accept optional
+  `disable-model-invocation: true` frontmatter to stay out of automatic prompt
+  listings while remaining callable via `$name` and `read("skill:name")`; see
+  [Skills](docs/usage/SKILLS.md).
+
+- **Windows, Linux and WSL parity.** Windows `/copy`, clipboard image capture
+  and image conversion now run through a bundled native helper instead of
+  starting `powershell.exe` at runtime, while WSL uses Windows interop before
+  falling back to Linux clipboard helpers. Windows HTTP and WebSocket requests
+  now honor `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` consistently with Linux
+  and fall back to WinHTTP automatic proxy when unset; see
+  [Network proxies](docs/reference/CONFIGURATION.md#network-proxies).
+
+- **Terminal layout, composer and responsiveness.** Sent user messages align
+  with assistant prose using symmetric horizontal margins and a leading `→`
+  marker. Composer word-wrapping, vertical caret movement across soft wraps,
+  edge-anchored scrolling and multi-line drafts or folded pastes starting with
+  `/` (sent as ordinary messages rather than slash commands) are fixed. TUI
+  event coalescing, viewport diffing and overlay state management were
+  streamlined, and core internal module cycles were eliminated.
+
 ## 0.15.2
 
 - **Linux npm installs.** Fixed `EACCES` when a non-root user starts Jecode

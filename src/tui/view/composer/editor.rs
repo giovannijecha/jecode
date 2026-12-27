@@ -36,20 +36,24 @@ pub(super) fn input(state: &State, columns: usize, limit: usize) -> Input {
             position: String::new(),
         };
     }
-    let layout = editor.layout(columns.saturating_sub(1), true);
+    let width = super::super::input_width(columns);
+    let layout = editor.layout(width, true);
     let total = layout.rows.len();
-    let start = layout
-        .cursor
-        .0
-        .saturating_sub(limit / 2)
-        .min(total.saturating_sub(limit));
+    // Anchor the viewport stably: scroll only when the caret leaves the visible window.
+    let mut start = editor.scroll().min(total.saturating_sub(limit));
+    if layout.cursor.0 < start {
+        start = layout.cursor.0;
+    } else if layout.cursor.0 >= start + limit {
+        start = layout.cursor.0 + 1 - limit;
+    }
+    editor.set_scroll(start);
     let end = (start + limit).min(total);
     let mut lines = Vec::new();
     let mut cursor = (0, 0);
     for index in start..end {
         let mut line = Line::default();
         if editor.text.is_empty() {
-            line.push(&text::ellipsize(placeholder, columns - 1), DIM);
+            line.push(&text::ellipsize(placeholder, width), DIM);
         } else {
             let row = &layout.rows[index];
             let mut at = 0;
@@ -61,7 +65,7 @@ pub(super) fn input(state: &State, columns: usize, limit: usize) -> Input {
             line.push(&row.text[at..], STRONG);
         }
         if index == layout.cursor.0 {
-            let column = layout.cursor.1;
+            let column = layout.cursor.1.min(columns.saturating_sub(1));
             line = line.caret(column, CURSOR);
             cursor = (lines.len(), column);
         }

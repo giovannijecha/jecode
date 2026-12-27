@@ -10,7 +10,7 @@ fn failed_bridge_start_keeps_unknown_outcome_and_output_references() {
     let tools = super::tools(&root);
     let missing = root.path().join("missing-executable.exe");
     let result = tools.execute(
-        "exec",
+        "bash",
         &Value::object([
             ("executable", Value::string(missing.to_string_lossy())),
             ("tty", Value::Bool(true)),

@@ -112,8 +112,7 @@ pub fn parse(document: &Value, registry: &str) -> Result<Release, String> {
         .find_map(|entry| entry.strip_prefix("sha512-"))
         .ok_or("The release has no sha512 integrity digest; nothing was downloaded")
         .and_then(|encoded| {
-            crate::attachments::base64::decode(encoded)
-                .map_err(|_| "The release integrity digest is malformed")
+            crate::base64::decode(encoded).map_err(|_| "The release integrity digest is malformed")
         })?;
     if sha512.len() != 64 {
         return Err("The release integrity digest is malformed".into());
@@ -206,7 +205,7 @@ mod tests {
         let started = std::time::Instant::now();
         let binary = super::super::standalone::executable(&tarball, &release).unwrap();
         eprintln!(
-            "{} · {} bytes compressed · {} bytes executable · extracted in {:?}",
+            "{} Â· {} bytes compressed Â· {} bytes executable Â· extracted in {:?}",
             release.version,
             tarball.len(),
             binary.len(),
@@ -232,7 +231,7 @@ mod tests {
 
     #[test]
     fn metadata_needs_https_and_a_sha512_digest() {
-        let digest = crate::attachments::base64::encode(&[1u8; 64]);
+        let digest = crate::base64::encode(&[1u8; 64]);
         let document = |tarball: &str, integrity: &str| {
             json::parse(&format!(
                 r#"{{"dist-tags":{{"latest":"9.9.9"}},"versions":{{"9.9.9":{{"dist":{{"tarball":"{tarball}","integrity":"{integrity}"}}}}}}}}"#

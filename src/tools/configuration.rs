@@ -40,7 +40,7 @@ impl Tools {
     /// The agent's collaborators, whose temporary files it reads.
     pub(crate) fn configure_collaborators(
         &mut self,
-        collaborators: crate::collaboration::Observer,
+        collaborators: std::sync::Arc<dyn super::TemporaryLookup>,
     ) {
         self.collaborators = collaborators;
     }

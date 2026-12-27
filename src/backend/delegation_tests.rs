@@ -66,7 +66,7 @@ fn providers_distinguish_child_headless_and_interactive_catalogs() {
                 .unwrap(),
             )
         };
-        for (enabled, interactive) in cases {
+        for (enabled, _) in cases {
             client.set_delegation(enabled);
             client
                 .sample(
@@ -74,7 +74,6 @@ fn providers_distinguish_child_headless_and_interactive_catalogs() {
                         Value::object([
                             ("role", Value::string("system")),
                             ("content", Value::string("Instructions")),
-                            (crate::tools::schema::ASK_USER, Value::Bool(interactive)),
                         ]),
                         Value::object([
                             ("role", Value::string("user")),
@@ -90,13 +89,7 @@ fn providers_distinguish_child_headless_and_interactive_catalogs() {
         }
         let requests = fixture.finish();
         assert_eq!(requests.len(), cases.len());
-        for (request, (enabled, interactive)) in requests.iter().zip(cases) {
-            assert!(
-                !request
-                    .body
-                    .encode()
-                    .contains(crate::tools::schema::ASK_USER)
-            );
+        for (request, (enabled, _)) in requests.iter().zip(cases) {
             let outer = request.body.get("tools").and_then(Value::as_array).unwrap();
             let definitions = if provider == "openai" {
                 outer[0]
@@ -119,9 +112,8 @@ fn providers_distinguish_child_headless_and_interactive_catalogs() {
                 .unwrap()
                 .iter()
                 .map(|t| t.get("name").and_then(Value::as_str).unwrap())
-                .filter(|name| interactive || *name != "ask_user")
                 .collect();
-            assert_eq!(names.contains(&"ask_user"), enabled && interactive);
+            assert!(!names.contains(&"ask_user"));
             assert_eq!(names, expected, "{provider}, delegation={enabled}");
             assert_eq!(names.contains(&"agent"), enabled);
             let bash = definitions
@@ -135,7 +127,7 @@ fn providers_distinguish_child_headless_and_interactive_catalogs() {
                         !text.contains("save the detailed rows in a file and print the fields")
                     })
             );
-            for working_tool in ["read", "write", "edit", "bash", "exec", "browser"] {
+            for working_tool in ["read", "write", "edit", "bash", "browser"] {
                 assert!(
                     names.contains(&working_tool),
                     "{provider}: missing {working_tool}"

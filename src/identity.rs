@@ -2,7 +2,7 @@
 //! authenticity check or a security token.
 
 mod sha256;
-pub(crate) use sha256::sha256_hex;
+pub(crate) use sha256::{sha256_bytes, sha256_hex};
 
 use crate::json::Value;
 use std::fs::File;

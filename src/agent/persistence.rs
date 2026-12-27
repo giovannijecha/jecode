@@ -86,9 +86,6 @@ impl Agent {
         prompt: impl Into<crate::attachments::Prompt>,
     ) -> Result<(), String> {
         let prompt = prompt.into();
-        if self.has_pending_question() {
-            return Err("Answer or dismiss the pending question before starting a new turn".into());
-        }
         if prompt.is_empty() {
             return Err("The prompt must not be empty".into());
         }

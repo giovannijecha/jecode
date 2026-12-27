@@ -68,16 +68,14 @@ fn a_command_is_discoverable_and_controllable_during_its_initial_wait() {
 #[test]
 fn the_documented_default_wait_is_the_one_in_use() {
     assert_eq!(DEFAULT_WAIT, Duration::from_secs(10));
-    for name in ["bash", "exec"] {
-        let definition = crate::tools::definitions()
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
-            .unwrap();
-        let description = definition.get("description").and_then(Value::as_str);
-        assert!(description.unwrap().contains("10 seconds"), "{name}");
-    }
+    let definition = crate::tools::definitions()
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool.get("name").and_then(Value::as_str) == Some("bash"))
+        .unwrap();
+    let description = definition.get("description").and_then(Value::as_str);
+    assert!(description.unwrap().contains("10 seconds"));
 }
 
 #[test]

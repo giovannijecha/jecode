@@ -50,7 +50,7 @@ impl Context {
 
     /// Saved credentials for management output that includes user-authored text.
     pub fn redactor(&self) -> Result<crate::redact::Redactor, Failure> {
-        let redactor = crate::bootstrap::account_redactor(&self.home, &mut io::stderr())?;
+        let redactor = crate::auth::account_redactor(&self.home, &mut io::stderr())?;
         if let Some(settings) = self.store.load()? {
             for key in settings.credentials.values() {
                 redactor.add_secret(key.clone());
@@ -115,24 +115,10 @@ impl Report {
 /// Asks before a destructive change. Without a terminal it never waits:
 /// `--yes` is required instead.
 pub fn confirm(yes: bool, question: &str, word: &str) -> Result<bool, Failure> {
-    if yes {
-        return Ok(true);
-    }
-    if !io::stdin().is_terminal() {
-        let subject = question.lines().next().unwrap_or(question);
-        return Err(usage(format!(
-            "confirmation needed ({subject}); without a terminal, add --yes"
-        )));
-    }
-    let mut status = io::stderr().lock();
-    write!(
-        status,
-        "{question}\nType {word} to confirm [Enter = cancel]: "
-    )
-    .and_then(|()| status.flush())
-    .map_err(|error| error.to_string())?;
-    let line = crate::input::read_line(&mut io::stdin().lock())?.unwrap_or_default();
-    Ok(line.trim() == word)
+    crate::input::confirm(yes, question, word).map_err(|error| match error {
+        crate::input::ConfirmError::NonInteractive(message) => usage(message),
+        crate::input::ConfirmError::Io(message) => Failure::Error(message),
+    })
 }
 
 /// A secret from a hidden terminal prompt or piped stdin, never an argument.

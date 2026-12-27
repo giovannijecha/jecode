@@ -8,20 +8,17 @@ mod work;
 
 pub(crate) const NO_BROWSER: &str = "jecode_no_browser";
 
-pub(crate) const ASK_USER: &str = "jecode_ask_user";
-
 #[derive(Clone, Copy, PartialEq)]
 enum Audience {
     Child,
-    Headless,
-    Interactive,
+    Main,
 }
 
 /// The Full catalog for a main agent or a collaborator with browser access.
 #[cfg(test)]
 pub fn definitions_for(delegation: bool) -> &'static Value {
     let audience = if delegation {
-        Audience::Interactive
+        Audience::Main
     } else {
         Audience::Child
     };
@@ -37,13 +34,11 @@ pub fn encoded_size_for(delegation: bool, system: Option<&Value>) -> usize {
 }
 
 fn advertised(delegation: bool, system: Option<&Value>) -> &'static (Value, usize) {
-    // Browser availability is pinned at creation; questions require a live input surface.
-    let audience = if !delegation {
-        Audience::Child
-    } else if system.and_then(|s| s.get(ASK_USER)) == Some(&Value::Bool(true)) {
-        Audience::Interactive
+    // Browser availability is pinned at creation.
+    let audience = if delegation {
+        Audience::Main
     } else {
-        Audience::Headless
+        Audience::Child
     };
     let browser = system.and_then(|value| value.get(NO_BROWSER)) != Some(&Value::Bool(true));
     let mode = if system.and_then(|s| s.get(INSPECT)) == Some(&Value::Bool(true)) {
@@ -55,10 +50,10 @@ fn advertised(delegation: bool, system: Option<&Value>) -> &'static (Value, usiz
 }
 
 fn catalog(audience: Audience, browser: bool, mode: Mode) -> &'static (Value, usize) {
-    type Slots = [OnceLock<(Value, usize)>; 3];
-    static FULL: Slots = [const { OnceLock::new() }; 3];
-    static WITHOUT_BROWSER: Slots = [const { OnceLock::new() }; 3];
-    static ANALYSIS: Slots = [const { OnceLock::new() }; 3];
+    type Slots = [OnceLock<(Value, usize)>; 2];
+    static FULL: Slots = [const { OnceLock::new() }; 2];
+    static WITHOUT_BROWSER: Slots = [const { OnceLock::new() }; 2];
+    static ANALYSIS: Slots = [const { OnceLock::new() }; 2];
     let slots = match (mode, browser) {
         (Mode::Inspect, _) => &ANALYSIS,
         (Mode::Full, true) => &FULL,
@@ -72,12 +67,12 @@ fn catalog(audience: Audience, browser: bool, mode: Mode) -> &'static (Value, us
 }
 
 pub(super) fn definitions() -> &'static Value {
-    &catalog(Audience::Interactive, true, Mode::Full).0
+    &catalog(Audience::Main, true, Mode::Full).0
 }
 
 #[cfg(test)]
 fn encoded_size() -> usize {
-    catalog(Audience::Interactive, true, Mode::Full).1
+    catalog(Audience::Main, true, Mode::Full).1
 }
 
 pub(super) fn string() -> Value {
@@ -172,27 +167,13 @@ fn build_definitions(audience: Audience, browser: bool, mode: Mode) -> Value {
         tools.push(collaboration::definition());
     }
     tools.push(work::todo());
-    if audience == Audience::Interactive {
-        tools.push(work::ask_user());
-    }
     if mode == Mode::Inspect {
         inspect::limit(&mut tools);
     }
     Value::Array(tools)
 }
 
-pub(super) fn tool(
-    name: &str,
-    description: &str,
-    mut properties: Value,
-    required: &[&str],
-) -> Value {
-    let options = super::execution_options(name);
-    if !options.is_empty()
-        && let Value::Object(fields) = &mut properties
-    {
-        fields.insert("execution".into(), choices(options));
-    }
+pub(super) fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     Value::object([
         ("name", Value::string(name)),
         ("description", Value::string(description)),
@@ -287,16 +268,36 @@ fn base_definitions(browser: bool) -> Vec<Value> {
         tool(
             "bash",
             concat!(
-                "Run Jecode's built-in command language in the project directory on any host. No persistent shell state; stdin closed. Installed programs receive literal argv. ",
-                "Quotes, $variables, ${variable:-default}, ;, newlines, &&, ||, pipes, for/while/until, if, { ...; }, redirects incl. 2>&1 and &>, here-documents, * ? [...] globs. ",
-                "Built-ins: cat, cd, command -v, cp, echo, env, export, grep, head, ls, mkdir, mktemp, mv, printenv, printf, pwd, rm, seq, sleep, tail, test, touch, tr -d, wc -l/-c. ",
-                "break [N] exits N loops (default 1) within this shell only. Standalone unquoted <(command) saves stdout to a file argument first; >(command) and unsupported syntax fail before execution. ",
-                "Quote \"$JECODE_TMP\" for session temporary storage (also TMPDIR, TEMP, TMP). Shell & creates no separate process_id. ",
-                "Omit wait_ms to wait up to 10 seconds for final status, byte counts, head/tail previews and saved refs. Interrupting this default wait stops execution. If still running at 10 seconds, returns yielded:true, process_id and the next output window. ",
-                "Explicit wait_ms uses the process_id form; interruption ends only the wait. Early root exit reports root_process (pid, exit_code) and waiting_for while descendants run. Use process to poll or stop.",
+                "Run a command in the project directory: pass command for Jecode's built-in command language (quotes, $variables, ${variable:-default}, ;, newlines, &&, ||, pipes, for/while/until, if, { ...; }, redirects incl. 2>&1 and &>, here-documents, * ? [...] globs, standalone <(command); built-ins: cat, cd, command -v, cp, echo, env, export, grep, head, ls, mkdir, mktemp, mv, printenv, printf, pwd, rm, seq, sleep, tail, test, touch, tr -d, wc -l/-c, break [N]; no persistent shell state; stdin closed), ",
+                "OR pass executable (with optional args, stdin, or tty:true with cols/rows) to run one executable directly with literal argv and no shell (bare names use PATH; on Windows .exe executables; relative paths resolve from cwd). ",
+                "Both modes share cwd (relative to project, default '.'), env (string sets, null removes after stripping provider credentials), and \"$JECODE_TMP\" for session temporary storage (also TMPDIR, TEMP, TMP). ",
+                "Omit wait_ms on non-TTY calls to wait up to 10 seconds for final status, byte counts, head/tail previews and saved refs (interrupting this default wait stops execution; after 10 seconds returns yielded:true and process_id). ",
+                "Explicit wait_ms or tty:true returns process_id for process poll/write/resize/interrupt/stop; interruption ends only the wait. For servers use wait_ms:0 then check readiness. With tty:true omit stdin and notify; stdout combines child streams, stderr carries bridge diagnostics.",
             ),
             Value::object([
                 ("command", string()),
+                ("executable", string()),
+                ("args", strings()),
+                ("cwd", string()),
+                (
+                    "env",
+                    Value::object([
+                        ("type", Value::string("object")),
+                        (
+                            "additionalProperties",
+                            Value::object([(
+                                "type",
+                                Value::Array(
+                                    [Value::string("string"), Value::string("null")].into(),
+                                ),
+                            )]),
+                        ),
+                    ]),
+                ),
+                ("stdin", string()),
+                ("tty", boolean()),
+                ("cols", integer(1, Some(1000))),
+                ("rows", integer(1, Some(1000))),
                 (
                     "timeout_seconds",
                     Value::object([
@@ -326,12 +327,12 @@ fn base_definitions(browser: bool) -> Vec<Value> {
                 ("output_limit_bytes", integer(1, None)),
                 ("notify", notify()),
             ]),
-            &["command"],
+            &[],
         ),
         tool(
             "process",
             concat!(
-                "Manage conversation processes. For bash, exec and process, output_limit_bytes defaults to 16 KiB per stream (max 256 KiB); full logs stay saved. list: IDs, status, elapsed time, commands and output refs. poll waits up to wait_ms (default 0) for the next unread window; root exit also ends the wait. ",
+                "Manage conversation processes. For bash and process, output_limit_bytes defaults to 16 KiB per stream (max 256 KiB); full logs stay saved. list: IDs, status, elapsed time, commands and output refs. poll waits up to wait_ms (default 0) for the next unread window; root exit also ends the wait. ",
                 "output_mode:tail skips to newest unread bytes and reports skipped bytes. Poll until drained or read saved refs with byte_offset. exit_code only after exit. ",
                 "wait_cancelled ends the wait, not execution. stop terminates the tree; poll if stopping. ",
                 "watch with notify adds or replaces a live filter; unwatch removes it. ",
@@ -412,43 +413,6 @@ fn base_definitions(browser: bool) -> Vec<Value> {
         ),
         web::web(browser),
         web::browser(),
-        tool(
-            "exec",
-            concat!(
-                "Run one executable with literal args, no shell. Bare names use PATH including shims. cwd relative to project (default); executable paths with directories relative to cwd. ",
-                "env strings set and null removes variables after stripping inherited provider credentials. stdin sends text then EOF (default EOF). Non-TTY waits (default 10 seconds), timeout_seconds, previews and saved refs follow bash. For servers use wait_ms:0 then check readiness. ",
-                "With tty:true omit stdin; always returns process_id for process write/resize/interrupt. stdout combines child streams, stderr carries bridge diagnostics.",
-            ),
-            Value::object([
-                ("executable", string()),
-                ("args", strings()),
-                ("cwd", string()),
-                (
-                    "env",
-                    Value::object([
-                        ("type", Value::string("object")),
-                        (
-                            "additionalProperties",
-                            Value::object([(
-                                "type",
-                                Value::Array(
-                                    [Value::string("string"), Value::string("null")].into(),
-                                ),
-                            )]),
-                        ),
-                    ]),
-                ),
-                ("stdin", string()),
-                ("tty", boolean()),
-                ("cols", integer(1, Some(1000))),
-                ("rows", integer(1, Some(1000))),
-                ("wait_ms", integer(0, None)),
-                ("timeout_seconds", integer(1, None)),
-                ("output_limit_bytes", integer(1, None)),
-                ("notify", notify()),
-            ]),
-            &["executable"],
-        ),
     ]
 }
 

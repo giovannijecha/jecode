@@ -10,7 +10,7 @@ mod storage;
 mod summary;
 
 pub(crate) use codes::{date_time, label, valid_selector};
-pub(crate) use delete::{DeleteReport, inspect_owned};
+pub(crate) use delete::DeleteReport;
 pub use document::Draft;
 pub use document::{Document, Input, Pending};
 pub use handle::{Handle, Stage};
@@ -19,48 +19,14 @@ pub use storage::{Store, Summary};
 pub(crate) use summary::masked_preview;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+pub(crate) use crate::storage::{generated_id, identifier, now, valid_id};
 
 /// Why a saved session from another Jecode version cannot be opened.
 pub(crate) const UNSUPPORTED: &str = "Unsupported session format or version; file left unchanged";
 
 /// Why a session saved in the earlier flat storage layout cannot be opened.
 pub(crate) const LEGACY: &str = "Unsupported session storage layout from an earlier Jecode version; its files were left unchanged";
-
-pub(crate) fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .try_into()
-        .unwrap_or(u64::MAX)
-}
-
-pub(crate) fn identifier() -> String {
-    format!(
-        "{}-{}-{}",
-        now(),
-        std::process::id(),
-        NEXT_ID.fetch_add(1, Ordering::Relaxed)
-    )
-}
-
-/// The three numeric components written by `identifier`, not just a safe path component.
-pub(crate) fn generated_id(value: &str) -> bool {
-    let mut parts = value.split('-');
-    (0..3).all(|_| {
-        parts
-            .next()
-            .is_some_and(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
-    }) && parts.next().is_none()
-}
-
-pub(crate) fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 80 && id.bytes().all(|b| b.is_ascii_digit() || b == b'-')
-}
 
 fn canonical(path: &Path) -> Result<PathBuf, String> {
     let path = std::fs::canonicalize(path)

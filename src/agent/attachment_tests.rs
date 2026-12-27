@@ -27,7 +27,7 @@ fn annotated_image(text: &str, bytes: &[u8]) -> Value {
                 "url",
                 Value::string(format!(
                     "data:image/png;base64,{}",
-                    crate::attachments::base64::encode(bytes)
+                    crate::base64::encode(bytes)
                 )),
             )]),
         ),
@@ -254,7 +254,7 @@ fn pdf_annotation_images_stay_in_pool_across_save_resume_history_and_replay() {
     assert!(annotations.contains("fixture-hash"));
     assert!(annotations.contains(&format!(
         "data:image/png;base64,{}",
-        crate::attachments::base64::encode(&png)
+        crate::base64::encode(&png)
     )));
 }
 

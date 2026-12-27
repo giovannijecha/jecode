@@ -51,7 +51,7 @@ impl Tools {
                     files.into_iter().for_each(|(path, _)| note(path));
                 }
             }
-            "exec" => {
+            "bash" | "exec" => {
                 arguments
                     .get("cwd")
                     .and_then(Value::as_str)

@@ -44,7 +44,7 @@ Jecode limits the tools and actions offered to the model:
 | `web` | `fetch` and `download` with GET or HEAD and no request body; `crawl` with GET only. Jecode saves responses in its temporary storage. |
 | `process` | `list` and `poll` only. The model cannot send input, resize, interrupt or stop a process. |
 | `agent` | The main agent can delegate analysis in the same project and review reports. It cannot stop or close an active collaborator. Closing, including through `review`, requires an idle collaborator with no active processes. |
-| `todo_list`, `ask_user` | Each agent can manage its own plan. Only the main agent can ask you questions. |
+| `todo_list` | Each agent can manage its own plan. |
 
 [Supported Jecode references](../reference/TOOL_REFERENCE.md#read) remain
 available: `read` can open `history:`, `skill:`, `output:`, `tmp:` and authorized
@@ -52,7 +52,7 @@ available: `read` can open `history:`, `skill:`, `output:`, `tmp:` and authorize
 area. `search` also accepts a shared temporary file or a saved `output:` stream.
 Attaching an outside file shares the copy, not its containing directory.
 
-There is no `write` or `edit`, even for `tmp:`, and no `bash`, `exec` or `browser`.
+There is no `write` or `edit`, even for `tmp:`, and no `bash` or `browser`.
 Inspect limits model calls, not your own actions or Jecode's storage of
 conversations, tool results and attachments. Requests still go to the provider.
 Even a GET can disclose data in a URL or trigger a change on a remote service.

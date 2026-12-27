@@ -48,9 +48,9 @@ impl Stream {
             *self = Self::new(value, columns);
             return Some(0);
         }
-        let suffix = text::clean(&value[self.raw.len()..]);
-        self.raw.clear();
-        self.raw.push_str(value);
+        let delta = &value[self.raw.len()..];
+        let suffix = text::clean(delta);
+        self.raw.push_str(delta);
         self.rows.value.push_str(&self.trailing);
         self.rows.value.push_str(&suffix);
         self.trailing = self.rows.value.split_off(self.rows.value.trim_end().len());

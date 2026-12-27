@@ -435,3 +435,64 @@ fn split_numbered_lines_resume_by_byte_without_repeating_the_prefix() {
     let tail = rest.get("content").unwrap().as_str().unwrap();
     assert_eq!(format!("first\r\n{preview}{tail}"), source);
 }
+
+#[test]
+fn large_writes_compare_content_even_when_no_diff_is_captured() {
+    let directory = Directory::new();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    let mut text = "x".repeat(MAX_DIFF_BYTES + 1);
+    fs::write(root.join("large.txt"), &text).unwrap();
+    let save = |text: &str| {
+        write(
+            &root,
+            &arguments(&[("path", "large.txt"), ("content", text)]),
+        )
+        .unwrap()
+    };
+    assert_eq!(save(&text).get("changed"), Some(&Value::Bool(false)));
+    text.pop();
+    text.push('y');
+    assert_eq!(
+        save(&text).get("bytes_written"),
+        Some(&Value::number(text.len()))
+    );
+    assert_eq!(fs::read_to_string(root.join("large.txt")).unwrap(), text);
+}
+
+#[test]
+fn writing_identical_content_skips_disk_replacement_and_reports_unchanged() {
+    let directory = Directory::new();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    let first = write(
+        &root,
+        &arguments(&[("path", "same.txt"), ("content", "unchanged\n")]),
+    )
+    .unwrap();
+    assert_eq!(first.get("bytes_written"), Some(&Value::number(10)));
+    let second = write(
+        &root,
+        &arguments(&[("path", "same.txt"), ("content", "unchanged\n")]),
+    )
+    .unwrap();
+    assert_eq!(second.get("bytes_written"), Some(&Value::number(0)));
+    assert_eq!(second.get("changed"), Some(&Value::Bool(false)));
+    assert_eq!(
+        fs::read_to_string(root.join("same.txt")).unwrap(),
+        "unchanged\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn writing_a_broken_symlink_reports_a_clear_symlink_error() {
+    use std::os::unix::fs::symlink;
+    let directory = Directory::new();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    symlink(root.join("missing.txt"), root.join("dangling.txt")).unwrap();
+    let error = write(
+        &root,
+        &arguments(&[("path", "dangling.txt"), ("content", "hello")]),
+    )
+    .unwrap_err();
+    assert!(error.contains("broken symlink"), "{error}");
+}

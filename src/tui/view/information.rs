@@ -145,3 +145,19 @@ pub(in crate::tui) fn scroll(info: &mut Information, code: u16, columns: usize, 
         .saturating_sub(room);
     info.offset = crate::tui::agents::position(info.offset.min(end), code, room, end);
 }
+
+pub(in crate::tui) fn scroll_by(info: &mut Information, delta: i16, columns: usize, room: usize) {
+    let steps = usize::from(delta.unsigned_abs().min(30));
+    if steps == 0 {
+        return;
+    }
+    let end = rows(info, panel::text_width(columns))
+        .len()
+        .saturating_sub(room);
+    let current = info.offset.min(end);
+    info.offset = if delta < 0 {
+        current.saturating_sub(steps)
+    } else {
+        (current + steps).min(end)
+    };
+}

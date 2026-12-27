@@ -201,8 +201,8 @@ fn operation(name: &str, args: &Value, result: &Value) -> String {
     };
     push(name);
     match name {
-        "bash" => push(field("command")),
-        "exec" => {
+        "bash" if args.get("executable").is_none() => push(field("command")),
+        "bash" | "exec" => {
             push(field("executable"));
             if let Some(args) = args.get("args").and_then(Value::as_array) {
                 for arg in args.iter().take(12).filter_map(Value::as_str) {

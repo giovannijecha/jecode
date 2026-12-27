@@ -97,8 +97,7 @@ pub fn event(event: Event) -> Option<Value> {
                 ("output_tokens", Value::number(tokens)),
             ],
         ),
-        Event::UserQuestion { .. }
-        | Event::Preparing
+        Event::Preparing
         | Event::Waiting { .. }
         | Event::Reasoning
         | Event::Working

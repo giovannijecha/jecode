@@ -214,7 +214,7 @@ impl Entry {
         let mut fields = vec![
             ("type", Value::string("process_update")),
             ("process_id", Value::string(&self.id)),
-            ("update_id", Value::string(crate::sessions::identifier())),
+            ("update_id", Value::string(crate::storage::identifier())),
             (
                 "command",
                 Value::string(bounded_command(&self.command, redactor)),

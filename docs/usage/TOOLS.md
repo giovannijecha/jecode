@@ -13,22 +13,18 @@ and limits.
 - An error, such as a missing file or a failed command, returns to the model as
   that call's result, so it can correct itself.
 - Up to four adjacent read-only calls, such as reads, listings and searches, run
-  at the same time. The model can also mark other adjacent calls as independent
-  to run them in parallel, at most four at once. Results always enter the
-  conversation in the original call order.
-- A call can depend on the success of the preceding operation or group in the
-  same response. For example, the model can request tests only if both edits
-  succeed. [Scheduling](../reference/TOOL_REFERENCE.md#scheduling) explains
-  when a call runs, waits or is skipped.
+  at the same time. State-changing calls run in order. Results always enter the
+  conversation in the original call order. See
+  [Scheduling](../reference/TOOL_REFERENCE.md#scheduling).
 - Jecode sets no limit on turn length, model requests or tool calls. A turn ends
   when the model answers without calling a tool, when you stop it, or on an
   error that needs you. See [Long-running work](LONG_WORK.md).
 
 ## Available tools
 
-The main agent has 13 tools in Full when `browser` is available, 12 without it.
-[Inspect](MODES.md#inspect) offers 8 tools: it omits `write`, `edit`, `bash`,
-`exec` and `browser` and limits the actions for `agent`, `web` and `process`.
+The main agent has 11 tools in Full when `browser` is available, 10 without it.
+[Inspect](MODES.md#inspect) offers 7 tools: it omits `write`, `edit`, `bash`
+and `browser` and limits the actions for `agent`, `web` and `process`.
 
 | Tool | What it does |
 | --- | --- |
@@ -36,18 +32,15 @@ The main agent has 13 tools in Full when `browser` is available, 12 without it.
 | `write` | Create or replace a whole text file. |
 | `edit` | Apply exact text replacements to one file, or to any number of files in one call. Each file changes all or nothing; with several files, one that fails does not stop or undo the others. |
 | `list` | List files and directories, optionally recursively and filtered by a pattern. |
-| `search` | Find literal text in project files, with line numbers and context. |
-| `bash` | Run commands in Jecode's own [command language](../reference/SHELL.md). |
-| `exec` | Run a program directly with exact arguments, optionally in an interactive terminal. |
+| `search` | Find literal or regular-expression text in project files, with line numbers and context. |
+| `bash` | Run commands in Jecode's own [command language](../reference/SHELL.md), or run one executable directly with exact arguments and optional interactive terminal (`tty: true`). |
 | `process` | Check, control or stop commands left running in the background. |
 | `web` | Fetch, download or crawl web pages over HTTP(S). |
 | `browser` | Control an installed Chrome or Edge browser. |
 | `agent` | Delegate work to [collaborators](COLLABORATION.md). Main agent only. |
-| `ask_user` | Ask you one or more [questions](QUESTIONS_AND_PLANS.md) and wait for answers. Main agent only. |
 | `todo_list` | Keep a [plan](QUESTIONS_AND_PLANS.md#plans) for the conversation. |
 
-Within each mode, collaborators get the same tools except `agent` and
-`ask_user`. They work in the same project as the main agent. In Inspect, the
+Within each mode, collaborators get the same tools except `agent`. They work in the same project as the main agent. In Inspect, the
 main agent can delegate analysis and review reports, but cannot stop or close
 active collaborators or stop their processes. It can close idle assignments
 only when they have no active processes.
@@ -79,8 +72,8 @@ stores a copy and shows it to the model on the next request, as it does for
 search program. By default they skip hidden entries (names starting with `.`)
 and anything ignored by the project's `.gitignore` files or the repository's
 `info/exclude`. Your global Git excludes file is not read. Both can be asked to
-include hidden or ignored entries. `search` matches literal text; for regular
-expressions in Full the model can run a program through `bash` or `exec`.
+include hidden or ignored entries. `search` matches literal text by default, or
+extended regular expressions with `regex: true` (in both Inspect and Full).
 Both tools also work on directories in the agent's own `tmp:` area. `search`
 can also search a single temporary file or saved `output:` stream. Nearby hits
 share a block of lines. To read from a match, pass the block's `path` and
@@ -92,13 +85,15 @@ traversal; a trailing `/` matches only directories.
 
 ## Commands
 
-Both command tools require Full and run as your operating-system user. Their
-starting directory does not limit where they can read or write.
+`bash` requires Full and runs as your operating-system user. Its starting
+directory does not limit where it can read or write.
 
-`bash` runs commands in Jecode's own command language, the same on every
+With `command`, `bash` runs Jecode's own command language, the same on every
 platform. It is not GNU Bash and never starts an installed shell; see
-[Command language](../reference/SHELL.md) for what it supports. `exec` runs one program with
-exact arguments and no shell parsing. Both start in the working folder and
+[Command language](../reference/SHELL.md) for what it supports. With
+`executable`, `bash` runs one program directly with exact `args` and no shell
+parsing (optionally with `stdin` or an interactive terminal via `tty: true`).
+Both modes support `cwd` and `env`, start in the working folder by default, and
 receive `JECODE_TMP` and `TMPDIR` pointing to the conversation's
 [temporary area](TEMPORARY.md), and `TEMP` and `TMP` too, except on Windows
 when its path is 260 characters or longer. Jecode removes registered provider
@@ -111,7 +106,7 @@ of it.
 
 ### Processes
 
-Every `bash` and `exec` process belongs to the conversation that started it.
+Every `bash` process belongs to the conversation that started it.
 This includes interactive terminals (`tty: true`), GUI applications, servers,
 watchers and their supervised descendants. They can keep running between turns,
 through model or mode changes and during compaction. Jecode stops them when you
@@ -125,7 +120,7 @@ input to an interactive program, interrupt or stop it. See
 [legacy launches](INTERFACE.md#legacy-launches) for applications started by
 older versions.
 
-By default, interactive `exec` returns a process ID immediately and other
+By default, interactive `bash` (`tty: true`) returns a process ID immediately and other
 commands wait up to 10 seconds. If still running, they return a process ID so the model
 can continue with independent work. The wait is not a timeout.
 

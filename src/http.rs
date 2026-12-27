@@ -93,7 +93,7 @@ fn wire_request(request: &Request<'_>) -> Vec<u8> {
 }
 
 fn encode(bytes: &[u8]) -> String {
-    crate::attachments::base64::encode(bytes)
+    crate::base64::encode(bytes)
 }
 
 /// Percent-encodes path and query bytes that some system URL parsers reject,

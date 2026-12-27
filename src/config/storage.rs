@@ -1,4 +1,4 @@
-use super::{Settings, directory};
+use super::Settings;
 use crate::json::{self, Value};
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -12,12 +12,7 @@ pub struct Store {
 
 impl Store {
     pub fn discover() -> Result<Self, String> {
-        let home_variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-        let path = directory(
-            std::env::var_os("JECODE_HOME").map(PathBuf::from),
-            std::env::var_os(home_variable).map(PathBuf::from),
-        )?;
-        Ok(Self::new(path))
+        Ok(Self::new(crate::storage::home_dir()?))
     }
 
     pub fn new(directory: PathBuf) -> Self {
@@ -249,6 +244,9 @@ impl Store {
             ));
         }
         // Callers keep the previous settings in memory on any error.
-        crate::disk::replace_file(&self.path, |file| file.write_all(bytes))
+        crate::disk::replace_file(&self.path, |file| file.write_all(bytes))?;
+        #[cfg(windows)]
+        let _ = crate::auth::protect_file(&self.path);
+        Ok(())
     }
 }

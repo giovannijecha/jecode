@@ -9,7 +9,7 @@ fn tool_catalog_and_encoded_size_are_reused() {
 #[test]
 fn catalog_guidance_matches_the_available_tools() {
     for mode in [Mode::Full, Mode::Inspect] {
-        for audience in [Audience::Child, Audience::Headless, Audience::Interactive] {
+        for audience in [Audience::Child, Audience::Main] {
             for browser in [true, false] {
                 let (tools, size) = catalog(audience, browser, mode);
                 assert_eq!(*size, tools.encode().len());
@@ -36,10 +36,7 @@ fn catalog_guidance_matches_the_available_tools() {
                 );
                 assert!(read.get("properties").unwrap().get("paths").is_none());
                 assert!(help("steps").is_none());
-                assert_eq!(
-                    help("ask_user").is_some(),
-                    audience == Audience::Interactive
-                );
+                assert!(help("ask_user").is_none());
                 assert_eq!(help("agent").is_some(), audience != Audience::Child);
                 let rendered = mode == Mode::Full && browser;
                 assert_eq!(help("browser").is_some(), rendered);
@@ -74,53 +71,35 @@ fn check_execution_option(tool: &Value) {
     let name = tool.get("name").and_then(Value::as_str).unwrap();
     let parameters = tool.get("parameters").unwrap();
     let props = parameters.get("properties").unwrap();
-    assert!(props.get("parallel").is_none());
-    let option = props.get("execution");
-    if name == "ask_user" {
-        assert!(option.is_none());
-        return;
-    }
-    let expected: &[&str] = if matches!(name, "agent" | "todo_list") {
-        &["after_success"]
-    } else {
-        &["parallel", "serial", "after_success"]
-    };
-    let option = option.unwrap();
-    assert_eq!(option.get("type"), Some(&Value::string("string")));
-    assert_eq!(
-        option.get("enum"),
-        Some(&Value::Array(
-            expected.iter().copied().map(Value::string).collect()
-        )),
-        "{name}"
-    );
-    assert!(
-        !parameters
-            .get("required")
-            .unwrap()
-            .as_array()
-            .unwrap()
-            .contains(&Value::string("execution"))
-    );
+    assert!(props.get("parallel").is_none(), "{name}");
+    assert!(props.get("execution").is_none(), "{name}");
 }
 
 #[test]
-fn malformed_parallel_metadata_does_not_execute_a_write() {
+fn retired_scheduling_arguments_do_not_execute_a_write() {
     let directory = crate::test_support::Directory::new();
     let tools = crate::tools::Tools::new(directory.path()).unwrap();
-    for value in [Value::string("true"), Value::Null] {
+    for (field, value) in [
+        ("parallel", Value::string("true")),
+        ("parallel", Value::Null),
+        ("execution", Value::string("parallel")),
+        ("execution", Value::string("after_success")),
+    ] {
         let result = tools.execute(
             "write",
             &Value::object([
                 ("path", Value::string("must-not-exist.txt")),
                 ("content", Value::string("not written")),
-                ("parallel", value),
+                (field, value),
             ])
             .encode(),
         );
-        assert_eq!(
-            result.get("error").and_then(Value::as_str),
-            Some("The parallel argument was removed. Use execution instead.")
+        assert!(
+            result
+                .get("error")
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.contains("removed")),
+            "{field}: {result:?}"
         );
         assert!(!directory.path().join("must-not-exist.txt").exists());
     }
@@ -160,7 +139,7 @@ fn command_and_process_budgets_advertise_the_same_bounded_preview_contract() {
     for tool in definitions().as_array().unwrap().iter().filter(|tool| {
         matches!(
             tool.get("name").and_then(Value::as_str),
-            Some("bash" | "process" | "exec")
+            Some("bash" | "process")
         )
     }) {
         let budget = tool
@@ -249,20 +228,25 @@ fn provider_regression_unbounded_offsets_have_no_platform_sized_schema_maximum()
 }
 
 #[test]
-fn exec_is_appended_without_moving_browser_and_advertises_structured_terminal_input() {
+fn bash_advertises_both_command_language_and_structured_terminal_input() {
     let tools = definitions().as_array().unwrap();
     assert_eq!(
         tools[6].get("name").and_then(Value::as_str),
         Some("browser")
     );
-    let exec = &tools[7];
-    assert_eq!(exec.get("name").and_then(Value::as_str), Some("exec"));
-    let parameters = exec.get("parameters").unwrap();
-    assert_eq!(
-        parameters.get("required"),
-        Some(&Value::Array(vec![Value::string("executable")]))
-    );
+    let bash = &tools[3];
+    assert_eq!(bash.get("name").and_then(Value::as_str), Some("bash"));
+    let parameters = bash.get("parameters").unwrap();
+    assert_eq!(parameters.get("required"), Some(&Value::Array(vec![])));
     let fields = parameters.get("properties").unwrap();
+    assert_eq!(
+        fields.get("command").unwrap().get("type"),
+        Some(&Value::string("string"))
+    );
+    assert_eq!(
+        fields.get("executable").unwrap().get("type"),
+        Some(&Value::string("string"))
+    );
     assert_eq!(
         fields
             .get("args")
@@ -378,12 +362,10 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
             "process",
             "web",
             "browser",
-            "exec",
             "list",
             "search",
             "agent",
             "todo_list",
-            "ask_user",
         ]
     );
     for (name, required, context_max) in [
@@ -424,6 +406,10 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
         if let Some(context_max) = context_max {
             assert!(fields.get("recursive").is_none());
             assert_eq!(
+                fields.get("regex").unwrap().get("type"),
+                Some(&Value::string("boolean"))
+            );
+            assert_eq!(
                 fields.get("case_sensitive").unwrap().get("type"),
                 Some(&Value::string("boolean"))
             );
@@ -447,7 +433,7 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
 
 #[test]
 fn alerts_are_explicit_and_never_advertised_in_inspect() {
-    for audience in [Audience::Child, Audience::Headless, Audience::Interactive] {
+    for audience in [Audience::Child, Audience::Main] {
         let full = &catalog(audience, true, Mode::Full).0;
         let inspect = &catalog(audience, true, Mode::Inspect).0;
         for (tools, enabled) in [(full, true), (inspect, false)] {
@@ -456,7 +442,7 @@ fn alerts_are_explicit_and_never_advertised_in_inspect() {
                 let name = tool.get("name").unwrap().as_str().unwrap();
                 let properties = tool.get("parameters").unwrap().get("properties").unwrap();
                 assert!(properties.get("notify_prefix").is_none());
-                let supports = enabled && matches!(name, "bash" | "exec" | "process");
+                let supports = enabled && matches!(name, "bash" | "process");
                 assert_eq!(properties.get("notify").is_some(), supports, "{name}");
                 if supports {
                     found += 1;
@@ -474,7 +460,7 @@ fn alerts_are_explicit_and_never_advertised_in_inspect() {
                     }
                 }
             }
-            assert_eq!(found, if enabled { 3 } else { 0 });
+            assert_eq!(found, if enabled { 2 } else { 0 });
         }
     }
 }

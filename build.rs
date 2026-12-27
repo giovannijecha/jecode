@@ -39,6 +39,8 @@ fn main() {
 }
 
 fn shell(out: &Path, assets: &mut Vec<(String, PathBuf)>, target: &str) {
+    println!("cargo:rerun-if-changed=src/regex.rs");
+    println!("cargo:rerun-if-changed=src/regex");
     println!("cargo:rerun-if-changed=src/shell.rs");
     println!("cargo:rerun-if-changed=src/shell");
     let binary = out.join(if target == "windows" {
@@ -98,10 +100,13 @@ fn windows(out: &Path, assets: &mut Vec<(String, PathBuf)>) {
     let root = env::var_os("SystemRoot").expect("Windows builds need SystemRoot");
     let framework = PathBuf::from(root).join("Microsoft.NET/Framework64/v4.0.30319");
     let compiler = framework.join("csc.exe");
-    let mut compile = |name: &str, sources: &[&str]| {
+    let mut compile = |name: &str, references: &[&str], sources: &[&str]| {
         let binary = out.join(format!("jecode-{name}.exe"));
         let mut command = Command::new(&compiler);
         command.args(["/nologo", "/optimize+", "/target:exe", "/platform:anycpu"]);
+        for reference in references {
+            command.arg(format!("/r:{reference}"));
+        }
         command.arg(format!("/out:{}", binary.display()));
         for source in sources {
             println!("cargo:rerun-if-changed={source}");
@@ -113,20 +118,29 @@ fn windows(out: &Path, assets: &mut Vec<(String, PathBuf)>) {
     };
     compile(
         "supervisor",
+        &[],
         &["src/process/windows.cs", "src/process/windows_command.cs"],
     );
     compile(
         "pty",
+        &[],
         &["src/pty/windows.cs", "src/process/windows_command.cs"],
     );
     compile(
         "terminal",
+        &[],
         &["src/tui/terminal.cs", "src/native/terminal_entry.cs"],
     );
-    compile("openai_crypto", &["src/auth/openai/native.cs"]);
+    compile("openai_crypto", &[], &["src/auth/openai/native.cs"]);
     compile(
         "http",
+        &[],
         &["src/native/winhttp.cs", "src/native/winhttp_socket.cs"],
+    );
+    compile(
+        "clipboard_windows",
+        &["System.Windows.Forms.dll", "System.Drawing.dll"],
+        &["src/native/windows_clipboard.cs"],
     );
 }
 

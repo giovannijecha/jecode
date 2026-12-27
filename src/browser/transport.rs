@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub(super) use crate::attachments::base64::encode as base64;
+pub(super) use crate::base64::encode as base64;
 
 #[cfg(test)]
 mod dialog_tests;
@@ -85,7 +85,8 @@ impl Cdp {
             return Err("DevTools endpoint must be loopback".into());
         }
         let port: u16 = port.parse().map_err(|_| "Invalid DevTools port")?;
-        let addr = ("127.0.0.1", port)
+        let connect_host = if host == "[::1]" { "::1" } else { "127.0.0.1" };
+        let addr = (connect_host, port)
             .to_socket_addrs()
             .map_err(|e| e.to_string())?
             .next()

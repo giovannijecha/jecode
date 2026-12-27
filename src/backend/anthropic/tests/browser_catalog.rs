@@ -71,7 +71,6 @@ fn check_requests(expected: &str) {
         agent
     };
     let mut agent = create();
-    agent.questions().set_available(true);
     agent
         .run_turn("Inspect the tool catalog.", &mut |_| Ok(()))
         .unwrap();
@@ -97,17 +96,7 @@ fn check_requests(expected: &str) {
     let requests = fixture.finish();
     let (_, requests) = requests.split_first().unwrap();
     assert_eq!(requests.len(), 3);
-    for (index, (request, expected)) in requests
-        .iter()
-        .zip([want_browser, want_browser, true])
-        .enumerate()
-    {
-        assert!(
-            !request
-                .body
-                .encode()
-                .contains(crate::tools::schema::ASK_USER)
-        );
+    for (request, expected) in requests.iter().zip([want_browser, want_browser, true]) {
         assert!(!request.body.encode().contains(crate::tools::NO_BROWSER));
         let system = request.body.get("system").unwrap().encode();
         assert_eq!(
@@ -127,7 +116,7 @@ fn check_requests(expected: &str) {
             "browser tool availability"
         );
         assert!(named("agent").is_some());
-        assert_eq!(named("ask_user").is_some(), index == 0);
+        assert!(named("ask_user").is_none());
         let web = named("web")
             .unwrap()
             .get("description")

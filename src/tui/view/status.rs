@@ -257,6 +257,9 @@ pub(super) fn tool_label(name: &str, arguments: &Value) -> String {
             paths => format!("Editing {} files", paths.len()),
         },
         "write" => labelled("Writing", file("path")),
+        "bash" if !field("executable").is_empty() => {
+            labelled("Starting", short(&crate::events::target(name, arguments)))
+        }
         "bash" => labelled("Running", short(field("command"))),
         "exec" => labelled("Starting", short(&crate::events::target(name, arguments))),
         "process" => {

@@ -185,7 +185,6 @@ impl App {
         dirty |= self.poll_processes();
         dirty |= self.refresh_processes(false);
         dirty |= self.refresh_agents();
-        dirty |= self.refresh_question();
         dirty |= self.refresh_mode();
         dirty |= self.refresh_todo();
         if !self.exit_requested {
@@ -225,24 +224,11 @@ impl App {
                     .queue
                     .inbox()
                     .with(|entries| entries.acknowledge(count));
+                self.input_dirty = true;
                 self.show_accepted(prompts);
             }
             Event::Collaboration { event } => {
                 self.show_collaboration(event);
-            }
-            Event::UserQuestion { request } => {
-                if self.state.question.is_none() {
-                    self.make_room_for_ask();
-                }
-                let arriving = self
-                    .state
-                    .question
-                    .as_ref()
-                    .is_none_or(|current| current.id != request.id);
-                self.state.event(Event::UserQuestion { request });
-                if arriving {
-                    self.guard_ask_arrival();
-                }
             }
             Event::ToolStarted {
                 id,

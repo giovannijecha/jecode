@@ -52,6 +52,29 @@ fn current_session_versions_round_trip() {
 }
 
 #[test]
+fn replay_never_discards_an_unfinished_question_draft() {
+    let (_directory, _home, store, doc) = fixture();
+    store.create(&doc.id).unwrap().save(&doc).unwrap();
+    let path = store.journal_path(&doc.id);
+    let saved = fs::read_to_string(&path).unwrap();
+    let with_question = |draft: &str| {
+        saved.replacen(
+            r#""input":{"#,
+            &format!(r#""input":{{"question":{draft},"#),
+            1,
+        )
+    };
+    fs::write(&path, with_question("null")).unwrap();
+    assert!(store.load(&doc.id).is_ok());
+    let pending = with_question(
+        r#"{"id":"q","step":0,"answers":[{"text":"draft","caret":5,"choices":[],"other":true,"row":0}]}"#,
+    );
+    fs::write(&path, &pending).unwrap();
+    assert!(matches!(store.load(&doc.id), Err(error) if error.contains(UNSUPPORTED)));
+    assert_eq!(fs::read_to_string(path).unwrap(), pending);
+}
+
+#[test]
 fn a_current_journal_with_a_missing_collaborator_log_is_rejected_unchanged() {
     let (_directory, _home, store, mut doc) = fixture();
     doc.messages[1] = message("user", "fixture-secret");
@@ -157,7 +180,7 @@ fn operational_arguments_survive_journal_resume_and_record_projection() {
     ]);
     let bash = Value::object([
         ("command", Value::string("cargo test --locked --offline")),
-        ("execution", Value::string("after_success")),
+        ("timeout_seconds", Value::number(30)),
     ]);
     let calls = vec![
         stored_tool_call("read-range", "read", read.clone()),

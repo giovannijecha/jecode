@@ -143,11 +143,6 @@ fn a_call_that_never_ran_says_why_instead_of_how_it_finished() {
         }
     }
     // Each still reports through its own route.
-    let unanswered = Value::object([("outcome", Value::string("unavailable"))]);
-    assert_eq!(
-        tool_summary("ask_user", &unanswered),
-        "Interactive input unavailable"
-    );
     let interrupted = Value::object([
         ("outcome", Value::string("not_executed")),
         ("error", Value::string("Tool was not executed")),

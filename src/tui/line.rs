@@ -107,10 +107,25 @@ impl Line {
         self.spans.iter().map(|span| span.text.as_str()).collect()
     }
     pub fn cells(&self) -> usize {
-        if self.spans.iter().all(|span| span.text.is_ascii()) {
-            self.spans.iter().map(|span| span.text.len()).sum()
+        // Combining marks and ZWJ sequences can cross span boundaries only when
+        // a later span starts with a non-ASCII byte.
+        let boundary_cross = self
+            .spans
+            .iter()
+            .skip(1)
+            .any(|span| span.text.as_bytes().first().is_some_and(|&b| b >= 0x80));
+        if !boundary_cross {
+            self.spans
+                .iter()
+                .map(|span| {
+                    if span.text.is_ascii() {
+                        span.text.len()
+                    } else {
+                        text::cells(&span.text)
+                    }
+                })
+                .sum()
         } else {
-            // Combining marks and emoji sequences can cross style boundaries.
             text::cells(&self.plain())
         }
     }
@@ -237,7 +252,14 @@ impl Line {
     // Every cell gets an explicit colour: the span's surface, else the
     // line's, else the terminal's own, padded to the right edge.
     pub fn paint(&self, columns: usize) -> String {
-        let mut output = String::from("\x1b[0m");
+        let mut output = String::with_capacity(columns + 32);
+        self.paint_into(columns, &mut output);
+        output
+    }
+
+    pub fn paint_into(&self, columns: usize, output: &mut String) {
+        use std::fmt::Write;
+        output.push_str("\x1b[0m");
         // Layout already fitted most lines. Only rebuild styled glyphs when
         // clipping is required, never for every cell of a normal repaint.
         let mut cells = self.cells();
@@ -268,22 +290,21 @@ impl Line {
                 continue;
             }
             previous = Some(inks);
-            output.push_str(&format!("\x1b[0m\x1b[{}m", span.style));
+            let _ = write!(output, "\x1b[0m\x1b[{}m", span.style);
             // The software caret carries its own background, even inside a panel.
             if !span.style.has_fill() {
                 let background = span.background.unwrap_or(surface);
-                output.push_str(&format!("\x1b[{background}m"));
+                let _ = write!(output, "\x1b[{background}m");
             }
             output.push_str(&span.text);
         }
         if cells < columns {
-            output.push_str(&format!(
-                "\x1b[0m\x1b[{BODY};{surface}m{}",
-                " ".repeat(columns - cells)
-            ));
+            let _ = write!(output, "\x1b[0m\x1b[{BODY};{surface}m");
+            for _ in 0..(columns - cells) {
+                output.push(' ');
+            }
         }
         output.push_str("\x1b[0m");
-        output
     }
     pub fn wrap(&self, columns: usize, words: bool) -> Vec<Self> {
         Wrapped::new(self, columns, words).collect()

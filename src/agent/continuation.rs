@@ -44,7 +44,6 @@ impl Agent {
     /// Whether a collaborator return still needs a main-agent response.
     pub fn can_continue_collaboration(&self) -> bool {
         !self.child
-            && !self.has_pending_question()
             && !self.cancellation.requested()
             && self.collaboration.latest_return_sequence() > self.collaboration_seen
     }

@@ -190,8 +190,10 @@ fn sent_requests_keep_their_chips_and_full_width_fill_across_frames() {
                 filled(&screen, chip);
             }
             let (row, column) = find(&screen, "Check").unwrap();
-            assert_eq!(column, 0);
+            assert_eq!(column, 2);
+            assert_eq!(screen.rows[row][0], '→');
             let surface = Some(rgb(&theme::USER_SURFACE.to_string()));
+            assert_eq!(screen.backs[row][0], surface);
             assert_eq!(screen.backs[row][column], surface);
             let (last, end) = find(&screen, "please").expect("end of the request");
             assert!(

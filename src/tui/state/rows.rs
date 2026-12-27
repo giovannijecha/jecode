@@ -8,7 +8,7 @@ use crate::{
         prose,
         references::syntax,
         text,
-        theme::{BAD, BADGE_IDLE, BODY, LIT, MUTED, USER_SURFACE},
+        theme::{BAD, BADGE_IDLE, BODY, LIT, MUTED, STRONG, USER_SURFACE},
     },
 };
 
@@ -28,20 +28,44 @@ pub(in crate::tui) struct Rows {
     pub previous: bool,
 }
 
-/// Fill every row of the request; chips retain their own surfaces.
+/// Text width matching assistant prose: two-cell left inset, plus two-cell
+/// right breathing room when the terminal is wide enough (`>= 7` columns).
+fn text_width(columns: usize) -> usize {
+    if columns < 4 {
+        columns.max(2)
+    } else if columns < 7 {
+        columns - 2
+    } else {
+        columns - 4
+    }
+}
+
+/// Fill every row of the request; chips retain their own surfaces. Align text
+/// with assistant prose using an upright `→ ` in the left two-cell inset on
+/// the opening row and two spaces on continuation rows.
 fn request(value: &str, columns: usize) -> Vec<Line> {
+    let width = text_width(columns);
     let Chips {
         line,
         positions,
         source,
         ..
-    } = chips(&text::clean(value), columns);
+    } = chips(&text::clean(value), width);
     line.on(USER_SURFACE)
         .at_source(0)
-        .into_wrapped(columns, true)
-        .map(|mut line| {
+        .into_wrapped(width, true)
+        .enumerate()
+        .map(|(index, mut line)| {
             if let Some(origin) = &mut line.origin {
                 origin.character = source.original(positions.original(origin.character));
+            }
+            if columns >= 4 {
+                let (prefix, style) = if index == 0 {
+                    ("→ ", STRONG)
+                } else {
+                    ("  ", MUTED)
+                };
+                line = line.indent(prefix, style);
             }
             line
         })
@@ -209,12 +233,6 @@ impl Rows {
                 return vec![crate::tui::activity::summary(*elapsed, *usage, columns)];
             }
             Item::Text { .. } => Vec::new(),
-            Item::Tool {
-                name,
-                arguments,
-                result: Some(result),
-                ..
-            } if name == "ask_user" => crate::tui::ask::transcript(arguments, result, columns),
             Item::Tool { presentation, .. } => presentation.trace.rows(items, columns),
         };
         let mut lines = lines;

@@ -20,7 +20,7 @@ skills. It does not receive the main conversation. Later model changes in the
 main conversation do not affect collaborators that already exist.
 
 Collaborators follow the conversation's [mode](MODES.md). They have every tool
-available to the main agent except `agent` and `ask_user`. Only the main agent
+available to the main agent except `agent`. Only the main agent
 can delegate or ask you questions.
 Collaborators send questions to the main agent. Each has its own processes,
 browsers, temporary files and history. Within one conversation `tmp:` and

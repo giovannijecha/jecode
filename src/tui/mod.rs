@@ -1,7 +1,5 @@
 mod activity;
 mod agents;
-mod arrival;
-mod ask;
 mod attach;
 mod background;
 mod cards;
@@ -111,6 +109,7 @@ struct App {
     pending_command: Option<String>,
     exit_requested: bool,
     persistence: Option<crate::sessions::Handle>,
+    input_dirty: bool,
     saved_sessions: Vec<crate::sessions::Summary>,
     save_error: Option<String>,
     copy_targets: Vec<crate::copy::Target>,
@@ -129,12 +128,9 @@ struct App {
     /// after a stopped or failed turn, until the user sends something.
     process_auto_resume: bool,
     collaboration_observer: crate::collaboration::Observer,
-    question_observer: crate::ask::Observer,
     /// The conversation's mode, shared with the agent and its collaborators.
     modes: crate::mode::Modes,
     todo_message_len: usize,
-    /// When the chat draft was last typed in, until it is sent.
-    typed: Option<Instant>,
     collaboration_cursor: usize,
     /// The record revisions `state.collaboration` shows.
     collaboration_records: Vec<crate::collaboration::Seen>,
@@ -172,10 +168,8 @@ impl App {
             pending_alerts: VecDeque::new(),
             process_auto_resume: true,
             collaboration_observer: agent.collaboration(),
-            question_observer: agent.questions(),
             modes: agent.modes(),
             todo_message_len: usize::MAX,
-            typed: None,
             collaboration_cursor: 0,
             collaboration_records: Vec::new(),
             collaboration_seen: HashSet::new(),
@@ -209,6 +203,7 @@ impl App {
             pending_command: None,
             exit_requested: false,
             persistence,
+            input_dirty: true,
             saved_sessions: vec![],
             save_error: None,
             copy_targets: vec![],
@@ -223,8 +218,6 @@ impl App {
         };
         app.watch_processes();
         app.refresh_agents();
-        app.question_observer.set_available(true);
-        app.refresh_question();
         app.refresh_mode();
         app.refresh_todo();
         app.refresh_context();
@@ -345,6 +338,7 @@ pub(crate) fn launch(
         for event in events {
             // Worker events were polled above; a wake carries no input.
             if matches!(event, Input::Wake) {
+                app.terminal.as_ref().unwrap().acknowledge_wake();
                 continue;
             }
             let (forwarded, light) = background.feed(event);
@@ -358,8 +352,9 @@ pub(crate) fn launch(
             }
             dirty = true;
         }
-        if dirty {
+        if app.input_dirty {
             app.capture_input();
+            app.input_dirty = false;
         }
         dirty |= app.persist_input(false);
         if dirty || app.renderer.needs_draw(&app.state, Instant::now()) {
@@ -398,9 +393,15 @@ pub(crate) fn launch(
                 .map_or(delay, |due| delay.min(due.saturating_duration_since(now)));
             let delay = delay.min(background.wait().unwrap_or(Duration::MAX));
             let delay = delay.min(decoder.wait().unwrap_or(Duration::MAX));
-            if app.copy_job.is_some() || !app.imports.is_empty() || app.references_pending() {
+            if app.job.is_some()
+                || app.deletion_job.is_some()
+                || app.copy_job.is_some()
+                || app.auth_updates.is_some()
+                || !app.imports.is_empty()
+                || app.references_pending()
+            {
                 delay.min(Duration::from_millis(20))
-            } else if motion::loading(&app.state) {
+            } else if app.state.activity.is_some() || motion::loading(&app.state) {
                 delay.min(motion::FRAME)
             } else if app.state.processes.is_some() {
                 delay.min(processes::REFRESH)
@@ -423,17 +424,6 @@ pub(crate) fn launch(
 
 impl Drop for App {
     fn drop(&mut self) {
-        // Waiting calls end unrun; resume records them as not run.
-        if self
-            .state
-            .activity
-            .as_ref()
-            .is_some_and(|activity| activity.stopping)
-        {
-            self.question_observer.set_available(false);
-        } else {
-            self.question_observer.suspend();
-        }
         if let Some(worker) = &self.worker {
             worker.cancel();
         }
@@ -491,8 +481,6 @@ mod long_work_smoke;
 mod manual_tests;
 #[cfg(test)]
 mod measurement_tests;
-#[cfg(test)]
-mod measurement_work_tests;
 #[cfg(test)]
 mod persistence_smoke;
 #[cfg(test)]

@@ -52,9 +52,13 @@ impl App {
             .take()
             .ok_or("Session deletion requires a ready turn")?;
         let selected = id.to_string();
+        let waker = self.terminal.as_ref().map(super::terminal::Terminal::waker);
         self.deletion_job = Some(Job {
             task: thread::spawn(move || {
                 let result = agent.delete_session_selection(&selected, &backend, model, effort);
+                if let Some(waker) = waker {
+                    waker.wake();
+                }
                 (agent, result)
             }),
             id: id.into(),
@@ -102,11 +106,6 @@ impl App {
                     self.state.todo_plan = None;
                     self.state.todo_panel = None;
                     self.state.todo_calls = Default::default();
-                    self.state.question = None;
-                    self.state.ask_panel = None;
-                    self.state.ask_draft = None;
-                    self.question_observer = self.agent.as_ref().unwrap().questions();
-                    self.question_observer.set_available(true);
                     self.state.finish_tool_turn();
                     self.state.items.clear();
                     self.reset_agents_observer();

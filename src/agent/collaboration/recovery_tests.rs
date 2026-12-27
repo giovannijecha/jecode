@@ -37,22 +37,14 @@ fn failed_group_receipt_cancels_children_before_start_gate_opens() {
 }
 
 #[test]
-fn waiting_on_an_unreleased_assignment_does_not_authorize_a_write() {
+fn waiting_on_an_unreleased_assignment_reports_running_and_timed_out() {
     let project = Directory::new();
     let home = Directory::new();
-    let calls = vec![
-        tool_call(
-            "wait",
-            "agent",
-            crate::json::parse(r#"{"action":"wait","id":"a1","timeout_ms":0}"#).unwrap(),
-        ),
-        tool_call(
-            "write",
-            "write",
-            crate::json::parse(r#"{"path":"blocked","content":"no","execution":"after_success"}"#)
-                .unwrap(),
-        ),
-    ];
+    let calls = vec![tool_call(
+        "wait",
+        "agent",
+        crate::json::parse(r#"{"action":"wait","id":"a1","timeout_ms":0}"#).unwrap(),
+    )];
     let fixture = HttpFixture::new(vec![
         (200, completion("", calls)),
         (200, completion("Done", vec![])),
@@ -88,11 +80,6 @@ fn waiting_on_an_unreleased_assignment_does_not_authorize_a_write() {
     let records = receipts[0].get("records").unwrap().as_array().unwrap();
     assert_eq!(records[0].get("state"), Some(&Value::string("running")));
     assert_eq!(receipts[0].get("timed_out"), Some(&Value::Bool(true)));
-    assert!(!project.path().join("blocked").exists());
-    assert_eq!(
-        receipts[1].get("outcome"),
-        Some(&Value::string("not_executed"))
-    );
     assert_eq!(fixture.finish().len(), 2);
 }
 
@@ -388,7 +375,9 @@ fn malformed_parallel_agent_call_has_no_side_effect() {
     let result = parent.execute_tool(&call);
     assert_eq!(
         result.get("error").and_then(Value::as_str),
-        Some("The parallel argument was removed. Use execution instead.")
+        Some(
+            "The parallel argument was removed. Eligible read-only calls run in parallel automatically."
+        )
     );
     assert!(parent.collaboration().snapshot().is_empty());
 }

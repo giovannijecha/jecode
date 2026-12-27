@@ -120,58 +120,48 @@ fn a_mode_change_during_projection_cannot_mix_instructions_and_tools() {
 fn a_prepared_write_observes_a_mode_change_after_the_preceding_read() {
     let dir = Directory::new();
     fs::write(dir.path().join("source"), "ok").unwrap();
-    for policy in ["after_success", "parallel"] {
-        let mut agent = fixture(&dir);
-        let modes = agent.modes();
-        modes.set(Mode::Full).unwrap();
-        let mut calls = vec![ToolCall {
-            id: "read".into(),
-            name: "read".into(),
-            arguments: r#"{"path":"source"}"#.into(),
-        }];
-        for path in ["a", "b"] {
-            calls.push(ToolCall {
-                id: path.into(),
-                name: "write".into(),
-                arguments: Value::object([
-                    ("path", Value::string(path)),
-                    ("content", Value::string("never")),
-                    ("execution", Value::string(policy)),
-                ])
-                .encode(),
-            });
-        }
-        let mut results = Vec::new();
-        agent
-            .execute_calls(&calls, &mut |event| {
-                if let Event::ToolFinished { id, result, .. } = event {
-                    if id == "read" {
-                        modes.set(Mode::Inspect)?;
-                    }
-                    results.push(result);
+    let mut agent = fixture(&dir);
+    let modes = agent.modes();
+    modes.set(Mode::Full).unwrap();
+    let mut calls = vec![ToolCall {
+        id: "read".into(),
+        name: "read".into(),
+        arguments: r#"{"path":"source"}"#.into(),
+    }];
+    for path in ["a", "b"] {
+        calls.push(ToolCall {
+            id: path.into(),
+            name: "write".into(),
+            arguments: Value::object([
+                ("path", Value::string(path)),
+                ("content", Value::string("never")),
+            ])
+            .encode(),
+        });
+    }
+    let mut results = Vec::new();
+    agent
+        .execute_calls(&calls, &mut |event| {
+            if let Event::ToolFinished { id, result, .. } = event {
+                if id == "read" {
+                    modes.set(Mode::Inspect)?;
                 }
-                Ok(())
-            })
-            .unwrap();
-        assert_eq!(results.len(), 3);
-        assert!(results[0].get("content").is_some());
-        refused(&results[1]);
-        if policy == "parallel" {
-            refused(&results[2]);
-        } else {
-            assert_eq!(
-                results[2].get("outcome").and_then(Value::as_str),
-                Some("not_executed")
-            );
-        }
-        for path in ["a", "b"] {
-            assert!(!dir.path().join(path).exists());
-        }
+                results.push(result);
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(results.len(), 3);
+    assert!(results[0].get("content").is_some());
+    refused(&results[1]);
+    refused(&results[2]);
+    for path in ["a", "b"] {
+        assert!(!dir.path().join(path).exists());
     }
 }
 
 #[test]
-fn automatic_and_declared_batches_use_the_current_mode() {
+fn read_waves_and_writes_use_the_current_mode() {
     let project = Directory::new();
     let other = Directory::new();
     let external = other.path().join("source");
@@ -190,7 +180,6 @@ fn automatic_and_declared_batches_use_the_current_mode() {
             Value::object([
                 ("path", Value::string(id)),
                 ("content", Value::string("changed")),
-                ("execution", Value::string("parallel")),
             ]),
         )
     };
@@ -249,13 +238,6 @@ fn inspect_catalog_restricts_nested_actions_and_respects_delegation() {
     let project = Directory::new();
     let home = Directory::new();
     let mut agent = fixture(&project);
-    agent.questions().set_available(true);
-    assert!(
-        agent
-            .current_system_message()
-            .get(crate::tools::schema::ASK_USER)
-            .is_none()
-    );
     agent.enable_sessions(home.path()).unwrap();
     let system = agent.current_system_message();
     for main in [true, false] {
@@ -275,9 +257,8 @@ fn inspect_catalog_restricts_nested_actions_and_respects_delegation() {
         }
         assert!(find("steps").is_none());
         assert!(find("goal").is_none());
-        for name in ["agent", "ask_user"] {
-            assert_eq!(find(name).is_some(), main);
-        }
+        assert!(find("ask_user").is_none());
+        assert_eq!(find("agent").is_some(), main);
         for name in ["exec", "write", "edit", "bash", "browser"] {
             assert!(find(name).is_none());
         }

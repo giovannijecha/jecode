@@ -1,14 +1,11 @@
 use super::*;
 use crate::{
     agent::Agent,
-    ask::Request,
     backend::openrouter::OpenRouter,
-    json,
     test_support::Directory,
     tools::Tools,
     tui::{
         Decoded, Kind,
-        ask::Panel,
         selector::{Choice, Purpose},
         state::State,
         terminal::Key,
@@ -468,46 +465,4 @@ fn work_closing_what_the_sheet_opened_leaves_esc_to_the_composer() {
     app.poll().unwrap();
     key(&mut app, ESC, 0);
     assert!(app.state.selector.is_none());
-}
-
-fn question() -> Request {
-    Request::parse(
-        "ask",
-        &json::parse(
-            r#"{"questions":[{"id":"format","title":"Format","question":"Which format?",
-            "options":[{"id":"csv","label":"CSV"},{"id":"json","label":"JSON"}]}]}"#,
-        )
-        .unwrap(),
-    )
-    .unwrap()
-}
-
-#[test]
-fn a_question_arriving_over_what_the_sheet_opened_ends_the_way_back() {
-    let (home, project) = (Directory::new(), Directory::new());
-    let mut app = drafted(&home, &project);
-    key(&mut app, CTRL_G, CTRL);
-    text(&mut app, "settings");
-    key(&mut app, ENTER, 0);
-    assert!(app.state.selector.is_some() && app.from_commands);
-    let request = question();
-    assert!(app.question_observer.begin(request).unwrap());
-    app.refresh_question();
-    assert!(app.state.ask_panel.is_some());
-    assert!(!app.from_commands);
-    key(&mut app, ESC, 0);
-    assert!(app.state.ask_panel.is_none());
-    assert!(app.state.selector.is_none());
-}
-
-#[test]
-fn the_key_opens_nothing_while_ask_holds_the_keys() {
-    let (home, project) = (Directory::new(), Directory::new());
-    let mut app = drafted(&home, &project);
-    let request = question();
-    app.state.ask_panel = Some(Panel::new(&request, None));
-    app.state.question = Some(request);
-    key(&mut app, CTRL_G, CTRL);
-    assert!(app.state.selector.is_none());
-    assert_eq!(app.state.editor.text, DRAFT);
 }

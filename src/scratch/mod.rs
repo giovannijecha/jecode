@@ -36,7 +36,7 @@ impl Area {
         session: &str,
     ) -> Result<Self, String> {
         if !path.is_absolute()
-            || !crate::sessions::valid_id(session)
+            || !crate::storage::valid_id(session)
             || path == boundary
             || !path.starts_with(boundary)
         {

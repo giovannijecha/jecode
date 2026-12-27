@@ -164,8 +164,7 @@ fn show(context: &Context, store: &Store, id: &str) -> Result<Report, Failure> {
             } => {
                 transcript.push_str(&format!("\n{command}\n  {result}\n"));
             }
-            Record::Question { .. }
-            | Record::Collaboration { .. }
+            Record::Collaboration { .. }
             | Record::ProcessUpdate { .. }
             | Record::ProcessFinished { .. }
             | Record::ProcessRootExited { .. }

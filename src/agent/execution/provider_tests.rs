@@ -18,7 +18,6 @@ fn operations() -> Vec<(&'static str, &'static str, Value)> {
             Value::object([
                 ("path", Value::string("created.txt")),
                 ("content", Value::string("created content\n")),
-                ("execution", Value::string("parallel")),
             ]),
         ),
         (
@@ -33,16 +32,12 @@ fn operations() -> Vec<(&'static str, &'static str, Value)> {
                         ("new_text", Value::string("after")),
                     ])]),
                 ),
-                ("execution", Value::string("parallel")),
             ]),
         ),
         (
             "read_created",
             "read",
-            Value::object([
-                ("path", Value::string("created.txt")),
-                ("execution", Value::string("after_success")),
-            ]),
+            Value::object([("path", Value::string("created.txt"))]),
         ),
         (
             "read_updated",
@@ -140,16 +135,16 @@ fn assert_completed(agent: &Agent, project: &Directory, events: &[String]) -> St
     );
     assert!(!agent.sessions().unwrap().snapshot().pending.active);
     let events = events.iter().map(String::as_str).collect::<Vec<_>>();
-    assert_eq!(&events[..2], &["start:create", "start:update"]);
-    let mut finishes = events[2..4].to_vec();
-    finishes.sort_unstable();
-    assert_eq!(finishes, ["finish:create", "finish:update"]);
     assert_eq!(
-        &events[4..],
-        &[
+        events,
+        [
+            "start:create",
+            "finish:create",
+            "start:update",
+            "finish:update",
             "start:read_created",
-            "finish:read_created",
             "start:read_updated",
+            "finish:read_created",
             "finish:read_updated",
             "start:invalid_parallel",
             "finish:invalid_parallel",
@@ -172,9 +167,12 @@ fn assert_completed(agent: &Agent, project: &Directory, events: &[String]) -> St
     }
     assert!(results[2].1.encode().contains("created content"));
     assert!(results[3].1.encode().contains("after"));
-    assert_eq!(
-        results[4].1.get("error").and_then(Value::as_str),
-        Some("The parallel argument was removed. Use execution instead.")
+    assert!(
+        results[4]
+            .1
+            .get("error")
+            .and_then(Value::as_str)
+            .is_some_and(|text| text.contains("removed"))
     );
     let changes = saved
         .events

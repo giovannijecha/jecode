@@ -6,7 +6,6 @@
 //! attachment. Labels such as `[1# Image]` are derived for display only, so a
 //! typed lookalike label is plain text and never an attachment.
 
-pub mod base64;
 pub mod capture;
 pub(crate) mod media;
 pub mod paths;
@@ -135,11 +134,11 @@ impl Attachment {
 
 pub fn valid_id(id: &str) -> bool {
     id.strip_prefix("att-")
-        .is_some_and(|rest| rest.len() <= 76 && crate::sessions::valid_id(rest))
+        .is_some_and(|rest| rest.len() <= 76 && crate::storage::valid_id(rest))
 }
 
 pub fn new_id() -> String {
-    format!("att-{}", crate::sessions::identifier())
+    format!("att-{}", crate::storage::identifier())
 }
 
 /// Text plus the attachments its markers own.

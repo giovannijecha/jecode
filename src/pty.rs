@@ -58,7 +58,7 @@ struct Endpoint {
 
 impl Endpoint {
     fn new() -> Result<Self, String> {
-        let id = crate::sessions::identifier();
+        let id = crate::storage::identifier();
         #[cfg(windows)]
         {
             Ok(Self {
@@ -68,7 +68,12 @@ impl Endpoint {
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
-            let directory = std::env::temp_dir().join(format!("jecode-pty-{id}"));
+            let preferred = std::env::temp_dir().join(format!("jecode-pty-{id}"));
+            let directory = if preferred.join("control").to_string_lossy().len() <= 100 {
+                preferred
+            } else {
+                std::path::PathBuf::from("/tmp").join(format!("jc-pty-{id}"))
+            };
             std::fs::DirBuilder::new()
                 .mode(0o700)
                 .create(&directory)

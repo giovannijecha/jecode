@@ -52,7 +52,7 @@ impl Item {
                 kind: Kind::Assistant,
                 text,
             } => !text.trim().is_empty(),
-            Self::Tool { name, result, .. } => name != "ask_user" || result.is_some(),
+            Self::Tool { .. } => true,
             Self::Text {
                 kind: Kind::Notice | Kind::Warning,
                 ..
@@ -92,9 +92,6 @@ pub struct State {
     pub processes: Option<super::processes::Panel>,
     pub collaboration: Vec<Value>,
     pub agents_panel: Option<super::agents::Panel>,
-    pub question: Option<crate::ask::Request>,
-    pub ask_panel: Option<super::ask::Panel>,
-    pub ask_draft: Option<crate::ask::Draft>,
     /// The conversation mode beside the draft.
     pub mode: crate::mode::Mode,
     pub todo_plan: Option<crate::todo::Plan>,
@@ -136,9 +133,6 @@ impl Default for State {
             processes: None,
             collaboration: Vec::new(),
             agents_panel: None,
-            question: None,
-            ask_panel: None,
-            ask_draft: None,
             mode: Default::default(),
             todo_plan: None,
             todo_panel: None,
@@ -192,6 +186,24 @@ impl State {
             self.changed();
         }
     }
+    /// Closes every dock panel and dismisses slash completion in one place.
+    pub fn close_panels(&mut self) {
+        self.information = None;
+        self.selector = None;
+        self.processes = None;
+        self.agents_panel = None;
+        self.todo_panel = None;
+        self.suggestions.dismiss();
+    }
+
+    pub fn has_panel(&self) -> bool {
+        self.selector.is_some()
+            || self.information.is_some()
+            || self.processes.is_some()
+            || self.agents_panel.is_some()
+            || self.todo_panel.is_some()
+    }
+
     pub fn clear(&mut self) {
         self.finish_stream();
         self.close_tools();
@@ -205,14 +217,8 @@ impl State {
         self.ending = None;
         self.clear_progress();
         self.backend_failure = None;
-        self.information = None;
-        self.processes = None;
-        self.agents_panel = None;
-        self.question = None;
-        self.ask_panel = None;
-        self.ask_draft = None;
+        self.close_panels();
         self.todo_plan = None;
-        self.todo_panel = None;
         self.todo_calls = Default::default();
         self.collaboration.clear();
     }

@@ -13,19 +13,16 @@ impl Tools {
             arguments,
             cancellation,
         )?;
-        if let Some(path) = result
-            .get("screenshot_path")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
+        if let Some(pool) = self.attachments.as_ref()
+            && let Some(path) = result
+                .get("screenshot_path")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
         {
             let arguments = Value::object([("path", Value::string(path))]);
             let (root, arguments) = self.file_arguments(&arguments, false)?;
-            let attachment = super::attachment::read_file(
-                self.attachments.as_ref(),
-                &root,
-                &arguments,
-                cancellation,
-            )?;
+            let attachment =
+                super::attachment::read_file(Some(pool), &root, &arguments, cancellation)?;
             if let (Value::Object(result), Value::Object(attachment)) = (&mut result, attachment) {
                 result.extend(attachment);
             }

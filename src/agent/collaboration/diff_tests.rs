@@ -226,16 +226,13 @@ fn native_writes_and_multi_file_edits_page_by_the_paths_they_named() {
     let edit = tool_call(
         "change",
         "edit",
-        Value::object([
-            ("execution", Value::string("after_success")),
-            (
-                "files",
-                Value::Array(vec![
-                    replacement("b.txt", "old b", "new b"),
-                    replacement("c.txt", "old c", "new c"),
-                ]),
-            ),
-        ]),
+        Value::object([(
+            "files",
+            Value::Array(vec![
+                replacement("b.txt", "old b", "new b"),
+                replacement("c.txt", "old c", "new c"),
+            ]),
+        )]),
     );
     let (parent, fixture) = returned_groups(&project, &home, vec![vec![write, edit]]);
     let summary = parent.agent_tool(&action("diff")).unwrap();

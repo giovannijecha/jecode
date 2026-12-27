@@ -15,7 +15,7 @@ const ROUND: [u32; 64] = [
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-pub(crate) fn sha256_hex(input: &[u8]) -> Result<String, String> {
+pub(crate) fn sha256_bytes(input: &[u8]) -> Result<[u8; 32], String> {
     let bits = u64::try_from(input.len())
         .ok()
         .and_then(|length| length.checked_mul(8))
@@ -76,10 +76,19 @@ pub(crate) fn sha256_hex(input: &[u8]) -> Result<String, String> {
         }
     }
 
+    let mut digest = [0u8; 32];
+    for (index, word) in state.into_iter().enumerate() {
+        digest[index * 4..index * 4 + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    Ok(digest)
+}
+
+pub(crate) fn sha256_hex(input: &[u8]) -> Result<String, String> {
+    let digest = sha256_bytes(input)?;
     let mut hex = String::with_capacity(64);
-    for word in state {
+    for byte in digest {
         use std::fmt::Write;
-        write!(&mut hex, "{word:08x}").unwrap();
+        write!(&mut hex, "{byte:02x}").unwrap();
     }
     Ok(hex)
 }

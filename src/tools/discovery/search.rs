@@ -1,7 +1,7 @@
 use super::{
     boolean,
     page::Page,
-    text::{Failure, Line, Lines, Needle},
+    text::{Failure, Line, Lines, Matcher},
     walk::Walk,
 };
 use crate::{cancel::Cancellation, json::Value, tools::optional_number};
@@ -14,10 +14,11 @@ pub(super) fn run<'a>(
 ) -> Result<Value, String> {
     let query = super::super::required_string(arguments, "query")?;
     if query.is_empty() || query.contains(['\r', '\n', '\0']) {
-        return Err("query must be nonempty single-line literal text without NUL bytes".into());
+        return Err("query must be nonempty single-line text without NUL bytes".into());
     }
     let sensitive = boolean(arguments, "case_sensitive", true)?;
-    let needle = Needle::new(query, sensitive);
+    let regex = boolean(arguments, "regex", false)?;
+    let matcher = Matcher::new(query, sensitive, regex)?;
     let context = optional_number(arguments, "context", 2, 0, 10)?;
     let mut walk = walk()?;
     let mut page = Page::new(arguments, 100, 1000, &walk)?;
@@ -52,7 +53,7 @@ pub(super) fn run<'a>(
         let path = walk.result_path(&entry.relative);
         let mut window: VecDeque<Line> = VecDeque::with_capacity(context * 2 + 1);
         loop {
-            let line = match lines.next(&needle, cancellation) {
+            let line = match lines.next(&matcher, cancellation) {
                 Ok(Some(line)) => line,
                 Ok(None) => break,
                 Err(Failure::Error(error)) if cancellation.requested() => return Err(error),

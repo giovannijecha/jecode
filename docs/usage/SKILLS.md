@@ -28,12 +28,13 @@ Run `jecode skills` in a terminal to list the skills
 Jecode found, with warnings for invalid ones, without calling the model.
 `jecode skills show NAME` prints one skill. In the TUI, type `$` to browse.
 
-The frontmatter needs two fields:
+The frontmatter accepts:
 
 | Field | Rules |
 | --- | --- |
-| `name` | 1–64 ASCII letters, digits, hyphens or underscores, matching the directory name. |
-| `description` | 1–512 bytes on one line. Say when the skill applies: it is all the model sees before choosing to read the skill. |
+| `name` | Required. 1–64 ASCII letters, digits, hyphens or underscores, matching the directory name. |
+| `description` | Required. 1–512 bytes on one line. Say when the skill applies: it is all the model sees before choosing to read the skill. |
+| `disable-model-invocation` | Optional (`true` or `false`, default `false`). When `true`, the skill is hidden from automatic model selection and only used when you explicitly request `$name`. |
 
 Values can be plain or wrapped in matching single or double quotes. This is a
 small frontmatter format, not YAML: multi-line values and escape sequences are
@@ -90,7 +91,7 @@ Each file can be up to 2 MiB, with 8 MiB of skill content per turn. A read also
 returns the skill's directory path, so the model can locate scripts.
 
 Reading a skill never runs anything. In [Full](MODES.md#full), the model can
-run a skill's script through `bash` or `exec` when appropriate, subject to the
+run a skill's script through `bash` when appropriate, subject to the
 script's own requirements. Relative paths inside a skill refer to the skill
 directory, not the project.
 

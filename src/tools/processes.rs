@@ -1,6 +1,6 @@
 //! Command processes owned by one conversation runtime.
 //!
-//! Every Bash and exec launch is one of these. A monitor thread owns the
+//! Every command or direct executable launch is one of these. A monitor thread owns the
 //! supervised boundary until completion, the execution timeout or a stop; the
 //! launching call only waits for it. Results read the saved, credential-masked
 //! streams from per-process cursors, so every byte is either returned or
@@ -210,7 +210,7 @@ impl Registry {
         #[cfg(all(test, unix))]
         let capture_probe = started.capture_probe();
         let entry = Arc::new(Entry {
-            id: format!("process-{}", crate::sessions::identifier()),
+            id: format!("process-{}", crate::storage::identifier()),
             command: command.into(),
             streams,
             stop: Cancellation::default(),

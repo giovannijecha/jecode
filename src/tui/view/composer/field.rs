@@ -20,7 +20,7 @@ pub(super) fn rows(field: &Field, columns: usize, limit: usize) -> (Vec<Line>, (
     let mut parts = vec![String::new()];
     let (mut cells, mut at, mut caret) = (0, 0, None);
     for glyph in text::glyphs(&field.value) {
-        if cells + glyph.cells > width {
+        if cells > 0 && cells + glyph.cells > width {
             parts.push(String::new());
             cells = 0;
         }
@@ -50,9 +50,9 @@ pub(super) fn rows(field: &Field, columns: usize, limit: usize) -> (Vec<Line>, (
         }
         let mut line = line.shortened(columns);
         if index == row {
-            line = line.caret(cell, CURSOR);
+            line = line.caret(cell.min(width - 1), CURSOR);
         }
         lines.push(line);
     }
-    (lines, (row - first, cell))
+    (lines, (row - first, cell.min(width - 1)))
 }

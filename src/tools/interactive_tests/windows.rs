@@ -149,7 +149,7 @@ fn terminal_extensionless_program_requires_exe_even_with_script_names_on_path() 
             Value::object([("PATH", Value::string(bin.to_string_lossy()))]),
         ),
     ]);
-    let failed = tools.execute("exec", &arguments.encode());
+    let failed = tools.execute("bash", &arguments.encode());
     assert_eq!(
         failed.get("outcome").and_then(Value::as_str),
         Some("unknown"),
@@ -168,7 +168,7 @@ fn terminal_extensionless_program_requires_exe_even_with_script_names_on_path() 
 
     let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
     std::fs::copy(system.join("hostname.exe"), bin.join(format!("{name}.exe"))).unwrap();
-    let started = tools.execute("exec", &arguments.encode());
+    let started = tools.execute("bash", &arguments.encode());
     assert!(started.get("error").is_none(), "{started:?}");
     let id = text(&started, "process_id").to_owned();
     let mut output = text(&started, "stdout").to_owned();

@@ -8,9 +8,16 @@ mod nfa;
 #[path = "regex/parser.rs"]
 mod parser;
 
-pub(super) struct Regex {
+pub(crate) struct Regex {
     machine: nfa::Machine,
-    insensitive: bool,
+    case: Case,
+}
+
+#[derive(Clone, Copy)]
+enum Case {
+    Sensitive,
+    Ascii,
+    Unicode,
 }
 
 #[cfg(test)]
@@ -18,7 +25,7 @@ pub(super) struct Regex {
 mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Syntax {
+pub(crate) enum Syntax {
     Basic,
     Extended,
     Fixed,
@@ -27,7 +34,7 @@ pub(super) enum Syntax {
 /// Where a match must begin and end: anywhere, on word edges (`-w`) or across
 /// the whole line (`-x`).
 #[derive(Clone, Copy)]
-pub(super) enum Edges {
+pub(crate) enum Edges {
     Any,
     Word,
     Line,
@@ -71,7 +78,7 @@ enum Item {
 impl Regex {
     /// Compiles patterns of which any may match. Each is parsed on its own, so
     /// its anchors and groups cannot reach into another.
-    pub(super) fn new(
+    pub(crate) fn new(
         patterns: &[&str],
         syntax: Syntax,
         edges: Edges,
@@ -100,19 +107,51 @@ impl Regex {
         };
         Ok(Self {
             machine: nfa::Machine::compile(&root)?,
-            insensitive,
+            case: if insensitive {
+                Case::Unicode
+            } else {
+                Case::Sensitive
+            },
         })
     }
 
+    /// Discovery folds ASCII only, unlike grep -i.
+    pub(crate) fn for_search(query: &str, sensitive: bool) -> Result<Self, String> {
+        let mut regex = Self::new(&[query], Syntax::Extended, Edges::Any, false)?;
+        if !sensitive {
+            regex.case = Case::Ascii;
+        }
+        Ok(regex)
+    }
+
     /// The first match in `text` at or after byte `from`, as a byte range.
-    pub(super) fn find(&self, text: &[u8], from: usize) -> Option<(usize, usize)> {
-        self.machine.find(text, from, self.insensitive)
+    pub(crate) fn find(&self, text: &[u8], from: usize) -> Option<(usize, usize)> {
+        self.machine.find(text, from, self.case)
     }
 }
 
 /// The byte after one character of `text` at `at`, to step past an empty match.
-pub(super) fn step(text: &[u8], at: usize) -> usize {
+pub(crate) fn step(text: &[u8], at: usize) -> usize {
     at + decode(text, at).map_or(1, |(_, length)| length)
+}
+
+/// The test of a POSIX character class such as `alpha`, for path and regex patterns.
+pub(crate) fn named_class(name: &str) -> Option<fn(char) -> bool> {
+    Some(match name {
+        "alpha" => char::is_alphabetic,
+        "digit" => |ch| ch.is_ascii_digit(),
+        "alnum" => char::is_alphanumeric,
+        "space" => char::is_whitespace,
+        "upper" => char::is_uppercase,
+        "lower" => char::is_lowercase,
+        "punct" => |ch| ch.is_ascii_punctuation(),
+        "xdigit" => |ch| ch.is_ascii_hexdigit(),
+        "blank" => |ch| ch == ' ' || ch == '\t',
+        "cntrl" => char::is_control,
+        "print" => |ch| !ch.is_control(),
+        "graph" => |ch| !ch.is_control() && !ch.is_whitespace(),
+        _ => return None,
+    })
 }
 
 /// The character at byte `at` and its length. A byte that is not valid UTF-8

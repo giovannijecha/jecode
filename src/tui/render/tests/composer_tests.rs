@@ -17,7 +17,11 @@ fn composer_navigation_updates_one_border_and_erases_the_range_when_all_text_fit
     assert!(screen.visible().contains("3–7 / 7"));
     assert!(!screen.visible().contains("draft one"));
     assert!(!screen.visible().contains("more lines"));
+    // Moving within the visible window keeps the scroll anchored; crossing the top edge scrolls.
     state.editor.cursor = "draft one\ndraft two\ndraft three\ndra".len();
+    update(&mut renderer, &mut screen, &mut state);
+    assert!(screen.visible().contains("3–7 / 7"));
+    state.editor.cursor = "draft one\ndra".len();
     update(&mut renderer, &mut screen, &mut state);
     assert!(screen.visible().contains("2–6 / 7"));
     assert!(!screen.visible().contains("3–7 / 7"));

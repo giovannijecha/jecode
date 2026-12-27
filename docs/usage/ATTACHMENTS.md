@@ -93,8 +93,8 @@ copy the files.
 
 | Platform | Clipboard image | Image conversion |
 | --- | --- | --- |
-| Windows | Windows PowerShell 5.1 (`powershell.exe`) with System.Windows.Forms | System.Drawing through PowerShell |
-| WSL | `powershell.exe` through Windows interop | The same, through interop |
+| Windows | Bundled helper using System.Windows.Forms | System.Drawing through the same helper |
+| WSL | `powershell.exe` through Windows interop, then Linux clipboard fallback | Windows interop, then Linux conversion fallback |
 | Linux | `libX11` (X11) or the compositor's Wayland data-control protocol | The desktop GdkPixbuf library |
 
 On Wayland, the compositor must offer `ext-data-control-v1` or

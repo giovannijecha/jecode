@@ -146,14 +146,13 @@ fn subscription_replays_failed_and_yielded_tool_results_through_resume() {
         ])
     };
     let bash = |id: &str, command: &str| tool(id, "bash", wait_for_exit(command));
-    let write = |id: &str, path: &str, policy: &str| {
+    let write = |id: &str, path: &str| {
         tool(
             id,
             "write",
             Value::object([
                 ("path", Value::string(path)),
                 ("content", Value::string("written")),
-                ("execution", Value::string(policy)),
             ]),
         )
     };
@@ -164,9 +163,8 @@ fn subscription_replays_failed_and_yielded_tool_results_through_resume() {
             bash("toolu_exit", "exit 7"),
             read("toolu_missing", r#"{"path":"not-there.txt"}"#),
             bash("toolu_ok", "printf ok"),
-            write("toolu_failed", "existing-folder", "serial"),
-            write("toolu_skip", "skipped.txt", "after_success"),
-            write("toolu_saved", "saved.txt", "serial"),
+            write("toolu_failed", "existing-folder"),
+            write("toolu_saved", "saved.txt"),
             bash("toolu_failed_command", "exit 7"),
             tool(
                 "toolu_yielded",
@@ -190,13 +188,12 @@ fn subscription_replays_failed_and_yielded_tool_results_through_resume() {
     let requests = bodies(fixture);
     assert_eq!(requests.len(), 2);
     let results: Vec<_> = blocks_of(&requests[1], "tool_result").collect();
-    assert_eq!(results.len(), 8);
+    assert_eq!(results.len(), 7);
     for (result, (id, is_error)) in results.iter().zip([
         ("toolu_exit", true),
         ("toolu_missing", true),
         ("toolu_ok", false),
         ("toolu_failed", true),
-        ("toolu_skip", true),
         ("toolu_saved", false),
         ("toolu_failed_command", true),
         ("toolu_yielded", false),
@@ -213,14 +210,9 @@ fn subscription_replays_failed_and_yielded_tool_results_through_resume() {
         crate::json::parse(results[index].get("content").unwrap().as_str().unwrap()).unwrap()
     };
     assert!(receipt(3).get("error").is_some());
-    assert_eq!(
-        receipt(4).get("outcome").and_then(Value::as_str),
-        Some("not_executed")
-    );
-    assert!(!directory.path().join("skipped.txt").exists());
     assert!(directory.path().join("saved.txt").is_file());
-    assert_eq!(receipt(6).get("exit_code"), Some(&Value::number(7)));
-    let pending = receipt(7);
+    assert_eq!(receipt(5).get("exit_code"), Some(&Value::number(7)));
+    let pending = receipt(6);
     assert_eq!(
         pending.get("status").and_then(Value::as_str),
         Some("running")

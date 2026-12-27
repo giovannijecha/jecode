@@ -1,12 +1,14 @@
 use crate::auth::openai::native;
+pub(super) use crate::auth::storage_io::now;
+use crate::auth::storage_io::{self, ReadError, hex};
 use crate::cancel::Cancellation;
-use crate::json::{self, Value};
+use crate::json::Value;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 const LIMIT: usize = 32 * 1024;
+const LABEL: &str = "Claude account";
 
 #[derive(Clone)]
 pub(super) struct Record {
@@ -178,23 +180,11 @@ impl Files {
             }
             let value = match read_json(&entry.path()) {
                 Ok(Some(value)) => value,
-                Ok(None) => {
+                Ok(None) | Err(ReadError::Invalid(_)) => {
                     invalid += 1;
                     continue;
                 }
-                Err(error)
-                    if matches!(
-                        error.as_str(),
-                        "Invalid Claude account JSON"
-                            | "Invalid Claude account encoding"
-                            | "Invalid Claude account record"
-                            | "Claude account record exceeds size limit"
-                    ) =>
-                {
-                    invalid += 1;
-                    continue;
-                }
-                Err(error) => return Err(error),
+                Err(ReadError::Io(error)) => return Err(error),
             };
             for name in ["access_token", "refresh_token"] {
                 if let Some(secret) = value.get(name).and_then(Value::as_str) {
@@ -234,115 +224,18 @@ impl Files {
 
     fn atomic(&self, path: &Path, value: &Value) -> Result<(), String> {
         self.ensure()?;
-        if path.exists() {
-            check_path(path, false)?;
-        }
-        let bytes = format!("{}\n", value.encode());
-        if bytes.len() > LIMIT {
-            return Err("Claude account record exceeds size limit".into());
-        }
-        let random = native::random(12, &Cancellation::default())?;
-        let temporary = self.directory.join(format!(".pending-{}", hex(&random)));
-        #[cfg(unix)]
-        let file = {
-            use std::os::unix::fs::OpenOptionsExt;
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&temporary)
-        };
-        #[cfg(windows)]
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary);
-        let mut file = file.map_err(|_| "Could not create Claude account record")?;
-        let result = (|| {
-            protect_file(&temporary)?;
-            file.write_all(bytes.as_bytes())
-                .and_then(|_| file.sync_all())
-                .map_err(|_| "Could not write Claude account record")?;
-            drop(file);
-            fs::rename(&temporary, path).map_err(|_| "Could not replace Claude account record")?;
-            protect_file(path)?;
-            #[cfg(unix)]
-            File::open(&self.directory)
-                .and_then(|dir| dir.sync_all())
-                .map_err(|_| "Could not sync Claude account directory")?;
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        result
+        storage_io::atomic_write(&self.directory, path, value, LIMIT, LABEL)
     }
 }
 
-pub(super) fn now() -> Result<u64, String> {
-    Ok(SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| "System clock is invalid")?
-        .as_secs())
-}
-
-fn read_json(path: &Path) -> Result<Option<Value>, String> {
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err("Could not inspect Claude account record".into()),
-    };
-    if !metadata.is_file() || metadata.len() > LIMIT as u64 {
-        return Err("Invalid Claude account record".into());
-    }
-    check_path(path, false)?;
-    protect_file(path)?;
-    let mut bytes = Vec::new();
-    File::open(path)
-        .map_err(|_| "Could not read Claude account record")?
-        .take(LIMIT as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| "Could not read Claude account record")?;
-    if bytes.len() > LIMIT {
-        return Err("Claude account record exceeds size limit".into());
-    }
-    let text = String::from_utf8(bytes).map_err(|_| "Invalid Claude account encoding")?;
-    Ok(Some(
-        json::parse(&text).map_err(|_| "Invalid Claude account JSON")?,
-    ))
+fn read_json(path: &Path) -> Result<Option<Value>, ReadError> {
+    storage_io::read_json(path, LIMIT, LABEL)
 }
 
 fn check_path(path: &Path, directory: bool) -> Result<(), String> {
-    let metadata =
-        fs::symlink_metadata(path).map_err(|_| "Could not inspect Claude account path")?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if metadata.file_attributes() & 0x400 != 0 {
-            return Err("Claude account path contains a link or junction".into());
-        }
-    }
-    if metadata.file_type().is_symlink()
-        || (directory && !metadata.is_dir())
-        || (!directory && !metadata.is_file())
-    {
-        return Err("Claude account path has an unexpected type".into());
-    }
-    Ok(())
+    storage_io::check_path(path, directory, LABEL)
 }
 
 fn protect_file(path: &Path) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-            .map_err(|_| "Could not protect Claude account record")?;
-    }
-    #[cfg(windows)]
-    native::protect(path, false)?;
-    Ok(())
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    storage_io::protect_file(path, LABEL)
 }

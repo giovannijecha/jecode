@@ -15,14 +15,8 @@ fn large_images_survive_native_write_and_avanti_without_replaying_the_write() {
     let mut png_b = crate::attachments::tests::png(4, 3);
     png_b.resize(4 * 1024 * 1024, 0xB6);
     let expected = [
-        format!(
-            "data:image/png;base64,{}",
-            crate::attachments::base64::encode(&png_a)
-        ),
-        format!(
-            "data:image/png;base64,{}",
-            crate::attachments::base64::encode(&png_b)
-        ),
+        format!("data:image/png;base64,{}", crate::base64::encode(&png_a)),
+        format!("data:image/png;base64,{}", crate::base64::encode(&png_b)),
     ];
     let responses = [
         completion(

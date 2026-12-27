@@ -2,7 +2,7 @@
 
 use super::{Pool, references};
 use crate::disk;
-use crate::sessions::layout;
+use crate::storage::layout;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, ReadDir};
 use std::io::ErrorKind;
@@ -81,7 +81,7 @@ fn collect_bucket(
         let entry = entry.map_err(inspect_error)?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let path = entry.path();
-        if crate::sessions::valid_id(&name)
+        if crate::storage::valid_id(&name)
             && disk::ordinary_directory(&fs::symlink_metadata(&path).map_err(inspect_error)?)
         {
             collect_session(&path, referenced)?;
@@ -92,7 +92,7 @@ fn collect_bucket(
             };
             for parent in parents {
                 let parent = parent.map_err(inspect_error)?;
-                if crate::sessions::valid_id(&parent.file_name().to_string_lossy()) {
+                if crate::storage::valid_id(&parent.file_name().to_string_lossy()) {
                     collect_collaboration(&parent.path(), referenced)?;
                 }
             }

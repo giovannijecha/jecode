@@ -1,9 +1,9 @@
 //! Searches one input line by line and prints what `grep` selected. Lines are
 //! bytes: they are matched as UTF-8 where valid and printed as they were read.
 
-use super::super::regex::{self, Regex};
 use super::super::*;
 use super::options::{Binary, Options};
+use crate::regex::{self, Regex};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
 

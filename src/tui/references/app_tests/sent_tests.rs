@@ -201,7 +201,7 @@ fn prose_after_a_shortened_reference_keeps_its_original_source_position() {
         let lines: Vec<_> = state.rows().into_iter().flatten().collect();
         let prose = lines
             .iter()
-            .find(|line| line.plain().starts_with("continuation"))
+            .find(|line| line.plain().starts_with("  continuation"))
             .unwrap();
         assert_eq!(prose.origin.unwrap().character, expected, "{prefix}");
     }
@@ -227,10 +227,10 @@ fn resizing_while_reading_after_a_reference_keeps_the_same_prose() {
     viewport.scroll(Scroll::Start);
     viewport.scroll(Scroll::Rows(1));
     let before = viewport.view(&narrow, &[], 1);
-    assert!(before.lines[0].plain().starts_with("continuation"));
+    assert!(before.lines[0].plain().starts_with("  continuation"));
     state.width = 80;
     let wide = state.rows();
     let after = viewport.view(&wide, &[], 1);
-    assert!(after.lines[0].plain().starts_with("continuation"));
+    assert!(after.lines[0].plain().starts_with("  continuation"));
     assert_eq!(after.lines[0].origin, before.lines[0].origin);
 }

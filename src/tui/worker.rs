@@ -241,11 +241,6 @@ impl Worker {
             cancellation,
         }
     }
-    pub fn continue_question(agent: Agent) -> Self {
-        Self::spawn(agent, true, |agent, mut emit| {
-            agent.continue_question(&mut emit).map(|_| ())
-        })
-    }
     pub fn continue_collaboration(agent: Agent) -> Self {
         Self::spawn(agent, false, |agent, mut emit| {
             agent.continue_collaboration(&mut emit).map(|_| ())

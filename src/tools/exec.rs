@@ -14,6 +14,9 @@ pub(super) fn execute(
     arguments: &Value,
     cancellation: &Cancellation,
 ) -> Result<Value, String> {
+    if arguments.get("cols").is_some() || arguments.get("rows").is_some() {
+        return Err("cols and rows require tty:true".into());
+    }
     let (command, input, label) = command(context.root, context.temporary, arguments)?;
     shell::execute_command(context, arguments, cancellation, command, input, &label)
 }
@@ -71,7 +74,21 @@ pub(super) fn command(
     };
     let mut command = Command::new(program);
     command.args(&args).current_dir(cwd);
-    crate::auth::isolate_environment(&mut command);
+    crate::redact::isolate_environment(&mut command);
+    apply_env(&mut command, arguments)?;
+    if let Some(temporary) = temporary {
+        crate::scratch::export(&mut command, temporary);
+    }
+    let input = match arguments.get("stdin") {
+        None => None,
+        Some(Value::String(text)) => Some(text.as_bytes().to_vec()),
+        Some(_) => return Err("stdin must be a string".into()),
+    };
+    let label = label(arguments);
+    Ok((command, input, label))
+}
+
+pub(super) fn apply_env(command: &mut Command, arguments: &Value) -> Result<(), String> {
     if let Some(value) = arguments.get("env") {
         let Value::Object(env) = value else {
             return Err("env must be an object of string values or null".into());
@@ -82,6 +99,9 @@ pub(super) fn command(
             }
             match value {
                 Value::String(value) => {
+                    if value.contains('\0') {
+                        return Err(format!("env.{name} must not contain NUL characters"));
+                    }
                     command.env(name, value);
                 }
                 Value::Null => {
@@ -91,16 +111,20 @@ pub(super) fn command(
             }
         }
     }
-    if let Some(temporary) = temporary {
-        crate::scratch::export(&mut command, temporary);
+    Ok(())
+}
+
+pub(crate) fn label(arguments: &Value) -> String {
+    let executable = arguments
+        .get("executable")
+        .and_then(Value::as_str)
+        .unwrap_or("invalid arguments");
+    match arguments.get("args").and_then(Value::as_array) {
+        Some(args) if !args.is_empty() => {
+            format!("{executable} {}", Value::Array(args.to_vec()).encode())
+        }
+        _ => executable.into(),
     }
-    let input = match arguments.get("stdin") {
-        None => None,
-        Some(Value::String(text)) => Some(text.as_bytes().to_vec()),
-        Some(_) => return Err("stdin must be a string".into()),
-    };
-    let label = crate::events::target("exec", arguments);
-    Ok((command, input, label))
 }
 
 /// The canonical working directory: `cwd` absolute or project-relative, the

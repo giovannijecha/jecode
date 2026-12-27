@@ -52,7 +52,6 @@ impl App {
                 paused,
                 previous: None,
                 history: self.state.history.snapshot(),
-                question: self.state.ask_draft.clone(),
             });
         });
     }
@@ -63,6 +62,7 @@ impl App {
         }
         if immediate {
             self.capture_input();
+            self.input_dirty = false;
         }
         let Some(handle) = &self.persistence else {
             return false;
@@ -202,19 +202,6 @@ impl App {
                             "assistant" => self.state.message(Kind::Assistant, &text),
                             _ => {}
                         },
-                        Record::Question { request } => {
-                            if !self.state.items.iter().any(|item| {
-                                matches!(item,
-                                Item::Tool { id, name, result: None, .. }
-                                if id == &request.id && name == "ask_user")
-                            }) {
-                                self.state.event(Event::ToolStarted {
-                                    arguments: request.arguments(),
-                                    id: request.id,
-                                    name: "ask_user".into(),
-                                });
-                            }
-                        }
                         Record::Tool {
                             id,
                             name,
@@ -310,8 +297,6 @@ impl App {
                 self.state.close_tools();
                 self.collaboration_observer = agent.collaboration();
                 self.collaboration_records.clear();
-                self.question_observer = agent.questions();
-                self.question_observer.set_available(true);
                 self.collaboration_cursor = self.collaboration_observer.events_since(0).0;
                 self.state.collaboration = self
                     .collaboration_observer
@@ -342,9 +327,8 @@ impl App {
                 super::recovery::carry_draft(&mut self.state.editor, carried);
                 self.state.history.restore(document.input.history);
                 self.state.suggestions.refresh(&self.state.editor.text);
-                let pending_question = agent.has_pending_question();
+                self.input_dirty = true;
                 self.restore_staged();
-                self.refresh_question();
                 self.refresh_todo();
                 self.local_start(&format!("/resume {id}"));
                 self.refresh_mode();
@@ -354,12 +338,6 @@ impl App {
                     &format!("Resumed {label} · {status} · {mode}"),
                 );
                 self.refresh_context();
-                if pending_question {
-                    self.state.begin_tool_turn();
-                    self.state.activity = Some(super::activity::Activity::new());
-                    let worker = super::Worker::continue_question(self.hold());
-                    self.run_worker(worker);
-                }
                 self.state.changed();
                 Ok(())
             }

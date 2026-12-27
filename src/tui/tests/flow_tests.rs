@@ -50,3 +50,33 @@ fn prompt_stays_retryable_when_project_instructions_cannot_be_read() {
     assert!(app.state.notice.as_ref().unwrap().text.contains("UTF-8"));
     assert!(fixture.finish().is_empty());
 }
+
+#[test]
+fn multiline_draft_starting_with_slash_sends_as_a_normal_prompt() {
+    let directory = Directory::new();
+    let fixture = HttpFixture::new(vec![
+        (200, completion("Understood.", vec![])),
+        (200, completion("Also understood.", vec![])),
+    ]);
+    let mut app = app(&directory, &fixture);
+    let short = "/model and /effort should stay selectable\nbefore the first prompt.";
+    submit(&mut app, short);
+    finish(&mut app);
+    assert!(app.state.notice.is_none());
+    assert!(rows(&app).iter().any(|row| row == "assistant: Understood."));
+
+    let folded =
+        "/model and /effort notes\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9";
+    app.state.editor.compose(folded, false);
+    assert!(app.state.editor.folded());
+    assert!(!app.submit().unwrap());
+    finish(&mut app);
+    assert!(app.state.notice.is_none());
+    assert!(
+        rows(&app)
+            .iter()
+            .any(|row| row == "assistant: Also understood.")
+    );
+    let requests = fixture.finish();
+    assert_eq!(requests.len(), 2);
+}

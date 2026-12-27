@@ -24,7 +24,10 @@ pub(super) fn expand(pattern: &[Item], cwd: &Path) -> Option<Vec<String>> {
         return None;
     }
     let components: Vec<&[Item]> = pattern
-        .split(|item| matches!(item, Item::Literal('/' | '\\')))
+        .split(|item| {
+            matches!(item, Item::Literal('/'))
+                || (cfg!(windows) && matches!(item, Item::Literal('\\')))
+        })
         .collect();
     let mut prefixes = vec![String::new()];
     for (index, component) in components.iter().enumerate() {
@@ -202,30 +205,14 @@ fn class_item(pattern: &[Item]) -> Option<(ClassTest, usize)> {
         .windows(2)
         .position(|pair| pair == [Item::Literal(':'), Item::Meta(']')])?;
     let name: String = pattern[..end].iter().copied().map(character).collect();
-    Some((named_class(&name).unwrap_or(|_| false), end + 2))
+    Some((
+        crate::regex::named_class(&name).unwrap_or(|_| false),
+        end + 2,
+    ))
 }
 
 /// Whether a character belongs to a POSIX class.
 type ClassTest = fn(char) -> bool;
-
-/// The test of a POSIX class such as `alpha`, for path and grep patterns.
-pub(super) fn named_class(name: &str) -> Option<ClassTest> {
-    Some(match name {
-        "alpha" => char::is_alphabetic,
-        "digit" => |ch| ch.is_ascii_digit(),
-        "alnum" => char::is_alphanumeric,
-        "space" => char::is_whitespace,
-        "upper" => char::is_uppercase,
-        "lower" => char::is_lowercase,
-        "punct" => |ch| ch.is_ascii_punctuation(),
-        "xdigit" => |ch| ch.is_ascii_hexdigit(),
-        "blank" => |ch| ch == ' ' || ch == '\t',
-        "cntrl" => char::is_control,
-        "print" => |ch| !ch.is_control(),
-        "graph" => |ch| !ch.is_control() && !ch.is_whitespace(),
-        _ => return None,
-    })
-}
 
 fn character(item: Item) -> char {
     match item {

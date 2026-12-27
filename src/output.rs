@@ -1,4 +1,4 @@
-use crate::redact::Redactor;
+use crate::redact::{BytePatterns, Redactor};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
@@ -49,7 +49,7 @@ pub struct Spool {
     redactor: Arc<Mutex<Redactor>>,
     pending: Vec<u8>,
     published: usize,
-    pattern_count: Option<usize>,
+    cached: Option<(u64, BytePatterns)>,
 }
 
 impl Store {
@@ -119,7 +119,7 @@ impl Store {
 
     pub fn create(&self) -> Result<Logs, String> {
         let directory = self.owned_directory()?;
-        let id = crate::sessions::identifier();
+        let id = crate::storage::identifier();
         let make = |stream: &str| {
             let file = crate::disk::private_options()
                 .read(true)
@@ -133,7 +133,7 @@ impl Store {
                 redactor: self.redactor.clone(),
                 pending: vec![],
                 published: 0,
-                pattern_count: None,
+                cached: None,
             })
         };
         Ok(Logs {
@@ -203,9 +203,9 @@ fn parse(reference: &str) -> Option<(Option<&str>, &str, &str)> {
         [session, id, stream] => (Some(*session), *id, *stream),
         _ => return None,
     };
-    (crate::sessions::valid_id(id)
+    (crate::storage::valid_id(id)
         && matches!(stream, "stdout" | "stderr")
-        && session.is_none_or(crate::sessions::valid_id))
+        && session.is_none_or(crate::storage::valid_id))
     .then_some((session, id, stream))
 }
 
@@ -218,7 +218,7 @@ impl Spool {
             redactor: Arc::new(Mutex::new(Redactor::empty())),
             pending: vec![],
             published: 0,
-            pattern_count: None,
+            cached: None,
         }
     }
 
@@ -251,15 +251,23 @@ impl Spool {
             .listener
             .as_ref()
             .map(|l| l.generation.load(Ordering::Acquire));
-        // Release the store lock before scanning: other processes and the
-        // opposite stream can continue capturing output independently.
-        let patterns = self.redactor.lock().unwrap().byte_patterns();
+        let revision = crate::redact::revision();
+        let renewed = match &self.cached {
+            Some((cached_revision, _)) if *cached_revision == revision => false,
+            previous => {
+                let previous_count = previous.as_ref().map(|(_, patterns)| patterns.count());
+                // Release the store lock before scanning: other processes and the
+                // opposite stream can continue capturing output independently.
+                let patterns = self.redactor.lock().unwrap().byte_patterns();
+                let changed = previous_count.is_some_and(|count| count != patterns.count());
+                self.cached = Some((revision, patterns));
+                changed
+            }
+        };
+        let patterns = &self.cached.as_ref().unwrap().1;
         // Secrets are only ever added. On a new registration a previously safe
         // suffix may now begin a credential. Recheck just that boundary once.
-        if self
-            .pattern_count
-            .is_some_and(|count| count != patterns.count())
-        {
+        if renewed {
             let end = self.file.stream_position()?;
             let overlap = end.min(patterns.overlap() as u64) as usize;
             self.file.seek(SeekFrom::Start(end - overlap as u64))?;
@@ -269,9 +277,20 @@ impl Spool {
             self.pending = context;
             self.published = overlap;
         }
-        self.pattern_count = Some(patterns.count());
-        let (consumed, redacted) = patterns.prefix(&self.pending, finish, self.published);
-        self.file.write_all(&redacted)?;
+        let (consumed, rewind, redacted) =
+            patterns.prefix_with_rewind(&self.pending, finish, self.published);
+        if rewind > 0 {
+            let end = self.file.stream_position()?;
+            let start = end.saturating_sub(rewind as u64);
+            self.file.seek(SeekFrom::Start(start))?;
+            self.file.write_all(&redacted)?;
+            let new_end = self.file.stream_position()?;
+            if new_end < end {
+                self.file.set_len(new_end)?;
+            }
+        } else {
+            self.file.write_all(&redacted)?;
+        }
         if let (Some(listener), Some(generation)) = (&mut self.listener, generation) {
             (listener.observe)(&redacted, consumed < self.pending.len(), generation);
         }

@@ -77,7 +77,7 @@ fn user_attachments_become_content_parts_with_a_manifest() {
         .to_owned();
     assert!(url.starts_with("data:image/png;base64,"));
     assert_eq!(
-        crate::attachments::base64::decode(&url["data:image/png;base64,".len()..]).unwrap(),
+        crate::base64::decode(&url["data:image/png;base64,".len()..]).unwrap(),
         png(4, 3)
     );
     assert!(has_files(&request));

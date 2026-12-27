@@ -332,7 +332,7 @@ public static class JecodeConsole {
                     } else burst.Idle(writer, clock.ElapsedMilliseconds);
                     // A console input handle is signaled when records arrive.
                     // The timeout also polls stop and size changes promptly.
-                    uint wait = WaitForSingleObject(input, 10);
+                    uint wait = WaitForSingleObject(input, 50);
                     if (wait == 0xffffffffu) Check(false, "wait for input");
                 }
                 burst.Flush(writer);

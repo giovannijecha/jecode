@@ -33,7 +33,7 @@ pub(super) fn start(
             "--no-default-browser-check",
             "about:blank",
         ]);
-    crate::auth::isolate_environment(&mut command);
+    crate::redact::isolate_environment(&mut command);
     if !visible {
         command.arg("--headless=new");
     }
@@ -247,6 +247,22 @@ pub(super) fn find_browser() -> Result<PathBuf, String> {
                 if executable.is_file() {
                     return Ok(executable);
                 }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        for candidate in [
+            "/usr/bin/google-chrome",
+            "/usr/bin/google-chrome-stable",
+            "/usr/bin/chromium",
+            "/usr/bin/chromium-browser",
+            "/snap/bin/chromium",
+            "/usr/bin/microsoft-edge",
+        ] {
+            let path = PathBuf::from(candidate);
+            if path.is_file() {
+                return Ok(path);
             }
         }
     }

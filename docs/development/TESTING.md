@@ -235,9 +235,9 @@ performance.
 
 ## Conversation process checks
 
-Use disposable commands and session data. Check that `exec` refuses both
+Use disposable commands and session data. Check that `bash` refuses both
 `persistent: true` and `persistent: false` before starting a program. For
-`bash`, `exec` and interactive `exec`, check that a ready background process
+`command` and `executable` (with and without `tty: true`), check that a ready background process
 survives a turn, a model or mode change and compaction. Verify that manual stop,
 `/new`, a successful conversation switch, deletion and exit stop its supervised
 descendants too. Resume should show saved results without restarting commands.
@@ -329,7 +329,7 @@ The fixture reads console cells and cursor at label boundaries and after edits;
 surfaces and other movement frames are checked in a VT model fed the same output.
 It uses an isolated skill library, workspace and configuration.
 
-On Linux, `cc` builds the interactive `exec` helper during the Cargo build, and the
+On Linux, `cc` builds the interactive `bash` helper during the Cargo build, and the
 test suite uses it again for strict-warning and PTY contract checks. Under test the
 helper installs to `.tmp/native-tests`. Job-control cleanup uses `/proc`. Interrupt
 probes also use the system `stty` and `od`, and owner-loss tests use `ps`.

@@ -28,7 +28,7 @@ Single prompts and pipes do not run slash commands; redirect their stdout instea
 
 | Platform | How text is copied | Requirement |
 | --- | --- | --- |
-| Windows | `Set-Clipboard` through Windows PowerShell | Windows PowerShell and an available clipboard. |
+| Windows | Bundled helper using System.Windows.Forms | An available Windows clipboard. |
 | Linux | An OSC 52 request written to the terminal | A terminal that allows OSC 52 clipboard writes. |
 
 Success shows `Copied … to clipboard`; failures are shown too. With OSC 52 the

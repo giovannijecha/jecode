@@ -52,7 +52,7 @@ pub(super) fn console(path: &std::path::Path) {
     let args = ["-NoLogo", "-NoProfile", "-Command", script].map(Value::string);
     let exec = tool_call(
         "native-pty",
-        "exec",
+        "bash",
         Value::object([
             ("executable", Value::string("powershell.exe")),
             ("args", Value::Array(args.into())),

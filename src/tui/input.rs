@@ -54,14 +54,6 @@ impl App {
                 self.agents_text(&text);
                 return Ok(false);
             }
-            Decoded::Text(text) if self.state.interaction() == Interaction::Question => {
-                self.ask_text(&text, false);
-                return Ok(false);
-            }
-            Decoded::Paste(text) if self.state.interaction() == Interaction::Question => {
-                self.ask_text(&text, true);
-                return Ok(false);
-            }
             Decoded::Text(text) | Decoded::Paste(text)
                 if self.state.interaction() == Interaction::Todo =>
             {
@@ -78,8 +70,7 @@ impl App {
                 return Ok(false);
             }
             Decoded::Error
-                if self.state.interaction() == Interaction::Question
-                    || self.state.interaction() == Interaction::Todo
+                if self.state.interaction() == Interaction::Todo
                     || self.state.interaction() == Interaction::Information =>
             {
                 self.warn("Input exceeds 1 MiB · panel input unchanged");
@@ -163,10 +154,6 @@ impl App {
         }
         if self.state.interaction() == Interaction::Agents {
             self.agents_key(key);
-            return Ok(false);
-        }
-        if self.state.interaction() == Interaction::Question {
-            self.ask_key(key);
             return Ok(false);
         }
         if self.state.interaction() == Interaction::Todo {
@@ -259,7 +246,6 @@ impl App {
         }
         match key.code {
             13 if !key.shift() && !key.alt() && !key.ctrl() => {
-                self.typed = None;
                 return self.submit();
             }
             112 if self.deletion_job.is_none() => self.help(),
@@ -284,28 +270,28 @@ impl App {
         Ok(false)
     }
 
-    /// Text typed (`typed`) or pasted into the chat draft, also while a request that
-    /// arrived during the typing guards its answer.
+    /// Text typed (`typed`) or pasted into the chat draft.
     pub(super) fn continue_draft(&mut self, text: &str, typed: bool) {
         if !self.state.editor.compose(text, typed) {
             self.warn("Input exceeds 1 MiB · insertion rejected, your draft was kept");
         } else {
             self.state.dismiss_on_edit();
-            self.typed = Some(std::time::Instant::now());
             self.edited();
         }
     }
 
     /// An editing key on the chat draft.
     pub(super) fn edit_draft(&mut self, key: Key) {
-        let before = self.state.editor.text.clone();
+        let before_len = self.state.editor.text.len();
+        let before_cursor = self.state.editor.cursor;
         if !self.state.editor.compose_key(key) {
             self.warn("Input exceeds 1 MiB · insertion rejected, your draft was kept");
         }
-        if self.state.editor.text != before {
-            self.typed = Some(std::time::Instant::now());
+        if self.state.editor.text.len() != before_len {
             self.state.dismiss_on_edit();
             self.edited();
+        } else if self.state.editor.cursor != before_cursor {
+            self.input_dirty = true;
         }
     }
 
@@ -317,14 +303,10 @@ impl App {
             self.process_scroll(amount);
         } else if self.state.interaction() == Interaction::Agents {
             self.agents_scroll(amount);
-        } else if self.state.interaction() == Interaction::Question {
-            self.ask_scroll(amount);
         } else if self.state.interaction() == Interaction::Todo {
             self.todo_scroll(amount);
         } else if self.state.interaction() == Interaction::Information {
-            for _ in 0..amount.unsigned_abs().min(30) {
-                super::view::scroll_information(&mut self.state, if amount < 0 { 38 } else { 40 });
-            }
+            super::view::scroll_information_by(&mut self.state, amount);
         } else if let Some(menu) = &mut self.state.selector {
             for _ in 0..amount.unsigned_abs().min(30) {
                 menu.move_selection(amount < 0);
@@ -391,9 +373,9 @@ impl App {
                 }
             }
             _ if menu.accepts_text() => {
-                let before = menu.editor.text.clone();
+                let before_len = menu.editor.text.len();
                 menu.editor.key(key);
-                if before != menu.editor.text {
+                if before_len != menu.editor.text.len() {
                     menu.refresh();
                     self.state.dismiss_on_edit();
                 }
@@ -404,6 +386,7 @@ impl App {
     }
 
     pub(super) fn edited(&mut self) {
+        self.input_dirty = true;
         self.state.suggestions.refresh(&self.state.editor.text);
     }
 

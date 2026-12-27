@@ -40,17 +40,14 @@ impl State {
     /// updates that block in constant space, even for long parallel batches.
     pub(super) fn index_tool(&mut self, index: usize) {
         let previous = index.checked_sub(1).and_then(|i| match &self.items[i] {
-            Item::Tool {
-                name, presentation, ..
-            } if name != "ask_user" => Some((presentation.trace_group, presentation.trace_start)),
+            Item::Tool { presentation, .. } => {
+                Some((presentation.trace_group, presentation.trace_start))
+            }
             _ => None,
         });
-        if let Item::Tool {
-            name, presentation, ..
-        } = &mut self.items[index]
-        {
+        if let Item::Tool { presentation, .. } = &mut self.items[index] {
             presentation.trace_start = previous
-                .filter(|(group, _)| *group == presentation.trace_group && name != "ask_user")
+                .filter(|(group, _)| *group == presentation.trace_group)
                 .map_or(index, |(_, start)| start);
             presentation.trace = Default::default();
         }
@@ -66,9 +63,6 @@ impl State {
         else {
             return None;
         };
-        if name == "ask_user" {
-            return Some(index);
-        }
         let start = presentation.trace_start;
         let priority = crate::tui::cards::priority(name, result);
         if let Item::Tool { presentation, .. } = &mut self.items[start] {

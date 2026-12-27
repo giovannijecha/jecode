@@ -39,10 +39,48 @@ fn child_fixture() {
         },
     )
     .unwrap();
+    if let Ok(expected) = std::env::var("JECODE_HTTP_EXPECT_ERROR") {
+        assert_eq!(output.exit_code, Some(1));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(&expected),
+            "{:?}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
     assert_eq!(output.exit_code, Some(0));
     assert_eq!(decoder.status, Some(200));
     assert_eq!(decoder.header("X-Fixture-Response"), Some("passed"));
     assert_eq!(body, b"ok");
+}
+
+#[test]
+fn invalid_proxy_does_not_fall_back_to_another_route() {
+    for (proxy, expected) in [
+        (
+            "https://proxy.invalid:443",
+            "Native HTTP supports only http:// proxies",
+        ),
+        (
+            "http://user@proxy.invalid",
+            "Native HTTP proxy address is invalid",
+        ),
+    ] {
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "http::tests::child_fixture"])
+            .env("JECODE_HTTP_CHILD_FIXTURE", "https://example.invalid/")
+            .env("JECODE_HTTP_EXPECT_ERROR", expected)
+            .env("HTTPS_PROXY", proxy)
+            .env("NO_PROXY", "")
+            .env("no_proxy", "")
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "{}",
+            String::from_utf8_lossy(&child.stdout)
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]

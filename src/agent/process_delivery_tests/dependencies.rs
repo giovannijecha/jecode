@@ -2,17 +2,16 @@ use super::*;
 use crate::sessions::{Record, Store};
 
 #[test]
-fn unfinished_commands_block_only_conditional_calls_and_survive_the_turn() {
+fn unfinished_commands_do_not_block_later_calls_and_survive_the_turn() {
     let directory = Directory::new();
     let home = Directory::new();
-    let write = |path: &str, policy: &str| {
+    let write = |path: &str| {
         tool_call(
             path,
             "write",
             Value::object([
                 ("path", Value::string(path)),
                 ("content", Value::string("planned")),
-                ("execution", Value::string(policy)),
             ]),
         )
     };
@@ -30,10 +29,8 @@ fn unfinished_commands_block_only_conditional_calls_and_survive_the_turn() {
                 "",
                 vec![
                     command("default", None),
-                    write("skipped.txt", "after_success"),
                     command("explicit", Some(0)),
-                    write("also-skipped.txt", "after_success"),
-                    write("after.txt", "serial"),
+                    write("after.txt"),
                 ],
             ),
         ),
@@ -75,10 +72,8 @@ fn unfinished_commands_block_only_conditional_calls_and_survive_the_turn() {
         assert!(running.iter().any(|process| process.id == pid));
         process_ids.push(pid.to_owned());
     }
-    assert!(!directory.path().join("skipped.txt").exists());
-    assert!(!directory.path().join("also-skipped.txt").exists());
     assert!(directory.path().join("after.txt").exists());
-    assert_eq!(live_rows.len(), 5);
+    assert_eq!(live_rows.len(), 3);
     let saved_rows: Vec<_> = saved
         .records()
         .into_iter()

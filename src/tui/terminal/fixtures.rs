@@ -109,7 +109,7 @@ pub(super) fn direct_input(path: &Path) {
                 "",
                 vec![tool_call(
                     "native-pty",
-                    "exec",
+                    "bash",
                     Value::object([
                         ("executable", Value::string(executable)),
                         ("args", args),

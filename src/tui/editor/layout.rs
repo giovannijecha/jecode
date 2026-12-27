@@ -74,14 +74,21 @@ impl Layout {
             source[..byte].chars().filter(|&ch| ch == MARKER).count()
         };
         let mut glyphs = super::glyphs(&source[byte..]);
+        let mut break_at: Option<(usize, usize, usize, usize, usize)> = None;
         loop {
             if let Some(chip) = chips.next_if(|chip| chip.start <= byte) {
                 let name = text::ellipsize(&text::clean(&source[chip.clone()]), columns - 2);
                 let display = format!(" {name} ");
                 let size = text::cells(&display);
-                if cells + size > columns {
-                    self.rows.push(Row::new(byte));
-                    cells = 0;
+                if cells > 0 && cells + size > columns {
+                    wrap_row(
+                        &mut self.rows,
+                        &mut cells,
+                        &mut break_at,
+                        byte,
+                        size,
+                        columns,
+                    );
                 }
                 let row = self.rows.last_mut().unwrap();
                 row.push(&display, true);
@@ -97,6 +104,7 @@ impl Layout {
             if glyph.text == "\n" {
                 self.rows.push(Row::new(byte + 1));
                 cells = 0;
+                break_at = None;
                 byte += 1;
                 continue;
             }
@@ -117,15 +125,37 @@ impl Layout {
                 Cow::Borrowed(_) => glyph.cells,
                 Cow::Owned(value) => text::cells(value),
             };
-            if cells + size > columns {
-                self.rows.push(Row::new(byte));
-                cells = 0;
+            let whitespace = !marker && glyph.text.chars().all(char::is_whitespace);
+            if cells > 0 && cells + size > columns {
+                if whitespace {
+                    self.rows.push(Row::new(byte));
+                    cells = 0;
+                    break_at = None;
+                } else {
+                    wrap_row(
+                        &mut self.rows,
+                        &mut cells,
+                        &mut break_at,
+                        byte,
+                        size,
+                        columns,
+                    );
+                }
             }
             let row = self.rows.last_mut().unwrap();
             row.push(&display, marker);
             cells += size;
             byte += glyph.text.len();
             row.positions.push((byte, cells));
+            if whitespace {
+                break_at = Some((
+                    row.text.len(),
+                    row.positions.len(),
+                    row.labels.len(),
+                    byte,
+                    cells,
+                ));
+            }
         }
         if cells >= columns {
             self.rows.push(Row::new(source.len()));
@@ -151,7 +181,16 @@ impl Layout {
     /// The byte whose caret position is nearest `column` on `row`, so a chip is
     /// entered by neither end.
     pub fn byte_at(&self, row: usize, column: usize) -> usize {
-        let positions = &self.rows[row].positions;
+        let mut positions = self.rows[row].positions.as_slice();
+        // A soft wrap shares its end byte with the next row. That byte
+        // displays there, so it cannot be a vertical target on this row.
+        if let Some(next) = self.rows.get(row + 1)
+            && let [rest @ .., (end, _)] = positions
+            && !rest.is_empty()
+            && next.positions[0].0 == *end
+        {
+            positions = rest;
+        }
         let after = positions.partition_point(|(_, cell)| *cell <= column);
         let before = positions[after.saturating_sub(1)];
         match positions.get(after) {
@@ -159,4 +198,47 @@ impl Layout {
             _ => before.0,
         }
     }
+}
+
+/// Wraps at the last whitespace boundary on the current row when doing so moves
+/// a trailing partial word cleanly onto the next row; otherwise breaks before
+/// the overflowing atom.
+fn wrap_row(
+    rows: &mut Vec<Row>,
+    cells: &mut usize,
+    break_at: &mut Option<(usize, usize, usize, usize, usize)>,
+    byte: usize,
+    next_size: usize,
+    columns: usize,
+) {
+    if let Some((text_len, positions_len, labels_len, break_byte, break_cells)) = break_at.take() {
+        let row = rows.last_mut().unwrap();
+        let tail_cells = *cells - break_cells;
+        if positions_len < row.positions.len() && tail_cells > 0 {
+            let moved_text = row.text.split_off(text_len);
+            let moved_labels = row
+                .labels
+                .drain(labels_len..)
+                .map(|range| (range.start - text_len)..(range.end - text_len))
+                .collect();
+            let mut moved_positions = Vec::with_capacity(row.positions.len() - positions_len + 1);
+            moved_positions.push((break_byte, 0));
+            for (pos_byte, pos_cells) in row.positions.drain(positions_len..) {
+                moved_positions.push((pos_byte, pos_cells - break_cells));
+            }
+            rows.push(Row {
+                text: moved_text,
+                positions: moved_positions,
+                labels: moved_labels,
+            });
+            *cells = tail_cells;
+            if *cells + next_size > columns {
+                rows.push(Row::new(byte));
+                *cells = 0;
+            }
+            return;
+        }
+    }
+    rows.push(Row::new(byte));
+    *cells = 0;
 }

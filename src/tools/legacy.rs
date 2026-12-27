@@ -24,7 +24,7 @@ fn identity(path: &Path) -> Result<String, String> {
         .parent()
         .and_then(Path::file_name)
         .and_then(|s| s.to_str())
-        .filter(|id| crate::sessions::valid_id(id))
+        .filter(|id| crate::storage::valid_id(id))
         .ok_or("Invalid launch session")?;
     let id = path
         .file_name()
@@ -132,7 +132,7 @@ impl Application {
             .and_then(|id| id.split('-').next())
             .and_then(|value| value.parse::<u64>().ok())
             .ok_or("Invalid launch ID")?;
-        let elapsed = Duration::from_millis(crate::sessions::now().saturating_sub(millis));
+        let elapsed = Duration::from_millis(crate::storage::now().saturating_sub(millis));
         let started = Instant::now()
             .checked_sub(elapsed)
             .unwrap_or_else(Instant::now);
@@ -184,12 +184,12 @@ impl Application {
 
 pub(crate) fn is_record(name: &str) -> bool {
     name.strip_prefix(PREFIX)
-        .is_some_and(|id| id.len() <= 80 && crate::sessions::generated_id(id))
+        .is_some_and(|id| id.len() <= 80 && crate::storage::generated_id(id))
 }
 
 fn inspect(session: &Path) -> Result<(), String> {
     let home = session.ancestors().nth(3).ok_or("Invalid launch session")?;
-    crate::sessions::inspect_owned(home, session)
+    crate::disk::inspect_owned(home, session)
 }
 
 /// Recheck on local inspection: one temporarily unreadable record should

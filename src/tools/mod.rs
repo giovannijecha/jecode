@@ -5,7 +5,7 @@ pub(crate) mod coerce;
 mod configuration;
 pub(crate) mod discovery;
 pub(crate) mod edit;
-mod exec;
+pub(crate) mod exec;
 mod files;
 mod interactive;
 pub(crate) mod legacy;
@@ -18,6 +18,7 @@ mod writes;
 
 pub(crate) use access::AgentReference;
 pub(crate) use files::read_text_page;
+pub(crate) use temporary::TemporaryLookup;
 #[cfg(test)]
 pub fn definitions() -> &'static Value {
     schema::definitions()
@@ -61,7 +62,7 @@ pub struct Tools {
     /// Temporary areas of the agents above this one, nearest first.
     inherited_temporary: Vec<crate::scratch::Area>,
     /// This agent's collaborators, whose temporary files it can read.
-    collaborators: crate::collaboration::Observer,
+    collaborators: std::sync::Arc<dyn TemporaryLookup>,
     attachments: Option<crate::attachments::Pool>,
     processes: processes::Registry,
     browsers: crate::browser::Registry,
@@ -83,7 +84,7 @@ impl Tools {
             root,
             temporary: None,
             inherited_temporary: Vec::new(),
-            collaborators: crate::collaboration::Observer::default(),
+            collaborators: temporary::no_collaborators(),
             attachments: None,
             processes: processes::Registry::default(),
             browsers: crate::browser::Registry::default(),
@@ -267,7 +268,11 @@ impl Tools {
                 }
                 "edit" if edit::several(arguments) => self.edit_files(arguments, cancellation),
                 "write" | "edit" => self.change_file(name, arguments, base, cancellation),
-                "bash" | "exec" | "process" => {
+                "exec" => Err(
+                    "The exec tool was merged into bash. Call bash with executable and args instead."
+                        .into(),
+                ),
+                "bash" | "process" => {
                     let temporary = self
                         .temporary
                         .as_ref()
@@ -281,22 +286,43 @@ impl Tools {
                         temporary: temporary.as_deref(),
                         processes: &self.processes,
                     };
-                    let result = match name {
-                        "bash" => shell::execute(context, arguments, cancellation),
-                        "process" => self.processes.execute(
+                    let result = if name == "process" {
+                        self.processes.execute(
                             arguments,
                             cancellation,
                             &self.outputs.redactor(),
-                        ),
-                        _ => match arguments.get("tty") {
-                            None | Some(Value::Bool(false)) => {
-                                exec::execute(context, arguments, cancellation)
+                        )
+                    } else {
+                        let has_command = arguments.get("command").is_some();
+                        let has_executable = arguments.get("executable").is_some();
+                        if has_command && has_executable {
+                            return Err("Specify either command or executable, not both".into());
+                        }
+                        if !has_command && !has_executable {
+                            return Err("bash requires either command or executable".into());
+                        }
+                        if has_command {
+                            if ["args", "stdin", "tty", "cols", "rows"]
+                                .iter()
+                                .any(|key| arguments.get(key).is_some())
+                            {
+                                return Err(
+                                    "args, stdin, tty, cols and rows require executable instead of command"
+                                        .into(),
+                                );
                             }
-                            Some(Value::Bool(true)) => {
-                                interactive::execute(context, arguments, cancellation)
+                            shell::execute(context, arguments, cancellation)
+                        } else {
+                            match arguments.get("tty") {
+                                None | Some(Value::Bool(false)) => {
+                                    exec::execute(context, arguments, cancellation)
+                                }
+                                Some(Value::Bool(true)) => {
+                                    interactive::execute(context, arguments, cancellation)
+                                }
+                                _ => Err("tty must be a boolean".into()),
                             }
-                            _ => Err("tty must be a boolean".into()),
-                        },
+                        }
                     }?;
                     Ok((result, None))
                 }
@@ -314,45 +340,28 @@ impl Tools {
     }
 }
 
-/// Direct tool tests bypass the scheduler, not its execution option checks.
+/// Direct tool tests bypass the scheduler, not its retired-argument checks.
 #[cfg(test)]
 pub(crate) fn parse_test_arguments(name: &str, raw: &str) -> Result<Value, String> {
     let arguments = json::parse(raw)?;
-    execution_option(name, &arguments)?;
+    validate_call(name, &arguments)?;
     Ok(arguments)
 }
 
-/// Shared by the advertised schema, scheduler and direct argument checks.
-pub(crate) fn execution_options(name: &str) -> &'static [&'static str] {
-    match name {
-        "agent" | "todo_list" => &["after_success"],
-        "read" | "list" | "search" | "write" | "edit" | "bash" | "exec" | "process" | "web"
-        | "browser" => &["parallel", "serial", "after_success"],
-        _ => &[],
-    }
-}
-
-pub(crate) fn execution_option<'a>(
-    name: &str,
-    arguments: &'a Value,
-) -> Result<Option<&'a str>, String> {
+/// Rejects retired orchestration arguments so older prompts fail cleanly.
+pub(crate) fn validate_call(name: &str, arguments: &Value) -> Result<(), String> {
     if name == "steps" {
-        return Err("Send individual calls in the same response. Use execution: after_success for dependencies.".into());
+        return Err(
+            "The steps tool was removed. Send individual tool calls in the same response.".into(),
+        );
     }
     if arguments.get("parallel").is_some() {
-        return Err("The parallel argument was removed. Use execution instead.".into());
+        return Err("The parallel argument was removed. Eligible read-only calls run in parallel automatically.".into());
     }
-    let Some(value) = arguments.get("execution") else {
-        return Ok(None);
-    };
-    let choices = execution_options(name);
-    if choices.is_empty() {
-        return Err("This tool does not accept execution".into());
+    if arguments.get("execution").is_some() {
+        return Err("The execution argument was removed. Eligible read-only calls run in parallel automatically and state-changing calls run in order.".into());
     }
-    match value.as_str() {
-        Some(option) if choices.contains(&option) => Ok(Some(option)),
-        _ => Err(format!("execution must be one of: {}", choices.join(", "))),
-    }
+    Ok(())
 }
 
 pub(crate) fn required_string<'a>(arguments: &'a Value, name: &str) -> Result<&'a str, String> {

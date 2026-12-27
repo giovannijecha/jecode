@@ -1,5 +1,7 @@
 // Standalone build-time shell adapter. It shares the parser and interpreter
 // with the main binary, and is embedded so unit tests need no installed shell.
+#[path = "../regex.rs"]
+mod regex;
 #[path = "../shell.rs"]
 mod shell;
 

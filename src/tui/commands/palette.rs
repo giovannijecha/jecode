@@ -40,14 +40,7 @@ impl App {
     /// Esc out of what the sheet opened goes back to it, one level at a time. Any other
     /// way out ends in the composer.
     pub(in crate::tui) fn follow_commands(&mut self, escaped: bool) {
-        let state = &self.state;
-        let open = state.selector.is_some()
-            || state.information.is_some()
-            || state.processes.is_some()
-            || state.agents_panel.is_some()
-            || state.ask_panel.is_some()
-            || state.todo_panel.is_some();
-        if !self.from_commands || open {
+        if !self.from_commands || self.state.has_panel() {
             return;
         }
         self.from_commands = false;

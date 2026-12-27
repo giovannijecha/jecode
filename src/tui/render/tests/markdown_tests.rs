@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 #[test]
 fn text_tree_keeps_emoji_in_their_source_columns() {
     let source = "```text\nUbuntuDesktop\n│\n├── 01 – Ubuntu Desktop – Clean Install     ✅\n└── 02 – Ubuntu Desktop – SSH Configured    ⏳\n```";
-    for width in [50, 80, 120] {
+    // 52 cols leaves 48 cells for reply inset + rail + 44-cell tree text + 2ch right breathing.
+    for width in [52, 80, 120] {
         let mut state = State {
             width,
             height: 16,

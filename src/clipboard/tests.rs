@@ -62,39 +62,15 @@ fn worker_reports_validation_error_without_native_io() {
 
 #[cfg(windows)]
 #[test]
-fn windows_command_does_not_contain_user_text() {
-    let command = super::windows_command();
+fn windows_command_uses_owned_native_adapter_without_user_text() {
+    let command = super::windows_command().unwrap();
     let args: Vec<_> = command
         .get_args()
         .map(|argument| argument.to_string_lossy().into_owned())
         .collect();
     let program = std::path::Path::new(command.get_program());
     assert!(program.is_absolute());
-    assert_eq!(program.file_name().unwrap(), "powershell.exe");
-    assert!(args.iter().any(|arg| arg == "-NoProfile"));
-    assert!(args.iter().any(|arg| arg.contains("Set-Clipboard")));
-}
-
-#[cfg(windows)]
-#[test]
-fn windows_script_receives_exact_utf8_without_touching_clipboard() {
-    use std::process::Command;
-
-    // Shadow the cmdlet inside this process. Any conversion, BOM stripping, or
-    // newline change makes the fake Set-Clipboard fail before native mutation.
-    let script = format!(
-        "$script:expected = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('77u/w6nwn5mCDQpsYXN0Cg==')); function Set-Clipboard {{ param([string]$Value) if ($Value -cne $script:expected) {{ throw 'Unexpected clipboard text' }} }}; {}",
-        super::WINDOWS_SCRIPT
-    );
-    let mut command = Command::new("powershell.exe");
-    command.args([
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-Sta",
-        "-Command",
-        &script,
-    ]);
-    let copied = super::native_copy(command, "\u{feff}é🙂\r\nlast\n", &Cancellation::default());
-    assert_eq!(copied, Ok(Delivery::Confirmed));
+    let name = program.file_name().unwrap().to_string_lossy();
+    assert!(name.starts_with("clipboard_windows-"), "{name}");
+    assert_eq!(args, ["copy"]);
 }

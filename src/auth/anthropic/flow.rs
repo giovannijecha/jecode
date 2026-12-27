@@ -360,68 +360,15 @@ fn callback(target: &str, expected: &str) -> Result<String, String> {
 }
 
 fn query_map(text: &str) -> Result<BTreeMap<String, String>, String> {
-    let mut values = BTreeMap::new();
-    for pair in text.split('&') {
-        let (key, value) = pair.split_once('=').ok_or("Invalid callback parameter")?;
-        let key = decode(key)?;
-        if values.insert(key, decode(value)?).is_some() {
-            return Err("Duplicate callback parameter".into());
-        }
-    }
-    Ok(values)
-}
-
-fn decode(text: &str) -> Result<String, String> {
-    let bytes = text.as_bytes();
-    let mut result = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        match bytes[index] {
-            b'%' if index + 2 < bytes.len() => {
-                let hex = std::str::from_utf8(&bytes[index + 1..index + 3])
-                    .map_err(|_| "Invalid callback escape")?;
-                result.push(u8::from_str_radix(hex, 16).map_err(|_| "Invalid callback escape")?);
-                index += 3;
-            }
-            b'%' => return Err("Invalid callback escape".into()),
-            b'+' => {
-                result.push(b' ');
-                index += 1;
-            }
-            byte => {
-                result.push(byte);
-                index += 1;
-            }
-        }
-    }
-    String::from_utf8(result).map_err(|_| "Invalid callback UTF-8".into())
+    crate::auth::oauth::query_map(text)
 }
 
 fn form(fields: &[(&str, &str)]) -> String {
-    fields
-        .iter()
-        .map(|(key, value)| format!("{}={}", encode(key), encode(value)))
-        .collect::<Vec<_>>()
-        .join("&")
-}
-
-fn encode(value: &str) -> String {
-    let mut result = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            result.push(byte as char);
-        } else {
-            result.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    result
+    crate::auth::oauth::form(fields)
 }
 
 fn base64url(bytes: &[u8]) -> String {
-    crate::attachments::base64::encode(bytes)
-        .trim_end_matches('=')
-        .replace('+', "-")
-        .replace('/', "_")
+    crate::auth::oauth::base64url(bytes)
 }
 
 #[cfg(test)]

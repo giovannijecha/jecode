@@ -44,7 +44,7 @@ fn request(input: crate::json::Value, cancel: &Cancellation) -> Result<crate::js
             return Err("Native operation field is invalid".into());
         }
         lines.push(if *field == "path" {
-            crate::attachments::base64::encode(raw.as_bytes())
+            crate::base64::encode(raw.as_bytes())
         } else {
             raw
         });
@@ -66,7 +66,7 @@ pub fn random(count: usize, cancel: &Cancellation) -> Result<Vec<u8>, String> {
     let encoded = value
         .as_str()
         .ok_or("Native random generator returned invalid data")?;
-    let bytes = crate::attachments::base64::decode(encoded)?;
+    let bytes = crate::base64::decode(encoded)?;
     if bytes.len() != count {
         return Err("Native random generator returned an invalid length".into());
     }
@@ -80,7 +80,7 @@ pub fn sha256(data: &[u8], cancel: &Cancellation) -> Result<Vec<u8>, String> {
             ("op", crate::json::Value::string("sha256")),
             (
                 "data",
-                crate::json::Value::string(crate::attachments::base64::encode(data)),
+                crate::json::Value::string(crate::base64::encode(data)),
             ),
         ]),
         cancel,
@@ -88,7 +88,7 @@ pub fn sha256(data: &[u8], cancel: &Cancellation) -> Result<Vec<u8>, String> {
     let encoded = value
         .as_str()
         .ok_or("Native SHA-256 returned invalid data")?;
-    let bytes = crate::attachments::base64::decode(encoded)?;
+    let bytes = crate::base64::decode(encoded)?;
     if bytes.len() != 32 {
         return Err("Native SHA-256 returned an invalid length".into());
     }
@@ -108,19 +108,19 @@ pub fn verify_rs256(
             ("op", crate::json::Value::string("verify")),
             (
                 "data",
-                crate::json::Value::string(crate::attachments::base64::encode(data)),
+                crate::json::Value::string(crate::base64::encode(data)),
             ),
             (
                 "signature",
-                crate::json::Value::string(crate::attachments::base64::encode(signature)),
+                crate::json::Value::string(crate::base64::encode(signature)),
             ),
             (
                 "n",
-                crate::json::Value::string(crate::attachments::base64::encode(modulus)),
+                crate::json::Value::string(crate::base64::encode(modulus)),
             ),
             (
                 "e",
-                crate::json::Value::string(crate::attachments::base64::encode(exponent)),
+                crate::json::Value::string(crate::base64::encode(exponent)),
             ),
         ]),
         cancel,

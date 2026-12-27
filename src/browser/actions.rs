@@ -295,7 +295,7 @@ pub(super) fn execute(
                 .get("data")
                 .and_then(Value::as_str)
                 .ok_or("Screenshot data unavailable")?;
-            let bytes = crate::attachments::base64::decode(data)?;
+            let bytes = crate::base64::decode(data)?;
             let (path, relative) = output_path(area, "png")?;
             fs::write(path, bytes).map_err(|e| e.to_string())?;
             let mut result = Value::object([

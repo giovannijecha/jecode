@@ -76,8 +76,7 @@ public static partial class JecodeHttp {
 
     static IntPtr Upgrade(Uri uri, Exchange exchange) {
         // HTTP/1.1 is the session default, which the upgrade requires.
-        IntPtr session = WinHttpOpen(null, uri.IsLoopback ? NoProxy : AutomaticProxy, null, null, 0);
-        Require(session, "open");
+        IntPtr session = OpenSession(uri, true);
         IntPtr connection = WinHttpConnect(session, uri.Host, checked((ushort)uri.Port), 0);
         Require(connection, "connect");
         IntPtr request = WinHttpOpenRequest(connection, "GET", uri.PathAndQuery, IntPtr.Zero,

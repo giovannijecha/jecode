@@ -18,22 +18,12 @@ use scheduling::Prepared;
 #[cfg(test)]
 use scheduling::parallel_call;
 
-impl Prepared<'_> {
-    fn succeeded(&self, result: &Value) -> bool {
-        crate::conversation::outcome::succeeded(&self.call.name, &self.arguments, result)
-    }
-}
-
 impl Agent {
     pub(super) fn execute_calls(
         &mut self,
         calls: &[ToolCall],
         events: &mut impl EventSink,
     ) -> Result<(), String> {
-        // The dependency lasts for this response only. A logical group can span
-        // several bounded waves, including a final singleton.
-        let mut previous = None;
-        let mut succeeded = false;
         let mut pending = calls.iter().map(Prepared::new).peekable();
         let mut wave = Vec::new();
         let mut remaining = calls;
@@ -43,31 +33,25 @@ impl Agent {
                 return Err("Operation cancelled".into());
             }
             let first = pending.next().expect("one prepared entry per pending call");
-            let kind = match first.group(succeeded) {
-                Ok(kind) => kind,
+            let parallel = match first.parallel() {
+                Ok(parallel) => parallel,
                 Err(reason) => {
                     remaining = &remaining[1..];
                     self.skip_call(&first, remaining, reason, events)?;
-                    previous = None;
-                    succeeded = false;
                     continue;
                 }
             };
             wave.push(first);
-            if let Some(kind) = kind {
-                scheduling::fill_wave(&mut wave, &mut pending, kind);
+            if parallel {
+                scheduling::fill_wave(&mut wave, &mut pending);
             }
             remaining = &remaining[wave.len()..];
-            let passed = match kind {
-                Some(kind) if wave.len() > 1 => {
-                    self.execute_batch(kind, &wave, remaining, events)?
-                }
-                _ => self.execute_one(&wave[0], remaining, events)?,
-            };
+            if parallel && wave.len() > 1 {
+                self.execute_batch(&wave, remaining, events)?;
+            } else {
+                self.execute_one(&wave[0], remaining, events)?;
+            }
             wave.clear();
-            let continues_group = kind.is_some() && previous == kind;
-            succeeded = passed && (!continues_group || succeeded);
-            previous = kind;
         }
         Ok(())
     }
@@ -120,7 +104,7 @@ impl Agent {
         prepared: &Prepared<'_>,
         remaining: &[ToolCall],
         events: &mut impl EventSink,
-    ) -> Result<bool, String> {
+    ) -> Result<(), String> {
         let clock = Clock::new();
         let call = prepared.call;
         let single = std::slice::from_ref(prepared);
@@ -131,26 +115,12 @@ impl Agent {
         }
         let running = self.collaboration.call();
         let executing = Instant::now();
-        let outcome = if call.name == "ask_user" {
-            Execution {
-                result: self.ask_tool(call, &prepared.arguments, events),
-                change: None,
-            }
-        } else {
-            self.execute_tool_with_change(&call.name, &prepared.arguments, self.modes.current())
-        };
-        if call.name == "ask_user" && self.questions.is_suspended() {
-            // The question resumes alone; later calls in the turn never ran.
-            self.cancel_calls(remaining);
-            return Err("Question saved for resume".into());
-        }
+        let outcome =
+            self.execute_tool_with_change(&call.name, &prepared.arguments, self.modes.current());
         let timing = clock.finish(executing);
         let result = &outcome.result;
         drop(running);
         self.tool_result(call, result);
-        if call.name == "ask_user" {
-            self.questions.complete(&call.id);
-        }
         self.record_tool_timing(call, timing);
         let change = outcome.change.map(|change| change.redacted(&self.redactor));
         if let Some(change) = &change {
@@ -176,7 +146,7 @@ impl Agent {
             self.cancel_calls(remaining);
             return Err(error);
         }
-        Ok(prepared.succeeded(result))
+        Ok(())
     }
 
     fn started_event(&self, prepared: &Prepared<'_>) -> Event {
@@ -224,8 +194,6 @@ impl Agent {
     }
 }
 
-#[cfg(test)]
-mod dependencies;
 #[cfg(test)]
 mod provider_tests;
 

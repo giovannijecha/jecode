@@ -110,7 +110,6 @@ impl Agent {
                 .bind(archive.clone(), self.persistence.clone())?;
             self.collaboration_seen = 0;
         }
-        self.questions.bind(archive, self.persistence.clone());
         Ok(())
     }
 
@@ -155,14 +154,12 @@ impl Agent {
             document.mode = Some(mode);
             document.backend = backend.into();
             document.input = input.clone();
-            document.input.question = None;
             document.messages = vec![system.clone()];
             let next = Handle::new(old.store(), document, redactor.clone());
             let session = SessionResources::prepare(next, redactor.clone())?;
             session.handle.flush()?;
             old.input(Input {
                 history: input.history.clone(),
-                question: input.question.clone(),
                 ..Input::default()
             });
             if let Err(error) = old.flush() {
@@ -174,7 +171,6 @@ impl Agent {
             None
         };
         self.collaboration.stop_all();
-        self.questions.bind(self.archive(), None);
         self.client = client;
         self.redactor = redactor;
         self.tools.include_credentials(self.redactor.clone());
@@ -325,7 +321,6 @@ impl Agent {
 
         let client = client.or(saved);
         self.collaboration.stop_all();
-        self.questions.bind(self.archive(), None);
         if let Some(client) = client {
             self.client = client;
         }
@@ -388,7 +383,6 @@ impl Agent {
         document.backend = backend.into();
         document.input = current.snapshot().input;
         document.input.history.clear();
-        document.input.question = None;
         let live_attachments = document.input.attachment_ids();
         let mut redactor = self.redactor.clone();
         redactor.include(client.redactor());

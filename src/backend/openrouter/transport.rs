@@ -1,10 +1,13 @@
-use super::{Api, Failure, api_error, headers::Headers};
+use super::{Api, Failure, api_error};
+use crate::backend::headers::ResponseHeaders;
 use crate::json::Value;
 use crate::{json, process};
 
 #[cfg(test)]
 #[path = "transport_tests.rs"]
 mod tests;
+
+const DIAGNOSTIC_LIMIT: usize = 256 * 1024;
 
 impl Api {
     pub(super) fn request(
@@ -48,8 +51,8 @@ impl Api {
         if path == "/chat/completions" {
             request_headers.push(("X-OpenRouter-Metadata", "enabled"));
         }
-        let mut headers = Headers::default();
-        let mut output = crate::http::run(
+        let mut decoder = ResponseHeaders::new("OpenRouter", None, DIAGNOSTIC_LIMIT, true);
+        let output = crate::http::run(
             crate::http::Request {
                 url: &url,
                 method,
@@ -57,26 +60,24 @@ impl Api {
                 body: body.map(str::as_bytes),
                 timeout: None,
                 idle: Some(std::time::Duration::from_secs(120)),
-                output_limit: usize::MAX,
+                output_limit: DIAGNOSTIC_LIMIT,
             },
             &self.cancellation,
-            &mut |bytes| headers.feed(bytes, observer),
+            &mut |bytes| decoder.feed(bytes, observer),
         )
         .map_err(|error| {
             let mut error = Failure::from(error);
-            error.retry_after = headers.retry_after;
+            error.retry_after = decoder.retry_after;
             error
         })?;
-        // Preserve the response decoder's bounded HTTP/error behavior.
-        output
-            .stdout
-            .extend_from_slice(format!("\n{}", headers.status).as_bytes());
-        self.response(output, headers.retry_after)
+        self.response(output, decoder.status, decoder.body, decoder.retry_after)
     }
 
     fn response(
         &self,
         output: process::Output,
+        status: Option<u16>,
+        body: Vec<u8>,
         retry_after: Option<std::time::Duration>,
     ) -> Result<String, Failure> {
         if output.cancelled {
@@ -100,22 +101,19 @@ impl Api {
                 Failure::from(message)
             });
         }
-        let response = String::from_utf8(output.stdout)
-            .map_err(|_| Failure::from("OpenRouter returned invalid UTF-8"))?;
-        let (body, status) = response
-            .rsplit_once('\n')
-            .ok_or_else(|| Failure::from("HTTP response had no status"))?;
-        let body = super::headers::body(body).map_err(Failure::from)?;
-        let status: u16 = status
-            .trim()
-            .parse()
-            .map_err(|_| Failure::from("HTTP response had an invalid status"))?;
+        let status = status.ok_or_else(|| Failure::from("HTTP response had no status"))?;
+        let text = if (200..300).contains(&status) {
+            String::from_utf8(body)
+                .map_err(|_| Failure::from("OpenRouter returned invalid UTF-8"))?
+        } else {
+            String::from_utf8_lossy(&body).into_owned()
+        };
         if !(200..300).contains(&status) {
-            let parsed = json::parse(body).unwrap_or(Value::Null);
+            let parsed = json::parse(&text).unwrap_or(Value::Null);
             let mut failure = self.failure(&parsed, status);
             failure.retry_after = retry_after;
             return Err(failure);
         }
-        Ok(body.into())
+        Ok(text)
     }
 }

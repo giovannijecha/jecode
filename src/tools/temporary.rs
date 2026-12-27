@@ -7,6 +7,32 @@ use super::{Tools, discovery, files};
 use crate::{cancel::Cancellation, json::Value};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// Read-only lookup into sibling collaborators' temporary areas.
+pub(crate) trait TemporaryLookup: Send + Sync {
+    fn temporary_files(
+        &self,
+        agent: Option<&str>,
+        alias: &str,
+    ) -> Result<Vec<(String, PathBuf, PathBuf)>, String>;
+}
+
+struct NoCollaborators;
+
+impl TemporaryLookup for NoCollaborators {
+    fn temporary_files(
+        &self,
+        _agent: Option<&str>,
+        _alias: &str,
+    ) -> Result<Vec<(String, PathBuf, PathBuf)>, String> {
+        Ok(Vec::new())
+    }
+}
+
+pub(super) fn no_collaborators() -> Arc<dyn TemporaryLookup> {
+    Arc::new(NoCollaborators)
+}
 
 impl Tools {
     /// A temporary reference or an absolute path recognized in our own area.

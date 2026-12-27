@@ -112,8 +112,7 @@ impl App {
     /// Opens the panel; `id` opens that process's output directly.
     pub(super) fn open_processes(&mut self, id: &str) {
         self.sync_process_observer();
-        self.state.information = None;
-        self.state.suggestions.dismiss();
+        self.state.close_panels();
         self.state.processes = Some(Panel::new(vec![]));
         self.refresh_processes(true);
         let Some(panel) = self.state.processes.as_mut() else {
