@@ -500,6 +500,8 @@ Actions: `open`, `tabs`, `navigate`, `snapshot`, `click`, `fill`, `press`, `type
 - `fill` selects and replaces the value of an enabled, writable textarea or
   text input (`text`, `search`, `tel`, `url`, `email`, `password`) without
   per-character keyboard events. It does not first send an empty value.
+  If the text exceeds the field's `maxlength`, `fill` rejects it before insertion
+  rather than silently truncating it.
   Use `type` and `press` when verifying an editor, shortcuts or keyboard
   navigation. For example, after clicking cell A1,
   `{"action":"type","text":"first\nsecond\tthird"}` types `first`, presses

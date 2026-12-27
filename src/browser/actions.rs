@@ -230,6 +230,8 @@ pub(super) fn execute(
         "fill" => {
             let element = element_expr(required(arguments, "selector")?);
             let text = required(arguments, "text")?;
+            // HTML maxlength counts UTF-16 units, with CRLF as one line break.
+            let units = text.encode_utf16().count() - text.matches("\r\n").count();
             let script = format!(
                 r#"(() => {{
                     const e = {element};
@@ -239,18 +241,24 @@ pub(super) fn execute(
                         ['text', 'search', 'tel', 'url', 'email', 'password'].includes(e.type)
                     )) && !e.readOnly && !e.matches(':disabled');
                     if (!editable()) return 'unsupported';
+                    const tooLong = () => e.maxLength >= 0 && {units} > e.maxLength;
+                    if (tooLong()) return 'too-long';
                     const ready = () => editable() && e.getRootNode().activeElement === e;
                     e.focus();
                     if (!ready()) return 'not-ready';
                     // Let Chromium replace the selection in one edit. Publishing an
                     // empty value first can redirect focus or trigger validation.
                     e.select();
+                    if (tooLong()) return 'too-long';
                     return ready() ? 'ready' : 'not-ready';
                 }})()"#
             );
             match evaluate(connection, &script, cancellation, timeout)?.as_str() {
                 Some("ready") => {}
                 Some("missing") => return Err("Browser input element not found".into()),
+                Some("too-long") => {
+                    return Err("Browser fill text exceeds the field's maxlength".into());
+                }
                 Some("unsupported") => {
                     return Err(
                         "Browser fill supports only enabled, writable text inputs and textareas"

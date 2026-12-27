@@ -138,6 +138,35 @@ fn live_chromium_fill_rejects_unsupported_controls_without_mutating_them() {
 
 #[test]
 #[ignore = "requires installed Chromium"]
+fn live_chromium_fill_rejects_truncation_before_replacing_the_draft() {
+    let session = Session::new();
+    session.value("editor.focus(); entry.maxLength = 3; entry.value = 'old'; true");
+    let fill = |text: &str| {
+        session.attempt(
+            "fill",
+            &[
+                ("selector", Value::string("#entry")),
+                ("text", Value::string(text)),
+            ],
+        )
+    };
+    let result = fill("ab😀");
+    assert!(
+        result.as_ref().is_err_and(|e| e.contains("maxlength")),
+        "{result:?}"
+    );
+    assert_eq!(session.value("entry.value"), Value::string("old"));
+    assert_eq!(
+        session.value("document.activeElement.id"),
+        Value::string("editor")
+    );
+    assert_eq!(session.value("events.length"), Value::number(0));
+    fill("a😀").unwrap();
+    assert_eq!(session.value("entry.value"), Value::string("a😀"));
+}
+
+#[test]
+#[ignore = "requires installed Chromium"]
 fn live_chromium_fill_replaces_without_publishing_an_intermediate_clear() {
     let session = Session::new();
     session.value("editor.value = 'draft'; editor.oninput = () => { if (!editor.value) after.focus(); }; true");
