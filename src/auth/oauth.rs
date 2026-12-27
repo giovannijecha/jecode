@@ -3,6 +3,19 @@
 use crate::backend::{Failure, FailureReason, quota_exhausted, retry::retry_delay};
 use std::collections::BTreeMap;
 
+/// Keep provider field precedence unless a more specific quota marker rules out retry.
+pub(super) fn identity_code<'a>(
+    error: &'a crate::json::Value,
+    fields: [&str; 2],
+) -> Option<&'a str> {
+    error.as_str().or_else(|| {
+        fields
+            .into_iter()
+            .filter_map(|field| error.get(field)?.as_str())
+            .min_by_key(|code| !quota_exhausted(code))
+    })
+}
+
 pub(super) fn identity_rejection(
     provider: &str,
     status: u16,

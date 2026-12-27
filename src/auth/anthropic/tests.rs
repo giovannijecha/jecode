@@ -17,6 +17,20 @@ fn expired_session(refresh_endpoint: &str) -> Session {
 }
 
 #[test]
+fn refresh_quota_overrides_rate_limit_type() {
+    let error =
+        crate::json::parse(r#"{"error":{"type":"rate_limit_error","code":"insufficient_quota"}}"#)
+            .unwrap();
+    let identity = HttpFixture::new(vec![(429, error)]);
+    let failure = expired_session(&identity.endpoint)
+        .access_token(&Cancellation::default())
+        .unwrap_err();
+    assert_eq!(failure.kind, FailureKind::Terminal);
+    assert_eq!(failure.reason, None);
+    identity.finish();
+}
+
+#[test]
 fn refresh_rejections_preserve_recovery_classification_and_record() {
     for (status, error, kind, reason, clears) in [
         (

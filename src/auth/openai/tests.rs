@@ -526,6 +526,13 @@ fn refresh_errors_clear_only_confirmed_unusable_tokens() {
             FailureKind::Terminal,
             None,
         ),
+        (
+            r#"{"code":"rate_limit_exceeded","type":"insufficient_quota"}"#,
+            429,
+            false,
+            FailureKind::Terminal,
+            None,
+        ),
         ("gateway_timeout", 504, false, FailureKind::Terminal, None),
     ] {
         let session = Session::fixture("old-access");
@@ -543,6 +550,8 @@ fn refresh_errors_clear_only_confirmed_unusable_tokens() {
             .unwrap();
         let response = if code.is_empty() {
             String::new()
+        } else if code.starts_with('{') {
+            format!(r#"{{"error":{code}}}"#)
         } else {
             format!(r#"{{"error":"{code}","error_description":"sensitive-fixture-text"}}"#)
         };

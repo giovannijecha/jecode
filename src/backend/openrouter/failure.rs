@@ -164,11 +164,17 @@ fn provider_detail(value: &Value) -> (String, String) {
         .as_ref()
         .or(raw)
         .map(|value| value.get("error").unwrap_or(value));
-    let provider_marker = field(metadata, "provider_error_code")
-        .or_else(|| field(underlying, "code"))
-        .or_else(|| field(underlying, "type"))
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    // A generic wrapper code must not hide an explicit upstream quota failure.
+    let provider_marker = [
+        field(metadata, "provider_error_code"),
+        field(underlying, "code"),
+        field(underlying, "type"),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::to_ascii_lowercase)
+    .min_by_key(|code| !quota_exhausted(code))
+    .unwrap_or_default();
     for (name, text) in [
         ("provider", field(metadata, "provider_name")),
         (

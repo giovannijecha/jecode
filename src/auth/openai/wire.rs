@@ -1,4 +1,4 @@
-use crate::auth::oauth::identity_rejection;
+use crate::auth::oauth::{identity_code, identity_rejection};
 use crate::backend::Failure;
 use crate::cancel::Cancellation;
 use crate::json::{self, Value};
@@ -74,12 +74,7 @@ fn request(url: &str, body: Option<&str>, cancel: &Cancellation) -> Result<Value
         let code = value
             .as_ref()
             .and_then(|v| v.get("error"))
-            .and_then(|error| {
-                error
-                    .as_str()
-                    .or_else(|| error.get("code").and_then(Value::as_str))
-                    .or_else(|| error.get("type").and_then(Value::as_str))
-            });
+            .and_then(|error| identity_code(error, ["code", "type"]));
         let safe = code.filter(|code| {
             matches!(
                 *code,

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::auth::{
     landing::{self, Landing},
-    oauth::identity_rejection,
+    oauth::{identity_code, identity_rejection},
     openai,
     openai::native,
 };
@@ -234,12 +234,7 @@ fn request(
         let code = value
             .as_ref()
             .and_then(|v| v.get("error"))
-            .and_then(|error| {
-                error
-                    .as_str()
-                    .or_else(|| error.get("type").and_then(Value::as_str))
-                    .or_else(|| error.get("code").and_then(Value::as_str))
-            });
+            .and_then(|error| identity_code(error, ["type", "code"]));
         let safe = code.filter(|code| matches!(*code, "invalid_grant" | "invalid_refresh_token"));
         return Err(identity_rejection(
             "Claude",
