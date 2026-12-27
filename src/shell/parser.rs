@@ -73,6 +73,7 @@ pub(super) fn parse(script: &str, tokens: &[Spanned]) -> Result<List, String> {
         script,
         tokens,
         index: 0,
+        depth: 0,
     };
     let list = parser.list()?;
     match parser.peek() {
@@ -98,6 +99,7 @@ struct Parser<'a> {
     script: &'a str,
     tokens: &'a [Spanned],
     index: usize,
+    depth: usize,
 }
 
 impl Parser<'_> {
@@ -140,6 +142,10 @@ impl Parser<'_> {
     }
 
     fn list(&mut self) -> Result<List, String> {
+        if self.depth > super::MAX_NESTING {
+            return Err("shell commands nested too deeply".into());
+        }
+        self.depth += 1;
         let mut items = Vec::new();
         loop {
             self.skip_separators();
@@ -166,6 +172,7 @@ impl Parser<'_> {
                     .then(|| self.background_source(start, end, first_token, last_token)),
             });
         }
+        self.depth -= 1;
         Ok(items)
     }
 

@@ -98,6 +98,19 @@ fn file_read_shortcut_is_rejected_at_each_nesting_level() {
 }
 
 #[test]
+fn excessive_shell_nesting_stops_before_execution() {
+    rejected_before_execution(&"{ ".repeat(1024), "nested too deeply");
+    rejected_before_execution(&"if ".repeat(1024), "nested too deeply");
+    rejected_before_execution(
+        &format!("{}{})", "$(".repeat(MAX_NESTING), "{ ".repeat(1024)),
+        "nested too deeply",
+    );
+    rejected_before_execution(&"$(".repeat(1024), "nested too deeply");
+    rejected_before_execution(&"cat <(".repeat(1024), "nested too deeply");
+    assert!(lexer::tokenize(&"echo $(echo ok);".repeat(1024)).is_ok());
+}
+
+#[test]
 fn supported_substitutions_keep_nested_quotes_and_heredocs() {
     let (directory, mut shell) = shell();
     let script = r#"printf data > input

@@ -32,6 +32,8 @@ use std::process::{Command, Stdio};
 use streams::{Io, Sink, Source};
 use variables::Variables;
 
+// Each recursive parsing phase must fit on the native thread stack.
+const MAX_NESTING: usize = 32;
 const ENTRY: &str = "--internal-shell";
 const SUBSTITUTION_LIMIT: usize = 1024 * 1024;
 

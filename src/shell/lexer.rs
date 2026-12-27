@@ -47,6 +47,7 @@ struct Cursor<'a> {
     source: &'a str,
     chars: std::iter::Peekable<std::str::Chars<'a>>,
     position: usize,
+    substitution_depth: usize,
 }
 
 impl Iterator for Cursor<'_> {
@@ -60,8 +61,9 @@ impl Iterator for Cursor<'_> {
 }
 
 impl<'a> Cursor<'a> {
-    fn new(source: &'a str) -> Self {
+    fn new(source: &'a str, substitution_depth: usize) -> Self {
         Self {
+            substitution_depth,
             source,
             chars: source.chars().peekable(),
             position: 0,
@@ -150,7 +152,7 @@ impl Pending {
 }
 
 pub fn tokenize(script: &str) -> Result<Vec<Spanned>, String> {
-    lex(&mut Cursor::new(script), None).map(|(tokens, _)| tokens)
+    lex(&mut Cursor::new(script, 0), None).map(|(tokens, _)| tokens)
 }
 
 #[derive(Clone, Copy)]
@@ -511,7 +513,13 @@ fn braced_variable(chars: &mut Cursor<'_>) -> Result<Part, String> {
 /// Validates the whole child script now, not when it is expanded at runtime.
 fn substitution(chars: &mut Cursor<'_>, kind: Substitution) -> Result<String, String> {
     let start = chars.position;
+    // Even an unterminated chain of `$(` recurses before any child is parsed.
+    if chars.substitution_depth >= super::MAX_NESTING {
+        return Err("shell substitutions nested too deeply".into());
+    }
+    chars.substitution_depth += 1;
     let (tokens, end) = lex(chars, Some(kind))?;
+    chars.substitution_depth -= 1;
     let list = super::parser::parse(chars.source, &tokens)?;
     if matches!(kind, Substitution::Command) && super::parser::is_bare_input_redirect(&list) {
         return Err("unsupported shell syntax: read a file with $(<path); use $(cat <path)".into());

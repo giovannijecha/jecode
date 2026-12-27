@@ -220,7 +220,8 @@ those words. Use `$(cat <file)` instead of Bash's `$(<file)` shorthand.
 
 The interpreter parses the entire script before running any command, including
 scripts inside substitutions and expansions in unquoted here-documents.
-Unsupported syntax and unbalanced quotes stop that script with status `2`.
+Substitutions and compound commands each support up to 32 levels of nesting.
+Excess nesting, unsupported syntax and unbalanced quotes stop that script with status `2`.
 Single-quoted or escaped syntax stays literal; double quotes still allow `$`
 expansions. When a task needs a feature outside this language, the model can
 call an installed interpreter explicitly through `bash` with `executable`, for

@@ -146,7 +146,7 @@ pub(super) fn bodies(
         let parts = if document.quoted {
             vec![Part::Literal(text)]
         } else {
-            expanded(&text)?
+            expanded(&text, chars.substitution_depth)?
         };
         tokens[document.token].token = Token::Word(Word(parts));
         tokens[document.token].body = Some((body_start, chars.position));
@@ -156,8 +156,8 @@ pub(super) fn bodies(
 
 /// An unquoted body: `$` expansions apply and `\` escapes `$`, `` ` ``, `\`
 /// and newline; quotes are ordinary characters.
-fn expanded(text: &str) -> Result<Vec<Part>, String> {
-    let mut chars = Cursor::new(text);
+fn expanded(text: &str, substitution_depth: usize) -> Result<Vec<Part>, String> {
+    let mut chars = Cursor::new(text, substitution_depth);
     let mut parts = Vec::new();
     let mut literal = String::new();
     while let Some(ch) = chars.next() {
