@@ -278,12 +278,8 @@ impl App {
         self.refresh_agents();
     }
     pub(super) fn open_agents(&mut self) {
-        self.state.information = None;
-        self.state.selector = None;
-        self.state.processes = None;
-        self.state.suggestions.dismiss();
+        self.state.close_panels();
         self.state.agents_panel = Some(Panel::default());
-        self.state.todo_panel = None;
         self.refresh_agents();
     }
 
@@ -297,12 +293,36 @@ impl App {
     }
 
     pub(super) fn agents_scroll(&mut self, amount: i16) {
-        for _ in 0..amount.unsigned_abs().min(30) {
-            self.agents_key(Key {
-                code: if amount < 0 { 38 } else { 40 },
-                modifiers: 0,
-                character: 0,
-            });
+        let steps = usize::from(amount.unsigned_abs().min(30));
+        if steps == 0 {
+            return;
+        }
+        let room = super::view::agents_capacity(&self.state).max(1);
+        let records = &self.state.collaboration;
+        let Some(panel) = &mut self.state.agents_panel else {
+            return;
+        };
+        let filtered = panel.filtered(records);
+        let Some(&index) = filtered.get(panel.selected) else {
+            return;
+        };
+        if panel.expanded.is_some() {
+            let rows = super::view::agents::report(&records[index], self.state.width).len();
+            let page = room.saturating_sub(1).max(1);
+            let last = rows.saturating_sub(page);
+            let current = panel.offset.min(last);
+            panel.offset = if amount < 0 {
+                current.saturating_sub(steps)
+            } else {
+                (current + steps).min(last)
+            };
+        } else {
+            let last = filtered.len().saturating_sub(1);
+            panel.selected = if amount < 0 {
+                panel.selected.saturating_sub(steps)
+            } else {
+                (panel.selected + steps).min(last)
+            };
         }
     }
 

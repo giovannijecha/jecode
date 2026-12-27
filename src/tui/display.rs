@@ -97,7 +97,7 @@ impl Display {
 
     pub fn wait(&self, state: &State, now: Instant) -> Duration {
         if state.width < 2 || state.height < 2 {
-            Duration::from_millis(30)
+            Duration::MAX
         } else if self.working && !self.resize.pending() {
             Duration::ZERO
         } else {
@@ -106,9 +106,12 @@ impl Display {
     }
 
     pub fn draw(&mut self, state: &State, model: &str, directory: &str) -> Result<(), String> {
-        let output = self.update(state, model, directory, Instant::now());
-        if !output.is_empty() {
-            self.write_frame(&format!("\x1b[?2026h{output}\x1b[?2026l"))
+        let mut buffer = String::from("\x1b[?2026h");
+        let prefix = buffer.len();
+        self.update_into(state, model, directory, Instant::now(), &mut buffer);
+        if buffer.len() > prefix {
+            buffer.push_str("\x1b[?2026l");
+            self.write_frame(&buffer)
                 .map_err(|error| format!("Could not draw terminal: {error}"))?;
         }
         Ok(())
@@ -134,6 +137,7 @@ impl Display {
         stdout.flush()
     }
 
+    #[cfg(test)]
     pub(super) fn update(
         &mut self,
         state: &State,
@@ -141,8 +145,21 @@ impl Display {
         directory: &str,
         now: Instant,
     ) -> String {
+        let mut output = String::new();
+        self.update_into(state, model, directory, now, &mut output);
+        output
+    }
+
+    fn update_into(
+        &mut self,
+        state: &State,
+        model: &str,
+        directory: &str,
+        now: Instant,
+        output: &mut String,
+    ) {
         if state.width < 2 || state.height < 2 {
-            return String::new();
+            return;
         }
         self.select(state.generation);
         if self
@@ -184,7 +201,16 @@ impl Display {
         let mut lines: Vec<_> = self
             .visible
             .iter()
-            .map(|line| line.shortened(columns))
+            .map(|line| {
+                if !dragging
+                    && !line.spans.iter().any(|span| span.text.contains('\n'))
+                    && line.cells() <= columns
+                {
+                    line.clone()
+                } else {
+                    line.shortened(columns)
+                }
+            })
             .collect();
         if reading {
             lines.truncate(reading_capacity);
@@ -193,7 +219,8 @@ impl Display {
         if reading {
             view::reading(&mut frame, state, self.below, self.fresh);
         }
-        self.renderer.paint(&frame, state.width, state.height)
+        self.renderer
+            .paint_into(&frame, state.width, state.height, output);
     }
 }
 

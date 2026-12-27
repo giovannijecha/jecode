@@ -37,10 +37,8 @@ impl Resize {
         }
     }
     pub fn wait(&self, now: Instant) -> Duration {
-        self.deadline.map_or(Duration::from_millis(30), |deadline| {
-            deadline
-                .saturating_duration_since(now)
-                .min(Duration::from_millis(30))
+        self.deadline.map_or(Duration::MAX, |deadline| {
+            deadline.saturating_duration_since(now)
         })
     }
 }

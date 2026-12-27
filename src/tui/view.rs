@@ -263,6 +263,13 @@ pub(super) fn scroll_information(state: &mut State, code: u16) {
     }
 }
 
+pub(super) fn scroll_information_by(state: &mut State, delta: i16) {
+    let room = composer::panel_room(state);
+    if let Some(info) = &mut state.information {
+        information::scroll_by(info, delta, state.width.max(1), room);
+    }
+}
+
 /// Whether `line` is a panel's focused row.
 #[cfg(test)]
 pub(super) fn focused(line: &Line) -> bool {

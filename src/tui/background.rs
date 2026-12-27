@@ -53,13 +53,15 @@ impl Probe {
         Self::new()
     }
 
-    /// A lone Escape leaves at the decoder's pace; a recognized reply may
-    /// pause longer between its bytes.
+    /// A lone Escape leaves at the decoder's pace during startup and quickly
+    /// afterwards; a recognized reply may pause longer between its bytes.
     fn gap(&self) -> Duration {
         if self.bytes.len() > 1 {
             REPLY_GAP
-        } else {
+        } else if self.active {
             PREFIX_TIMEOUT
+        } else {
+            Duration::from_millis(25)
         }
     }
 

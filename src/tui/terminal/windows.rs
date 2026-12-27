@@ -3,7 +3,8 @@ use std::fs::OpenOptions;
 use std::io::{self, BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
+    Arc,
+    atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{self, Receiver, Sender},
 };
 use std::thread::{self, JoinHandle};
@@ -15,6 +16,7 @@ static NEXT_CHANNEL: AtomicU64 = AtomicU64::new(0);
 pub struct Terminal {
     pub input: Receiver<Input>,
     wake: Sender<Input>,
+    wake_pending: Arc<AtomicBool>,
     pub size: (usize, usize),
     control: ChildStdin,
     child: Child,
@@ -35,7 +37,7 @@ impl Terminal {
             .stdin(Stdio::piped())
             .stdout(Stdio::inherit())
             .stderr(Stdio::null());
-        let mut child = crate::auth::isolate_environment(&mut command)
+        let mut child = crate::redact::isolate_environment(&mut command)
             .spawn()
             .map_err(|error| format!("Could not start Windows terminal input: {error}"))?;
         let started = Instant::now();
@@ -78,6 +80,7 @@ impl Terminal {
         let mut terminal = Self {
             input,
             wake,
+            wake_pending: Arc::new(AtomicBool::new(false)),
             size: (80, 24),
             control,
             child,
@@ -102,12 +105,19 @@ impl Terminal {
         Ok(terminal)
     }
 
-    /// Posts `Input::Wake` into the input channel.
+    /// Posts at most one coalesced `Input::Wake` into the input channel.
     pub fn waker(&self) -> super::Waker {
         let wake = self.wake.clone();
+        let pending = Arc::clone(&self.wake_pending);
         super::Waker::new(move || {
-            let _ = wake.send(Input::Wake);
+            if !pending.swap(true, Ordering::AcqRel) {
+                let _ = wake.send(Input::Wake);
+            }
         })
+    }
+
+    pub fn acknowledge_wake(&self) {
+        self.wake_pending.store(false, Ordering::Release);
     }
 
     pub fn check(&mut self) -> Result<(), String> {

@@ -62,6 +62,7 @@ impl App {
         }
         if immediate {
             self.capture_input();
+            self.input_dirty = false;
         }
         let Some(handle) = &self.persistence else {
             return false;
@@ -326,6 +327,7 @@ impl App {
                 super::recovery::carry_draft(&mut self.state.editor, carried);
                 self.state.history.restore(document.input.history);
                 self.state.suggestions.refresh(&self.state.editor.text);
+                self.input_dirty = true;
                 self.restore_staged();
                 self.refresh_todo();
                 self.local_start(&format!("/resume {id}"));

@@ -63,6 +63,7 @@ impl App {
         self.persistence = agent.sessions();
         self.state.effort = agent.effort().name().into();
         self.state.clear();
+        self.input_dirty = true;
         self.refresh_mode();
         self.refresh_todo();
         self.reset_agents_observer();

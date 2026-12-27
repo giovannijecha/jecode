@@ -327,7 +327,7 @@ fn tiny_geometries_suspend_output_and_later_restore_the_latest_stream_and_draft(
         assert!(!display.needs_draw(&state, now + Duration::from_secs(1)));
         assert_eq!(
             display.wait(&state, now + Duration::from_secs(1)),
-            Duration::from_millis(30)
+            Duration::MAX
         );
     }
     geometry(&mut screen, &mut state, &mut display, 80, 24, now);

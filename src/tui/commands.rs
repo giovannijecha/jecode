@@ -28,6 +28,7 @@ impl App {
             return Ok(false);
         }
         self.state.sent();
+        self.input_dirty = true;
         let turn = self.held.is_some();
         if self.state.suggestions.visible
             && prompt.attachments.is_empty()

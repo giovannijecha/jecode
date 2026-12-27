@@ -282,11 +282,11 @@ impl App {
 
     /// An editing key on the chat draft.
     pub(super) fn edit_draft(&mut self, key: Key) {
-        let before = self.state.editor.text.clone();
+        let before_len = self.state.editor.text.len();
         if !self.state.editor.compose_key(key) {
             self.warn("Input exceeds 1 MiB · insertion rejected, your draft was kept");
         }
-        if self.state.editor.text != before {
+        if self.state.editor.text.len() != before_len {
             self.state.dismiss_on_edit();
             self.edited();
         }
@@ -303,9 +303,7 @@ impl App {
         } else if self.state.interaction() == Interaction::Todo {
             self.todo_scroll(amount);
         } else if self.state.interaction() == Interaction::Information {
-            for _ in 0..amount.unsigned_abs().min(30) {
-                super::view::scroll_information(&mut self.state, if amount < 0 { 38 } else { 40 });
-            }
+            super::view::scroll_information_by(&mut self.state, amount);
         } else if let Some(menu) = &mut self.state.selector {
             for _ in 0..amount.unsigned_abs().min(30) {
                 menu.move_selection(amount < 0);
@@ -372,9 +370,9 @@ impl App {
                 }
             }
             _ if menu.accepts_text() => {
-                let before = menu.editor.text.clone();
+                let before_len = menu.editor.text.len();
                 menu.editor.key(key);
-                if before != menu.editor.text {
+                if before_len != menu.editor.text.len() {
                     menu.refresh();
                     self.state.dismiss_on_edit();
                 }
@@ -385,6 +383,7 @@ impl App {
     }
 
     pub(super) fn edited(&mut self) {
+        self.input_dirty = true;
         self.state.suggestions.refresh(&self.state.editor.text);
     }
 

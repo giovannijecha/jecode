@@ -109,6 +109,7 @@ struct App {
     pending_command: Option<String>,
     exit_requested: bool,
     persistence: Option<crate::sessions::Handle>,
+    input_dirty: bool,
     saved_sessions: Vec<crate::sessions::Summary>,
     save_error: Option<String>,
     copy_targets: Vec<crate::copy::Target>,
@@ -202,6 +203,7 @@ impl App {
             pending_command: None,
             exit_requested: false,
             persistence,
+            input_dirty: true,
             saved_sessions: vec![],
             save_error: None,
             copy_targets: vec![],
@@ -336,6 +338,7 @@ pub(crate) fn launch(
         for event in events {
             // Worker events were polled above; a wake carries no input.
             if matches!(event, Input::Wake) {
+                app.terminal.as_ref().unwrap().acknowledge_wake();
                 continue;
             }
             let (forwarded, light) = background.feed(event);
@@ -349,8 +352,9 @@ pub(crate) fn launch(
             }
             dirty = true;
         }
-        if dirty {
+        if app.input_dirty {
             app.capture_input();
+            app.input_dirty = false;
         }
         dirty |= app.persist_input(false);
         if dirty || app.renderer.needs_draw(&app.state, Instant::now()) {
@@ -389,9 +393,13 @@ pub(crate) fn launch(
                 .map_or(delay, |due| delay.min(due.saturating_duration_since(now)));
             let delay = delay.min(background.wait().unwrap_or(Duration::MAX));
             let delay = delay.min(decoder.wait().unwrap_or(Duration::MAX));
-            if app.copy_job.is_some() || !app.imports.is_empty() || app.references_pending() {
+            if app.job.is_some()
+                || app.copy_job.is_some()
+                || !app.imports.is_empty()
+                || app.references_pending()
+            {
                 delay.min(Duration::from_millis(20))
-            } else if motion::loading(&app.state) {
+            } else if app.state.activity.is_some() || motion::loading(&app.state) {
                 delay.min(motion::FRAME)
             } else if app.state.processes.is_some() {
                 delay.min(processes::REFRESH)

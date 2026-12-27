@@ -78,6 +78,8 @@ impl Terminal {
         })
     }
 
+    pub fn acknowledge_wake(&self) {}
+
     pub fn check(&mut self) -> Result<(), String> {
         self.mode.check()
     }

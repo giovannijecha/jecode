@@ -224,6 +224,7 @@ impl App {
                     .queue
                     .inbox()
                     .with(|entries| entries.acknowledge(count));
+                self.input_dirty = true;
                 self.show_accepted(prompts);
             }
             Event::Collaboration { event } => {
