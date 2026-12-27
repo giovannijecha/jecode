@@ -29,15 +29,11 @@ fn fixture() -> (Directory, Agent) {
     (directory, agent)
 }
 
-fn read(id: &str, path: &str, execution: &str) -> ToolCall {
+fn read(id: &str, path: &str) -> ToolCall {
     ToolCall {
         id: id.into(),
         name: "read".into(),
-        arguments: Value::object([
-            ("path", Value::string(path)),
-            ("execution", Value::string(execution)),
-        ])
-        .encode(),
+        arguments: Value::object([("path", Value::string(path))]).encode(),
     }
 }
 
@@ -77,7 +73,7 @@ fn assert_reference_page(result: &Value, field: &str, reference: &str, marker: &
 }
 
 #[test]
-fn declared_parallel_reads_keep_history_and_skills_on_the_agent() {
+fn parallel_read_waves_keep_history_and_skills_on_the_agent() {
     let (_directory, mut agent) = fixture();
     let calls = [
         ("before-a", "notes.txt"),
@@ -87,13 +83,10 @@ fn declared_parallel_reads_keep_history_and_skills_on_the_agent() {
         ("after-a", "notes.txt"),
         ("after-b", "notes.txt"),
     ]
-    .map(|(id, path)| read(id, path, "parallel"));
-    let (mut trace, results) = execute(&mut agent, &calls);
+    .map(|(id, path)| read(id, path));
+    let (trace, results) = execute(&mut agent, &calls);
 
     assert_eq!(trace.len(), calls.len() * 2, "{trace:?}");
-    // The two workers in each file batch may finish in either order.
-    trace[2..4].sort_unstable();
-    trace[10..12].sort_unstable();
     assert_eq!(
         trace,
         [
@@ -130,35 +123,4 @@ fn declared_parallel_reads_keep_history_and_skills_on_the_agent() {
         "skill:example",
         "skill fixture",
     );
-}
-
-#[test]
-fn after_success_agent_reads_require_the_whole_preceding_batch() {
-    let (_directory, mut agent) = fixture();
-    for (path, field, marker) in [
-        ("history:memory", "history_reference", "history fixture"),
-        ("skill:example", "skill_reference", "skill fixture"),
-    ] {
-        for (prerequisite, succeeded) in [("missing.txt", false), ("notes.txt", true)] {
-            let calls = [
-                read("first", prerequisite, "parallel"),
-                read("second", "notes.txt", "parallel"),
-                read("dependent", path, "after_success"),
-            ];
-            let (_, results) = execute(&mut agent, &calls);
-            assert_eq!(results["first"].get("error").is_none(), succeeded);
-            assert!(results["second"].get("content").is_some());
-            let result = &results["dependent"];
-            if succeeded {
-                assert_reference_page(result, field, path, marker);
-            } else {
-                assert_eq!(
-                    result.get("outcome").and_then(Value::as_str),
-                    Some("not_executed"),
-                    "{path}: {result:?}"
-                );
-                assert!(result.get("content").is_none(), "{path}: {result:?}");
-            }
-        }
-    }
 }

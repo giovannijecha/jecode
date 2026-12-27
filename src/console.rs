@@ -73,15 +73,11 @@ impl<O: Write, E: Write> EventSink for Console<'_, O, E> {
                         call.distinguish = true;
                     }
                 }
-                let explicit = arguments
-                    .get("execution")
-                    .and_then(crate::json::Value::as_str)
-                    == Some("parallel");
                 self.active.insert(
                     id,
                     ActiveCall {
                         target: target.clone(),
-                        distinguish: overlap || explicit,
+                        distinguish: overlap,
                     },
                 );
                 format!("[tool: {name}] {target}")
@@ -245,27 +241,9 @@ mod tests {
     }
 
     #[test]
-    fn explicit_parallel_and_new_turn_reset_keep_receipts_unambiguous() {
+    fn new_turn_reset_keeps_receipts_unambiguous() {
         let (mut output, mut status) = (Vec::new(), Vec::new());
         let mut console = Console::new(&mut output, &mut status);
-        console
-            .emit(Event::ToolStarted {
-                id: "first".into(),
-                name: "read".into(),
-                arguments: Value::object([
-                    ("path", Value::string("src/first.rs")),
-                    ("execution", Value::string("parallel")),
-                ]),
-            })
-            .unwrap();
-        console
-            .emit(Event::ToolFinished {
-                id: "first".into(),
-                name: "read".into(),
-                summary: "done".into(),
-                result: Value::object([]),
-            })
-            .unwrap();
         console
             .emit(Event::ToolStarted {
                 id: "unclosed".into(),
@@ -292,7 +270,7 @@ mod tests {
         drop(console);
         assert_eq!(
             String::from_utf8(status).unwrap(),
-            "[tool: read] src/first.rs (from line 1, up to 200 lines)\n[read: done] src/first.rs (from line 1, up to 200 lines)\n[tool: read] old.rs (from line 1, up to 200 lines)\n[tool: read] new.rs (from line 1, up to 200 lines)\n[read: done]\n"
+            "[tool: read] old.rs (from line 1, up to 200 lines)\n[tool: read] new.rs (from line 1, up to 200 lines)\n[read: done]\n"
         );
     }
 }

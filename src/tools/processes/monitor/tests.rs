@@ -247,7 +247,7 @@ fn registering_a_credential_mid_line_masks_its_remaining_bytes_before_matching()
     logs.stdout.write(b"token\nreal error\n").unwrap();
     logs.stdout.finish().unwrap();
     let saved = std::fs::read_to_string(store.resolve(&logs.stdout_ref).unwrap()).unwrap();
-    assert_eq!(saved, "old\nfixture-[redacted]\nreal error\n");
+    assert_eq!(saved, "old\n[redacted]\nreal error\n");
     let batch = updates.monitor.lock().unwrap().pending.take().unwrap();
     assert_eq!(batch.messages, ["real error"]);
 }

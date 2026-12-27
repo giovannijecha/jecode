@@ -435,3 +435,18 @@ fn split_numbered_lines_resume_by_byte_without_repeating_the_prefix() {
     let tail = rest.get("content").unwrap().as_str().unwrap();
     assert_eq!(format!("first\r\n{preview}{tail}"), source);
 }
+
+#[cfg(unix)]
+#[test]
+fn writing_a_broken_symlink_reports_a_clear_symlink_error() {
+    use std::os::unix::fs::symlink;
+    let directory = Directory::new();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    symlink(root.join("missing.txt"), root.join("dangling.txt")).unwrap();
+    let error = write(
+        &root,
+        &arguments(&[("path", "dangling.txt"), ("content", "hello")]),
+    )
+    .unwrap_err();
+    assert!(error.contains("broken symlink"), "{error}");
+}

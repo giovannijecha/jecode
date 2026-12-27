@@ -88,10 +88,12 @@ repeated-command refusals or validation of model output.
 
 ### Tool scheduling
 
-Up to four adjacent eligible reads run together automatically: `list`,
-`search`, `read` (except `history:` and `skill:` references),
-`process list` and `web fetch` or `download` using GET
-or HEAD without a body.
+One deterministic scheduler governs every tool call. Adjacent eligible
+read-only calls run together automatically in waves of up to four workers:
+`list`, `search`, `read` (except `history:` and `skill:` references),
+`process list` and `web fetch` or `download` using GET or HEAD without a body.
+All state-changing calls, commands, plans, delegation and `history:` or
+`skill:` reads run serially in call order.
 
 The scheduler decodes arguments once per call during dispatch. The current
 wave and at most one lookahead hold these values, not the entire response.
@@ -99,30 +101,18 @@ Events use a masked copy; the original call stays intact for provider replay.
 Workers check the current conversation mode when they execute, not when the
 scheduler looks ahead.
 
-`agent/execution/scheduling.rs` keeps adjacent automatic and explicitly
-parallel calls in separate groups. `execution: serial` forces order without
-requiring success. `execution: after_success` depends on the entire previous
-group or single call in the same response. A group can span several waves of
-four workers. Plans, delegation, questions and `history:` or `skill:` reads
-always run alone. No path-based independence is inferred.
+`agent/execution/scheduling.rs` classifies each call into a parallel read wave
+or serial execution, rejecting retired `steps`, `parallel` and `execution`
+scheduling arguments. Duplicate tool call IDs split a parallel wave.
 
-`agent/execution/parallel.rs` runs both kinds of group. Automatic reads save
-one checkpoint for the completed group, then publish results in source order.
-Declared calls may have side effects, so the controller saves each receipt
-before announcing its completion, without waiting for slower calls. Both
-paths drain all started workers before another group starts and keep the
-model's results in source order.
+`agent/execution/parallel.rs` runs each read wave, saves one checkpoint for the
+completed wave, and publishes results in source order while draining every
+started worker before the next wave or serial call begins.
 
-`execute_calls` combines the success returned by each wave without reading
-back history. Skipped calls get a native `not_executed` receipt without a
-started checkpoint. No dependency state crosses a model response. Archived
-sequence receipts still supply Trace rows, changes, plan and skill history.
-
-`conversation/outcome.rs` distinguishes confirmed operation success from a
-provider error. A poll can successfully report a failed process. An unfinished
-command cannot satisfy a dependency. Live execution and recovery build the same
-tool messages. Declared calls checkpoint the error flag before masking can
-hide result keys. Replay preserves existing flags.
+`conversation/outcome.rs` marks provider tool errors for call failures and
+failed commands while preserving status reports (such as process polls) as
+ordinary tool results. Live execution and recovery build the same tool messages,
+and replay preserves existing flags.
 
 Collaborators send the main conversation's cache key (`prompt_cache_key`,
 OpenRouter `session_id`), since they share most of its request prefix.

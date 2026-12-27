@@ -303,6 +303,68 @@ fn search_is_literal_ascii_case_optional_and_retains_unicode() {
 }
 
 #[test]
+fn search_supports_extended_regex_with_gitignore_case_folding_and_byte_offsets() {
+    let (_directory, root) = fixture();
+    put(&root, ".gitignore", "ignored.txt\n");
+    put(&root, "ignored.txt", "fn ignored_123() {}\n");
+    put(
+        &root,
+        "code.rs",
+        "header\r\nfn alpha_42() {}\r\nFN BETA_99() {}\r\nliteral a.*b\r\n",
+    );
+    let matched = run(
+        &root,
+        "search",
+        [
+            ("query", Value::string(r"^fn\s+(alpha|beta)_\d+\(")),
+            ("regex", Value::Bool(true)),
+            ("context", Value::number(0)),
+        ],
+    );
+    assert_eq!(paths(&matched, "blocks"), ["code.rs"]);
+    assert_eq!(matched.get("matches_returned"), Some(&Value::number(1)));
+    let hit = crate::test_support::search_hits(&matched)[0];
+    assert_eq!(hit.get("line"), Some(&Value::number(2)));
+    assert_eq!(hit.get("byte_offset"), Some(&Value::number(8)));
+    let read = super::super::files::read_page(
+        &root.join("code.rs"),
+        &Value::object([("byte_offset", hit.get("byte_offset").unwrap().clone())]),
+        &Cancellation::default(),
+    )
+    .unwrap();
+    assert!(
+        read.get("content")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .starts_with("fn alpha_42()")
+    );
+
+    let folded = run(
+        &root,
+        "search",
+        [
+            ("query", Value::string(r"^fn\s+(alpha|beta)_\d+\(")),
+            ("regex", Value::Bool(true)),
+            ("case_sensitive", Value::Bool(false)),
+            ("context", Value::number(0)),
+        ],
+    );
+    assert_eq!(folded.get("matches_returned"), Some(&Value::number(2)));
+
+    let invalid = execute(
+        &root,
+        "search",
+        &Value::object([
+            ("query", Value::string("(unclosed")),
+            ("regex", Value::Bool(true)),
+        ]),
+        &Cancellation::default(),
+    );
+    assert!(invalid.is_err());
+}
+
+#[test]
 fn long_line_search_streams_across_utf8_and_chunk_boundaries_and_can_be_read_again() {
     let (_directory, root) = fixture();
     let source = format!(

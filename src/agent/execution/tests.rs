@@ -134,8 +134,11 @@ fn parallel_operations_exclude_state_changes_and_shared_cursors() {
 }
 
 #[test]
-fn duplicate_ids_split_declared_batches_without_serializing_distinct_suffix() {
+fn duplicate_ids_split_read_waves_without_serializing_distinct_suffix() {
     let project = Directory::new();
+    for path in ["first.txt", "second.txt", "third.txt", "fourth.txt"] {
+        fs::write(project.path().join(path), path).unwrap();
+    }
     let fixture = HttpFixture::new(vec![]);
     let mut agent = Agent::new(
         OpenRouter::fixture(fixture.endpoint.clone()),
@@ -149,13 +152,8 @@ fn duplicate_ids_split_declared_batches_without_serializing_distinct_suffix() {
     ]
     .map(|(id, path)| ToolCall {
         id: id.into(),
-        name: "write".into(),
-        arguments: Value::object([
-            ("path", Value::string(path)),
-            ("content", Value::string(path)),
-            ("execution", Value::string("parallel")),
-        ])
-        .encode(),
+        name: "read".into(),
+        arguments: Value::object([("path", Value::string(path))]).encode(),
     });
     let mut events = Vec::new();
     agent
@@ -177,11 +175,10 @@ fn duplicate_ids_split_declared_batches_without_serializing_distinct_suffix() {
         &events[2..5],
         ["start:second.txt", "start:third.txt", "start:fourth.txt"]
     );
-    assert_eq!(events.len(), 8);
-    assert!(events[5..].iter().all(|event| event.starts_with("finish:")));
-    for path in ["first.txt", "second.txt", "third.txt", "fourth.txt"] {
-        assert_eq!(fs::read_to_string(project.path().join(path)).unwrap(), path);
-    }
+    assert_eq!(
+        &events[5..],
+        ["finish:reused", "finish:third", "finish:fourth"]
+    );
     fixture.finish();
 }
 

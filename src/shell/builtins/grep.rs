@@ -10,8 +10,8 @@ mod search;
 #[path = "grep/walk.rs"]
 mod walk;
 
-use super::regex::{Edges, Regex, Syntax};
 use super::*;
+use crate::regex::{Edges, Regex, Syntax};
 use options::{Options, parse};
 use search::search;
 use std::io::Read;

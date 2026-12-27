@@ -157,7 +157,7 @@ fn operational_arguments_survive_journal_resume_and_record_projection() {
     ]);
     let bash = Value::object([
         ("command", Value::string("cargo test --locked --offline")),
-        ("execution", Value::string("after_success")),
+        ("timeout_seconds", Value::number(30)),
     ]);
     let calls = vec![
         stored_tool_call("read-range", "read", read.clone()),

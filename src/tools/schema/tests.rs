@@ -71,49 +71,35 @@ fn check_execution_option(tool: &Value) {
     let name = tool.get("name").and_then(Value::as_str).unwrap();
     let parameters = tool.get("parameters").unwrap();
     let props = parameters.get("properties").unwrap();
-    assert!(props.get("parallel").is_none());
-    let option = props.get("execution");
-    let expected: &[&str] = if matches!(name, "agent" | "todo_list") {
-        &["after_success"]
-    } else {
-        &["parallel", "serial", "after_success"]
-    };
-    let option = option.unwrap();
-    assert_eq!(option.get("type"), Some(&Value::string("string")));
-    assert_eq!(
-        option.get("enum"),
-        Some(&Value::Array(
-            expected.iter().copied().map(Value::string).collect()
-        )),
-        "{name}"
-    );
-    assert!(
-        !parameters
-            .get("required")
-            .unwrap()
-            .as_array()
-            .unwrap()
-            .contains(&Value::string("execution"))
-    );
+    assert!(props.get("parallel").is_none(), "{name}");
+    assert!(props.get("execution").is_none(), "{name}");
 }
 
 #[test]
-fn malformed_parallel_metadata_does_not_execute_a_write() {
+fn retired_scheduling_arguments_do_not_execute_a_write() {
     let directory = crate::test_support::Directory::new();
     let tools = crate::tools::Tools::new(directory.path()).unwrap();
-    for value in [Value::string("true"), Value::Null] {
+    for (field, value) in [
+        ("parallel", Value::string("true")),
+        ("parallel", Value::Null),
+        ("execution", Value::string("parallel")),
+        ("execution", Value::string("after_success")),
+    ] {
         let result = tools.execute(
             "write",
             &Value::object([
                 ("path", Value::string("must-not-exist.txt")),
                 ("content", Value::string("not written")),
-                ("parallel", value),
+                (field, value),
             ])
             .encode(),
         );
-        assert_eq!(
-            result.get("error").and_then(Value::as_str),
-            Some("The parallel argument was removed. Use execution instead.")
+        assert!(
+            result
+                .get("error")
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.contains("removed")),
+            "{field}: {result:?}"
         );
         assert!(!directory.path().join("must-not-exist.txt").exists());
     }
@@ -415,6 +401,10 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
         }
         if let Some(context_max) = context_max {
             assert!(fields.get("recursive").is_none());
+            assert_eq!(
+                fields.get("regex").unwrap().get("type"),
+                Some(&Value::string("boolean"))
+            );
             assert_eq!(
                 fields.get("case_sensitive").unwrap().get("type"),
                 Some(&Value::string("boolean"))

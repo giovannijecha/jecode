@@ -39,6 +39,8 @@ fn main() {
 }
 
 fn shell(out: &Path, assets: &mut Vec<(String, PathBuf)>, target: &str) {
+    println!("cargo:rerun-if-changed=src/regex.rs");
+    println!("cargo:rerun-if-changed=src/regex");
     println!("cargo:rerun-if-changed=src/shell.rs");
     println!("cargo:rerun-if-changed=src/shell");
     let binary = out.join(if target == "windows" {

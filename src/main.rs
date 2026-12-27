@@ -34,6 +34,7 @@ mod process;
 mod pty;
 mod redact;
 mod references;
+mod regex;
 mod scratch;
 mod selection;
 mod session;

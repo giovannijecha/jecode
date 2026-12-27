@@ -13,21 +13,17 @@ and limits.
 - An error, such as a missing file or a failed command, returns to the model as
   that call's result, so it can correct itself.
 - Up to four adjacent read-only calls, such as reads, listings and searches, run
-  at the same time. The model can also mark other adjacent calls as independent
-  to run them in parallel, at most four at once. Results always enter the
-  conversation in the original call order.
-- A call can depend on the success of the preceding operation or group in the
-  same response. For example, the model can request tests only if both edits
-  succeed. [Scheduling](../reference/TOOL_REFERENCE.md#scheduling) explains
-  when a call runs, waits or is skipped.
+  at the same time. State-changing calls run in order. Results always enter the
+  conversation in the original call order. See
+  [Scheduling](../reference/TOOL_REFERENCE.md#scheduling).
 - Jecode sets no limit on turn length, model requests or tool calls. A turn ends
   when the model answers without calling a tool, when you stop it, or on an
   error that needs you. See [Long-running work](LONG_WORK.md).
 
 ## Available tools
 
-The main agent has 13 tools in Full when `browser` is available, 12 without it.
-[Inspect](MODES.md#inspect) offers 8 tools: it omits `write`, `edit`, `bash`,
+The main agent has 12 tools in Full when `browser` is available, 11 without it.
+[Inspect](MODES.md#inspect) offers 7 tools: it omits `write`, `edit`, `bash`,
 `exec` and `browser` and limits the actions for `agent`, `web` and `process`.
 
 | Tool | What it does |
@@ -36,7 +32,7 @@ The main agent has 13 tools in Full when `browser` is available, 12 without it.
 | `write` | Create or replace a whole text file. |
 | `edit` | Apply exact text replacements to one file, or to any number of files in one call. Each file changes all or nothing; with several files, one that fails does not stop or undo the others. |
 | `list` | List files and directories, optionally recursively and filtered by a pattern. |
-| `search` | Find literal text in project files, with line numbers and context. |
+| `search` | Find literal or regular-expression text in project files, with line numbers and context. |
 | `bash` | Run commands in Jecode's own [command language](../reference/SHELL.md). |
 | `exec` | Run a program directly with exact arguments, optionally in an interactive terminal. |
 | `process` | Check, control or stop commands left running in the background. |
@@ -77,8 +73,8 @@ stores a copy and shows it to the model on the next request, as it does for
 search program. By default they skip hidden entries (names starting with `.`)
 and anything ignored by the project's `.gitignore` files or the repository's
 `info/exclude`. Your global Git excludes file is not read. Both can be asked to
-include hidden or ignored entries. `search` matches literal text; for regular
-expressions in Full the model can run a program through `bash` or `exec`.
+include hidden or ignored entries. `search` matches literal text by default, or
+extended regular expressions with `regex: true` (in both Inspect and Full).
 Both tools also work on directories in the agent's own `tmp:` area. `search`
 can also search a single temporary file or saved `output:` stream. Nearby hits
 share a block of lines. To read from a match, pass the block's `path` and

@@ -50,11 +50,12 @@ pub enum Stage {
     Completion,
     Tool(String),
     ReadBatch(Vec<String>),
+    #[cfg(test)]
     ToolBatch(Vec<String>),
+    #[cfg(test)]
     ToolBatchResult(crate::json::Value),
     ToolFinished,
     ReadBatchFinished,
-    ToolBatchFinished,
     Ready,
     Preserve,
     /// A backend selection must either be saved in full or leave its old state.
@@ -231,6 +232,7 @@ impl Handle {
         has_model: bool,
         stage: Stage,
     ) -> Result<(), String> {
+        #[cfg(test)]
         if let Stage::ToolBatchResult(receipt) = &stage {
             context::validate_batch_receipt(receipt)?;
         }
@@ -251,19 +253,21 @@ impl Handle {
         }
         let replacement = matches!(stage, Stage::Selection | Stage::Compaction)
             .then(|| (live.document.clone(), live.validated.clone()));
-        let preparation = matches!(
-            stage,
-            Stage::Begin | Stage::Continue | Stage::Accept(_) | Stage::ToolBatchResult(_)
-        )
-        .then(|| {
-            (
-                live.document.messages.len(),
-                live.document.events.len(),
-                live.document.pending.clone(),
-                live.validated.clone(),
-                live.document.input.clone(),
-            )
-        });
+        #[cfg(test)]
+        let is_batch_result = matches!(stage, Stage::ToolBatchResult(_));
+        #[cfg(not(test))]
+        let is_batch_result = false;
+        let preparation = (matches!(stage, Stage::Begin | Stage::Continue | Stage::Accept(_))
+            || is_batch_result)
+            .then(|| {
+                (
+                    live.document.messages.len(),
+                    live.document.events.len(),
+                    live.document.pending.clone(),
+                    live.validated.clone(),
+                    live.document.input.clone(),
+                )
+            });
         let appended = messages
             .iter()
             .skip(live.document.messages.len())
@@ -303,10 +307,12 @@ impl Handle {
             Stage::ReadBatch(ids) => {
                 live.document.pending.reads = ids.iter().map(|id| live.redactor.text(id)).collect();
             }
+            #[cfg(test)]
             Stage::ToolBatch(ids) => {
                 live.document.pending.batch = ids.iter().map(|id| live.redactor.text(id)).collect();
                 live.document.pending.completed.clear();
             }
+            #[cfg(test)]
             Stage::ToolBatchResult(receipt) => {
                 let receipt = live.redactor.value(&receipt);
                 live.document.pending.completed.push(receipt);
@@ -315,10 +321,6 @@ impl Handle {
                 live.document.pending.tool = None;
             }
             Stage::ReadBatchFinished => live.document.pending.reads.clear(),
-            Stage::ToolBatchFinished => {
-                live.document.pending.batch.clear();
-                live.document.pending.completed.clear();
-            }
             Stage::Ready => live.document.pending = Pending::default(),
             Stage::Accept(_) | Stage::Preserve | Stage::Selection | Stage::Compaction => {}
         }

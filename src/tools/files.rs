@@ -184,7 +184,14 @@ pub(super) fn writable_path(root: &Path, value: &str) -> Result<PathBuf, String>
     }
     let path = root.join(value);
     match fs::symlink_metadata(&path) {
-        Ok(_) => existing_path(root, value),
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() && fs::metadata(&path).is_err() {
+                return Err(format!(
+                    "Could not resolve path {value:?}: target is a broken symlink"
+                ));
+            }
+            existing_path(root, value)
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             let name = path.file_name().ok_or("The path must name a file")?;
             let parent = path

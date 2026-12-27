@@ -325,7 +325,7 @@ impl Parser {
             .ok_or(UNMATCHED_BRACKET)?;
         let name: String = rest[..end].iter().collect();
         self.at += end + 3;
-        let test = crate::shell::glob::named_class(&name)
+        let test = super::named_class(&name)
             .ok_or_else(|| format!("unknown character class [:{name}:]"))?;
         Ok(Item::Named(test, false))
     }

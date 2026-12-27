@@ -173,18 +173,7 @@ fn build_definitions(audience: Audience, browser: bool, mode: Mode) -> Value {
     Value::Array(tools)
 }
 
-pub(super) fn tool(
-    name: &str,
-    description: &str,
-    mut properties: Value,
-    required: &[&str],
-) -> Value {
-    let options = super::execution_options(name);
-    if !options.is_empty()
-        && let Value::Object(fields) = &mut properties
-    {
-        fields.insert("execution".into(), choices(options));
-    }
+pub(super) fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     Value::object([
         ("name", Value::string(name)),
         ("description", Value::string(description)),
@@ -407,7 +396,7 @@ fn base_definitions(browser: bool) -> Vec<Value> {
         tool(
             "exec",
             concat!(
-                "Run one executable with literal args, no shell. Bare names use PATH including shims. cwd relative to project (default); executable paths with directories relative to cwd. ",
+                "Run one executable with literal args, no shell. Bare names use PATH (on Windows, .exe executables; use an explicit path or shell for .cmd/.bat scripts). cwd relative to project (default); executable paths with directories relative to cwd. ",
                 "env strings set and null removes variables after stripping inherited provider credentials. stdin sends text then EOF (default EOF). Non-TTY waits (default 10 seconds), timeout_seconds, previews and saved refs follow bash. For servers use wait_ms:0 then check readiness. ",
                 "With tty:true omit stdin; always returns process_id for process write/resize/interrupt. stdout combines child streams, stderr carries bridge diagnostics.",
             ),

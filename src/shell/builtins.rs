@@ -11,8 +11,6 @@ use format::printf;
 mod grep;
 #[path = "builtins/predicates.rs"]
 mod predicates;
-#[path = "builtins/regex.rs"]
-mod regex;
 #[path = "builtins/text.rs"]
 mod text;
 #[path = "builtins/wc.rs"]
