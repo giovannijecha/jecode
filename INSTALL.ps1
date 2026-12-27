@@ -32,6 +32,9 @@ if (-not [IO.Path]::IsPathRooted($InstallRoot)) {
     throw 'InstallRoot must be an absolute directory path.'
 }
 $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
+if (-not $NoPath -and $InstallRoot.Contains(';')) {
+    throw 'InstallRoot contains a PATH separator. Choose another directory or use -NoPath.'
+}
 $binaryDirectory = Join-Path $InstallRoot 'bin'
 $installedBinary = Join-Path $binaryDirectory 'jecode.exe'
 $ownerFile = Join-Path $InstallRoot '.jecode-install'
@@ -93,7 +96,17 @@ function Add-DirectoryFirst {
     param([string] $ExistingPath, [string] $Directory, [switch] $ExpandEntries)
     if (-not $ExistingPath) { return $Directory }
     $target = $Directory.TrimEnd('\')
-    $remaining = @(foreach ($entry in ($ExistingPath -split ';')) {
+    # Split only outside quotes. Preserve even empty entries and an unmatched quoted tail.
+    $quoted = $false
+    $start = 0
+    $remaining = @(for ($i = 0; $i -le $ExistingPath.Length; $i++) {
+        if ($i -lt $ExistingPath.Length) {
+            if ($ExistingPath[$i] -eq '"') { $quoted = -not $quoted }
+            if ($quoted -or $ExistingPath[$i] -ne ';') { continue }
+        }
+        $entry = $ExistingPath.Substring($start, $i - $start)
+        $start = $i + 1
+        if ($quoted) { $entry; continue }
         $normalized = $entry.Trim().Trim('"')
         if ($ExpandEntries) { $normalized = [Environment]::ExpandEnvironmentVariables($normalized) }
         if (-not $normalized.TrimEnd('\').Equals($target, [StringComparison]::OrdinalIgnoreCase)) {

@@ -55,6 +55,12 @@ try {
     Add-RegistryPathDirectory -Key $key -Directory $directory | Out-Null
     Assert-Path -Key $key -Expected "$directory;$duplicate" -Kind $string
 
+    # A semicolon within a quoted directory is not a PATH separator.
+    $quoted = '"' + $directory + ';archive"'
+    $key.SetValue('Path', "$quoted;$directory", $string)
+    Add-RegistryPathDirectory -Key $key -Directory $directory | Out-Null
+    Assert-Path -Key $key -Expected "$directory;$quoted" -Kind $string
+
     $key.DeleteValue('Path')
     Add-RegistryPathDirectory -Key $key -Directory $directory | Out-Null
     Assert-Path -Key $key -Expected $directory -Kind $string
