@@ -71,7 +71,7 @@ pub(super) fn command(
     };
     let mut command = Command::new(program);
     command.args(&args).current_dir(cwd);
-    crate::auth::isolate_environment(&mut command);
+    crate::redact::isolate_environment(&mut command);
     if let Some(value) = arguments.get("env") {
         let Value::Object(env) = value else {
             return Err("env must be an object of string values or null".into());

@@ -101,7 +101,7 @@ pub fn copy(
     #[cfg(windows)]
     {
         let _ = terminal_available;
-        native_copy(windows_command(), text, cancellation)
+        native_copy(windows_command()?, text, cancellation)
     }
     #[cfg(not(windows))]
     {
@@ -170,23 +170,10 @@ fn native_copy(
 }
 
 #[cfg(windows)]
-const WINDOWS_SCRIPT: &str = "$ErrorActionPreference = 'Stop'; $reader = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false, $true), $false); $text = $reader.ReadToEnd(); $reader.Dispose(); Set-Clipboard -Value $text -ErrorAction Stop";
-
-#[cfg(windows)]
-fn windows_command() -> Command {
-    // Windows PowerShell is an OS-provided boundary. The fixed script reads
-    // exact UTF-8 bytes from stdin and writes a string with Set-Clipboard.
-    // User content never appears in command arguments or process output.
-    let mut command = crate::native::powershell();
-    command.args([
-        "-NoLogo",
-        "-NoProfile",
-        "-NonInteractive",
-        "-Sta",
-        "-Command",
-        WINDOWS_SCRIPT,
-    ]);
-    command
+fn windows_command() -> Result<Command, String> {
+    let mut command = Command::new(crate::native::helper("clipboard_windows")?);
+    command.arg("copy");
+    Ok(command)
 }
 
 #[cfg(test)]

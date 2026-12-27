@@ -11,11 +11,11 @@ pub(super) fn printf(args: &[String]) -> Outcome {
         let mut chars = format.chars().peekable();
         while let Some(ch) = chars.next() {
             if ch == '\\' {
-                output.push(match chars.next() {
-                    Some('n') => b'\n',
-                    Some('t') => b'\t',
-                    Some('r') => b'\r',
-                    Some('\\') => b'\\',
+                match chars.next() {
+                    Some('n') => output.push(b'\n'),
+                    Some('t') => output.push(b'\t'),
+                    Some('r') => output.push(b'\r'),
+                    Some('\\') | None => output.push(b'\\'),
                     Some(first @ '0'..='7') => {
                         let mut value = first.to_digit(8).unwrap();
                         for _ in 0..2 {
@@ -26,11 +26,13 @@ pub(super) fn printf(args: &[String]) -> Outcome {
                                 break;
                             }
                         }
-                        value as u8
+                        output.push(value as u8);
                     }
-                    Some(other) => other as u8,
-                    None => b'\\',
-                });
+                    Some(other) => {
+                        let mut encoded = [0u8; 4];
+                        output.extend_from_slice(other.encode_utf8(&mut encoded).as_bytes());
+                    }
+                }
             } else if ch == '%' {
                 if chars.peek() == Some(&'%') {
                     chars.next();

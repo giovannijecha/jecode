@@ -24,7 +24,10 @@ pub(super) fn expand(pattern: &[Item], cwd: &Path) -> Option<Vec<String>> {
         return None;
     }
     let components: Vec<&[Item]> = pattern
-        .split(|item| matches!(item, Item::Literal('/' | '\\')))
+        .split(|item| {
+            matches!(item, Item::Literal('/'))
+                || (cfg!(windows) && matches!(item, Item::Literal('\\')))
+        })
         .collect();
     let mut prefixes = vec![String::new()];
     for (index, component) in components.iter().enumerate() {

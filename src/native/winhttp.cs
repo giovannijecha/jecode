@@ -20,6 +20,7 @@ using System.Globalization;
 
 public static partial class JecodeHttp {
     const uint NoProxy = 1;
+    const uint NamedProxy = 3;
     const uint AutomaticProxy = 4;
     const uint Secure = 0x00800000;
     const uint DisableFeature = 63;
@@ -192,7 +193,59 @@ public static partial class JecodeHttp {
         if (status == ConnectingToServer) opened = true;
     }
 
+    static string EnvVar(string upper, string lower) {
+        string value = Environment.GetEnvironmentVariable(upper);
+        if (!string.IsNullOrEmpty(value)) return value.Trim();
+        value = Environment.GetEnvironmentVariable(lower);
+        return string.IsNullOrEmpty(value) ? null : value.Trim();
+    }
+
+    static bool Bypassed(Uri uri) {
+        string raw = EnvVar("NO_PROXY", "no_proxy");
+        if (string.IsNullOrEmpty(raw)) return false;
+        string host = uri.Host.ToLowerInvariant();
+        foreach (string item in raw.Split(',')) {
+            string entry = item.Trim().ToLowerInvariant();
+            if (entry.Length == 0) continue;
+            if (entry == "*") return true;
+            if (entry.StartsWith(".")) {
+                string bare = entry.Substring(1);
+                if (host == bare || host.EndsWith(entry)) return true;
+            } else if (host == entry || host.EndsWith("." + entry)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static string EnvProxy(Uri uri) {
+        if (uri.IsLoopback || Bypassed(uri)) return null;
+        string raw = uri.Scheme == "https"
+            ? (EnvVar("HTTPS_PROXY", "https_proxy") ?? EnvVar("HTTP_PROXY", "http_proxy"))
+            : EnvVar("HTTP_PROXY", "http_proxy");
+        if (string.IsNullOrEmpty(raw)) return null;
+        Uri proxy;
+        if (!Uri.TryCreate(raw.Contains("://") ? raw : "http://" + raw, UriKind.Absolute, out proxy))
+            return null;
+        if (proxy.Scheme != "http" || !string.IsNullOrEmpty(proxy.UserInfo)) return null;
+        return proxy.Host + ":" + proxy.Port.ToString(CultureInfo.InvariantCulture);
+    }
+
+    static readonly Dictionary<string, IntPtr> ProxySessions = new Dictionary<string, IntPtr>();
+
     static IntPtr Session(Uri uri) {
+        string envProxy = EnvProxy(uri);
+        if (envProxy != null) {
+            IntPtr existing;
+            if (ProxySessions.TryGetValue(envProxy, out existing)) return existing;
+            IntPtr named = WinHttpOpen(null, NamedProxy, envProxy, "<local>", 0);
+            Require(named, "open");
+            uint proto = Http2;
+            WinHttpSetOption(named, EnableHttpProtocol, ref proto, sizeof(uint));
+            WinHttpSetStatusCallback(named, Status, ConnectNotifications, IntPtr.Zero);
+            ProxySessions[envProxy] = named;
+            return named;
+        }
         int index = uri.IsLoopback ? 0 : 1;
         if (Sessions[index] != IntPtr.Zero) return Sessions[index];
         IntPtr session = WinHttpOpen(null, uri.IsLoopback ? NoProxy : AutomaticProxy, null, null, 0);

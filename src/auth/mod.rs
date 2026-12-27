@@ -29,6 +29,11 @@ pub fn isolate_environment(command: &mut Command) -> &mut Command {
     crate::redact::isolate_environment(command)
 }
 
+#[cfg(windows)]
+pub(crate) fn protect_file(path: &std::path::Path) -> Result<(), String> {
+    openai::native::protect(path, false)
+}
+
 /// Saved subscription account secrets across every account-backed provider.
 pub(crate) fn account_redactor(
     home: &std::path::Path,

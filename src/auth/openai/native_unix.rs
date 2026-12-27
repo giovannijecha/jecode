@@ -14,7 +14,7 @@ fn operation(op: u8, fields: &[&[u8]], cancel: &Cancellation) -> Result<Vec<u8>,
         input.extend_from_slice(field);
     }
     let mut command = Command::new(crate::native::helper("openai_crypto")?);
-    crate::auth::isolate_environment(&mut command);
+    crate::redact::isolate_environment(&mut command);
     let output = crate::process::run_observed(
         &mut command,
         Some(input),
@@ -50,20 +50,22 @@ fn checked_output(output: Output, cancel: &Cancellation) -> Result<Vec<u8>, Stri
 }
 
 pub fn random(count: usize, cancel: &Cancellation) -> Result<Vec<u8>, String> {
-    let length = u32::try_from(count).map_err(|_| "Random count too large")?;
-    let data = operation(b'r', &[&length.to_be_bytes()], cancel)?;
-    if data.len() != count {
-        return Err("Native random generator returned an invalid length".into());
+    use std::io::Read;
+    if cancel.requested() {
+        return Err("Operation cancelled".into());
     }
+    let mut data = vec![0u8; count];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut data))
+        .map_err(|_| "Native random generator failed".to_string())?;
     Ok(data)
 }
 
 pub fn sha256(data: &[u8], cancel: &Cancellation) -> Result<Vec<u8>, String> {
-    let digest = operation(b'h', &[data], cancel)?;
-    if digest.len() != 32 {
-        return Err("Native SHA-256 returned an invalid length".into());
+    if cancel.requested() {
+        return Err("Operation cancelled".into());
     }
-    Ok(digest)
+    Ok(crate::identity::sha256_bytes(data)?.to_vec())
 }
 
 pub fn verify_rs256(

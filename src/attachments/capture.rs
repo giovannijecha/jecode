@@ -16,15 +16,25 @@ const OUTPUT_LIMIT: usize = 96 * 1024 * 1024;
 
 /// Reads the clipboard image as PNG bytes.
 pub fn clipboard_image(cancellation: &Cancellation) -> Result<Vec<u8>, String> {
-    #[cfg(target_os = "linux")]
-    if !super::paths::wsl() {
-        let mut command = linux_command("clipboard")?;
-        return run(&mut command, None, Duration::from_secs(20), cancellation);
+    #[cfg(windows)]
+    {
+        let mut command = windows_command("clipboard")?;
+        run(&mut command, None, Duration::from_secs(20), cancellation)
     }
-    // Windows and WSL use the same clipboard through Windows interop.
-    let mut command = powershell(POWERSHELL_CLIPBOARD);
-    let stdout = run(&mut command, None, Duration::from_secs(20), cancellation)?;
-    crate::base64::decode(std::str::from_utf8(&stdout).unwrap_or("!"))
+    #[cfg(target_os = "linux")]
+    {
+        if super::paths::wsl() {
+            let mut command = powershell(POWERSHELL_CLIPBOARD);
+            if let Ok(stdout) = run(&mut command, None, Duration::from_secs(20), cancellation) {
+                return crate::base64::decode(std::str::from_utf8(&stdout).unwrap_or("!"));
+            }
+            if cancellation.requested() {
+                return Err("Operation cancelled".into());
+            }
+        }
+        let mut command = linux_command("clipboard")?;
+        run(&mut command, None, Duration::from_secs(20), cancellation)
+    }
 }
 
 /// Produces a provider-ready image at most 2048 pixels on its long side: PNG,
@@ -34,23 +44,40 @@ pub fn convert(
     data: &[u8],
     cancellation: &Cancellation,
 ) -> Result<(&'static str, Vec<u8>), String> {
-    #[cfg(target_os = "linux")]
-    if !super::paths::wsl() {
-        let mut command = linux_command("convert")?;
-        return linux_converted(run(
+    #[cfg(windows)]
+    {
+        let mut command = windows_command("convert")?;
+        binary_converted(run(
             &mut command,
             Some(data.to_vec()),
             Duration::from_secs(60),
             cancellation,
-        )?);
+        )?)
     }
-    let stdout = run(
-        &mut powershell(POWERSHELL_CONVERT),
-        Some(data.to_vec()),
-        Duration::from_secs(60),
-        cancellation,
-    )?;
-    windows_converted(stdout)
+    #[cfg(target_os = "linux")]
+    {
+        if super::paths::wsl() {
+            let mut command = powershell(POWERSHELL_CONVERT);
+            if let Ok(stdout) = run(
+                &mut command,
+                Some(data.to_vec()),
+                Duration::from_secs(60),
+                cancellation,
+            ) {
+                return windows_converted(stdout);
+            }
+            if cancellation.requested() {
+                return Err("Operation cancelled".into());
+            }
+        }
+        let mut command = linux_command("convert")?;
+        binary_converted(run(
+            &mut command,
+            Some(data.to_vec()),
+            Duration::from_secs(60),
+            cancellation,
+        )?)
+    }
 }
 
 fn run(
@@ -98,6 +125,7 @@ fn run(
     }
 }
 
+#[cfg(target_os = "linux")]
 const POWERSHELL_CLIPBOARD: &str = r#"$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $data = [System.Windows.Forms.Clipboard]::GetDataObject()
@@ -119,6 +147,7 @@ if ($null -eq $bytes -and [System.Windows.Forms.Clipboard]::ContainsImage()) {
 if ($null -eq $bytes) { exit 3 }
 [Console]::Out.Write([Convert]::ToBase64String($bytes))"#;
 
+#[cfg(target_os = "linux")]
 const POWERSHELL_CONVERT: &str = r#"$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $buffer = New-Object System.IO.MemoryStream
@@ -156,6 +185,7 @@ if ($output.Length -gt 524288) {
 }
 [Console]::Out.Write($extension + "`n" + [Convert]::ToBase64String($output.ToArray()))"#;
 
+#[cfg(target_os = "linux")]
 fn powershell(script: &str) -> Command {
     let mut command = crate::native::powershell();
     command.args([
@@ -169,6 +199,7 @@ fn powershell(script: &str) -> Command {
     command
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn windows_converted(stdout: Vec<u8>) -> Result<(&'static str, Vec<u8>), String> {
     let text = String::from_utf8(stdout).map_err(|_| "Image conversion failed")?;
     let (extension, data) = text.split_once('\n').ok_or("Image conversion failed")?;
@@ -180,8 +211,7 @@ fn windows_converted(stdout: Vec<u8>) -> Result<(&'static str, Vec<u8>), String>
     Ok((extension, crate::base64::decode(data)?))
 }
 
-#[cfg(any(target_os = "linux", test))]
-fn linux_converted(stdout: Vec<u8>) -> Result<(&'static str, Vec<u8>), String> {
+fn binary_converted(stdout: Vec<u8>) -> Result<(&'static str, Vec<u8>), String> {
     let (kind, bytes) = stdout.split_at(stdout.len().min(4));
     let extension = match kind {
         b"png\n" => "png",
@@ -192,6 +222,13 @@ fn linux_converted(stdout: Vec<u8>) -> Result<(&'static str, Vec<u8>), String> {
         return Err("Image conversion failed".into());
     }
     Ok((extension, bytes.to_vec()))
+}
+
+#[cfg(windows)]
+fn windows_command(action: &str) -> Result<Command, String> {
+    let mut command = Command::new(crate::native::helper("clipboard_windows")?);
+    command.arg(action);
+    Ok(command)
 }
 
 #[cfg(target_os = "linux")]
@@ -213,11 +250,11 @@ mod tests {
         );
         assert!(windows_converted(b"exe\nAAAA".to_vec()).is_err());
         assert_eq!(
-            linux_converted(b"png\n\x89PNG".to_vec()).unwrap(),
+            binary_converted(b"png\n\x89PNG".to_vec()).unwrap(),
             ("png", b"\x89PNG".to_vec())
         );
-        assert!(linux_converted(b"png\n".to_vec()).is_err());
-        assert!(linux_converted(b"other\nimage".to_vec()).is_err());
+        assert!(binary_converted(b"png\n".to_vec()).is_err());
+        assert!(binary_converted(b"other\nimage".to_vec()).is_err());
     }
 
     /// An uncompressed 24-bit BMP, a format providers do not take directly.

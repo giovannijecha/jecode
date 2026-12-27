@@ -250,5 +250,21 @@ pub(super) fn find_browser() -> Result<PathBuf, String> {
             }
         }
     }
+    #[cfg(not(windows))]
+    {
+        for candidate in [
+            "/usr/bin/google-chrome",
+            "/usr/bin/google-chrome-stable",
+            "/usr/bin/chromium",
+            "/usr/bin/chromium-browser",
+            "/snap/bin/chromium",
+            "/usr/bin/microsoft-edge",
+        ] {
+            let path = PathBuf::from(candidate);
+            if path.is_file() {
+                return Ok(path);
+            }
+        }
+    }
     Err("Chrome or Edge is not installed; set JECODE_BROWSER to its executable".into())
 }

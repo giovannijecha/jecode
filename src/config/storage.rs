@@ -244,6 +244,9 @@ impl Store {
             ));
         }
         // Callers keep the previous settings in memory on any error.
-        crate::disk::replace_file(&self.path, |file| file.write_all(bytes))
+        crate::disk::replace_file(&self.path, |file| file.write_all(bytes))?;
+        #[cfg(windows)]
+        let _ = crate::auth::protect_file(&self.path);
+        Ok(())
     }
 }
