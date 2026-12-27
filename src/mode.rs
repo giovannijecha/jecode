@@ -112,7 +112,7 @@ impl Mode {
         self == Self::Full
             || matches!(
                 name,
-                "read" | "list" | "search" | "web" | "process" | "agent" | "todo_list" | "ask_user"
+                "read" | "list" | "search" | "web" | "process" | "agent" | "todo_list"
             )
     }
 

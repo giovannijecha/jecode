@@ -45,7 +45,6 @@ impl App {
             || state.information.is_some()
             || state.processes.is_some()
             || state.agents_panel.is_some()
-            || state.ask_panel.is_some()
             || state.todo_panel.is_some();
         if !self.from_commands || open {
             return;

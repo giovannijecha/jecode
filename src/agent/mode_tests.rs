@@ -249,13 +249,6 @@ fn inspect_catalog_restricts_nested_actions_and_respects_delegation() {
     let project = Directory::new();
     let home = Directory::new();
     let mut agent = fixture(&project);
-    agent.questions().set_available(true);
-    assert!(
-        agent
-            .current_system_message()
-            .get(crate::tools::schema::ASK_USER)
-            .is_none()
-    );
     agent.enable_sessions(home.path()).unwrap();
     let system = agent.current_system_message();
     for main in [true, false] {
@@ -275,9 +268,8 @@ fn inspect_catalog_restricts_nested_actions_and_respects_delegation() {
         }
         assert!(find("steps").is_none());
         assert!(find("goal").is_none());
-        for name in ["agent", "ask_user"] {
-            assert_eq!(find(name).is_some(), main);
-        }
+        assert!(find("ask_user").is_none());
+        assert_eq!(find("agent").is_some(), main);
         for name in ["exec", "write", "edit", "bash", "browser"] {
             assert!(find(name).is_none());
         }

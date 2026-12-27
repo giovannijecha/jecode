@@ -185,7 +185,6 @@ impl App {
             || !self.state.queue.is_empty()
             || self.state.selector.is_some()
             || self.state.quitting.is_some()
-            || self.state.question.is_some()
             || self
                 .agent
                 .as_ref()

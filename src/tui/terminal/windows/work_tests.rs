@@ -1,8 +1,7 @@
 use super::{Terminal, probe};
 use crate::{
-    ask::Request,
     events::Event,
-    json::{self, Value},
+    json::Value,
     todo::{Plan, Task},
     tui::{
         line::Line,
@@ -41,97 +40,6 @@ pub(super) fn paint(
     io::stdout().flush().unwrap();
     assert_eq!(probe().lines().nth(1).unwrap(), expected);
     output
-}
-
-fn ask_frame(
-    state: &State,
-    renderer: &mut Renderer,
-    width: usize,
-    height: usize,
-    expected: [&str; 3],
-) {
-    let frame = view::frame(state, "fixture/model", "fixture");
-    for prefix in expected {
-        assert!(
-            frame.live.iter().any(|row| row.plain().starts_with(prefix)),
-            "Missing {prefix}: {:?}",
-            frame.live.iter().map(Line::plain).collect::<Vec<_>>()
-        );
-    }
-    assert!(
-        frame
-            .live
-            .iter()
-            .any(|row| row.plain().contains("Esc dismiss"))
-    );
-    paint(renderer, frame.live, width, height);
-}
-
-fn multiple_answers(state: &mut State, renderer: &mut Renderer, width: usize, height: usize) {
-    let request = state.question.clone().unwrap();
-    let question = &request.questions[1];
-    for columns in [40, 80] {
-        for light in [false, true] {
-            theme::set_light(light);
-            renderer.repaint();
-            state.width = columns;
-            let mut panel = crate::tui::ask::Panel::new(&request, None);
-            panel.switch(&request, true);
-            state.ask_panel = Some(panel);
-            ask_frame(
-                state,
-                renderer,
-                width,
-                height,
-                ["○ CSV ", "○ XLSX ", "Add your own answer"],
-            );
-
-            state.ask_panel.as_mut().unwrap().select(question);
-            ask_frame(
-                state,
-                renderer,
-                width,
-                height,
-                ["● CSV ", "○ XLSX ", "Add your own answer"],
-            );
-
-            let panel = state.ask_panel.as_mut().unwrap();
-            panel.move_row(question, false);
-            panel.select(question);
-            ask_frame(
-                state,
-                renderer,
-                width,
-                height,
-                ["● CSV ", "● XLSX ", "Add your own answer"],
-            );
-
-            state.ask_panel.as_mut().unwrap().select(question);
-            ask_frame(
-                state,
-                renderer,
-                width,
-                height,
-                ["● CSV ", "○ XLSX ", "Add your own answer"],
-            );
-
-            state
-                .ask_panel
-                .as_mut()
-                .unwrap()
-                .type_text(question, "Also JSON");
-            ask_frame(
-                state,
-                renderer,
-                width,
-                height,
-                ["● CSV ", "○ XLSX ", "Also JSON"],
-            );
-        }
-    }
-    theme::set_light(false);
-    renderer.repaint();
-    state.width = width;
 }
 
 /// A task as (title, status, collaborator); collaborators are `a1`, `a2`, ...
@@ -267,49 +175,6 @@ pub(super) fn console() {
     state.editor.insert("main draft survives");
     state.editor.cursor = 4;
     let draft = state.editor.clone();
-    let arguments = json::parse(
-        r#"{"questions":[{"id":"scope","title":"Export scope",
-        "question":"Which report rows should the CSV include?",
-        "context":"The current report is filtered by date.","options":[
-        {"id":"visible","label":"Visible rows","description":"Keep filters","recommended":true},
-        {"id":"all","label":"All rows","description":"Ignore filters"}]},
-        {"id":"formats","title":"Formats","question":"Which formats?","multiple":true,
-        "options":[{"id":"csv","label":"CSV"},{"id":"xlsx","label":"XLSX"}]}]}"#,
-    )
-    .unwrap();
-    let request = Request::parse("ask-1", &arguments).unwrap();
-    state.event(Event::ToolStarted {
-        id: request.id.clone(),
-        name: "ask_user".into(),
-        arguments: request.arguments(),
-    });
-    state.event(Event::UserQuestion { request });
-    let ask = view::frame(&state, "fixture/model", "fixture");
-    let shown: Vec<String> = ask.live.iter().map(Line::plain).collect();
-    for expected in [
-        "Question · Export scope",
-        "Which report rows should the CSV include?",
-        "○ Visible rows",
-        "○ All rows",
-        "Or type your own answer",
-        "Enter next",
-    ] {
-        assert!(
-            shown.iter().any(|row| row.contains(expected)),
-            "{expected}\n{shown:#?}"
-        );
-    }
-    assert!(
-        shown
-            .iter()
-            .any(|row| row.trim_end().ends_with("recommended"))
-    );
-    assert!(!shown.iter().any(|row| row.contains("ASK USER")));
-    assert_eq!(state.editor, draft);
-    paint(&mut renderer, ask.live, width, height);
-    multiple_answers(&mut state, &mut renderer, width, height);
-
-    state.ask_panel = None;
     // Only the call creating the plan has a row; the next set has none.
     let mut plan = None;
     for (id, status) in [("todo-1", "pending"), ("todo-2", "in_progress")] {

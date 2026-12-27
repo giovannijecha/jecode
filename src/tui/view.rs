@@ -1,5 +1,4 @@
 pub(in crate::tui) mod agents;
-mod ask;
 mod commands;
 mod composer;
 mod footer;
@@ -140,7 +139,6 @@ pub(super) enum Interaction {
     Selector,
     Information,
     Todo,
-    Question,
     Agents,
     Processes,
     Quit,
@@ -153,8 +151,6 @@ impl State {
             Interaction::Processes
         } else if self.agents_panel.is_some() {
             Interaction::Agents
-        } else if self.ask_panel.is_some() && self.question.is_some() {
-            Interaction::Question
         } else if self.todo_panel.is_some() {
             Interaction::Todo
         } else if self.information.is_some() {
@@ -202,11 +198,6 @@ pub(super) fn process_capacity(state: &State) -> usize {
 
 pub(super) fn agents_capacity(state: &State) -> usize {
     composer::panel_room(state)
-}
-
-/// The Ask block's body window while a question holds the composer.
-pub(super) fn ask_window(state: &State) -> Option<ask::Window> {
-    ask::window(state)
 }
 
 pub(super) fn todo_dimensions(state: &State) -> (usize, usize) {

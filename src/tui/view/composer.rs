@@ -1,6 +1,6 @@
 //! A single dock, shared by draft, completion, filters, questions and guards.
 use super::{
-    Interaction, agents, ask, footer, information, menus,
+    Interaction, agents, footer, information, menus,
     panel::{self, Part, Sheet},
     processes, status, todo,
 };
@@ -35,14 +35,6 @@ pub(super) fn render(
     };
     let room = height.saturating_sub(facts.len() + usize::from(alert.is_some()));
     let (mut lines, cursor) = match owner {
-        Interaction::Question => {
-            let (request, ask) = state
-                .question
-                .as_ref()
-                .zip(state.ask_panel.as_ref())
-                .expect("question owner");
-            ask::block(request, ask, columns, room)
-        }
         Interaction::Compose => draft(state, columns, room),
         _ => {
             let sheet = sheet(state, columns).expect("panel owner");
@@ -68,7 +60,7 @@ fn sheet(state: &State, columns: usize) -> Option<Sheet<'_>> {
         Interaction::Information => Some(information::sheet(state.information.as_ref()?, columns)),
         Interaction::Selector => Some(menus::sheet(state.selector.as_ref()?, columns)),
         Interaction::Completion => Some(super::commands::sheet(state, columns)),
-        Interaction::Question | Interaction::Compose => None,
+        Interaction::Compose => None,
     }
 }
 
@@ -141,7 +133,7 @@ fn measured(state: &State, sheet: &Sheet, columns: usize, height: usize) -> (Row
 fn panel_alert(state: &State, height: usize) -> bool {
     !matches!(
         state.interaction(),
-        Interaction::Compose | Interaction::Question | Interaction::Quit
+        Interaction::Compose | Interaction::Quit
     ) && height >= 7
         && state.notice.iter().chain(&state.copy_notice).any(|n| {
             !n.in_progress()

@@ -131,26 +131,12 @@ impl Agent {
         }
         let running = self.collaboration.call();
         let executing = Instant::now();
-        let outcome = if call.name == "ask_user" {
-            Execution {
-                result: self.ask_tool(call, &prepared.arguments, events),
-                change: None,
-            }
-        } else {
-            self.execute_tool_with_change(&call.name, &prepared.arguments, self.modes.current())
-        };
-        if call.name == "ask_user" && self.questions.is_suspended() {
-            // The question resumes alone; later calls in the turn never ran.
-            self.cancel_calls(remaining);
-            return Err("Question saved for resume".into());
-        }
+        let outcome =
+            self.execute_tool_with_change(&call.name, &prepared.arguments, self.modes.current());
         let timing = clock.finish(executing);
         let result = &outcome.result;
         drop(running);
         self.tool_result(call, result);
-        if call.name == "ask_user" {
-            self.questions.complete(&call.id);
-        }
         self.record_tool_timing(call, timing);
         let change = outcome.change.map(|change| change.redacted(&self.redactor));
         if let Some(change) = &change {

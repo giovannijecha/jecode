@@ -7,7 +7,7 @@ diagnose behavior and write [skills](../usage/SKILLS.md).
 
 This reference covers the full catalog. [Inspect](../usage/MODES.md#inspect)
 limits each call independently. Collaborators use the same
-mode but never have `agent` or `ask_user`.
+mode but never have `agent`.
 
 ## Arguments
 
@@ -27,7 +27,6 @@ Jecode derives [Trace rows](../usage/TOOL_ACTIVITY.md#read-a-trace-row) from the
 | `web` | `action`; `url` for `fetch` and `download`; `urls` or `crawl_id` for `crawl` | `method`, `headers`, `body`, `timeout_seconds`, `max_bytes`, `max_pages`, `max_depth`, `same_origin`, `path_prefix` |
 | `browser` | `action`; `url` for `navigate`; `key` for `press`; `text` for `fill`/`type`; `expression` for `evaluate`; `method` for `cdp` | `url`, `visible`, `profile`, `browser_id`, `tab_id`, `selector`, `text`, `key`, `modifiers`, `params`, `timeout_ms`, `x`, `y`, `delta_y`, `width`, `height`, `filter`, `limit`, `cursor` |
 | `agent` | `action` | See [Collaborating agents](../usage/COLLABORATION.md#agent-actions). |
-| `ask_user` | `questions` | See [Questions and plans](../usage/QUESTIONS_AND_PLANS.md#question-format). |
 | `todo_list` | `action`: `get`, `set` or `update`; `title` and `tasks` for `set`; `tasks` for `update` | See [Plan format](../usage/QUESTIONS_AND_PLANS.md#plan-format) for task fields and examples. |
 
 ## Scheduling
@@ -49,10 +48,6 @@ declared groups never merge. A group runs in waves of up to four workers;
 a failure in the first wave still counts when the last wave finishes. Jecode
 does not infer independence from file paths. Reads of `history:` and `skill:`
 always run alone. On `agent` and `todo_list` only `after_success` is available.
-`ask_user` has no execution option. A live answer satisfies a following
-`after_success` regardless of what the answer says. For consent or any choice
-that affects the next action, wait to read the answer first. Dismissal or
-unavailable input does not satisfy a dependency.
 
 For example, send two independent edits with `execution: parallel` followed by
 a test command with `execution: after_success`. Both edits can run. If either

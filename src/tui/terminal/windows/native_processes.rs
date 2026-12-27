@@ -66,12 +66,6 @@ pub(super) fn console() {
             let mut state = footer(columns);
             state.todo_panel = Some(crate::tui::todo::Panel::default());
             paint(columns, state, "Filter tasks");
-            let mut state = footer(columns);
-            let args=crate::json::parse(r#"{"questions":[{"id":"choice","title":"Folder","question":"Where should exports go?"}]}"#).unwrap();
-            let request = crate::ask::Request::parse("ask", &args).unwrap();
-            state.ask_panel = Some(crate::tui::ask::Panel::new(&request, None));
-            state.question = Some(request);
-            paint(columns, state, "Type your answer");
             paint(columns, sheet(columns, root_output()), "root exited 0");
             if columns >= 80 {
                 paint(

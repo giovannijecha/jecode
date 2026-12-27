@@ -109,7 +109,6 @@ fn gallery() {
             cases.push(("conversation", conversation(width, height)));
             cases.push(("waiting", waiting(width, height)));
             cases.extend(super::composer::states(width));
-            cases.push(("question", super::alignment::ask(width)));
             cases.push(("plan", super::alignment::long_plan(width)));
             let mut commands = conversation(width, height);
             commands.selector = Some(crate::tui::selector::Selector::commands(|_| false));

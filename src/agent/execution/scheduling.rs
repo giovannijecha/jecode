@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn only_eligible_calls_can_join_workers() {
-        for name in ["agent", "todo_list", "ask_user", "steps"] {
+        for name in ["agent", "todo_list", "steps"] {
             let mut call = read(0, Some("parallel"));
             call.name = name.into();
             assert!(Prepared::new(&call).schedule.is_err());

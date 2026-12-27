@@ -109,12 +109,12 @@ fn process_receipts_keep_their_order_while_a_question_is_open() {
         ("type", Value::string("turn_start")),
         ("after_message", Value::number(1)),
     ]));
-    // All three receipts arrive between the saved question and its answer.
-    let mut question = crate::json::parse(
-        r#"{"questions":[{"id":"format","title":"Format","question":"Which format?"}]}"#,
-    )
-    .unwrap();
-    let call = stored_tool_call("ask", "ask_user", question.clone());
+    // All three receipts arrive after the saved tool call.
+    let call = stored_tool_call(
+        "read-1",
+        "read",
+        Value::object([("path", Value::string("src/main.rs"))]),
+    );
     current.archive.messages.lock().unwrap().extend([
         Value::object([
             ("role", Value::string("user")),
@@ -126,12 +126,10 @@ fn process_receipts_keep_their_order_while_a_question_is_open() {
         ]),
         Value::object([
             ("role", Value::string("tool")),
-            ("tool_call_id", Value::string("ask")),
-            ("content", Value::string(r#"{"outcome":"dismissed"}"#)),
+            ("tool_call_id", Value::string("read-1")),
+            ("content", Value::string(r#"{"content":"ok"}"#)),
         ]),
     ]);
-    set(&mut question, "type", Value::string("user_question"));
-    set(&mut question, "tool_call_id", Value::string("ask"));
     let done = |id: &str, after: &str| {
         Value::object([
             ("type", Value::string("process_finished")),
@@ -149,8 +147,7 @@ fn process_receipts_keep_their_order_while_a_question_is_open() {
         true,
     );
     for mut receipt in [
-        question,
-        done("first", "ask"),
+        done("first", "read-1"),
         returned,
         done("second", "collaboration:1"),
     ] {
@@ -174,7 +171,12 @@ fn process_receipts_keep_their_order_while_a_question_is_open() {
         .collect();
     assert_eq!(
         ids,
-        ["ask", "process:first", "collaboration:1", "process:second"]
+        [
+            "read-1",
+            "process:first",
+            "collaboration:1",
+            "process:second"
+        ]
     );
 }
 

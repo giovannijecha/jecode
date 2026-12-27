@@ -35,7 +35,6 @@ pub struct Agent {
     inbox: crate::inbox::Inbox,
     accounting: Mutex<backend::Accounting>,
     collaboration: crate::collaboration::Observer,
-    questions: crate::ask::Observer,
     modes: crate::mode::Modes,
     child: bool,
     process_resume: processes::Resume,
@@ -100,7 +99,6 @@ impl Agent {
             inbox: crate::inbox::Inbox::default(),
             accounting: Mutex::default(),
             collaboration,
-            questions: crate::ask::Observer::default(),
             modes: crate::mode::Modes::default(),
             child: false,
             process_resume: processes::Resume::Automatic,
@@ -179,10 +177,6 @@ impl Agent {
         self.collaboration.clone()
     }
 
-    pub fn questions(&self) -> crate::ask::Observer {
-        self.questions.clone()
-    }
-
     /// Prompts submitted while this agent works; ordinary messages join the active turn.
     pub fn inbox(&self) -> crate::inbox::Inbox {
         self.inbox.clone()
@@ -233,9 +227,6 @@ impl Agent {
                 }
                 break;
             }
-        }
-        if self.questions.is_suspended() {
-            return self.checkpoint(crate::sessions::Stage::Preserve);
         }
         if let Err(error) = &result {
             self.record_turn_error(error, &partial);
@@ -402,7 +393,6 @@ impl Drop for Agent {
     }
 }
 
-mod ask;
 mod backend;
 mod collaboration;
 mod compaction;

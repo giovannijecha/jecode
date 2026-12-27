@@ -2,12 +2,7 @@ use crate::json::Value;
 
 /// The operational target of this invocation.
 pub fn target(name: &str, arguments: &Value) -> String {
-    if name == "ask_user"
-        && let Ok(request) = crate::ask::Request::parse("", arguments)
-    {
-        return request.subject();
-    }
-    if matches!(name, "ask_user" | "todo_list") {
+    if name == "todo_list" {
         return arguments
             .get("title")
             .and_then(Value::as_str)

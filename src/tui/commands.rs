@@ -25,9 +25,6 @@ impl App {
             return Ok(false);
         }
         if prompt.is_empty() {
-            if self.state.question.is_some() {
-                self.open_ask();
-            }
             return Ok(false);
         }
         self.state.sent();

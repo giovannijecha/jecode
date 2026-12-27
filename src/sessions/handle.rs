@@ -165,15 +165,6 @@ impl Handle {
                 .push(crate::mode::Mode::Inspect.event(Some(document.messages.len())));
         }
         context::validate_from(&document, &mut validated)?;
-        let awaiting_question = document.pending.tool.as_ref().is_some_and(|id| {
-            document.events.iter().any(|event| {
-                event.get("type").and_then(crate::json::Value::as_str) == Some("user_question")
-                    && event
-                        .get("tool_call_id")
-                        .and_then(crate::json::Value::as_str)
-                        == Some(id)
-            })
-        });
         let handle = Self::with_lease(store, document, redactor, Some(Arc::new(lease)), validated);
         Ok((
             handle,
@@ -184,9 +175,7 @@ impl Handle {
                 } else {
                     ""
                 },
-                if awaiting_question {
-                    "Question awaits your answer."
-                } else if interrupted {
+                if interrupted {
                     "Interrupted work recovered; ready for a new request."
                 } else {
                     "Ready for a new request."
@@ -323,16 +312,6 @@ impl Handle {
                 live.document.pending.completed.push(receipt);
             }
             Stage::ToolFinished => {
-                if live
-                    .document
-                    .input
-                    .question
-                    .as_ref()
-                    .is_some_and(|draft| Some(&draft.id) == live.document.pending.tool.as_ref())
-                {
-                    live.document.input.question = None;
-                    live.last_ui_input = None;
-                }
                 live.document.pending.tool = None;
             }
             Stage::ReadBatchFinished => live.document.pending.reads.clear(),

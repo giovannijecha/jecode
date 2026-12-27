@@ -9,7 +9,7 @@ fn tool_catalog_and_encoded_size_are_reused() {
 #[test]
 fn catalog_guidance_matches_the_available_tools() {
     for mode in [Mode::Full, Mode::Inspect] {
-        for audience in [Audience::Child, Audience::Headless, Audience::Interactive] {
+        for audience in [Audience::Child, Audience::Main] {
             for browser in [true, false] {
                 let (tools, size) = catalog(audience, browser, mode);
                 assert_eq!(*size, tools.encode().len());
@@ -36,10 +36,7 @@ fn catalog_guidance_matches_the_available_tools() {
                 );
                 assert!(read.get("properties").unwrap().get("paths").is_none());
                 assert!(help("steps").is_none());
-                assert_eq!(
-                    help("ask_user").is_some(),
-                    audience == Audience::Interactive
-                );
+                assert!(help("ask_user").is_none());
                 assert_eq!(help("agent").is_some(), audience != Audience::Child);
                 let rendered = mode == Mode::Full && browser;
                 assert_eq!(help("browser").is_some(), rendered);
@@ -76,10 +73,6 @@ fn check_execution_option(tool: &Value) {
     let props = parameters.get("properties").unwrap();
     assert!(props.get("parallel").is_none());
     let option = props.get("execution");
-    if name == "ask_user" {
-        assert!(option.is_none());
-        return;
-    }
     let expected: &[&str] = if matches!(name, "agent" | "todo_list") {
         &["after_success"]
     } else {
@@ -383,7 +376,6 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
             "search",
             "agent",
             "todo_list",
-            "ask_user",
         ]
     );
     for (name, required, context_max) in [
@@ -447,7 +439,7 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
 
 #[test]
 fn alerts_are_explicit_and_never_advertised_in_inspect() {
-    for audience in [Audience::Child, Audience::Headless, Audience::Interactive] {
+    for audience in [Audience::Child, Audience::Main] {
         let full = &catalog(audience, true, Mode::Full).0;
         let inspect = &catalog(audience, true, Mode::Inspect).0;
         for (tools, enabled) in [(full, true), (inspect, false)] {

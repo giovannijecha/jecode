@@ -1,7 +1,5 @@
 mod activity;
 mod agents;
-mod arrival;
-mod ask;
 mod attach;
 mod background;
 mod cards;
@@ -129,12 +127,9 @@ struct App {
     /// after a stopped or failed turn, until the user sends something.
     process_auto_resume: bool,
     collaboration_observer: crate::collaboration::Observer,
-    question_observer: crate::ask::Observer,
     /// The conversation's mode, shared with the agent and its collaborators.
     modes: crate::mode::Modes,
     todo_message_len: usize,
-    /// When the chat draft was last typed in, until it is sent.
-    typed: Option<Instant>,
     collaboration_cursor: usize,
     /// The record revisions `state.collaboration` shows.
     collaboration_records: Vec<crate::collaboration::Seen>,
@@ -172,10 +167,8 @@ impl App {
             pending_alerts: VecDeque::new(),
             process_auto_resume: true,
             collaboration_observer: agent.collaboration(),
-            question_observer: agent.questions(),
             modes: agent.modes(),
             todo_message_len: usize::MAX,
-            typed: None,
             collaboration_cursor: 0,
             collaboration_records: Vec::new(),
             collaboration_seen: HashSet::new(),
@@ -223,8 +216,6 @@ impl App {
         };
         app.watch_processes();
         app.refresh_agents();
-        app.question_observer.set_available(true);
-        app.refresh_question();
         app.refresh_mode();
         app.refresh_todo();
         app.refresh_context();
@@ -423,17 +414,6 @@ pub(crate) fn launch(
 
 impl Drop for App {
     fn drop(&mut self) {
-        // Waiting calls end unrun; resume records them as not run.
-        if self
-            .state
-            .activity
-            .as_ref()
-            .is_some_and(|activity| activity.stopping)
-        {
-            self.question_observer.set_available(false);
-        } else {
-            self.question_observer.suspend();
-        }
         if let Some(worker) = &self.worker {
             worker.cancel();
         }
@@ -491,8 +471,6 @@ mod long_work_smoke;
 mod manual_tests;
 #[cfg(test)]
 mod measurement_tests;
-#[cfg(test)]
-mod measurement_work_tests;
 #[cfg(test)]
 mod persistence_smoke;
 #[cfg(test)]

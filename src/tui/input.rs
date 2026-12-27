@@ -54,14 +54,6 @@ impl App {
                 self.agents_text(&text);
                 return Ok(false);
             }
-            Decoded::Text(text) if self.state.interaction() == Interaction::Question => {
-                self.ask_text(&text, false);
-                return Ok(false);
-            }
-            Decoded::Paste(text) if self.state.interaction() == Interaction::Question => {
-                self.ask_text(&text, true);
-                return Ok(false);
-            }
             Decoded::Text(text) | Decoded::Paste(text)
                 if self.state.interaction() == Interaction::Todo =>
             {
@@ -78,8 +70,7 @@ impl App {
                 return Ok(false);
             }
             Decoded::Error
-                if self.state.interaction() == Interaction::Question
-                    || self.state.interaction() == Interaction::Todo
+                if self.state.interaction() == Interaction::Todo
                     || self.state.interaction() == Interaction::Information =>
             {
                 self.warn("Input exceeds 1 MiB · panel input unchanged");
@@ -163,10 +154,6 @@ impl App {
         }
         if self.state.interaction() == Interaction::Agents {
             self.agents_key(key);
-            return Ok(false);
-        }
-        if self.state.interaction() == Interaction::Question {
-            self.ask_key(key);
             return Ok(false);
         }
         if self.state.interaction() == Interaction::Todo {
@@ -259,7 +246,6 @@ impl App {
         }
         match key.code {
             13 if !key.shift() && !key.alt() && !key.ctrl() => {
-                self.typed = None;
                 return self.submit();
             }
             112 if self.deletion_job.is_none() => self.help(),
@@ -284,14 +270,12 @@ impl App {
         Ok(false)
     }
 
-    /// Text typed (`typed`) or pasted into the chat draft, also while a request that
-    /// arrived during the typing guards its answer.
+    /// Text typed (`typed`) or pasted into the chat draft.
     pub(super) fn continue_draft(&mut self, text: &str, typed: bool) {
         if !self.state.editor.compose(text, typed) {
             self.warn("Input exceeds 1 MiB · insertion rejected, your draft was kept");
         } else {
             self.state.dismiss_on_edit();
-            self.typed = Some(std::time::Instant::now());
             self.edited();
         }
     }
@@ -303,7 +287,6 @@ impl App {
             self.warn("Input exceeds 1 MiB · insertion rejected, your draft was kept");
         }
         if self.state.editor.text != before {
-            self.typed = Some(std::time::Instant::now());
             self.state.dismiss_on_edit();
             self.edited();
         }
@@ -317,8 +300,6 @@ impl App {
             self.process_scroll(amount);
         } else if self.state.interaction() == Interaction::Agents {
             self.agents_scroll(amount);
-        } else if self.state.interaction() == Interaction::Question {
-            self.ask_scroll(amount);
         } else if self.state.interaction() == Interaction::Todo {
             self.todo_scroll(amount);
         } else if self.state.interaction() == Interaction::Information {

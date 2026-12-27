@@ -43,11 +43,9 @@ The main agent has 13 tools in Full when `browser` is available, 12 without it.
 | `web` | Fetch, download or crawl web pages over HTTP(S). |
 | `browser` | Control an installed Chrome or Edge browser. |
 | `agent` | Delegate work to [collaborators](COLLABORATION.md). Main agent only. |
-| `ask_user` | Ask you one or more [questions](QUESTIONS_AND_PLANS.md) and wait for answers. Main agent only. |
 | `todo_list` | Keep a [plan](QUESTIONS_AND_PLANS.md#plans) for the conversation. |
 
-Within each mode, collaborators get the same tools except `agent` and
-`ask_user`. They work in the same project as the main agent. In Inspect, the
+Within each mode, collaborators get the same tools except `agent`. They work in the same project as the main agent. In Inspect, the
 main agent can delegate analysis and review reports, but cannot stop or close
 active collaborators or stop their processes. It can close idle assignments
 only when they have no active processes.

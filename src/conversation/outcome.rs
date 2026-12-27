@@ -37,18 +37,13 @@ fn failure(tool: &str, result: &Value) -> Option<Failure> {
         || result.get("timed_out") == Some(&Value::Bool(true))
         || result.get("cancelled") == Some(&Value::Bool(true))
         || (command_or_process && status == Some("timed_out"));
-    let expected = if tool == "ask_user" {
-        "answered"
-    } else {
-        "completed"
-    };
     // Stopping a process can be the requested action, unlike a stopped command.
     if command && (unsuccessful || status == Some("stopped")) {
         Some(Failure::Call)
     } else if unsuccessful
         || result
             .get("outcome")
-            .is_some_and(|v| v.as_str() != Some(expected))
+            .is_some_and(|v| v.as_str() != Some("completed"))
     {
         Some(Failure::Operation)
     } else {
@@ -144,8 +139,6 @@ mod tests {
             ("web", r#"{"complete":true,"errors_count":1}"#, INCOMPLETE),
             ("list", r#"{"errors_count":1,"errors":[]}"#, INCOMPLETE),
             ("search", r#"{"complete":false,"errors_count":0}"#, CONTINUE),
-            ("ask_user", r#"{"outcome":"answered"}"#, CONTINUE),
-            ("ask_user", r#"{"outcome":"dismissed"}"#, INCOMPLETE),
             ("write", r#"{"outcome":"answered"}"#, INCOMPLETE),
             ("read", r#"{"error":"missing"}"#, CALL_FAILED),
             (

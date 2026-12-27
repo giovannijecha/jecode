@@ -209,12 +209,6 @@ impl Rows {
                 return vec![crate::tui::activity::summary(*elapsed, *usage, columns)];
             }
             Item::Text { .. } => Vec::new(),
-            Item::Tool {
-                name,
-                arguments,
-                result: Some(result),
-                ..
-            } if name == "ask_user" => crate::tui::ask::transcript(arguments, result, columns),
             Item::Tool { presentation, .. } => presentation.trace.rows(items, columns),
         };
         let mut lines = lines;

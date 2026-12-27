@@ -25,7 +25,6 @@ impl Agent {
     pub fn can_continue_processes(&self) -> bool {
         !self.ends_with_answer()
             && self.prepared.is_none()
-            && !self.has_pending_question()
             && !self.cancellation.requested()
             && (self.tools.process_completion_waiting() || self.tools.process_root_notice_waiting())
     }

@@ -8,20 +8,17 @@ mod work;
 
 pub(crate) const NO_BROWSER: &str = "jecode_no_browser";
 
-pub(crate) const ASK_USER: &str = "jecode_ask_user";
-
 #[derive(Clone, Copy, PartialEq)]
 enum Audience {
     Child,
-    Headless,
-    Interactive,
+    Main,
 }
 
 /// The Full catalog for a main agent or a collaborator with browser access.
 #[cfg(test)]
 pub fn definitions_for(delegation: bool) -> &'static Value {
     let audience = if delegation {
-        Audience::Interactive
+        Audience::Main
     } else {
         Audience::Child
     };
@@ -37,13 +34,11 @@ pub fn encoded_size_for(delegation: bool, system: Option<&Value>) -> usize {
 }
 
 fn advertised(delegation: bool, system: Option<&Value>) -> &'static (Value, usize) {
-    // Browser availability is pinned at creation; questions require a live input surface.
-    let audience = if !delegation {
-        Audience::Child
-    } else if system.and_then(|s| s.get(ASK_USER)) == Some(&Value::Bool(true)) {
-        Audience::Interactive
+    // Browser availability is pinned at creation.
+    let audience = if delegation {
+        Audience::Main
     } else {
-        Audience::Headless
+        Audience::Child
     };
     let browser = system.and_then(|value| value.get(NO_BROWSER)) != Some(&Value::Bool(true));
     let mode = if system.and_then(|s| s.get(INSPECT)) == Some(&Value::Bool(true)) {
@@ -55,10 +50,10 @@ fn advertised(delegation: bool, system: Option<&Value>) -> &'static (Value, usiz
 }
 
 fn catalog(audience: Audience, browser: bool, mode: Mode) -> &'static (Value, usize) {
-    type Slots = [OnceLock<(Value, usize)>; 3];
-    static FULL: Slots = [const { OnceLock::new() }; 3];
-    static WITHOUT_BROWSER: Slots = [const { OnceLock::new() }; 3];
-    static ANALYSIS: Slots = [const { OnceLock::new() }; 3];
+    type Slots = [OnceLock<(Value, usize)>; 2];
+    static FULL: Slots = [const { OnceLock::new() }; 2];
+    static WITHOUT_BROWSER: Slots = [const { OnceLock::new() }; 2];
+    static ANALYSIS: Slots = [const { OnceLock::new() }; 2];
     let slots = match (mode, browser) {
         (Mode::Inspect, _) => &ANALYSIS,
         (Mode::Full, true) => &FULL,
@@ -72,12 +67,12 @@ fn catalog(audience: Audience, browser: bool, mode: Mode) -> &'static (Value, us
 }
 
 pub(super) fn definitions() -> &'static Value {
-    &catalog(Audience::Interactive, true, Mode::Full).0
+    &catalog(Audience::Main, true, Mode::Full).0
 }
 
 #[cfg(test)]
 fn encoded_size() -> usize {
-    catalog(Audience::Interactive, true, Mode::Full).1
+    catalog(Audience::Main, true, Mode::Full).1
 }
 
 pub(super) fn string() -> Value {
@@ -172,9 +167,6 @@ fn build_definitions(audience: Audience, browser: bool, mode: Mode) -> Value {
         tools.push(collaboration::definition());
     }
     tools.push(work::todo());
-    if audience == Audience::Interactive {
-        tools.push(work::ask_user());
-    }
     if mode == Mode::Inspect {
         inspect::limit(&mut tools);
     }

@@ -306,10 +306,7 @@ fn mixed_history_scroll() {
 }
 
 fn require_settled_document(document: &crate::sessions::Document) -> Result<(), &'static str> {
-    if document.pending.active
-        || document.input.question.is_some()
-        || !document.input.queued.is_empty()
-    {
+    if document.pending.active || !document.input.queued.is_empty() {
         return Err("The copied journal must contain a settled conversation");
     }
     Ok(())

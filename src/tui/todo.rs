@@ -112,7 +112,6 @@ impl App {
 
     pub(super) fn open_todo(&mut self) {
         self.refresh_todo();
-        self.close_ask();
         self.state.agents_panel = None;
         self.state.processes = None;
         self.state.selector = None;

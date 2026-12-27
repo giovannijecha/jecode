@@ -163,7 +163,6 @@ impl App {
             || !self.state.queue.is_empty()
             || self.state.selector.is_some()
             || self.state.quitting.is_some()
-            || self.state.question.is_some()
         {
             return false;
         }
@@ -279,7 +278,6 @@ impl App {
         self.refresh_agents();
     }
     pub(super) fn open_agents(&mut self) {
-        self.close_ask();
         self.state.information = None;
         self.state.selector = None;
         self.state.processes = None;

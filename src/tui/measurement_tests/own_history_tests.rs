@@ -31,13 +31,6 @@ fn own_history_requires_a_settled_document() {
     assert!(require_settled_document(&document).is_err());
     document.pending.active = false;
 
-    document.input.question = Some(crate::ask::Draft {
-        id: "ask-1".into(),
-        ..Default::default()
-    });
-    assert!(require_settled_document(&document).is_err());
-    document.input.question = None;
-
     document
         .input
         .queued

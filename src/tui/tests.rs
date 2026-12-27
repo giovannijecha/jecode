@@ -8,12 +8,10 @@ use std::fs;
 use std::thread;
 use std::time::Instant;
 
-mod arrival_tests;
 mod flow_tests;
 mod native_smoke;
 mod project_instruction_tests;
 mod quit_tests;
-mod work_tests;
 mod work_todo_large_tests;
 mod work_todo_tests;
 

@@ -1,49 +1,6 @@
-//! Completion visibility, saved row time and the observer of a resumed question.
+//! Completion visibility and saved row time.
 
 use super::*;
-
-#[test]
-fn a_resumed_question_leaves_the_process_panel_on_its_own_conversation() {
-    let home = Directory::new();
-    let directory = Directory::new();
-    let question = crate::json::parse(
-        r#"{"questions":[{"id":"scope","title":"Scope","question":"Which rows?"}]}"#,
-    )
-    .unwrap();
-    let fixture = HttpFixture::new(vec![(
-        200,
-        completion(
-            "",
-            vec![crate::test_support::tool_call(
-                "ask-1", "ask_user", question,
-            )],
-        ),
-    )]);
-    let mut app = session_app(&home, &directory, &fixture);
-    submit(&mut app, "Export.");
-    wait_until(&mut app, |app| app.state.question.is_some());
-    let id = app.persistence.as_ref().unwrap().id();
-    key(&mut app, 81, 4);
-    let confirm = terminal::Key {
-        code: 13,
-        modifiers: 0,
-        character: 0,
-    };
-    assert!(app.input(Decoded::Key(confirm)).unwrap());
-    drop(app);
-
-    let mut resumed = session_app(&home, &directory, &fixture);
-    resumed.resume_session(&id);
-    assert!(
-        resumed.agent.is_none(),
-        "the question's worker holds the agent"
-    );
-    resumed.open_processes("");
-    resumed.poll().unwrap();
-    assert!(resumed.state.processes.is_some());
-    drop(resumed);
-    fixture.finish();
-}
 
 fn assert_completed_turns(app: &App) {
     assert!(matches!(

@@ -102,11 +102,6 @@ impl App {
                     self.state.todo_plan = None;
                     self.state.todo_panel = None;
                     self.state.todo_calls = Default::default();
-                    self.state.question = None;
-                    self.state.ask_panel = None;
-                    self.state.ask_draft = None;
-                    self.question_observer = self.agent.as_ref().unwrap().questions();
-                    self.question_observer.set_available(true);
                     self.state.finish_tool_turn();
                     self.state.items.clear();
                     self.reset_agents_observer();
