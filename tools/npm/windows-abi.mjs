@@ -101,7 +101,7 @@ export function auditWindows(binary, mainBytes, outDir, build) {
   const files = embeddedFiles(outDir, mainBytes, bytes => bytes.toString('latin1', 0, 2) === 'MZ');
   requireFiles(files, [
     'jecode-shell.exe', 'jecode-supervisor.exe', 'jecode-pty.exe', 'jecode-terminal.exe',
-    'jecode-openai_crypto.exe', 'jecode-http.exe',
+    'jecode-openai_crypto.exe', 'jecode-http.exe', 'jecode-clipboard_windows.exe',
   ], 'Windows');
   files.set('jecode.exe', binary);
   for (const [name, file] of files) checkImage(peImage(fs.readFileSync(file), name), build, name);

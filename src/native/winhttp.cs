@@ -231,7 +231,7 @@ public static partial class JecodeHttp {
         }
         string key = access.ToString(CultureInfo.InvariantCulture) + ":" + proxy;
         IntPtr session;
-        if (Sessions.TryGetValue(key, out session)) return session;
+        if (!socket && Sessions.TryGetValue(key, out session)) return session;
         session = WinHttpOpen(null, access, proxy, null, 0);
         Require(session, "open");
         if (socket) return session;

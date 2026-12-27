@@ -6,7 +6,9 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 
 public static class JecodeWindowsClipboard {
@@ -36,8 +38,15 @@ public static class JecodeWindowsClipboard {
         using (var reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false, true), false)) {
             string text = reader.ReadToEnd();
             if (text.Length == 0) return 1;
-            Clipboard.SetText(text, TextDataFormat.UnicodeText);
-            return 0;
+            for (int attempt = 0; ; attempt++) {
+                try {
+                    Clipboard.SetText(text, TextDataFormat.UnicodeText);
+                    return 0;
+                } catch (ExternalException) {
+                    if (attempt >= 5) throw;
+                    Thread.Sleep(20);
+                }
+            }
         }
     }
 
@@ -45,11 +54,12 @@ public static class JecodeWindowsClipboard {
         byte[] bytes = null;
         IDataObject data = Clipboard.GetDataObject();
         if (data != null && data.GetDataPresent("PNG")) {
-            var stream = data.GetData("PNG") as Stream;
-            if (stream != null) {
-                using (var memory = new MemoryStream()) {
-                    stream.CopyTo(memory);
-                    bytes = memory.ToArray();
+            using (var stream = data.GetData("PNG") as Stream) {
+                if (stream != null) {
+                    using (var memory = new MemoryStream()) {
+                        stream.CopyTo(memory);
+                        bytes = memory.ToArray();
+                    }
                 }
             }
         }
