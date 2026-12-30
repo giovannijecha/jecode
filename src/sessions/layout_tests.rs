@@ -120,6 +120,7 @@ fn nested_journals_are_not_opened_or_rewritten_by_flat_session_operations() {
     assert_eq!(listing.sessions.len(), 1);
     assert_eq!(listing.sessions[0].id, current.id);
     assert!(store.read(&old.id).is_err());
+    assert!(store.delete(&old.id).is_err());
     store.delete(&current.id).unwrap();
     assert_eq!(fs::read(journal).unwrap(), original);
     assert!(!store.session_directory(&old.id).exists());

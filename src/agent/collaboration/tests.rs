@@ -411,13 +411,17 @@ fn group_creation_starts_concurrent_children_and_preserves_one_group_receipt() {
             .count(),
         1
     );
-    observer
+    let finished = observer
         .wait(
             None,
             Duration::from_secs(5),
             &crate::cancel::Cancellation::default(),
         )
         .unwrap();
+    assert_eq!(finished.len(), 2);
+    for child in finished {
+        assert_eq!(child.get("state").and_then(Value::as_str), Some("returned"));
+    }
     observer.stop_all();
     assert_eq!(fixture.finish().len(), 4);
 }
