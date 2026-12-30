@@ -9,7 +9,7 @@ pub struct Store {
     home: PathBuf,
     pub(super) directory: PathBuf,
     pub(super) sessions: PathBuf,
-    shared_attachments: Option<PathBuf>,
+    shared_attachments: Option<crate::attachments::Pool>,
 }
 
 pub struct Summary {
@@ -147,16 +147,14 @@ impl Store {
         self.collaboration(id).join(layout::CHILD_HOME)
     }
 
-    /// Session-owned directory holding copies of attached files.
-    pub(crate) fn attachments_dir(&self, id: &str) -> PathBuf {
-        self.shared_attachments
-            .clone()
-            .unwrap_or_else(|| self.session_directory(id).join(layout::ATTACHMENTS))
-    }
-
-    /// Session-owned copies of attached files.
+    /// Shared pools retain the parent's ownership boundary, not the child's home.
     pub fn attachments(&self, id: &str) -> crate::attachments::Pool {
-        crate::attachments::Pool::new(self.attachments_dir(id))
+        self.shared_attachments.clone().unwrap_or_else(|| {
+            crate::attachments::Pool::for_session(
+                self.home(),
+                self.session_directory(id).join(layout::ATTACHMENTS),
+            )
+        })
     }
 
     pub(crate) fn is_shared_attachments(&self) -> bool {
@@ -164,7 +162,7 @@ impl Store {
     }
 
     pub(crate) fn share_attachments(&mut self, parent: &Store, parent_id: &str) {
-        self.shared_attachments = Some(parent.attachments_dir(parent_id));
+        self.shared_attachments = Some(parent.attachments(parent_id));
     }
 
     /// Where saved session folders live (`<home>/sessions`).
@@ -259,24 +257,26 @@ impl Store {
                     Ok(Some(metadata)) if crate::disk::ordinary_directory(&metadata) => {
                         match crate::disk::metadata_if_present(&path.join(layout::JOURNAL)) {
                             Ok(Some(_)) => {
+                                // In the flat root the journal, not a mutable cache,
+                                // determines which project owns a conversation.
+                                let header =
+                                    super::journal::working_directory(&self.journal_path(&name));
+                                if let Ok(Some(dir)) = &header
+                                    && !same_directory(dir, &self.directory)
+                                {
+                                    continue;
+                                }
                                 if let Some(stamp) = super::summary::stamp(self, &name)
                                     && let Some((dir, summary)) =
                                         super::summary::load_any(self, &name, &stamp)
                                 {
                                     if same_directory(&dir, &self.directory) {
-                                        found.ids.insert(name.clone());
-                                        found.cached.insert(name, summary);
-                                    }
-                                    continue;
-                                }
-                                match super::journal::working_directory(&self.journal_path(&name)) {
-                                    Ok(Some(dir)) if !same_directory(&dir, &self.directory) => {}
-                                    // Matching or unreadable/corrupt headers stay visible so list()
-                                    // surfaces their diagnostic.
-                                    Ok(_) | Err(_) => {
-                                        found.ids.insert(name);
+                                        found.cached.insert(name.clone(), summary);
+                                    } else if !matches!(header, Ok(Some(_))) {
+                                        continue;
                                     }
                                 }
+                                found.ids.insert(name);
                             }
                             Ok(None) => {}
                             Err(error) => found.warnings.push(format!(

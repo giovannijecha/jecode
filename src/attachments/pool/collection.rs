@@ -12,6 +12,30 @@ use std::time::{Duration, SystemTime};
 const GRACE: Duration = Duration::from_secs(600);
 
 impl Pool {
+    /// Roll back just this import, not other expired assets. An unreadable
+    /// journal (including a retained child's) is not evidence of no references.
+    pub(crate) fn discard_unreferenced(
+        &self,
+        session: &Path,
+        ids: &[String],
+    ) -> Result<(), String> {
+        if self.directory != session.join(layout::ATTACHMENTS) || ids.is_empty() {
+            return Ok(());
+        }
+        self.verify_directory()?;
+        let mut referenced = BTreeSet::new();
+        collect_references(session, &mut referenced)?;
+        for id in ids {
+            if !referenced.contains(id) {
+                self.remove(id)?;
+            }
+        }
+        if fs::remove_dir(&self.directory).is_ok() {
+            let _ = fs::remove_dir(session);
+        }
+        Ok(())
+    }
+
     /// Removes assets no session file, live state or recent import refers to.
     /// `released` assets skip the grace period: their owner was deleted.
     pub fn collect(
@@ -42,6 +66,7 @@ impl Pool {
         released: Option<&BTreeSet<String>>,
         excluding_session_records: bool,
     ) -> Result<usize, String> {
+        self.check_scope()?;
         let Some(metadata) = disk::metadata_if_present(&self.directory)
             .map_err(|error| format!("Cannot inspect attachments: {error}"))?
         else {
@@ -86,10 +111,23 @@ impl Pool {
                 .and_modify(|current| *current = (*current).min(age))
                 .or_insert(age);
         }
+        ages.retain(|id, age| {
+            !referenced.contains(id) && released.is_none_or(|ids| ids.contains(id) || *age >= GRACE)
+        });
+        // A bad sidecar must not be discovered after deleting its payload or
+        // earlier assets in the same batch.
+        for id in ages.keys() {
+            self.check_sidecars(id, false)?;
+            let path = self.directory.join(id);
+            if let Some(meta) = disk::metadata_if_present(&path).map_err(inspect_error)?
+                && disk::linked(&meta)
+            {
+                return Err(format!("Attachment entry {id} is a link or reparse point"));
+            }
+        }
         let mut removed = 0;
-        for (id, age) in ages {
-            let expired = released.is_none_or(|ids| ids.contains(&id) || age >= GRACE);
-            if !referenced.contains(&id) && expired && self.remove(&id)? {
+        for id in ages.keys() {
+            if self.remove(id)? {
                 removed += 1;
             }
         }

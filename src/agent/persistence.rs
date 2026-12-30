@@ -175,26 +175,8 @@ pub(crate) fn cleanup_unreferenced_attachments(
     session_dir: Option<&Path>,
     ids: &[String],
 ) {
-    if ids.is_empty() {
-        return;
-    }
     if let Some(dir) = session_dir {
-        let journal = dir.join(crate::storage::layout::JOURNAL);
-        if let Ok(bytes) = std::fs::read(&journal) {
-            let referenced = crate::attachments::references(&bytes);
-            for id in ids {
-                if !referenced.contains(id) {
-                    let _ = pool.remove_asset(id);
-                }
-            }
-            return;
-        }
-    }
-    for id in ids {
-        let _ = pool.remove_asset(id);
-    }
-    if let Some(dir) = session_dir {
-        let _ = std::fs::remove_dir(dir.join(crate::storage::layout::ATTACHMENTS));
-        let _ = std::fs::remove_dir(dir);
+        // Cleanup is best effort. Preserve the original launch/import error.
+        let _ = pool.discard_unreferenced(dir, ids);
     }
 }

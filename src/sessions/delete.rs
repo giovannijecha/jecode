@@ -23,8 +23,7 @@ struct RetainedCollaboration {
 pub(crate) struct Removal {
     home: PathBuf,
     session: PathBuf,
-    attachments: PathBuf,
-    shared_attachments: bool,
+    attachments: Option<crate::attachments::Pool>,
     ancillary: Vec<PathBuf>,
     durable: Option<PathBuf>,
     output: output::Removal,
@@ -137,8 +136,7 @@ impl Store {
         Ok(Removal {
             home: self.home().to_path_buf(),
             session,
-            attachments: self.attachments_dir(id),
-            shared_attachments: self.is_shared_attachments(),
+            attachments: (!self.is_shared_attachments()).then(|| self.attachments(id)),
             ancillary,
             durable,
             output,
@@ -179,16 +177,11 @@ impl Removal {
 
         // Clean session attachments before touching sidecars or the journal so
         // a blocked or linked attachment entry leaves session history intact.
-        if !self.shared_attachments
-            && crate::disk::metadata_if_present(&self.attachments)
-                .map_err(|error| incomplete(format!("Could not inspect attachments: {error}")))?
-                .is_some()
-        {
-            inspect_owned(&self.home, &self.attachments).map_err(incomplete)?;
-            report.files += crate::attachments::Pool::new(self.attachments.clone())
+        if let Some(pool) = &self.attachments {
+            report.files += pool
                 .collect_deleted_session(&self.session, live_attachments)
                 .map_err(incomplete)?;
-            if fs::remove_dir(&self.attachments).is_ok() {
+            if fs::remove_dir(pool.directory()).is_ok() {
                 report.directories += 1;
             }
         }

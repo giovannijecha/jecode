@@ -27,6 +27,28 @@ pub(super) struct SessionResources {
 }
 
 impl SessionResources {
+    /// A failed checkpoint must not strand provisional copies or discard assets
+    /// that already belonged to the target (including retained collaborators).
+    fn with_draft_assets<T>(
+        &self,
+        source: &Handle,
+        ids: &std::collections::BTreeSet<String>,
+        commit: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        if ids.is_empty() {
+            return commit();
+        }
+        let copied = source
+            .store()
+            .attachments(&source.id())
+            .copy_assets_to(&self.attachments, ids)
+            .map_err(|error| format!("Could not carry draft attachments: {error}"))?;
+        commit().inspect_err(|_| {
+            let directory = self.handle.store().session_directory(&self.handle.id());
+            let _ = self.attachments.discard_unreferenced(&directory, &copied);
+        })
+    }
+
     pub(super) fn prepare(
         handle: Handle,
         redactor: crate::redact::Redactor,
@@ -166,10 +188,8 @@ impl Agent {
             let next = Handle::new(old.store(), document, redactor.clone())
                 .with_account_mask(self.account_mask.clone());
             let session = SessionResources::prepare(next, redactor.clone())?;
-            old.store()
-                .attachments(&old.id())
-                .copy_assets_to(&session.attachments, &carry)?;
-            session.handle.flush_transferred_input(old)?;
+            session
+                .with_draft_assets(old, &carry, || session.handle.flush_transferred_input(old))?;
             old.input(Input {
                 history: input.history.clone(),
                 ..Input::default()
@@ -298,13 +318,6 @@ impl Agent {
         archive.messages = std::sync::Arc::new(std::sync::Mutex::new(document.messages));
         archive.events = std::sync::Arc::new(std::sync::Mutex::new(document.events));
         let session = SessionResources::prepare(handle.clone(), archive.redactor.clone())?;
-        if !carry_attachments.is_empty() {
-            current
-                .store()
-                .attachments(&current.id())
-                .copy_assets_to(&session.attachments, &carry_attachments)
-                .map_err(|error| format!("Could not carry draft attachments: {error}"))?;
-        }
         let restored = crate::collaboration::Observer::default();
         // Stage interrupted collaborator receipts with the other recovery data.
         restored.bind(archive.clone(), None)?;
@@ -343,13 +356,15 @@ impl Agent {
         }
         // Publish the recovery and its overrides together, before replacing
         // any of the active conversation's state. Discard the handle on error.
-        handle.checkpoint(
-            &archive,
-            compatible_from,
-            &context,
-            selected.has_model(),
-            Stage::Preserve,
-        )?;
+        session.with_draft_assets(current, &carry_attachments, || {
+            handle.checkpoint(
+                &archive,
+                compatible_from,
+                &context,
+                selected.has_model(),
+                Stage::Preserve,
+            )
+        })?;
 
         let client = client.or(saved);
         self.collaboration.stop_all();
@@ -421,14 +436,22 @@ impl Agent {
         let next = Handle::new(store.clone(), document, redactor.clone())
             .with_account_mask(self.account_mask.clone());
         let session = SessionResources::prepare(next, redactor.clone())?;
-        store
-            .attachments(&current.id())
-            .copy_assets_to(&session.attachments, &live_attachments)?;
-        self.collaboration.stop_all();
-        self.tools.stop_browsers();
-        let report = current.delete(&std::collections::BTreeSet::new(), || {
-            self.tools.stop_processes()
+        let mut report = session.with_draft_assets(&current, &live_attachments, || {
+            self.collaboration.stop_all();
+            self.tools.stop_browsers();
+            current.delete(&live_attachments, || self.tools.stop_processes())
         })?;
+        // Until deletion commits, the old composer must still have its originals.
+        if !live_attachments.is_empty() && !store.is_shared_attachments() {
+            let pool = store.attachments(id);
+            let released: Vec<_> = live_attachments.into_iter().collect();
+            if pool
+                .discard_unreferenced(&store.session_directory(id), &released)
+                .is_err()
+            {
+                report.kept.push(pool.directory().to_owned());
+            }
+        }
         self.install_fresh_session(
             client,
             redactor,

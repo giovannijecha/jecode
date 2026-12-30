@@ -27,10 +27,12 @@ const VIEW_SIDE: u32 = 2048;
 /// preserving the original avoids an allocation proportional to the file.
 const VIEW_CONVERT_MAX: u64 = 16 * 1024 * 1024;
 const PDF_SCAN: u64 = 64 * 1024 * 1024;
+const SIDECARS: [&str; 5] = ["json", "partial", "view.png", "view.jpg", "view.partial"];
 
 #[derive(Clone)]
 pub struct Pool {
     directory: PathBuf,
+    home: Option<PathBuf>,
     redactor: crate::redact::Redactor,
 }
 
@@ -53,8 +55,23 @@ impl Pool {
     pub fn new(directory: PathBuf) -> Self {
         Self {
             directory,
+            home: None,
             redactor: crate::redact::Redactor::empty(),
         }
+    }
+
+    pub(crate) fn for_session(home: &Path, directory: PathBuf) -> Self {
+        Self {
+            home: Some(home.to_path_buf()),
+            ..Self::new(directory)
+        }
+    }
+
+    fn check_scope(&self) -> Result<(), String> {
+        if let Some(home) = &self.home {
+            crate::disk::inspect_owned(home, &self.directory)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn with_redactor(mut self, redactor: crate::redact::Redactor) -> Self {
@@ -70,8 +87,7 @@ impl Pool {
         self.redactor.text(text)
     }
 
-    #[cfg(test)]
-    pub fn directory(&self) -> &Path {
+    pub(crate) fn directory(&self) -> &Path {
         &self.directory
     }
 
@@ -166,6 +182,7 @@ impl Pool {
         let file = disk_name(name);
         // Originals, views and metadata can contain sensitive data. Secure
         // their common parent before creating any asset, including partials.
+        self.check_scope()?;
         prepare_directory(&self.directory)?;
         #[cfg(unix)]
         let created = {
@@ -235,8 +252,14 @@ impl Pool {
         verify_ordinary_directory(&folder, &format!("Attachment {id}"))?;
         let path = folder.join(file);
         verify_regular_file(&path, &format!("Attachment {id}"))?;
+        let attachment = Attachment::parse(&record)?;
+        if attachment.id != id {
+            return Err(format!(
+                "Attachment {id} metadata has a different identifier"
+            ));
+        }
         Ok(Stored {
-            attachment: Attachment::parse(&record)?,
+            attachment,
             path,
             source: record.get("source").and_then(Value::as_str).map(Into::into),
         })
@@ -279,6 +302,7 @@ impl Pool {
     }
 
     fn verify_directory(&self) -> Result<(), String> {
+        self.check_scope()?;
         let Some(metadata) = crate::disk::metadata_if_present(&self.directory)
             .map_err(|error| format!("Cannot inspect attachment storage: {error}"))?
         else {
@@ -296,48 +320,66 @@ impl Pool {
 
     /// Copies referenced assets (payload, metadata and derived views) into
     /// `target`. Already-present assets in `target` are verified before reuse.
-    pub fn copy_assets_to(&self, target: &Pool, ids: &BTreeSet<String>) -> Result<(), String> {
+    /// Returns only newly copied IDs so a failed session switch can undo them.
+    pub fn copy_assets_to(
+        &self,
+        target: &Pool,
+        ids: &BTreeSet<String>,
+    ) -> Result<Vec<String>, String> {
         if ids.is_empty() || self.directory == target.directory {
-            return Ok(());
+            return Ok(Vec::new());
         }
+        target.check_scope()?;
+        let fresh = crate::disk::metadata_if_present(&target.directory)
+            .map_err(|error| format!("Cannot inspect target storage: {error}"))?
+            .is_none();
         prepare_directory(&target.directory)?;
+        let mut created = Vec::new();
+        if let Err(error) = self.copy_assets(target, ids, &mut created) {
+            for id in created {
+                let _ = target.remove(&id);
+            }
+            if fresh
+                && target.check_scope().is_ok()
+                && fs::remove_dir(&target.directory).is_ok()
+                && target.home.is_some()
+                && let Some(session) = target.directory.parent()
+            {
+                let _ = fs::remove_dir(session);
+            }
+            return Err(error);
+        }
+        Ok(created)
+    }
+
+    fn copy_assets(
+        &self,
+        target: &Pool,
+        ids: &BTreeSet<String>,
+        copied: &mut Vec<String>,
+    ) -> Result<(), String> {
         for id in ids {
             if !super::valid_id(id) {
                 return Err(format!("Invalid attachment identifier: {id}"));
             }
             let stored = self.load(id)?;
+            self.check_sidecars(id, false)?;
             let target_record = target.directory.join(format!("{id}.json"));
             if crate::disk::metadata_if_present(&target_record)
                 .map_err(|error| format!("Could not inspect target attachment {id}: {error}"))?
                 .is_some()
             {
                 let existing = target.load(id)?;
-                if existing.attachment.id != stored.attachment.id
-                    || existing.attachment.size != stored.attachment.size
-                    || existing.attachment.media != stored.attachment.media
-                {
+                if existing.attachment != stored.attachment {
                     return Err(format!(
                         "Target attachment {id} does not match source metadata"
                     ));
                 }
-                let existing_meta = fs::symlink_metadata(&existing.path).map_err(|error| {
-                    format!("Could not inspect target attachment {id}: {error}")
-                })?;
-                if existing_meta.len() != stored.attachment.size {
-                    return Err(format!("Target attachment {id} payload size mismatch"));
-                }
-                for extension in ["png", "jpg"] {
-                    let view = target.view_path(id, extension);
-                    if let Some(meta) =
-                        crate::disk::metadata_if_present(&view).map_err(|error| {
-                            format!("Could not inspect target attachment view {id}: {error}")
-                        })?
-                        && (crate::disk::linked(&meta) || !meta.is_file())
-                    {
-                        return Err(format!(
-                            "Target attachment view {id} is a link or non-regular file"
-                        ));
-                    }
+                target.check_sidecars(id, false)?;
+                if !same_payload(&stored.path, &existing.path, stored.attachment.size)
+                    .map_err(|error| format!("Cannot compare attachment {id}: {error}"))?
+                {
+                    return Err(format!("Target attachment {id} payload mismatch"));
                 }
                 continue;
             }
@@ -346,7 +388,8 @@ impl Pool {
                 .file_name()
                 .ok_or_else(|| format!("Attachment {id} has no filename"))?;
             let destination_dir = target.directory.join(id);
-            let result = (|| {
+            target.check_sidecars(id, true)?;
+            {
                 #[cfg(unix)]
                 let created = {
                     use std::os::unix::fs::DirBuilderExt;
@@ -357,14 +400,18 @@ impl Pool {
                 created.map_err(|error| {
                     format!("Could not create attachment directory {id}: {error}")
                 })?;
+                copied.push(id.clone());
                 let destination_file = destination_dir.join(file_name);
                 let mut source_file = crate::disk::open_regular_read(&stored.path)
                     .map_err(|error| format!("Could not read attachment {id}: {error}"))?;
-                copy(
+                let size = copy(
                     &mut source_file,
                     &destination_file,
                     &Cancellation::default(),
                 )?;
+                if size != stored.attachment.size {
+                    return Err(format!("Attachment {id} payload size mismatch"));
+                }
                 for extension in ["png", "jpg"] {
                     let source_view = self.view_path(id, extension);
                     let Some(meta) =
@@ -388,12 +435,26 @@ impl Pool {
                     &format!("Attachment metadata {id}"),
                 )?;
                 write_new(&target_record, &record_bytes)?;
-                Ok(())
-            })();
-            if result.is_err() {
-                let _ = target.remove(id);
             }
-            result?;
+        }
+        Ok(())
+    }
+
+    fn check_sidecars(&self, id: &str, require_absent: bool) -> Result<(), String> {
+        for suffix in SIDECARS {
+            let path = self.directory.join(format!("{id}.{suffix}"));
+            if let Some(meta) = crate::disk::metadata_if_present(&path)
+                .map_err(|error| format!("Cannot inspect attachment {id}.{suffix}: {error}"))?
+            {
+                if crate::disk::linked(&meta) || !meta.is_file() {
+                    return Err(format!(
+                        "Attachment {id}.{suffix} is a link or non-regular file"
+                    ));
+                }
+                if require_absent {
+                    return Err(format!("Attachment {id}.{suffix} already exists"));
+                }
+            }
         }
         Ok(())
     }
@@ -403,6 +464,10 @@ impl Pool {
     }
 
     fn remove(&self, id: &str) -> Result<bool, String> {
+        if !super::valid_id(id) {
+            return Err(format!("Invalid attachment identifier: {id}"));
+        }
+        self.verify_directory()?;
         let mut removed = false;
         let dir = self.directory.join(id);
         match crate::disk::metadata_if_present(&dir) {
@@ -426,7 +491,7 @@ impl Pool {
                 return Err(format!("Could not inspect attachment {id}: {error}"));
             }
         }
-        for suffix in ["json", "partial", "view.png", "view.jpg", "view.partial"] {
+        for suffix in SIDECARS {
             let path = self.directory.join(format!("{id}.{suffix}"));
             match crate::disk::metadata_if_present(&path) {
                 Ok(Some(metadata)) if crate::disk::linked(&metadata) => {
@@ -508,6 +573,26 @@ fn read_verified_bytes(path: &Path, label: &str) -> Result<Vec<u8>, String> {
 fn read_verified_string(path: &Path, label: &str) -> Result<String, String> {
     let bytes = read_verified_bytes(path, label)?;
     String::from_utf8(bytes).map_err(|error| format!("Cannot read {label}: {error}"))
+}
+
+fn same_payload(source: &Path, target: &Path, size: u64) -> std::io::Result<bool> {
+    let mut source = crate::disk::open_regular_read(source)?;
+    let mut target = crate::disk::open_regular_read(target)?;
+    if source.metadata()?.len() != size || target.metadata()?.len() != size {
+        return Ok(false);
+    }
+    let mut a = vec![0; 64 * 1024];
+    let mut b = vec![0; a.len()];
+    loop {
+        let count = source.read(&mut a)?;
+        if count == 0 {
+            return Ok(true);
+        }
+        target.read_exact(&mut b[..count])?;
+        if a[..count] != b[..count] {
+            return Ok(false);
+        }
+    }
 }
 
 fn direct(attachment: &Attachment) -> bool {

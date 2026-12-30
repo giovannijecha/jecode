@@ -175,6 +175,68 @@ fn deleting_old_session_keeps_new_session_and_its_attachments() {
 }
 
 #[test]
+fn attachment_rollback_requires_readable_records_and_preserves_retained_references() {
+    let home = Directory::new();
+    let dir = home.path().join("sessions/1-2-3");
+    let pool = crate::attachments::Pool::new(dir.join("attachments"));
+    let kept = pool.import_bytes("kept.txt", b"used").unwrap();
+    let orphan = pool.import_bytes("unused.txt", b"unused").unwrap();
+    let ids = [kept.id.clone(), orphan.id.clone()];
+    let journal = dir.join("session.jsonl");
+    fs::create_dir(&journal).unwrap();
+    cleanup_unreferenced_attachments(&pool, Some(&dir), &ids);
+    assert!(pool.load(&kept.id).is_ok() && pool.load(&orphan.id).is_ok());
+    fs::remove_dir(&journal).unwrap();
+    let child = dir.join("collaboration/child-home/sessions/4-5-6");
+    fs::create_dir_all(&child).unwrap();
+    fs::write(child.join("session.jsonl"), kept.reference()).unwrap();
+    cleanup_unreferenced_attachments(&pool, Some(&dir), &ids);
+    assert_eq!(pool.read_bytes(&kept.id).unwrap(), b"used");
+    assert!(pool.load(&orphan.id).is_err());
+}
+
+#[test]
+fn failed_deletion_preserves_draft_and_does_not_leave_a_provisional_copy() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let mut current = agent(&home, &project, "http://127.0.0.1:1/chat/completions");
+    let handle = current.sessions().unwrap();
+    let store = handle.store();
+    let pool = store.attachments(&handle.id());
+    let asset = pool.import_bytes("draft.txt", b"carry").unwrap();
+    handle.input(crate::sessions::Input {
+        draft: crate::sessions::Draft::from_prompt(crate::attachments::Prompt::new(
+            String::new(),
+            vec![asset.clone()],
+        )),
+        ..Default::default()
+    });
+    current.save_session().unwrap();
+    let blocked = pool.directory().join(format!("{}.partial", asset.id));
+    fs::create_dir(&blocked).unwrap();
+    assert!(
+        current
+            .delete_session(&handle.id(), "fixture/model".into(), Effort::High)
+            .is_err()
+    );
+    assert_eq!(current.sessions().unwrap().id(), handle.id());
+    assert_eq!(pool.read_bytes(&asset.id).unwrap(), b"carry");
+    assert_eq!(fs::read_dir(store.sessions_dir()).unwrap().count(), 1);
+
+    // Now allow the copy to finish, but block deletion on a different asset.
+    fs::remove_dir(&blocked).unwrap();
+    let other = pool.import_bytes("other.txt", b"old").unwrap();
+    fs::create_dir(pool.directory().join(format!("{}.partial", other.id))).unwrap();
+    assert!(
+        current
+            .delete_session(&handle.id(), "fixture/model".into(), Effort::High)
+            .is_err()
+    );
+    assert_eq!(pool.read_bytes(&asset.id).unwrap(), b"carry");
+    assert_eq!(fs::read_dir(store.sessions_dir()).unwrap().count(), 1);
+}
+
+#[test]
 fn deleting_current_session_keeps_attachment_in_inherited_draft() {
     let home = Directory::new();
     let project = Directory::new();
@@ -224,11 +286,16 @@ fn start_new_transfers_draft_attachments_to_the_new_session_pool() {
     let mut current = agent(&home, &project, "http://127.0.0.1:1/chat/completions");
     let old_pool = current.tools.attachments().unwrap().clone();
     let attachment = old_pool.import_bytes("carry.txt", b"carried").unwrap();
+    let sent = old_pool.import_bytes("sent.txt", b"historical").unwrap();
     let prompt = crate::attachments::Prompt::new(
         crate::attachments::MARKER.to_string(),
         vec![attachment.clone()],
     );
     current.sessions().unwrap().input(crate::sessions::Input {
+        history: vec![crate::attachments::Prompt::new(
+            String::new(),
+            vec![sent.clone()],
+        )],
         draft: crate::sessions::Draft::from_prompt(prompt),
         ..Default::default()
     });
@@ -238,6 +305,8 @@ fn start_new_transfers_draft_attachments_to_the_new_session_pool() {
         .unwrap();
     let new_pool = current.tools.attachments().unwrap().clone();
     assert_ne!(old_pool.directory(), new_pool.directory());
+    assert!(new_pool.load(&sent.id).is_err());
+    assert_eq!(old_pool.read_bytes(&sent.id).unwrap(), b"historical");
     assert_eq!(
         std::fs::read(new_pool.load(&attachment.id).unwrap().path).unwrap(),
         b"carried"

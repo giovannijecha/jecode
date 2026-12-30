@@ -193,6 +193,51 @@ fn replaced_directory_link_cannot_reassociate_an_earlier_session() {
 }
 
 #[test]
+fn a_summary_alone_cannot_reassign_a_session_to_another_project() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let other = Directory::new();
+    let owner = store(&home, &project);
+    let foreign = store(&home, &other);
+    let doc = document(&project);
+    owner.acquire(&doc.id).unwrap().save(&doc).unwrap();
+    let path = owner.summary_path(&doc.id);
+    let mut cached = crate::json::parse(&fs::read_to_string(&path).unwrap()).unwrap();
+    if let Value::Object(fields) = &mut cached {
+        fields.insert(
+            "working_directory".into(),
+            Value::string(foreign.directory().to_string_lossy()),
+        );
+    }
+    fs::write(&path, cached.encode()).unwrap();
+    assert!(foreign.list_read_only().unwrap().sessions.is_empty());
+    assert_eq!(owner.list_read_only().unwrap().sessions[0].id, doc.id);
+}
+
+#[test]
+fn session_attachment_access_rejects_a_replaced_session_folder() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let other = Directory::new();
+    let store = store(&home, &project);
+    let doc = document(&project);
+    let folder = store.session_directory(&doc.id);
+    let pool = store.attachments(&doc.id);
+    let asset = pool.import_bytes("draft.txt", b"draft").unwrap();
+    let moved = other.path().join("moved");
+    fs::rename(&folder, &moved).unwrap();
+    crate::test_support::link_directory(&moved, &folder);
+    assert!(pool.load(&asset.id).is_err());
+    assert!(pool.import_bytes("other.txt", b"other").is_err());
+    assert!(pool.remove_asset(&asset.id).is_err());
+    #[cfg(windows)]
+    fs::remove_dir(&folder).unwrap();
+    #[cfg(unix)]
+    fs::remove_file(&folder).unwrap();
+    assert_eq!(names(&moved.join("attachments")).len(), 2);
+}
+
+#[test]
 fn invalid_summary_cache_cannot_hide_a_valid_session() {
     let home = Directory::new();
     let project = Directory::new();
