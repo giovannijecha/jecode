@@ -129,6 +129,9 @@ impl App {
                 if wait {
                     eprintln!("{error}");
                 }
+                // The picker notice is only one row; keep the full path readable
+                // in the scrollable transcript without adding a model message.
+                self.state.diagnostic(&error);
                 self.state.notify(Feedback::result(Kind::Error, &error));
             }
         }

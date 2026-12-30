@@ -218,6 +218,10 @@ fn delete_other_session_and_busy_errors_leave_current_context_intact() {
             .is_none()
     );
     assert_eq!(*current.archive.messages.lock().unwrap(), before);
+    let error = &current.state.notice.as_ref().unwrap().text;
+    assert!(
+        matches!(current.state.items.last(), Some(state::Item::Text { kind: Kind::Error, text }) if text == error)
+    );
     drop(first);
     confirm(&mut current, &old_id);
     current.finish_delete(true).unwrap();

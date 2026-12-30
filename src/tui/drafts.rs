@@ -1,6 +1,6 @@
 use super::editor::Editor;
 use crate::attachments::Prompt;
-use crate::inbox::Inbox;
+use crate::inbox::{Inbox, ordinary as is_prompt};
 use std::collections::VecDeque;
 
 /// Bounded session record of accepted prompts. Not a source of composer input.
@@ -42,12 +42,6 @@ impl History {
             self.prompts.pop_front();
         }
     }
-}
-
-fn is_prompt(prompt: &Prompt) -> bool {
-    !prompt.attachments.is_empty()
-        || (!prompt.text.trim().is_empty()
-            && (!prompt.text.trim_start().starts_with('/') || prompt.text.trim().contains('\n')))
 }
 
 /// Why a second message waits in the composer.

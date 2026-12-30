@@ -33,9 +33,8 @@ pub struct Entries {
     unacknowledged: VecDeque<Prompt>,
 }
 
-/// Local commands start with a slash and have no attachments.
-fn ordinary(prompt: &Prompt) -> bool {
-    !prompt.attachments.is_empty() || !prompt.text.trim_start().starts_with('/')
+pub(crate) fn ordinary(prompt: &Prompt) -> bool {
+    !prompt.is_empty() && crate::session::commands::from_prompt(prompt).is_none()
 }
 
 impl Inbox {

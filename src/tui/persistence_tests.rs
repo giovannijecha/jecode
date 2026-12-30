@@ -378,6 +378,7 @@ fn resume_rejects_another_folder_and_new_transfers_only_unsent_input() {
         other.state.notice.as_ref(),
         Some(notice) if matches!(notice.kind, Kind::Error)
     ));
+    other.state.history.record("already accepted");
     other.state.editor.replace("saved draft".into());
     other.state.queue.push("next request").unwrap();
     other.capture_input();
@@ -385,7 +386,10 @@ fn resume_rejects_another_folder_and_new_transfers_only_unsent_input() {
     other.dispatch("/new".into()).unwrap();
     assert_ne!(other.persistence.as_ref().unwrap().id(), old.id());
     assert!(!old.snapshot().input.meaningful());
+    assert_eq!(old.snapshot().input.history, ["already accepted"]);
+    assert!(other.state.history.snapshot().is_empty());
     let input = other.persistence.as_ref().unwrap().snapshot().input;
+    assert!(input.history.is_empty());
     assert_eq!(input.draft.text, "saved draft");
     assert_eq!(input.queued, ["next request"]);
     assert!(

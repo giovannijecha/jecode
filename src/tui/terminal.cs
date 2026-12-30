@@ -172,6 +172,9 @@ public static class JecodeConsole {
                 writer.WriteLine("I|overflow");
                 overflow = true;
             } else if (bulk || (pending.Count > 1 && printable > 0)) {
+                // A short continuation in the next console read is still paste,
+                // even if it looks like one typed character followed by Enter.
+                bulk = true;
                 var units = new List<string>(pending.Count);
                 foreach (Record key in pending) units.Add(key.Character.ToString());
                 writer.WriteLine("P|" + string.Join(",", units));

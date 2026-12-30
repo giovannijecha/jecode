@@ -59,6 +59,7 @@ impl App {
         self.watch_autosave();
         self.state.effort = agent.effort().name().into();
         self.state.clear();
+        self.state.history = Default::default();
         self.input_dirty = true;
         self.refresh_mode();
         self.reset_agents_observer();

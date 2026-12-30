@@ -192,6 +192,12 @@ Send $burst $writer "a`r" 0
 Write-Output ($writer.ToString().Trim() -replace "`r", '' -replace "`n", ';')
 $burst = New-Object JecodeConsole+Burst
 $writer = [IO.StringWriter]::new()
+Send $burst $writer "a`r`n" 0
+Send $burst $writer "b`r" 10
+$burst.Idle($writer, 61)
+Write-Output ($writer.ToString().Trim() -replace "`r", '' -replace "`n", ';')
+$burst = New-Object JecodeConsole+Burst
+$writer = [IO.StringWriter]::new()
 Send $burst $writer 'first' 0
 Send $burst $writer "`r`nsecond" 10
 $burst.Idle($writer, 61)
@@ -252,6 +258,7 @@ Write-Output $writer.ToString().Trim()
             "True",
             "K|0|0|97;K|13|0|13",
             "K|0|0|97;K|13|0|13",
+            "P|97,13,10;P|98,13",
             "True",
             "True",
             "P|97,98;K|81|4|17;W|-3",

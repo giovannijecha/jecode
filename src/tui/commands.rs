@@ -35,7 +35,7 @@ impl App {
         {
             prompt = Prompt::plain(chosen);
         }
-        let command = command_parts(&prompt.text, prompt.attachments.is_empty());
+        let command = commands::from_prompt(&prompt);
         if let Some((name, _)) = command
             && !commands::COMMANDS
                 .iter()
@@ -88,7 +88,7 @@ impl App {
         prompt: Prompt,
         folded: Option<super::editor::Editor>,
     ) -> Result<bool, String> {
-        let command = command_parts(&prompt.text, prompt.attachments.is_empty());
+        let command = commands::from_prompt(&prompt);
         if command.is_some() && self.run_immediate(&prompt.text) {
             return Ok(false);
         }
@@ -271,16 +271,8 @@ impl App {
     }
 }
 
-fn command_parts(text: &str, no_attachments: bool) -> Option<(&str, &str)> {
-    if no_attachments && !text.trim().contains('\n') {
-        commands::split(text)
-    } else {
-        None
-    }
-}
-
 fn is_new(text: &str) -> bool {
-    command_parts(text, true).is_some_and(|(name, arguments)| {
+    commands::split(text).is_some_and(|(name, arguments)| {
         commands::canonical(name).eq_ignore_ascii_case("/new") && arguments.is_empty()
     })
 }

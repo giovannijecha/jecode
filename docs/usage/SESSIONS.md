@@ -155,8 +155,8 @@ conversation.
 
 Deleting the current conversation opens a new one with your defaults and keeps
 your unsent input. If deletion stops partway, the history stays in `/resume`,
-but some files may already be gone. Press Tab in the picker to read the full
-error for the last attempt. Scroll with the arrow keys and press Esc to return.
+but some files may already be gone. If the picker cuts off the error, press Esc
+to close it and read the full diagnostic in the conversation.
 
 On Windows, a file open in another application can block deletion (`os error 32`).
 Close the file named in the error, then press Ctrl+D and Enter again. Paths such as

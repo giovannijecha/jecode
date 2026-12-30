@@ -157,12 +157,15 @@ impl Agent {
             let mut document = Document::new(self.tools.root().to_path_buf(), model, effort)?;
             document.mode = Some(mode);
             document.backend = backend.into();
-            document.input = input.clone();
+            document.input = Input {
+                history: Vec::new(),
+                ..input.clone()
+            };
+            let carry = document.input.attachment_ids();
             document.messages = vec![system.clone()];
             let next = Handle::new(old.store(), document, redactor.clone())
                 .with_account_mask(self.account_mask.clone());
             let session = SessionResources::prepare(next, redactor.clone())?;
-            let carry = input.attachment_ids();
             old.store()
                 .attachments(&old.id())
                 .copy_assets_to(&session.attachments, &carry)?;

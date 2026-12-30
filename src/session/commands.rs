@@ -38,10 +38,22 @@ pub const COMMANDS: [Command; 8] = [
     },
 ];
 
+/// Multiline text and attachments are ordinary input, even with a leading slash.
+pub fn from_prompt(prompt: &crate::attachments::Prompt) -> Option<(&str, &str)> {
+    if prompt.attachments.is_empty() {
+        split(&prompt.text)
+    } else {
+        None
+    }
+}
+
 pub fn split(text: &str) -> Option<(&str, &str)> {
     let text = text.trim();
+    if !text.starts_with('/') || text.contains('\n') {
+        return None;
+    }
     let (name, arguments) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
-    name.starts_with('/').then_some((name, arguments.trim()))
+    Some((name, arguments.trim()))
 }
 
 pub fn canonical(name: &str) -> &str {

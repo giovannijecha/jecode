@@ -62,6 +62,8 @@ pub(super) fn scenes(columns: usize) -> Vec<(&'static str, State)> {
     let mut deleting = Selector::sessions(&sessions, &sessions[0].id);
     deleting.move_selection(false);
     deleting.toggle_delete();
+    let mut failed = base(columns);
+    failed.diagnostic("Could not delete tmp/logs/previous/check.txt: file in use");
     vec![
         ("modelLoading", selector(columns, loading)),
         (
@@ -96,5 +98,6 @@ pub(super) fn scenes(columns: usize) -> Vec<(&'static str, State)> {
             selector(columns, Selector::sessions(&sessions[..2], &sessions[0].id)),
         ),
         ("resumeDeleting", selector(columns, deleting)),
+        ("deleteError", failed),
     ]
 }
