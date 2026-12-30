@@ -145,15 +145,20 @@ fn handle_callback(
     state: &str,
     cancel: &Cancellation,
 ) -> Result<Option<Callback>, String> {
+    // Keep the socket non-blocking while reading headers: on Windows Winsock,
+    // a short SO_RCVTIMEO timeout leaves a TCP socket in an indeterminate state
+    // if more header bytes arrive after the timeout.
     stream
-        .set_nonblocking(false)
+        .set_nonblocking(true)
         .map_err(|_| "Could not configure callback connection")?;
-    stream
-        .set_read_timeout(Some(Duration::from_millis(200)))
-        .map_err(|_| "Could not configure callback connection")?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(2)))
-        .map_err(|_| "Could not configure callback connection")?;
+    let prepare_write = |stream: &TcpStream| -> Result<(), String> {
+        stream
+            .set_nonblocking(false)
+            .map_err(|_| "Could not configure callback connection")?;
+        stream
+            .set_write_timeout(Some(Duration::from_secs(2)))
+            .map_err(|_| "Could not configure callback connection".to_owned())
+    };
     let mut input = Vec::with_capacity(1024);
     let deadline = Instant::now() + Duration::from_secs(3);
     while !input.windows(4).any(|part| part == b"\r\n\r\n") {
@@ -161,27 +166,31 @@ fn handle_callback(
             return Err("Operation cancelled".into());
         }
         if Instant::now() >= deadline || input.len() >= 8192 {
+            let _ = prepare_write(&stream);
             landing::answer(&mut stream, "400 Bad Request", false);
             return Ok(None);
         }
         let mut chunk = [0u8; 1024];
         match stream.read(&mut chunk) {
             Ok(0) => {
+                let _ = prepare_write(&stream);
                 landing::answer(&mut stream, "400 Bad Request", false);
                 return Ok(None);
             }
             Ok(size) => input.extend_from_slice(&chunk[..size]),
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-                ) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                cancel.wait(remaining.min(Duration::from_millis(20)))?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => {
+                let _ = prepare_write(&stream);
                 landing::answer(&mut stream, "400 Bad Request", false);
                 return Ok(None);
             }
         }
     }
+    prepare_write(&stream)?;
     let Ok(request) = std::str::from_utf8(&input) else {
         landing::answer(&mut stream, "400 Bad Request", false);
         return Ok(None);
