@@ -317,15 +317,8 @@ public sealed partial class JecodeTestPty : IDisposable {
             } else if (scenario == "startup-splash") {
                 pty.Splash();
             } else if (scenario == "startup-fresh" || scenario == "startup-unconfigured-prompt") {
-                pty.Wait("1/5");
-                pty.Send("\r"); pty.Wait("2/5");
-                pty.Send("invalid fixture key\r");
-                Thread.Sleep(150);
-                pty.EnsureNoText("invalid fixture", 0);
-                int back = pty.Mark(); pty.Send("\x1b"); pty.Wait("1/5", back);
-                pty.Send("\x1b"); pty.Wait("Setup incomplete");
-                int again = pty.Mark(); pty.Send("\r"); pty.Wait("1/5", again);
-                pty.Send("\x11"); pty.Wait("NATIVE_STARTUP_RESTORED");
+                pty.Wait("Jecode is not configured.");
+                pty.Wait("NATIVE_STARTUP_RESTORED");
                 pty.EnsureNoText("jecode resume ", 0);
                 pty.EnsureNoText("jecode closed", 0);
                 pty.Finish(true);
@@ -343,11 +336,7 @@ public sealed partial class JecodeTestPty : IDisposable {
                     : scenario == "startup-fallback" ? "Choose a model" : "No configured provider";
                 pty.Wait(result, next);
                 pty.EnsureNoText("has no configured account", next);
-                int settings = pty.Mark(); pty.Send("/settings\x1b[F");
-                pty.Wait("Change saved defaults", settings);
-                settings = pty.Mark(); pty.Send("\r");
-                pty.Wait("Providers", settings);
-                pty.Send("\x1b"); Thread.Sleep(150); pty.Send("\x11");
+                Thread.Sleep(150); pty.Send("\x11");
                 pty.Wait("NATIVE_STARTUP_RESTORED");
                 pty.Finish(true);
             } else if (scenario.StartsWith("setup-")) {
@@ -455,44 +444,18 @@ public sealed partial class JecodeTestPty : IDisposable {
                 pty.Finish(true);
             } else if (scenario == "modes") {
                 pty.Modes();
-            } else if (scenario == "auth-panels") {
-                pty.Wait("NATIVE_AUTH_PANELS_VERIFIED");
-                pty.Finish(true);
-            } else if (scenario == "process-panels") {
-                pty.Wait("NATIVE_SHELL_SENTINEL");
-                pty.Resize(44, 30);
-                pty.Wait("PROCESS_NATIVE_44_VERIFIED");
-                pty.Resize(80, 30);
-                pty.Wait("PROCESS_NATIVE_80_VERIFIED");
-                pty.Resize(100, 30);
-                pty.Wait("PROCESS_NATIVE_100_VERIFIED");
-                pty.Wait("NATIVE_PROCESS_PANELS_RESTORED");
-                pty.Finish(true);
-            } else if (scenario == "reference-sheets") {
-                pty.Wait("NATIVE_SHELL_SENTINEL");
-                pty.Resize(44, 30);
-                pty.Wait("REFERENCES_NATIVE_44_VERIFIED");
-                pty.Resize(80, 30);
-                pty.Wait("REFERENCES_NATIVE_80_VERIFIED");
-                pty.Resize(100, 30);
-                pty.Wait("REFERENCES_NATIVE_100_VERIFIED");
-                pty.Wait("NATIVE_REFERENCES_RESTORED");
-                pty.Finish(true);
             } else if (scenario == "interactive") {
                 // Each renderer phase completes before the TUI startup wait begins.
                 pty.Wait("NATIVE_FULL_WIDTH_VERIFIED");
                 pty.Wait("NATIVE_TRACE_VERIFIED");
                 pty.Wait("NATIVE_ACTIVITY_VERIFIED");
-                pty.Wait("NATIVE_AGENTS_VERIFIED");
-                pty.Wait("NATIVE_WORK_TOOLS_VERIFIED");
                 pty.Wait("Write a message");
                 pty.Send("native prompt α🙂"); Thread.Sleep(150); pty.Send("\r");
                 pty.Wait("Native row 099");
                 pty.WaitPlain(text => System.Text.RegularExpressions.Regex.IsMatch(
                     text, @"Native row 099\s+\d+\.\ds"), "turn duration", 0);
                 int trace = pty.Mark(); pty.Send("\x1b[1;3H");
-                pty.Wait("↳ read drop me.txt", trace);
-                pty.Wait("write native-tool.txt", trace);
+                pty.Wait("─ tool use · 2 ─", trace);
                 pty.EnsureNoText("native detail", trace);
                 pty.Send("\x1b[1;3F");
                 // Effort starts on the current choice. Keep the focus as the sheet shrinks.
@@ -569,7 +532,8 @@ public sealed partial class JecodeTestPty : IDisposable {
                 pty.Wait("NATIVE_GUARDIAN_RESTORED");
                 pty.Finish(true);
             }
-            if (scenario.StartsWith("startup-setup-") || scenario.StartsWith("setup-"))
+            if (scenario.StartsWith("startup-setup-") || scenario.StartsWith("setup-")
+                || scenario == "startup-fresh" || scenario == "startup-unconfigured-prompt")
                 pty.EnsureNoTitle(scenario);
             else if (scenario == "title-variants")
                 pty.EnsureTitleVariants();

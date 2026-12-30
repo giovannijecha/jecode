@@ -44,7 +44,6 @@ Task guides in `usage/`:
 | [Saved conversations](usage/SESSIONS.md) | Resuming, recovering and deleting conversations. |
 | [Attachments](usage/ATTACHMENTS.md) | Files and clipboard images. |
 | [Collaborating agents](usage/COLLABORATION.md) | Parallel assignments in the same project, reports and review. |
-| [Questions and plans](usage/QUESTIONS_AND_PLANS.md) | Answering questions and following the agent's plan in `/todo`. |
 | [Copy and export](usage/COPY_AND_EXPORT.md) | Copying answers and saving conversations as JSON. |
 | [Temporary files](usage/TEMPORARY.md) | How the agent works outside the project tree. |
 | [Long-running work](usage/LONG_WORK.md) | Retries, the context meter, compaction summaries and original history. |
@@ -59,7 +58,6 @@ Lookup pages in `reference/`:
 | [Files Jecode keeps](reference/FILES.md) | The Jecode home, `JECODE_HOME`, local directories and locks. |
 | [Commands and keys](reference/COMMANDS.md) | Slash commands, keyboard controls and `jecode` shell commands. |
 | [Tool reference](reference/TOOL_REFERENCE.md) | Exact tool arguments, defaults and limits. |
-| [Command language](reference/SHELL.md) | Syntax and built-ins of the `bash` tool. |
 | [Markdown display](reference/MARKDOWN.md) | How answers are formatted in the terminal. |
 
 ## Development

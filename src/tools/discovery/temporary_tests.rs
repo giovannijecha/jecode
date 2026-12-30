@@ -121,18 +121,23 @@ fn fetch_text_path_round_trips_in_inspect() {
     assert_eq!(result.get("path").and_then(Value::as_str), Some(reference));
     let hit = crate::test_support::search_hits(&result)[0];
     let path = matches[0].get("path").unwrap();
-    let offset = hit.get("byte_offset").unwrap();
+    let line = hit.get("line").unwrap();
+    let offset = hit.get("match_byte_offset").unwrap();
     assert_eq!(path.as_str(), Some(reference));
-    assert_eq!(hit.get("line"), Some(&Value::number(2)));
-    assert_eq!(offset.as_usize(), BODY.find("needle"));
+    assert_eq!(line, &Value::number(2));
+    assert_eq!(offset.as_usize(), Some("caffè: ".len()));
 
     let read = fixture.call(
         "read",
-        Value::object([("path", path.clone()), ("byte_offset", offset.clone())]),
+        Value::object([
+            ("path", path.clone()),
+            ("offset", line.clone()),
+            ("byte_offset", offset.clone()),
+        ]),
     );
     assert_eq!(
         read.get("content").and_then(Value::as_str),
-        Some("needle\r\nlast line\r\n"),
+        Some("2: needle\r\n3: last line\r\n"),
         "{read:?}"
     );
 }
@@ -161,12 +166,13 @@ fn absolute_path_in_the_current_area_keeps_its_read_access() {
         "read",
         Value::object([
             ("path", hits[0].get("path").unwrap().clone()),
-            ("byte_offset", hit.get("byte_offset").unwrap().clone()),
+            ("offset", hit.get("line").unwrap().clone()),
+            ("byte_offset", hit.get("match_byte_offset").unwrap().clone()),
         ]),
     );
     assert_eq!(
         read.get("content").and_then(Value::as_str),
-        Some("needle\n")
+        Some("1: needle\n")
     );
 }
 
@@ -224,7 +230,7 @@ fn directory_aliases_and_absolute_paths_return_reusable_tmp_paths_in_inspect() {
                 ("byte_offset", Value::number(0)),
             ]),
         );
-        assert_eq!(read.get("content"), Some(&Value::string("a.b")));
+        assert_eq!(read.get("content"), Some(&Value::string("1: a.b")));
     }
 }
 

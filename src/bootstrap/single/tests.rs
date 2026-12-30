@@ -86,14 +86,12 @@ fn piped_one_shots_make_one_provider_request_and_save_only_completion_usage() {
             )
             .env_remove("OPENROUTER_API_KEY")
             .env_remove("OPENROUTER_MODEL");
-        let output = process::run_observed(
+        let output = process::run(
             &mut command,
             Some(b"First request from stdin".to_vec()),
             Duration::from_secs(30),
             128 * 1024,
             &Cancellation::default(),
-            None,
-            &mut |_| Ok(()),
         )
         .unwrap();
         assert!(!output.timed_out && !output.cancelled);

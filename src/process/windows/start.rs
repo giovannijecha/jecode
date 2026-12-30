@@ -91,7 +91,6 @@ pub(in crate::process) fn spawn(
                     writer,
                     completion,
                     control: Some(control),
-                    target_pid,
                     watch,
                 });
             }

@@ -1,7 +1,7 @@
 use super::{
     Document, Store, Summary,
     document::{integer, string},
-    identifier, same_directory,
+    identifier,
     storage::reject_special,
 };
 use crate::disk::private_options;
@@ -53,7 +53,10 @@ fn path(store: &Store, id: &str) -> PathBuf {
     store.summary_path(id)
 }
 
-pub(super) fn load(store: &Store, id: &str, stamp: &Stamp) -> Option<Summary> {
+/// Reads and validates a session summary cache in one pass, returning its
+/// recorded working directory alongside the summary. Returns `None` if the
+/// cache is missing, stale or invalid so callers fall back to the journal.
+pub(super) fn load_any(store: &Store, id: &str, stamp: &Stamp) -> Option<(PathBuf, Summary)> {
     let path = path(store, id);
     reject_special(&path).ok()?;
     let mut text = String::new();
@@ -71,13 +74,10 @@ pub(super) fn load(store: &Store, id: &str, stamp: &Stamp) -> Option<Summary> {
         || string(&value, "id").ok()? != id
         || integer(&value, "journal_bytes").ok()? != stamp.bytes
         || string(&value, "journal_modified").ok()? != stamp.modified
-        || !same_directory(
-            &PathBuf::from(string(&value, "working_directory").ok()?),
-            &store.directory,
-        )
     {
         return None;
     }
+    let working_directory = PathBuf::from(string(&value, "working_directory").ok()?);
     let title = string(&value, "title").ok()?;
     let preview = string(&value, "preview").ok()?;
     if [preview, title]
@@ -91,17 +91,26 @@ pub(super) fn load(store: &Store, id: &str, stamp: &Stamp) -> Option<Summary> {
     if crate::backend::validate_id(backend).is_err() {
         return None;
     }
-    Some(Summary {
-        id: id.into(),
-        title: title.into(),
-        code: String::new(),
-        preview: preview.into(),
-        created: integer(&value, "created_at_unix_ms").ok()?,
-        prompts: value.get("prompts")?.as_usize()?,
-        backend: backend.into(),
-        model: super::document::model_label(model.as_deref()).into(),
-        updated: integer(&value, "updated_at_unix_ms").ok()?,
-    })
+    Some((
+        working_directory,
+        Summary {
+            id: id.into(),
+            title: title.into(),
+            code: String::new(),
+            preview: preview.into(),
+            created: integer(&value, "created_at_unix_ms").ok()?,
+            prompts: value.get("prompts")?.as_usize()?,
+            backend: backend.into(),
+            model: super::document::model_label(model.as_deref()).into(),
+            updated: integer(&value, "updated_at_unix_ms").ok()?,
+        },
+    ))
+}
+
+#[cfg(test)]
+pub(super) fn load(store: &Store, id: &str, stamp: &Stamp) -> Option<Summary> {
+    let (directory, summary) = load_any(store, id, stamp)?;
+    super::same_directory(&directory, &store.directory).then_some(summary)
 }
 
 pub(super) fn save(

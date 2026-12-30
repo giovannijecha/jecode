@@ -1,82 +1,6 @@
 use super::*;
 
 #[test]
-fn nonzero_child_command_marks_failed_check() {
-    let project = Directory::new();
-    let home = Directory::new();
-    let fixture = HttpFixture::new(vec![
-        (
-            200,
-            completion(
-                "",
-                vec![tool_call(
-                    "check",
-                    "bash",
-                    Value::object([("command", Value::string("exit 1"))]),
-                )],
-            ),
-        ),
-        (
-            200,
-            completion("The check failed; report returned.", vec![]),
-        ),
-    ]);
-    let mut parent = Agent::new(
-        OpenRouter::fixture(fixture.endpoint.clone()),
-        Tools::new(project.path()).unwrap(),
-    );
-    parent.enable_sessions(home.path()).unwrap();
-    let observer = parent.collaboration();
-    observer
-        .create(
-            project.path(),
-            crate::collaboration::Spec {
-                title: "Failing check".into(),
-                instructions: "Run a failing command and report".into(),
-                context: String::new(),
-            },
-            |root| {
-                let child = Agent::new(
-                    OpenRouter::fixture(fixture.endpoint.clone()),
-                    Tools::new(root)?,
-                );
-                child.modes().set(crate::mode::Mode::Full)?;
-                Ok(child)
-            },
-        )
-        .unwrap();
-    observer.release_created(&["a1".into()]);
-    let started = Instant::now();
-    let records = loop {
-        let records = observer.snapshot();
-        if records
-            .first()
-            .is_some_and(|record| value(record, "state") == "returned")
-        {
-            break records;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10));
-        thread::sleep(Duration::from_millis(5));
-    };
-    observer.stop_all();
-    assert_eq!(fixture.finish().len(), 2);
-    assert_eq!(
-        records[0].get("checks").unwrap().encode(),
-        r#"["bash exit 1 → exit 1"]"#
-    );
-    let state = State {
-        width: 100,
-        height: 24,
-        collaboration: records,
-        ..State::default()
-    };
-    assert_eq!(
-        status(&state.collaboration[0]),
-        "failed check · main review"
-    );
-}
-
-#[test]
 fn delayed_child_return_restarts_idle_main_without_a_user_message() {
     let project = Directory::new();
     let home = Directory::new();
@@ -307,52 +231,16 @@ fn inspection_and_edit_history_keep_their_tool_cards() {
         .items
         .iter()
         .filter_map(|item| match item {
-            Item::Tool {
-                arguments, result, ..
-            } => Some((
-                arguments.get("action").and_then(Value::as_str).unwrap(),
-                result.as_ref(),
-            )),
+            Item::Tool { id, result, .. } => Some((id.as_str(), result.as_ref())),
             _ => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(cards.len(), 2);
-    assert_eq!(cards[0].0, "inspect");
-    assert_eq!(cards[1].0, "diff");
+    assert_eq!(cards[0].0, "inspect-1");
+    assert_eq!(cards[1].0, "diff-1");
     assert_eq!(
         cards[1].1.unwrap().get("source").and_then(Value::as_str),
         Some("recorded_tool_changes")
     );
     assert!(!all(&app.state).contains("Ctrl+O"));
-}
-
-#[test]
-fn list_distinguishes_runtime_failure_from_failed_check() {
-    let mut state = State {
-        width: 100,
-        height: 24,
-        collaboration: vec![record(1, "failed")],
-        ..State::default()
-    };
-    assert_eq!(status(&state.collaboration[0]), "failed · main review");
-    let mut check = record(1, "returned");
-    if let Value::Object(fields) = &mut check {
-        fields.insert(
-            "checks".into(),
-            Value::Array(vec![Value::string("cargo test failed")]),
-        );
-        fields.insert(
-            "tools".into(),
-            Value::Array(vec![Value::object([
-                ("name", Value::string("exec")),
-                ("text", Value::string("cargo test failed")),
-                ("result", Value::object([("exit_code", Value::number(1))])),
-            ])]),
-        );
-    }
-    state.collaboration = vec![check];
-    assert_eq!(
-        status(&state.collaboration[0]),
-        "failed check · main review"
-    );
 }

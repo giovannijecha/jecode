@@ -193,7 +193,7 @@ fn provider_regression_long_diagnostics_are_redacted_before_utf8_clipping() {
         &provider_error(&diagnostic, "invalid_request", "tools"),
         400,
     );
-    assert!(failure.message.ends_with("[provider diagnostic truncated]"));
+    assert!(failure.message.ends_with("[diagnostic truncated]"));
     assert!(failure.message.len() < 8300);
     assert!(!failure.message.contains("isolated-fixture"));
     assert_eq!(failure.kind, Kind::Terminal);
@@ -213,7 +213,7 @@ fn rejected_key_diagnostic_is_redacted_before_independent_clipping() {
         failure.message.as_str(),
         failure.diagnostic.as_deref().unwrap(),
     ] {
-        assert!(text.ends_with("[provider diagnostic truncated]"));
+        assert!(text.ends_with("[diagnostic truncated]"));
         assert!(text.len() < 8300);
         assert!(!text.contains("isolated-fixture"));
     }

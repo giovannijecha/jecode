@@ -109,9 +109,9 @@ fn completes_all_four_tools_and_keeps_context_for_the_next_turn() {
                         ]),
                     ),
                     call(
-                        "bash_1",
-                        "bash",
-                        Value::object([("command", Value::string("cat source.txt"))]),
+                        "exec_1",
+                        "execute",
+                        crate::test_support::execute_args(&["cat:source.txt"]),
                     ),
                 ],
             ),
@@ -159,10 +159,10 @@ fn completes_all_four_tools_and_keeps_context_for_the_next_turn() {
         events.matches("[waiting for model: fixture/model]").count(),
         2
     );
-    for name in ["read", "write", "edit", "bash"] {
+    for name in ["read", "write", "edit", "execute"] {
         assert!(events.contains(&format!("[tool: {name}]")));
     }
-    assert!(events.contains("[bash: exit 0]"));
+    assert!(events.contains("[execute: exit 0]"));
     let archive = agent.archive().document();
     let changes: Vec<_> = archive
         .get("events")
@@ -198,8 +198,17 @@ fn completes_all_four_tools_and_keeps_context_for_the_next_turn() {
     );
     let third = crate::test_support::request_messages(&requests[2].body);
     let result = json::parse(third[7].get("content").unwrap().as_str().unwrap()).unwrap();
-    assert_eq!(result.get("stdout").unwrap().as_str(), Some("after\n"));
-    assert_eq!(result.get("exit_code").unwrap().as_usize(), Some(0));
+    assert_eq!(
+        result
+            .get("stdout")
+            .and_then(|s| s.get("head"))
+            .and_then(Value::as_str),
+        Some("after\n")
+    );
+    assert_eq!(
+        result.get("root_exit_code").and_then(Value::as_usize),
+        Some(0)
+    );
     let catalog_len = crate::tools::advertised_definitions(true, None)
         .as_array()
         .unwrap()
@@ -479,7 +488,7 @@ fn interrupted_result_display_keeps_completed_work_and_cancels_remaining_calls()
             Event::ToolFinished {
                 id: "completed".into(),
                 name: "write".into(),
-                summary: "wrote 4 bytes".into(),
+                summary: "created 4 bytes".into(),
                 result: completed_result,
             },
         ]
@@ -500,7 +509,7 @@ fn interrupted_result_display_keeps_completed_work_and_cancels_remaining_calls()
             .get("content")
             .and_then(Value::as_str)
             .unwrap()
-            .contains("bytes_written")
+            .contains("\"status\":\"created\"")
     );
     assert!(
         messages[4]

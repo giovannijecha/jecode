@@ -3,7 +3,7 @@ use crate::{cancel::Cancellation, json::Value, redact::Redactor};
 use std::path::{Path, PathBuf};
 
 mod page;
-mod pinned;
+pub(super) mod pinned;
 mod schema;
 mod search;
 mod text;

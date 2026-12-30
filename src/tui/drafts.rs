@@ -86,6 +86,23 @@ impl Queue {
         self.inbox.with(|entries| entries.len() > 0)
     }
 
+    pub fn has_queued_command(&self) -> bool {
+        self.inbox
+            .with(|entries| entries.prompts().next().is_some_and(|p| !is_prompt(p)))
+    }
+
+    pub fn steering(&self) -> bool {
+        self.paused.is_none() && self.inbox.with(|entries| entries.steering())
+    }
+
+    pub fn can_steer(&self) -> bool {
+        self.paused.is_none() && self.has_queued() && !self.has_queued_command() && !self.steering()
+    }
+
+    pub fn steer(&mut self) -> bool {
+        self.paused.is_none() && self.inbox.with(|entries| entries.steer())
+    }
+
     /// The pending draft's display text, and whether it is paused.
     pub fn pending(&self) -> Option<(String, bool)> {
         if let Some(paused) = &self.paused {
@@ -107,7 +124,7 @@ impl Queue {
             return Err(PENDING.into());
         }
         let prompt = prompt.into();
-        self.inbox.with(|entries| entries.push(prompt))?;
+        self.inbox.with(|entries| entries.push_queued(prompt))?;
         self.folded = None;
         Ok(())
     }

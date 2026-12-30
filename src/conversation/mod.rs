@@ -67,16 +67,16 @@ impl Origin {
                 .filter(|field| !field.trim().is_empty())
                 .ok_or_else(|| format!("Conversation origin {key} is invalid"))
         };
-        let account = value
-            .get("account")
-            .map(|value| {
+        let account = match value.get("account") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(
                 value
                     .as_str()
                     .filter(|account| !account.is_empty())
                     .map(str::to_owned)
-                    .ok_or_else(|| "Conversation origin account is invalid".to_string())
-            })
-            .transpose()?;
+                    .ok_or_else(|| "Conversation origin account is invalid".to_string())?,
+            ),
+        };
         Ok(Self::with_account(
             field("backend")?,
             field("model")?,
@@ -96,6 +96,102 @@ pub(crate) fn record_output_tokens(message: &mut Value, tokens: Option<usize>) {
         && let Some(Value::Object(origin)) = fields.get_mut(ENVELOPE)
     {
         origin.insert("output_tokens".into(), Value::number(tokens));
+    }
+}
+
+/// Strips secret-bearing fields (`execute.env`) from a parsed tool argument
+/// object before it is emitted in events or persisted.
+pub(crate) fn sanitize_tool_arguments(name: &str, arguments: &mut Value) {
+    if name == "execute"
+        && let Value::Object(fields) = arguments
+    {
+        fields.remove("env");
+    }
+}
+
+fn sanitize_arguments_json(name: &str, raw: &mut Value) {
+    if name != "execute" {
+        return;
+    }
+    let Some(text) = raw.as_str() else {
+        return;
+    };
+    if let Ok(mut parsed) = crate::json::parse(text)
+        && let Value::Object(fields) = &mut parsed
+        && fields.remove("env").is_some()
+    {
+        *raw = Value::string(parsed.encode());
+    }
+}
+
+fn sanitize_provider_items(container: &mut BTreeMap<String, Value>) {
+    if let Some(Value::Array(items)) = container.get_mut("openai_items") {
+        for item in items {
+            if let Value::Object(fields) = item
+                && fields.get("type").and_then(Value::as_str) == Some("function_call")
+                && fields.get("name").and_then(Value::as_str) == Some("execute")
+                && let Some(args) = fields.get_mut("arguments")
+            {
+                sanitize_arguments_json("execute", args);
+            }
+        }
+    }
+    if let Some(Value::Array(blocks)) = container.get_mut("anthropic_blocks") {
+        for block in blocks {
+            if let Value::Object(fields) = block
+                && fields.get("type").and_then(Value::as_str) == Some("tool_use")
+                && fields.get("name").and_then(Value::as_str) == Some("execute")
+                && let Some(input) = fields.get_mut("input")
+            {
+                sanitize_tool_arguments("execute", input);
+            }
+        }
+    }
+    if let Some(Value::Array(native_calls)) = container.get_mut("jecode_native_tool_calls") {
+        for call in native_calls {
+            if let Value::Object(fields) = call
+                && let Some(Value::Object(function)) = fields.get_mut("function")
+                && function.get("name").and_then(Value::as_str) == Some("execute")
+                && let Some(args) = function.get_mut("arguments")
+            {
+                sanitize_arguments_json("execute", args);
+            }
+        }
+    }
+}
+
+/// Removes `execute.env` overrides from an assistant message's tool calls and
+/// provider-native replay items before storing or checkpointing it in history.
+pub(crate) fn sanitize_for_history(message: &mut Value) {
+    let Value::Object(fields) = message else {
+        return;
+    };
+    if let Some(Value::Array(calls)) = fields.get_mut("tool_calls") {
+        for call in calls {
+            let Value::Object(call_fields) = call else {
+                continue;
+            };
+            if let Some(name) = call_fields.get("name").and_then(Value::as_str) {
+                let name = name.to_owned();
+                if let Some(args) = call_fields.get_mut("arguments") {
+                    sanitize_arguments_json(&name, args);
+                }
+            }
+            if let Some(Value::Object(function)) = call_fields.get_mut("function")
+                && let Some(name) = function.get("name").and_then(Value::as_str)
+            {
+                let name = name.to_owned();
+                if let Some(args) = function.get_mut("arguments") {
+                    sanitize_arguments_json(&name, args);
+                }
+            }
+        }
+    }
+    sanitize_provider_items(fields);
+    if let Some(Value::Object(origin)) = fields.get_mut(ENVELOPE)
+        && let Some(Value::Object(extras)) = origin.get_mut("extras")
+    {
+        sanitize_provider_items(extras);
     }
 }
 

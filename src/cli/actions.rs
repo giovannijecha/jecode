@@ -134,7 +134,7 @@ fn run(
         .filter(|(name, _)| *name == "attach")
         .filter_map(|(_, value)| value.clone())
         .collect();
-    if start == Start::Resume(Resume::Pick) && (flag("json") || prompt.is_some()) {
+    if start == Start::Resume(Resume::Pick) && flag("json") {
         return Err(Usage::new(
             "choosing a conversation is interactive; supply SESSION_ID or --last",
             path,

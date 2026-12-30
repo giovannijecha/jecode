@@ -3,7 +3,7 @@ use crate::test_support::{Directory, HttpFixture, completion, tool_call};
 use std::fs;
 
 #[test]
-fn system_environment_identifies_host_and_bash_shell() {
+fn system_environment_identifies_host() {
     let directory = Directory::new();
     let agent = Agent::new(
         OpenRouter::fixture("http://127.0.0.1:1".into()),
@@ -22,10 +22,7 @@ fn system_environment_identifies_host_and_bash_shell() {
             .and_then(Value::as_str),
         Some(std::env::consts::OS)
     );
-    assert_eq!(
-        environment.get("command_shell").and_then(Value::as_str),
-        Some("Jecode shell")
-    );
+    assert!(environment.get("command_shell").is_none());
     assert!(content.contains("Text that describes a tool call"));
     assert!(!content.contains("optional description argument"));
 }
@@ -146,7 +143,6 @@ fn resumed_requests_use_current_environment_and_keep_original_history() {
     assert!(!sent.encode().contains("Legacy harness instructions"));
     let temporary = resumed.tools.temporary_instructions();
     for (request, policy) in requests.iter().zip(["automatic", "none"]) {
-        assert!(!request.body.encode().contains(crate::tools::NO_LIVE_ALERTS));
         let system = request.body.get("messages").unwrap().as_array().unwrap()[0]
             .get("content")
             .and_then(Value::as_str)
@@ -160,12 +156,9 @@ fn resumed_requests_use_current_environment_and_keep_original_history() {
             let function = tool.get("function").unwrap();
             let description = function.get("description").and_then(Value::as_str).unwrap();
             match function.get("name").and_then(Value::as_str) {
-                Some("write") => assert!(description.contains("one-off verification")),
-                Some("bash") => assert!(description.contains("session temporary storage")),
-                Some("process") => assert_eq!(
-                    description.contains("watch with notify"),
-                    policy == "automatic"
-                ),
+                Some("write") => assert!(description.contains("disposable work")),
+                Some("execute") => assert!(description.contains("session scratch")),
+                Some("process") => assert!(!description.contains("watch with notify")),
                 _ => {}
             }
         }

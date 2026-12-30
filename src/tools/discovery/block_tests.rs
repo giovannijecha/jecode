@@ -64,15 +64,11 @@ fn page_windows_cover_exactly_the_requested_hits_and_their_neighbors() {
                             Some(original[number - 1])
                         );
                         assert!(entry.get("text_truncated").is_none());
-                        let offset = entry.get("byte_offset").and_then(Value::as_usize);
+                        let offset = entry.get("match_byte_offset").and_then(Value::as_usize);
                         assert_eq!(offset.is_some(), expected.contains(&number));
                         if let Some(offset) = offset {
-                            let start: usize = original[..number - 1]
-                                .iter()
-                                .map(|line| line.len() + 2)
-                                .sum();
-                            assert_eq!(offset, start + original[number - 1].find("hit").unwrap());
-                            assert!(source[offset..].starts_with("hit"));
+                            assert_eq!(offset, original[number - 1].find("hit").unwrap());
+                            assert!(original[number - 1][offset..].starts_with("hit"));
                         }
                     }
                 }
@@ -106,8 +102,8 @@ fn gaps_and_file_boundaries_split_blocks_even_at_the_same_line_numbers() {
 #[test]
 fn an_encoded_page_boundary_never_promotes_a_hit_from_the_next_page() {
     let project = Directory::new();
-    let line = format!("{}hit{}\n", "界".repeat(150), "z".repeat(800));
-    fs::write(project.path().join("long"), line.repeat(150)).unwrap();
+    let line = format!("{}hit{}\n", "界".repeat(150), "z".repeat(1200));
+    fs::write(project.path().join("long"), line.repeat(100)).unwrap();
     let mut offset = 1;
     let mut pages = 0;
     loop {
@@ -118,8 +114,8 @@ fn an_encoded_page_boundary_never_promotes_a_hit_from_the_next_page() {
         for entry in hits {
             assert_eq!(entry.get("line").unwrap().as_usize(), Some(offset));
             assert_eq!(
-                entry.get("byte_offset").unwrap().as_usize(),
-                Some((offset - 1) * line.len() + 450)
+                entry.get("match_byte_offset").unwrap().as_usize(),
+                Some(450)
             );
             assert_eq!(entry.get("text_truncated"), Some(&Value::Bool(true)));
             assert!(entry.get("text").unwrap().as_str().unwrap().contains("hit"));
@@ -134,12 +130,12 @@ fn an_encoded_page_boundary_never_promotes_a_hit_from_the_next_page() {
             lines(&blocks(&result)[0])
                 .last()
                 .unwrap()
-                .get("byte_offset")
+                .get("match_byte_offset")
                 .is_none()
         );
     }
     assert!(pages > 1);
-    assert_eq!(offset, 151);
+    assert_eq!(offset, 101);
 }
 
 #[test]
@@ -156,7 +152,7 @@ fn clipped_context_can_be_promoted_without_losing_the_match_or_ending_the_page()
     let clipped = &blocks(&first)[0];
     assert_eq!(clipped.get("clipped"), Some(&Value::Bool(true)));
     let context = &lines(clipped)[11];
-    assert!(context.get("byte_offset").is_none());
+    assert!(context.get("match_byte_offset").is_none());
     let preview = context.get("text").unwrap().as_str().unwrap();
     assert_eq!(context.get("text_truncated"), Some(&Value::Bool(true)));
     assert!(!preview.is_empty() && !preview.contains("hit"));
@@ -173,8 +169,8 @@ fn clipped_context_can_be_promoted_without_losing_the_match_or_ending_the_page()
     assert_eq!(blocks(&result).len(), 2);
     assert_eq!(result.get("complete"), Some(&Value::Bool(true)));
     for entry in &hits[..2] {
-        let offset = entry.get("byte_offset").unwrap().as_usize().unwrap();
-        assert!(source[offset..].starts_with("hit"));
+        let offset = entry.get("match_byte_offset").unwrap().as_usize().unwrap();
+        assert!(hit[offset..].starts_with("hit"));
         assert!(entry.get("text").unwrap().as_str().unwrap().contains("hit"));
     }
 }

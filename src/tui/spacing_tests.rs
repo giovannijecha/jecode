@@ -43,7 +43,6 @@ fn add(state: &mut State, block: Block, label: &str) {
         Block::Tool => {
             start(state, label);
             finish(state, label, "");
-            state.close_tools();
         }
     }
 }
@@ -135,11 +134,14 @@ fn summary_joins_the_reply_and_composer_but_not_the_next_request() {
     assert!(frame.live[frame.composer - 1].plain().contains("3.0s"));
     assert!(frame.live[frame.composer].plain().starts_with('─'));
     assert_eq!(view::capacity(&state, "model", "directory"), frame.composer);
-    state.processes = Some(super::processes::Panel::new(vec![]));
+    state.selector = Some(super::selector::Selector::mode(
+        Default::default(),
+        Default::default(),
+    ));
     let panel = view::frame(&state, "model", "directory");
     assert_eq!(panel.live[panel.composer - 1], Line::default());
     assert!(panel.live[panel.composer - 2].plain().contains("3.0s"));
-    state.processes = None;
+    state.selector = None;
     state.message(Kind::User, "next");
     let rows = state.rows();
     assert_eq!(rows[2].len(), 1);
@@ -167,16 +169,16 @@ fn active_trace_status_copy_rule_input_and_footer_keep_their_slots() {
         let frame = view::frame(&state, "model", "dir");
         let top = frame.composer;
         assert_eq!(frame.live[top - 1], Line::default());
-        assert!(frame.live[top - 2].plain().starts_with("↳ bash cargo test"));
+        assert!(frame.live[top - 2].plain().contains("─ tool use ─"));
         let dock = &frame.live[top..];
         assert_eq!(dock.len(), 4 + footer_rows);
         assert!(dock[0].plain().starts_with("Waiting for model"));
         assert!(dock[1].plain().starts_with("─ Copied Whole response"));
-        assert!(dock[2].plain().starts_with("Queue a message"));
+        assert!(dock[2].plain().starts_with("→ Queue a message"));
         assert!(dock[3].plain().starts_with('─'));
         assert!(dock[4].plain().contains("dir"));
         assert!(dock.last().unwrap().plain().contains("context"));
-        assert_eq!(frame.cursor, Some((top + 2, 0)));
+        assert_eq!(frame.cursor, Some((top + 2, 2)));
         state.activity = None;
         let idle = view::frame(&state, "model", "dir");
         assert_eq!(idle.composer, top + 1);
@@ -196,7 +198,13 @@ fn empty_assistant_updates_leave_tool_blocks_unchanged_and_add_no_rows() {
         state.event(Event::Message { text: text.into() });
         assert_eq!(state.rows(), original);
     }
-    assert!(matches!(state.items[0], Item::Tool { last: None, .. }));
+    assert!(matches!(
+        state.items[0],
+        Item::Tool {
+            result: Some(_),
+            ..
+        }
+    ));
     // Even a retained invisible item must not become the separator's predecessor.
     state.items.push(Item::Text {
         kind: Kind::Assistant,
@@ -204,14 +212,13 @@ fn empty_assistant_updates_leave_tool_blocks_unchanged_and_add_no_rows() {
     });
     start(&mut state, "second");
     finish(&mut state, "second", "second output\n");
-    state.close_tools();
     state.finish_tool_turn();
     let rows = state.rows();
     assert!(rows[1].is_empty());
-    assert!(rows[0][0].plain().starts_with("↳ bash first"));
+    assert!(rows[0][0].plain().contains("─ tool use ─"));
     assert_eq!(rows[0].len(), 1);
     assert_eq!(rows[2][0], Line::default());
-    assert!(rows[2][1].plain().starts_with("↳ bash second"));
+    assert!(rows[2][1].plain().contains("─ tool use ─"));
     assert_eq!(rows[2].len(), 2);
     let response = "\n\nanswer\n \n";
     state.event(Event::Streaming {

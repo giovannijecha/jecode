@@ -93,35 +93,11 @@ fn counted(count: usize, noun: &str) -> String {
 }
 
 fn outcome_summary(name: &str, result: &Value) -> String {
-    if name == "process" && result.get("type").and_then(Value::as_str) == Some("process_update") {
-        let count = result.get("count").and_then(Value::as_usize).unwrap_or(1);
-        let last = result
-            .get("stdout")
-            .and_then(Value::as_str)
-            .and_then(|s| s.lines().last())
-            .unwrap_or_default();
-        return format!("{} · {last}", counted(count, "update"));
-    }
     if let Some(error) = result.get("error").and_then(Value::as_str) {
         return format!("error: {error}");
     }
     if let Some(reason) = not_run(result) {
         return reason.into();
-    }
-    if name == "todo_list" {
-        let revision = result
-            .get("revision")
-            .and_then(Value::as_usize)
-            .unwrap_or(0);
-        return if revision == 0 {
-            "No plan yet".into()
-        } else {
-            let count = result
-                .get("tasks")
-                .and_then(Value::as_array)
-                .map_or(0, <[Value]>::len);
-            format!("{} · revision {revision}", counted(count, "task"))
-        };
     }
     if matches!(name, "list" | "search") {
         let count_key = if name == "list" {
@@ -256,73 +232,67 @@ fn outcome_summary(name: &str, result: &Value) -> String {
             .get("process_id")
             .and_then(Value::as_str)
             .unwrap_or("");
-        // A tree whose root already exited says so, live and when restored.
-        let root = result
-            .get("root_process")
-            .filter(|root| root.get("status").and_then(Value::as_str) == Some("exited"))
-            .map(|root| match root.get("exit_code") {
+        let root_process = result.get("root_process");
+        let root_code = result
+            .get("root_exit_code")
+            .or_else(|| root_process.and_then(|root| root.get("exit_code")));
+        if status == "running" && (root_code.is_some() || root_process.is_some()) {
+            return match root_code {
                 Some(code) if *code != Value::Null => {
-                    format!("root exited with code {}", code.encode())
+                    format!(
+                        "root exited with code {}; tree running · {id}",
+                        code.encode()
+                    )
                 }
-                _ => "root exited without an exit code".into(),
-            });
-        if status == "running"
-            && let Some(root) = root
-        {
-            return format!("{root}; tree running · {id}");
+                _ => format!("root exited without an exit code; tree running · {id}"),
+            };
         }
-        return match status {
+        let mut summary = match status {
             "running" => format!(
                 "{} · {id}",
-                if matches!(name, "bash" | "exec") {
+                if name == "execute" {
                     "started in background"
                 } else {
                     "running at last check"
                 }
             ),
             "stopping" => format!("stopping in background · {id}"),
-            "exited" => format!(
+            "completed" => format!(
                 "exit {}",
-                result
-                    .get("exit_code")
-                    .map_or_else(|| "unknown".into(), Value::encode)
+                root_code.map_or_else(|| "unknown".into(), Value::encode)
             ),
-            "timed_out" => "timed out".into(),
+            "cancelled" => "cancelled".into(),
             status => status.into(),
         };
-    }
-    if matches!(name, "bash" | "exec") {
-        let mut summary = if result.get("cancelled") == Some(&Value::Bool(true)) {
-            "cancelled".into()
-        } else if result.get("timed_out") == Some(&Value::Bool(true)) {
-            "timed out".into()
-        } else {
-            format!(
-                "exit {}",
-                result
-                    .get("exit_code")
-                    .map_or_else(|| "unknown".into(), Value::encode)
-            )
-        };
-        if result.get("truncated") == Some(&Value::Bool(true)) {
-            summary.push_str(if result.get("stdout_file").is_some() {
-                "; full output saved"
-            } else {
-                "; output truncated"
-            });
+        let omitted = ["stdout", "stderr"].iter().any(|stream| {
+            result
+                .get(stream)
+                .and_then(|value| value.get("omitted_bytes"))
+                .and_then(Value::as_usize)
+                .is_some_and(|n| n > 0)
+        });
+        if omitted {
+            summary.push_str("; full output saved");
         }
         return summary;
     }
-    if let Some(files) = result.get("files").and_then(Value::as_array)
-        && let Some(mut summary) = batch::summary(name, files, result)
+    if name == "write"
+        && let Some(status) = result.get("status").and_then(Value::as_str)
     {
-        if let Some(saved) = result.get("saved_files").and_then(Value::as_usize) {
-            summary.push_str(&format!("; {saved} saved to result_file"));
-        }
-        return summary;
+        return match (status, result.get("bytes").and_then(Value::as_usize)) {
+            ("unchanged", _) => "unchanged".into(),
+            (status, Some(bytes)) => format!("{status} {bytes} bytes"),
+            (status, None) => status.into(),
+        };
     }
-    if let Some(bytes) = result.get("bytes_written").and_then(Value::as_usize) {
-        return format!("wrote {bytes} bytes");
+    if name == "edit"
+        && let Some(status) = result.get("status").and_then(Value::as_str)
+    {
+        return match (status, result.get("applied").and_then(Value::as_usize)) {
+            ("unchanged", _) => "unchanged".into(),
+            ("edited", Some(applied)) => format!("edited · {}", counted(applied, "replacement")),
+            (status, _) => status.into(),
+        };
     }
     if result.get("truncated") == Some(&Value::Bool(true)) {
         return "read; more lines available".into();
@@ -352,9 +322,8 @@ pub fn process_status(result: &Value) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
-mod batch;
 mod description;
-pub use description::{edited, target};
+pub use description::target;
 
 #[cfg(test)]
 mod discovery_tests;

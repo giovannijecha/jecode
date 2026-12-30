@@ -7,8 +7,7 @@
 // that many bytes. 'A': the request arrived and nothing was sent yet. 'D': HTTP
 // headers followed by the body. 'E': success (empty) or permanent failure.
 // 'T': retryable transport failure.
-// WinHTTP uses the system proxy configuration (automatic proxy mode);
-// HTTP(S)_PROXY variables are not read.
+// Uses HTTP(S)_PROXY when configured, otherwise WinHTTP automatic proxy mode.
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;

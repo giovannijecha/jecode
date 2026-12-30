@@ -140,12 +140,17 @@ fn use_account(
 /// Each provider's readiness from saved files only: no request, refresh or sign-in.
 pub fn statuses(context: &Context) -> Result<Vec<Value>, String> {
     let settings = context.store.load()?;
+    statuses_with(context, settings.as_ref())
+}
+
+pub fn statuses_with(
+    context: &Context,
+    settings: Option<&crate::config::Settings>,
+) -> Result<Vec<Value>, String> {
     let mut rows = Vec::new();
     for info in backend::available() {
         let (kind, billing) = route(info);
-        let default = settings
-            .as_ref()
-            .is_some_and(|settings| settings.backend_id == info.id);
+        let default = settings.is_some_and(|settings| settings.backend_id == info.id);
         let mut fields = vec![
             ("id", Value::string(info.id)),
             ("name", Value::string(info.name)),
@@ -155,7 +160,6 @@ pub fn statuses(context: &Context) -> Result<Vec<Value>, String> {
         ];
         if info.uses_api_key() {
             let saved = settings
-                .as_ref()
                 .and_then(|settings| settings.credential_for(info.id))
                 .is_some_and(|key| !key.is_empty());
             fields.push(("ready", Value::Bool(saved)));
@@ -278,17 +282,19 @@ fn sign_in(context: &Context, info: &backend::BackendInfo) -> Result<Report, Fai
         .account()
         .map(|account| account.label)
         .unwrap_or_else(|_| session.id().to_owned());
-    Ok(Report::new(
+    let report = Report::new(
         Value::object([
             ("provider", Value::string(info.id)),
             ("status", Value::string("signed in")),
-            ("account", Value::string(&label)),
+            ("account", Value::string(session.id())),
+            ("label", Value::string(&label)),
         ]),
         format!(
             "Signed in to {} ({plan}) as {label} · active account. Default provider and model are unchanged.",
             info.name
         ),
-    ))
+    );
+    Ok(report.redact(&context.redactor()?))
 }
 
 fn logout(

@@ -1,11 +1,9 @@
-//! Process receipts, live alerts, footer state and idle continuation.
+//! Process receipts, footer state and idle continuation.
 
 use super::*;
 use crate::tui::state::Item;
 
-mod monitor;
-
-const GATED: &str = "printf ready; until [ -e go ]; do sleep 0.02; done; printf done";
+const GATED: &[&str] = &["out:ready", "wait:go", "out:done"];
 
 fn rows(app: &App) -> String {
     app.state
@@ -91,21 +89,14 @@ fn a_completion_restores_after_the_active_call_even_if_its_id_was_reused() {
             completion(
                 "",
                 vec![
-                    bash("hold", "printf earlier", false),
-                    bash("start", GATED, true),
+                    exec("hold", &["out:earlier"], false),
+                    exec("start", GATED, true),
                 ],
             ),
         ),
         (
             200,
-            completion(
-                "",
-                vec![bash(
-                    "hold",
-                    "until [ -e release ]; do sleep 0.02; done",
-                    false,
-                )],
-            ),
+            completion("", vec![exec("hold", &["wait:release"], false)]),
         ),
         (200, completion("Done.", vec![])),
     ]);
@@ -150,13 +141,13 @@ fn a_completion_shown_behind_a_menu_survives_resume_without_replay() {
     let home = Directory::new();
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![bash("start", GATED, true)])),
+        (200, completion("", vec![exec("start", GATED, true)])),
         (200, completion("Started.", vec![])),
     ]);
     let mut app = session_app(&home, &directory, &fixture);
     submit(&mut app, "Build.");
     wait_until(&mut app, |app| app.worker.is_none());
-    submit(&mut app, "/settings");
+    submit(&mut app, "/resume");
     assert!(app.state.selector.is_some());
     create(&directory, "go");
     wait_until(&mut app, |app| completion_rows(app) == 1);
@@ -180,7 +171,7 @@ fn a_completion_shown_behind_a_menu_survives_resume_without_replay() {
     let mut resumed = session_app(&home, &directory, &fixture);
     resumed.resume_session(&id);
     assert_eq!(completion_rows(&resumed), 1);
-    assert!(rows(&resumed).contains(GATED));
+    assert!(rows(&resumed).contains("─ tool use ─"));
     assert_eq!(saved_completions(&resumed), 1);
     assert!(!resumed.agent.as_ref().unwrap().can_continue_processes());
     assert!(resumed.worker.is_none());
@@ -192,7 +183,7 @@ fn a_rejected_provider_retry_keeps_one_saved_completion() {
     let home = Directory::new();
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![bash("start", GATED, true)])),
+        (200, completion("", vec![exec("start", GATED, true)])),
         (200, completion("Started.", vec![])),
         (
             503,
@@ -219,7 +210,7 @@ fn a_rejected_provider_retry_keeps_one_saved_completion() {
 fn an_idle_conversation_shows_the_outcome_once_and_continues() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![bash("start", GATED, true)])),
+        (200, completion("", vec![exec("start", GATED, true)])),
         (200, completion("Started.", vec![])),
         (200, completion("It passed.", vec![])),
     ]);
@@ -240,13 +231,11 @@ fn an_idle_conversation_shows_the_outcome_once_and_continues() {
     assert_eq!(app.state.editor.prompt().text, "half a thought");
     assert_eq!(completion_rows(&app), 1);
     let transcript = rows(&app);
-    assert!(transcript.contains("↳ process"), "{transcript}");
-    assert!(transcript.contains(GATED), "{transcript}");
+    assert!(transcript.contains("─ tool use"), "{transcript}");
     assert!(!footer(&app).contains("PROC"));
 
     poll_a_while(&mut app);
     assert_eq!(completion_rows(&app), 1);
-    assert!(rows(&app).contains("exit 0"));
     let requests = fixture.finish();
     assert_eq!(requests.len(), 3);
     assert!(delivered(&requests[2].body));
@@ -262,8 +251,8 @@ fn an_explicit_stop_is_not_undone_by_a_process_that_finishes_later() {
             completion(
                 "",
                 vec![
-                    bash("start", GATED, true),
-                    bash("hold", "until [ -e never ]; do sleep 0.02; done", false),
+                    exec("start", GATED, true),
+                    exec("hold", &["wait:never"], false),
                 ],
             ),
         ),
@@ -308,7 +297,7 @@ fn an_explicit_stop_is_not_undone_by_a_process_that_finishes_later() {
     assert!(
         app.state.rows()[process_row]
             .iter()
-            .any(|row| row.plain().starts_with("↳ process"))
+            .any(|row| row.plain().contains("─ tool use ─"))
     );
     poll_a_while(&mut app);
     assert!(
@@ -338,7 +327,7 @@ fn an_explicit_stop_is_not_undone_by_a_process_that_finishes_later() {
     assert!(
         resumed.state.rows()[process_row]
             .iter()
-            .any(|row| row.plain().starts_with("↳ process")),
+            .any(|row| row.plain().contains("─ tool use ─")),
         "a completion outside a turn must stay a lone row after resume: {}",
         rows(&resumed)
     );
@@ -350,22 +339,28 @@ fn an_explicit_stop_is_not_undone_by_a_process_that_finishes_later() {
 
 #[test]
 fn a_pending_menu_holds_the_continuation_until_it_closes() {
+    let home = Directory::new();
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![bash("start", GATED, true)])),
+        (200, completion("", vec![exec("start", GATED, true)])),
         (200, completion("Started.", vec![])),
         (200, completion("It passed.", vec![])),
     ]);
-    let mut app = app(&directory, &fixture);
+    let mut app = session_app(&home, &directory, &fixture);
     submit(&mut app, "Build.");
     wait_until(&mut app, |app| app.worker.is_none());
-    submit(&mut app, "/settings");
+    // Opening /settings never stalls a background process continuation;
+    // only switching conversations (/resume) or quitting holds it back.
+    submit(&mut app, "/resume");
     assert!(app.state.selector.is_some());
     create(&directory, "go");
     wait_until(&mut app, |app| completion_rows(app) == 1);
     poll_a_while(&mut app);
     assert!(app.state.selector.is_some());
-    assert!(app.worker.is_none(), "a menu is waiting for the user");
+    assert!(
+        app.worker.is_none(),
+        "conversation switch is waiting for the user"
+    );
 
     key(&mut app, ESC, 0);
     assert!(app.state.selector.is_none());
@@ -373,49 +368,6 @@ fn a_pending_menu_holds_the_continuation_until_it_closes() {
         app.worker.is_none() && rows(app).contains("It passed.")
     });
     assert_eq!(fixture.finish().len(), 3);
-}
-
-#[test]
-fn viewing_a_process_never_touches_the_conversation() {
-    let directory = Directory::new();
-    let fixture = HttpFixture::new(vec![
-        (
-            200,
-            completion("", vec![bash("short", "printf local", false)]),
-        ),
-        (200, completion("Done.", vec![])),
-    ]);
-    let mut app = app(&directory, &fixture);
-    submit(&mut app, "Run it.");
-    wait_until(&mut app, |app| app.worker.is_none());
-    let messages = app.archive.messages.lock().unwrap().len();
-    app.state.editor.insert("kept");
-    app.open_processes("");
-    assert_eq!(panel(&app).processes.len(), 1);
-    key(&mut app, 13, 0);
-    assert_eq!(stream(&app).text(), "local");
-    key(&mut app, ESC, 0);
-    key(&mut app, ESC, 0);
-    assert!(app.state.processes.is_none());
-    assert_eq!(app.state.editor.prompt().text, "kept");
-    assert_eq!(app.archive.messages.lock().unwrap().len(), messages);
-    assert_eq!(completion_rows(&app), 0, "the receipt already showed it");
-    assert_eq!(fixture.finish().len(), 2);
-}
-
-#[test]
-fn the_previous_command_name_is_gone() {
-    use crate::session::commands;
-    assert!(
-        commands::COMMANDS
-            .iter()
-            .any(|command| command.name == "/process")
-    );
-    assert!(
-        !commands::COMMANDS
-            .iter()
-            .any(|command| command.name == "/terminal")
-    );
 }
 
 mod outcome_tests;

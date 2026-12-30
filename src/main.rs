@@ -31,19 +31,15 @@ mod native;
 mod output;
 mod path_filter;
 mod process;
-mod pty;
 mod redact;
 mod references;
-mod regex;
 mod scratch;
 mod selection;
 mod session;
 mod sessions;
 mod setup;
-mod shell;
 mod skills;
 mod storage;
-mod todo;
 mod tools;
 mod tui;
 mod utf8;
@@ -55,21 +51,7 @@ mod test_support;
 use cli::{Action, Failure};
 use std::process::ExitCode;
 
-#[cfg(unix)]
-fn process_adapter() -> Result<std::path::PathBuf, String> {
-    native::helper("process_unix")
-}
-
-fn shell_executable() -> Result<std::path::PathBuf, String> {
-    #[cfg(unix)]
-    process_adapter()?;
-    native::helper("shell")
-}
-
 fn main() -> ExitCode {
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--internal-shell")) {
-        return ExitCode::from(shell::run_entry(std::env::args_os().skip(2)) as u8);
-    }
     identity::capture();
     let invocation = match cli::parse(std::env::args_os().skip(1)) {
         Ok(invocation) => invocation,
@@ -85,18 +67,9 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let result: Result<(), Failure> = match invocation.action {
-        Action::Help(path) => {
-            print!("{}", cli::help::text(&path));
-            Ok(())
-        }
-        Action::Version => {
-            println!("{}", identity::version_line());
-            Ok(())
-        }
-        Action::Completions(shell) => {
-            print!("{}", cli::completions::script(&shell));
-            Ok(())
-        }
+        Action::Help(path) => write_stdout(&cli::help::text(&path)),
+        Action::Version => write_stdout(&format!("{}\n", identity::version_line())),
+        Action::Completions(shell) => write_stdout(&cli::completions::script(&shell)),
         Action::Setup => bootstrap::configure().map_err(Failure::from),
         Action::Run(run) => bootstrap::run(run),
         Action::Doctor { json } => manage::doctor::run(json),
@@ -114,5 +87,18 @@ fn main() -> ExitCode {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn write_stdout(text: &str) -> Result<(), Failure> {
+    use std::io::Write;
+    let mut output = std::io::stdout().lock();
+    match output
+        .write_all(text.as_bytes())
+        .and_then(|()| output.flush())
+    {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(Failure::Error(format!("Could not write output: {error}"))),
     }
 }

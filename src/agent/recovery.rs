@@ -238,30 +238,18 @@ impl Agent {
                     }
                 }
                 retries.attempt = retries.attempt.saturating_add(1);
-                let attempt = retries.attempt;
-                let delay = retry_delay(attempt, error.retry_after, cfg!(test));
-                self.record_recovery(purpose.label(), attempt, delay, &error.message, &partial)?;
-                emit(Event::Recovering {
-                    attempt,
-                    delay,
-                    error: self.redact(&error.message),
-                    reason: error.reason,
-                })?;
-                self.cancellation.wait(delay)?;
-                emit(Event::RecoveryFinished)?;
+                self.wait_retry(
+                    purpose.label(),
+                    retries.attempt,
+                    &error,
+                    &partial,
+                    &mut *emit,
+                )?;
                 Ok(None)
             }
             Err(mut error) => {
                 error.message = self.redact(&error.message);
-                if error.kind == FailureKind::Terminal
-                    && let Some(reason) = error.reason
-                {
-                    emit(Event::BackendFailure {
-                        reason,
-                        diagnostic: self
-                            .redact(error.diagnostic.as_deref().unwrap_or(&error.message)),
-                    })?;
-                }
+                self.emit_terminal_failure(&error, &error.message, &mut *emit)?;
                 if error.kind == FailureKind::Context {
                     self.record_recovery(
                         "context_rejected",
@@ -294,32 +282,52 @@ impl Agent {
                 }
                 Err(error) if error.kind == FailureKind::Temporary => {
                     attempt = attempt.saturating_add(1);
-                    let delay = retry_delay(attempt, error.retry_after, cfg!(test));
-                    self.record_recovery("model_metadata", attempt, delay, &error.message, "")?;
-                    events.emit(Event::Recovering {
-                        attempt,
-                        delay,
-                        error: self.redact(&error.message),
-                        reason: error.reason,
-                    })?;
-                    self.cancellation.wait(delay)?;
-                    events.emit(Event::RecoveryFinished)?;
+                    self.wait_retry("model_metadata", attempt, &error, "", events)?;
                 }
                 Err(error) => {
                     let message = self.redact(&error.message);
-                    if error.kind == FailureKind::Terminal
-                        && let Some(reason) = error.reason
-                    {
-                        events.emit(Event::BackendFailure {
-                            reason,
-                            diagnostic: self
-                                .redact(error.diagnostic.as_deref().unwrap_or(&message)),
-                        })?;
-                    }
+                    self.emit_terminal_failure(&error, &message, events)?;
                     return Err(message);
                 }
             }
         }
+    }
+
+    fn wait_retry(
+        &self,
+        operation: &str,
+        attempt: usize,
+        error: &Failure,
+        partial: &str,
+        events: &mut impl crate::events::EventSink,
+    ) -> Result<(), String> {
+        let delay = retry_delay(attempt, error.retry_after, cfg!(test));
+        self.record_recovery(operation, attempt, delay, &error.message, partial)?;
+        events.emit(Event::Recovering {
+            attempt,
+            delay,
+            error: self.redact(&error.message),
+            reason: error.reason,
+        })?;
+        self.cancellation.wait(delay)?;
+        events.emit(Event::RecoveryFinished)
+    }
+
+    fn emit_terminal_failure(
+        &self,
+        error: &Failure,
+        message: &str,
+        events: &mut impl crate::events::EventSink,
+    ) -> Result<(), String> {
+        if error.kind == FailureKind::Terminal
+            && let Some(reason) = error.reason
+        {
+            events.emit(Event::BackendFailure {
+                reason,
+                diagnostic: self.redact(error.diagnostic.as_deref().unwrap_or(message)),
+            })?;
+        }
+        Ok(())
     }
 
     fn record_recovery(
@@ -378,13 +386,7 @@ fn decode_json_text_arguments(completion: &mut Completion) {
                 if entry.get("id").and_then(Value::as_str) != Some(call.id.as_str()) {
                     continue;
                 }
-                let target = match entry {
-                    Value::Object(entry) if entry.contains_key("function") => {
-                        entry.get_mut("function")
-                    }
-                    entry => Some(entry),
-                };
-                if let Some(Value::Object(target)) = target {
+                if let Value::Object(target) = entry {
                     target.insert("arguments".into(), Value::string(&decoded));
                 }
             }

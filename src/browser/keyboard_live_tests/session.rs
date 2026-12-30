@@ -68,9 +68,3 @@ impl Session {
         self.run("click", &[("selector", Value::string(selector))]);
     }
 }
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        self.registry.stop_all();
-    }
-}

@@ -22,28 +22,7 @@ fn history(turns: usize) -> Vec<Value> {
 #[test]
 #[ignore = "requires Windows ConPTY for active long-history interruption"]
 fn native_windows_escape_during_active_long_history() {
-    let directory = Directory::new();
-    let executable = std::env::current_exe().unwrap();
-    let result = native_script::pty(
-        native_pty_source(),
-        "Run",
-        &[
-            &executable.to_string_lossy(),
-            &directory.path().to_string_lossy(),
-            "active-long-history",
-        ],
-        &directory,
-        Duration::from_secs(60),
-        false,
-    );
-    assert_eq!(
-        result.exit_code,
-        Some(0),
-        "{}\n{}",
-        String::from_utf8_lossy(&result.stderr),
-        String::from_utf8_lossy(&result.stdout)
-    );
-    assert!(!result.timed_out);
+    run_scenario("active-long-history", Duration::from_secs(60));
 }
 
 pub(super) fn console(path: &Path) {

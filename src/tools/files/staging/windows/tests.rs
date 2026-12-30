@@ -98,10 +98,11 @@ fn edit(path: &Path, old: &str, new: &str) {
     ]);
     let result = files::edit(path.parent().unwrap(), &arguments).unwrap();
     assert_eq!(
-        result.get("changed"),
-        Some(&Value::Bool(true)),
+        result.get("status"),
+        Some(&Value::string("edited")),
         "{result:?}"
     );
+    assert_eq!(result.get("applied"), Some(&Value::number(1)), "{result:?}");
 }
 
 #[test]
@@ -113,10 +114,11 @@ fn windows_acl_write_and_small_edit_keep_a_protected_dacl() {
     ]);
     let result = files::write(path.parent().unwrap(), &arguments).unwrap();
     assert_eq!(
-        result.get("bytes_written"),
-        Some(&Value::number(7)),
+        result.get("status"),
+        Some(&Value::string("replaced")),
         "{result:?}"
     );
+    assert_eq!(result.get("bytes"), Some(&Value::number(7)), "{result:?}");
     assert!(snapshot(&path) == before);
     edit(&path, "written", "edited");
     assert!(snapshot(&path) == before);

@@ -175,3 +175,20 @@ test('shell scripts reject unsupported hosts before building or installing', {sk
     }
   }
 });
+
+test('repository package-docs manifest lists only existing documentation files', () => {
+  const manifest = path.join(root, 'tools/package-docs.txt');
+  const entries = fs
+    .readFileSync(manifest, 'utf8')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean);
+  assert.ok(entries.length > 0);
+  const seen = new Set();
+  for (const relative of entries) {
+    assert.ok(!seen.has(relative), `duplicate manifest entry: ${relative}`);
+    seen.add(relative);
+    const full = path.join(root, 'docs', relative);
+    assert.ok(fs.existsSync(full) && fs.statSync(full).isFile(), `missing package doc: ${relative}`);
+  }
+});

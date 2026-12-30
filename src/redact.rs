@@ -125,21 +125,14 @@ impl BytePatterns {
         self.overlap
     }
 
-    /// Convert a UTF-8 snapshot to a saved stream's explicit byte encoding.
-    pub(crate) fn encoded(&self, encode: impl Fn(&str) -> Option<Vec<u8>>) -> Self {
-        self.reencode(encode, false)
-    }
-
     pub(crate) fn utf16le(&self) -> Self {
-        self.reencode(|text| Some(utf16le_bytes(text).collect()), true)
-    }
-
-    fn reencode(&self, encode: impl Fn(&str) -> Option<Vec<u8>>, wide: bool) -> Self {
         Self::new(
             self.entries
                 .iter()
-                .filter_map(|pattern| encode(std::str::from_utf8(&pattern.bytes).unwrap()))
-                .map(|bytes| Pattern { bytes, wide })
+                .map(|pattern| Pattern {
+                    bytes: utf16le_bytes(std::str::from_utf8(&pattern.bytes).unwrap()).collect(),
+                    wide: true,
+                })
                 .collect(),
         )
     }

@@ -41,14 +41,12 @@ fn run(script: String, directory: &Path, timeout: Duration, strip_model: bool) -
     if strip_model {
         command.env_remove("OPENROUTER_MODEL");
     }
-    process::run_observed(
+    process::run(
         &mut command,
         Some(script.into_bytes()),
         timeout,
         64 * 1024,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap()
 }
@@ -63,7 +61,7 @@ fn a_unicode_script_beyond_the_windows_command_line_limit_runs_from_stdin() {
         "雪".repeat(33_000)
     );
     assert!(script.encode_utf16().count() > 32_767);
-    let inline = process::run_observed(
+    let inline = process::run(
         Command::new("powershell.exe").args([
             "-NoLogo",
             "-NoProfile",
@@ -75,8 +73,6 @@ fn a_unicode_script_beyond_the_windows_command_line_limit_runs_from_stdin() {
         Duration::from_secs(15),
         1024,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     );
     match inline {
         Err(error) => assert!(error.contains("206"), "{error}"),

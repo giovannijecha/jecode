@@ -44,11 +44,8 @@ fn temporary_failures_have_no_attempt_cap_and_completed_tools_are_not_replayed()
             "",
             vec![tool_call(
                 "once",
-                "bash",
-                Value::object([(
-                    "command",
-                    Value::string("printf 'once\\n' >> executions.txt"),
-                )]),
+                "execute",
+                crate::test_support::execute_args(&["append:executions.txt:once\n"]),
             )],
         ),
     )];

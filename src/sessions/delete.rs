@@ -1,5 +1,4 @@
 use super::{Document, Store, generated_id, layout, same_directory, valid_id};
-use crate::tools::legacy;
 use crate::{disk::owned, json::Value, output};
 use std::collections::BTreeSet;
 use std::fs;
@@ -24,16 +23,14 @@ struct RetainedCollaboration {
 pub(crate) struct Removal {
     home: PathBuf,
     session: PathBuf,
-    attachment_bucket: PathBuf,
+    attachments: PathBuf,
+    shared_attachments: bool,
     ancillary: Vec<PathBuf>,
-    launches: Vec<legacy::Application>,
     durable: Option<PathBuf>,
     output: output::Removal,
     scratch: Option<owned::Removal>,
     collaboration: Option<RetainedCollaboration>,
     kept: Vec<PathBuf>,
-    /// Attachments the deleted conversation sent; no grace period applies.
-    released: BTreeSet<String>,
 }
 
 impl Store {
@@ -70,12 +67,9 @@ impl Store {
         live: &BTreeSet<String>,
     ) -> Result<DeleteReport, String> {
         let mut plan = self.removal(document)?;
-        if stop_runtime.is_some() || !plan.launches.is_empty() {
-            legacy::stop_all(&mut plan.launches)?;
+        if let Some(stop) = stop_runtime {
             drop(plan);
-            if let Some(stop) = stop_runtime {
-                stop();
-            }
+            stop();
             plan = self.removal(document)?;
         }
         plan.remove_with_live(live)
@@ -99,7 +93,6 @@ impl Store {
             Err(error) => return Err(format!("Could not inspect session directory: {error}")),
         };
         let mut ancillary = Vec::new();
-        let mut launches = Vec::new();
         let mut durable = None;
         let mut kept = Vec::new();
         for entry in entries {
@@ -110,20 +103,14 @@ impl Store {
                     inspect_file(&path)?;
                     durable = Some(path);
                 }
+                layout::ATTACHMENTS => {
+                    if !self.is_shared_attachments() {
+                        inspect_owned(self.home(), &path)?;
+                    }
+                }
                 // The lock stays for other lockers; the owned folders are
                 // inspected by their own removals below.
                 layout::LOCK | layout::OUTPUTS | layout::TEMPORARY | layout::COLLABORATION => {}
-                _ if legacy::is_record(&name) => {
-                    match legacy::for_deletion(&path)? {
-                        legacy::Record::Live(launch) => launches.push(launch),
-                        legacy::Record::Ended => (),
-                        legacy::Record::Foreign => {
-                            kept.push(path);
-                            continue;
-                        }
-                    }
-                    ancillary.push(path);
-                }
                 _ if sidecar(&name) => {
                     inspect_file(&path)?;
                     ancillary.push(path);
@@ -139,7 +126,7 @@ impl Store {
         ancillary.sort();
         kept.sort();
         let output = output::prepare_removal(
-            &self.bucket,
+            &self.sessions,
             &self.directory,
             id,
             &document.id,
@@ -147,20 +134,12 @@ impl Store {
         )?;
         let scratch = self.temporary_area(id)?.prepare_removal()?;
         let collaboration = RetainedCollaboration::prepare(&self.collaboration(id), document)?;
-        // Draft attachments are left to the regular grace period: a fresh
-        // conversation may inherit the draft before its first save.
-        let released = document
-            .messages
-            .iter()
-            .flat_map(|message| crate::attachments::references(message.encode().as_bytes()))
-            .collect();
         Ok(Removal {
             home: self.home().to_path_buf(),
             session,
-            attachment_bucket: self.attachment_bucket().to_path_buf(),
-            released,
+            attachments: self.attachments_dir(id),
+            shared_attachments: self.is_shared_attachments(),
             ancillary,
-            launches,
             durable,
             output,
             scratch,
@@ -183,9 +162,6 @@ impl Removal {
         self,
         live_attachments: &BTreeSet<String>,
     ) -> Result<DeleteReport, String> {
-        if !self.launches.is_empty() {
-            return Err("A legacy application is still running; session was not deleted".into());
-        }
         let mut report = DeleteReport::default();
         if let Some(collaboration) = &self.collaboration {
             inspect_owned(&self.home, &collaboration.directory)?;
@@ -201,22 +177,25 @@ impl Removal {
         report.files += output.files;
         report.directories += output.directories;
 
+        // Clean session attachments before touching sidecars or the journal so
+        // a blocked or linked attachment entry leaves session history intact.
+        if !self.shared_attachments
+            && crate::disk::metadata_if_present(&self.attachments)
+                .map_err(|error| incomplete(format!("Could not inspect attachments: {error}")))?
+                .is_some()
+        {
+            inspect_owned(&self.home, &self.attachments).map_err(incomplete)?;
+            report.files += crate::attachments::Pool::new(self.attachments.clone())
+                .collect_deleted_session(&self.session, live_attachments)
+                .map_err(incomplete)?;
+            if fs::remove_dir(&self.attachments).is_ok() {
+                report.directories += 1;
+            }
+        }
+
         for path in self.ancillary.into_iter().chain(self.durable) {
             inspect_owned(&self.home, &self.session).map_err(incomplete)?;
             inspect_file(&path).map_err(incomplete)?;
-            if path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(legacy::is_record)
-                && !matches!(
-                    legacy::for_deletion(&path).map_err(incomplete)?,
-                    legacy::Record::Ended
-                )
-            {
-                return Err(incomplete(
-                    "A legacy application record changed during deletion",
-                ));
-            }
             fs::remove_file(&path).map_err(|error| {
                 let name = path.file_name().unwrap();
                 incomplete(format!("Could not remove {name:?}: {error}"))
@@ -224,11 +203,6 @@ impl Removal {
             report.files += 1;
         }
         report.kept = self.kept;
-        // Collection is best effort: the conversation itself is already gone.
-        report.files +=
-            crate::attachments::Pool::new(self.attachment_bucket.join(layout::ATTACHMENTS))
-                .collect(&self.attachment_bucket, live_attachments, &self.released)
-                .unwrap_or(0);
         Ok(report)
     }
 }

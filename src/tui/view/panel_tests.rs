@@ -6,7 +6,7 @@ use crate::{
     sessions::Summary,
     tui::{
         motion,
-        selector::{Purpose, Selector},
+        selector::Selector,
         state::Kind,
         theme::{ACCENT, CURSOR, USER_SURFACE},
     },
@@ -44,24 +44,15 @@ mod field_tests;
 #[test]
 fn every_menu_replaces_the_composer_with_a_titled_sheet_and_its_keys() {
     let models: Vec<_> = (0..12).map(model).collect();
-    let mut key = Selector::key("openrouter");
-    key.editor.insert("isolated-fixture-key");
     for menu in [
-        Selector::settings(
-            "fixture/model",
-            Effort::High,
-            80,
-            Default::default(),
-            Default::default(),
-            Default::default(),
-        ),
-        Selector::models(&models, false, "fixture/model-1"),
-        Selector::efforts(model(1), false, Effort::High),
+        Selector::commands(|_| false),
+        Selector::mode(crate::mode::Mode::Inspect, crate::mode::Mode::Inspect),
+        Selector::models(&models, "fixture/model-1"),
+        Selector::efforts(model(1), Effort::High),
         Selector::sessions(&sessions(), "1234-56-0"),
         Selector::sessions(&[], ""),
         Selector::copy(&[]),
-        Selector::loading("Model", "Loading model catalog…", false),
-        key,
+        Selector::loading("Model", "Loading model catalog…"),
     ] {
         let mut state = State {
             selector: Some(menu),
@@ -70,8 +61,7 @@ fn every_menu_replaces_the_composer_with_a_titled_sheet_and_its_keys() {
         state.editor.insert("kept private draft");
         let draft = state.editor.clone();
         let menu = state.selector.as_ref().unwrap();
-        let form = matches!(menu.purpose, Purpose::Key(_));
-        let typed = menu.searchable || form;
+        let typed = menu.searchable;
         let title = menu.title.clone();
         let frame = frame(&state, "fixture/model", "directory");
         let rows: Vec<_> = frame.live.iter().map(Line::plain).collect();
@@ -94,9 +84,7 @@ fn every_menu_replaces_the_composer_with_a_titled_sheet_and_its_keys() {
         } else {
             assert_eq!(frame.cursor, None);
         }
-        assert!(frame.live.iter().all(|line| {
-            line.background.is_none() && !line.plain().contains("isolated-fixture-key")
-        }));
+        assert!(frame.live.iter().all(|line| line.background.is_none()));
         if let Some((row, column)) = frame.cursor {
             let line = &frame.live[row];
             assert!(line.paint(state.width).contains(&CURSOR.to_string()));
@@ -115,8 +103,8 @@ fn loading_starts_in_the_composers_cell_and_only_the_label_shimmers() {
             ..State::default()
         };
         let (row, column) = frame(&state, "model", "dir").cursor.unwrap();
-        assert_eq!(column, 0);
-        state.selector = Some(Selector::loading("Model", label, false));
+        assert_eq!(column, 2);
+        state.selector = Some(Selector::loading("Model", label));
         motion::set_frame(0);
         let still = frame(&state, "model", "dir");
         motion::set_frame(8);
@@ -137,7 +125,7 @@ fn loading_keeps_the_escape_hint_when_wrapped_rows_overflow() {
     let state = State {
         width: 24,
         height: 4,
-        selector: Some(Selector::loading("Model", &"Loading… ".repeat(12), false)),
+        selector: Some(Selector::loading("Model", &"Loading… ".repeat(12))),
         ..State::default()
     };
     let rows = frame(&state, "model", "dir").live;
@@ -152,7 +140,7 @@ fn a_two_row_loading_panel_keeps_the_message_and_escape() {
         let state = State {
             width,
             height: 2,
-            selector: Some(Selector::loading("Model", "Loading model catalog…", false)),
+            selector: Some(Selector::loading("Model", "Loading model catalog…")),
             ..State::default()
         };
         let rows: Vec<_> = frame(&state, "model", "dir")
@@ -170,23 +158,15 @@ fn a_two_row_loading_panel_keeps_the_message_and_escape() {
 }
 
 #[test]
-fn sign_in_link_wraps_without_losing_the_url_or_escape_control() {
+fn wrapped_loading_message_keeps_its_url_and_escape_control() {
     let url = "https://auth.openai.com/oauth/authorize?client_id=fixture&state=long-fixture-state";
-    let mut menu = Selector::loading(
-        "Continue with ChatGPT",
-        &format!("Waiting… Open in browser: {url}"),
-        false,
-    );
+    let mut menu = Selector::loading("Loading", &format!("Waiting… Open in browser: {url}"));
     menu.parent = Some("OpenAI");
     for width in [44, 80] {
         let state = State {
             width,
             height: 30,
-            selector: Some(Selector::loading(
-                "Continue with ChatGPT",
-                &menu.message,
-                false,
-            )),
+            selector: Some(Selector::loading("Loading", &menu.message)),
             ..State::default()
         };
         let rows = frame(&state, "fixture/model", "directory").live;
@@ -222,8 +202,8 @@ fn slash_arguments_keep_the_panel_and_escape_restores_the_draft_and_caret() {
             .all(|line| line.background != Some(USER_SURFACE))
     );
     let (row, column) = commands.cursor.unwrap();
-    assert_eq!(column, text::cells(&draft.text));
-    assert_eq!(rows[row].trim_end(), draft.text);
+    assert_eq!(column, 2 + text::cells(&draft.text));
+    assert_eq!(rows[row].trim_end(), format!("→ {}", draft.text));
     assert!(
         rows[..row]
             .iter()
@@ -322,20 +302,13 @@ fn searchable_menus_keep_the_title_and_count_separate_from_the_query() {
 }
 
 #[test]
-fn settings_feedback_stays_visible_above_the_panel_in_a_short_window() {
+fn panel_feedback_stays_visible_above_the_panel_in_a_short_window() {
     let mut state = State {
         height: 8,
-        selector: Some(Selector::settings(
-            "fixture/model",
-            Effort::High,
-            80,
-            Default::default(),
-            Default::default(),
-            Default::default(),
-        )),
+        selector: Some(Selector::commands(|_| false)),
         notice: Some(crate::tui::Feedback::result(
             Kind::Error,
-            "Could not save settings",
+            "Could not load catalog",
         )),
         ..State::default()
     };
@@ -345,7 +318,7 @@ fn settings_feedback_stays_visible_above_the_panel_in_a_short_window() {
     assert!(rows.len() <= state.height);
     assert!(
         rows.iter()
-            .any(|row| row.contains("Could not save settings")),
+            .any(|row| row.contains("Could not load catalog")),
         "{rows:#?}"
     );
     assert!(frame.cursor.is_some());
@@ -355,7 +328,7 @@ fn settings_feedback_stays_visible_above_the_panel_in_a_short_window() {
         super::frame(&state, "fixture/model", "directory")
             .live
             .iter()
-            .any(|line| line.plain().contains("Providers"))
+            .any(|line| line.plain().contains("/model"))
     );
 }
 
@@ -378,7 +351,7 @@ fn model_options_show_only_technical_ids_and_mark_current() {
         height: 30,
         ..State::default()
     };
-    state.selector = Some(Selector::models(&models, false, "fixture/b"));
+    state.selector = Some(Selector::models(&models, "fixture/b"));
     let live = frame(&state, "fixture/model", "directory").live;
     let rows: Vec<_> = live.iter().map(Line::plain).collect();
     let options: Vec<_> = rows
@@ -418,4 +391,16 @@ fn model_options_show_only_technical_ids_and_mark_current() {
         "{rows:#?}"
     );
     assert!(rows.iter().all(|row| !row.contains("Short")), "{rows:#?}");
+}
+
+#[test]
+fn scrollbar_moves_when_overflowing_by_one_row() {
+    let top: Vec<&str> = (0..6)
+        .map(|index| panel::scrollbar(index, 0, 7, 6).0)
+        .collect();
+    let bottom: Vec<&str> = (0..6)
+        .map(|index| panel::scrollbar(index, 1, 7, 6).0)
+        .collect();
+    assert!(top.contains(&"│"), "{top:?}");
+    assert_ne!(top, bottom);
 }

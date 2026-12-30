@@ -236,17 +236,13 @@ fn closing_idle_child_stops_its_background_process() {
             200,
             completion(
                 "",
-                vec![tool_call(
-                    "heartbeat",
-                    "bash",
-                    Value::object([
-                        (
-                            "command",
-                            Value::string("while :; do printf x >> heartbeat; sleep 0.05; done"),
-                        ),
-                        ("wait_ms", Value::number(0)),
-                    ]),
-                )],
+                vec![tool_call("heartbeat", "execute", {
+                    let mut args = crate::test_support::execute_args(&["heartbeat-child"]);
+                    if let Value::Object(fields) = &mut args {
+                        fields.insert("wait_ms".into(), Value::number(0));
+                    }
+                    args
+                })],
             ),
         ),
         (200, completion("Heartbeat started", vec![])),

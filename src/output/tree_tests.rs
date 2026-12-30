@@ -33,7 +33,7 @@ fn collaborator_outputs_need_their_own_ownership_record() {
     let collaborators = home.path().join("child-home");
     let main = owned(&home.path().join("outputs"), project.path(), "1-1-1")
         .with_collaborators(collaborators.clone());
-    let child_root = collaborators.join("sessions/folder");
+    let child_root = collaborators.join("sessions");
     let reference = saved(&owned(&child_root, project.path(), "2-2-2"), b"child");
     assert_eq!(
         fs::read(main.resolve(&reference).unwrap()).unwrap(),
@@ -63,28 +63,29 @@ fn links_in_the_conversation_tree_are_never_followed() {
     let collaborators = home.path().join("child-home");
     let main = owned(&home.path().join("outputs"), project.path(), "1-1-1")
         .with_collaborators(collaborators.clone());
-    fs::create_dir_all(collaborators.join("sessions/folder")).unwrap();
+    fs::create_dir_all(collaborators.join("sessions")).unwrap();
 
-    // A linked collaborator folder is skipped without being entered.
+    // A linked collaborator session folder refuses the reference.
     let linked = saved(
         &owned(&outside.path().join("a"), project.path(), "2-2-2"),
         b"outside",
     );
     link_directory(
-        &outside.path().join("a"),
-        &collaborators.join("sessions/linked"),
+        &outside.path().join("a/2-2-2"),
+        &collaborators.join("sessions/2-2-2"),
     );
     let error = main.resolve(&linked).unwrap_err();
-    assert!(error.contains("not saved for this conversation"), "{error}");
+    assert!(error.contains("link or junction"), "{error}");
 
-    // A link deeper in a collaborator's path refuses the reference.
+    // A link deeper in a collaborator's outputs path refuses the reference.
     let deeper = saved(
         &owned(&outside.path().join("b"), project.path(), "4-4-4"),
         b"outside",
     );
+    fs::create_dir_all(collaborators.join("sessions/4-4-4")).unwrap();
     link_directory(
-        &outside.path().join("b/4-4-4"),
-        &collaborators.join("sessions/folder/4-4-4"),
+        &outside.path().join("b/4-4-4/outputs"),
+        &collaborators.join("sessions/4-4-4/outputs"),
     );
     let error = main.resolve(&deeper).unwrap_err();
     assert!(error.contains("link or junction"), "{error}");

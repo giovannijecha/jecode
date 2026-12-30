@@ -71,7 +71,7 @@ fn wire_request(request: &Request<'_>) -> Vec<u8> {
     // Zero means no total limit: streamed responses rely on the idle limit.
     let timeout = request
         .timeout
-        .map_or(0, |timeout| timeout.as_millis().max(1));
+        .map_or(0, |timeout| timeout.as_millis().clamp(1, i32::MAX as u128));
     input.push_str(&timeout.to_string());
     input.push('\n');
     write_headers(&mut input, request.headers);
@@ -150,8 +150,9 @@ impl Decoder {
             return observer(bytes);
         }
         self.pending.extend_from_slice(bytes);
-        let Some(end) = self.pending.windows(4).position(|part| part == b"\r\n\r\n") else {
-            if self.pending.len() > 64 * 1024 {
+        let search = &self.pending[..self.pending.len().min(64 * 1024)];
+        let Some(end) = search.windows(4).position(|part| part == b"\r\n\r\n") else {
+            if self.pending.len() >= 64 * 1024 {
                 return Err("HTTP response headers are too large".into());
             }
             return Ok(());

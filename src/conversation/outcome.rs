@@ -3,32 +3,20 @@
 use crate::json::Value;
 
 fn is_call_failure(tool: &str, result: &Value) -> bool {
-    if result.get("error").is_some()
-        || (tool == "edit"
-            && result
-                .get("files")
-                .and_then(Value::as_array)
-                .is_some_and(|files| files.iter().any(|file| file.get("error").is_some())))
-    {
+    if result.get("error").is_some() {
         return true;
     }
 
-    let command = matches!(tool, "bash" | "exec");
-    if !command {
+    if tool != "execute" {
         return false;
     }
     let status = result.get("status").and_then(Value::as_str);
-    let failed_exit = match result.get("exit_code") {
+    let failed_exit = match result.get("root_exit_code") {
         Some(Value::Number(code)) => code != "0",
-        // Unix signals leave no exit code. Pending processes omit the field;
-        // a foreground command has no status, unlike a process report.
-        Some(Value::Null) => status.is_none() || status == Some("exited"),
+        None => status == Some("completed"),
         _ => false,
     };
-    failed_exit
-        || result.get("timed_out") == Some(&Value::Bool(true))
-        || result.get("cancelled") == Some(&Value::Bool(true))
-        || matches!(status, Some("timed_out" | "stopped"))
+    failed_exit || matches!(status, Some("cancelled" | "unknown" | "start_failed"))
 }
 
 /// A successful process query may still report a failed operation.
@@ -50,7 +38,15 @@ mod tests {
             ("list", r#"{"errors_count":1,"errors":[]}"#, false),
             ("search", r#"{"complete":false,"errors_count":0}"#, false),
             ("read", r#"{"error":"missing"}"#, true),
-            ("edit", r#"{"files":[{}, {"error":"missing"}]}"#, true),
+            ("edit", r#"{"status":"edited","applied":1}"#, false),
+            ("edit", r#"{"status":"unchanged","applied":0}"#, false),
+            (
+                "edit",
+                r#"{"error":"edit 1: old text was not found"}"#,
+                true,
+            ),
+            ("write", r#"{"status":"created","bytes":12}"#, false),
+            ("write", r#"{"status":"unchanged","bytes":12}"#, false),
             ("write", r#"{"outcome":"completed"}"#, false),
             ("write", r#"{"outcome":"unknown"}"#, false),
             (
@@ -58,23 +54,33 @@ mod tests {
                 r#"{"outcome":"unavailable","error":"refused"}"#,
                 true,
             ),
-            ("bash", r#"{"exit_code":0,"timed_out":false}"#, false),
-            ("bash", r#"{"exit_code":1}"#, true),
-            ("exec", r#"{"exit_code":null}"#, true),
-            ("exec", r#"{"status":"exited","exit_code":null}"#, true),
-            ("exec", r#"{"exit_code":null,"cancelled":true}"#, true),
-            ("exec", r#"{"timed_out":true}"#, true),
-            ("bash", r#"{"status":"stopped"}"#, true),
-            ("exec", r#"{"status":"stopped"}"#, true),
-            ("process", r#"{"status":"stopped"}"#, false),
+            (
+                "execute",
+                r#"{"status":"completed","root_exit_code":0}"#,
+                false,
+            ),
+            (
+                "execute",
+                r#"{"status":"completed","root_exit_code":1}"#,
+                true,
+            ),
+            ("execute", r#"{"status":"completed"}"#, true),
+            ("execute", r#"{"status":"cancelled"}"#, true),
+            ("execute", r#"{"status":"unknown"}"#, true),
+            ("execute", r#"{"status":"running"}"#, false),
+            ("process", r#"{"status":"cancelled"}"#, false),
             ("process", r#"{"status":"running"}"#, false),
-            ("process", r#"{"status":"exited","exit_code":0}"#, false),
-            ("process", r#"{"status":"exited","exit_code":1}"#, false),
-            ("process", r#"{"status":"exited","exit_code":null}"#, false),
-            ("process", r#"{"outcome":"unknown","error":"lost"}"#, true),
-            ("process", r#"{"status":"timed_out"}"#, false),
-            ("bash", r#"{"status":"running","yielded":true}"#, false),
-            ("exec", r#"{"status":"running"}"#, false),
+            (
+                "process",
+                r#"{"status":"completed","root_exit_code":0}"#,
+                false,
+            ),
+            (
+                "process",
+                r#"{"status":"completed","root_exit_code":1}"#,
+                false,
+            ),
+            ("process", r#"{"status":"unknown","error":"lost"}"#, true),
             (
                 "agent",
                 r#"{"records":[{"state":"returned"},{"state":"failed"}]}"#,

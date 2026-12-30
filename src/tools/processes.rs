@@ -1,15 +1,15 @@
-//! Command processes owned by one conversation runtime.
+//! Native processes owned by one conversation runtime.
 //!
-//! Every command or direct executable launch is one of these. A monitor thread owns the
-//! supervised boundary until completion, the execution timeout or a stop; the
-//! launching call only waits for it. Results read the saved, credential-masked
-//! streams from per-process cursors, so every byte is either returned or
-//! identified for `read`. An [`Observer`] reads the same streams without
-//! touching those cursors.
+//! Every `execute` launch is supervised by a monitor thread until completion or
+//! stop; callers only wait up to `wait_ms`. Each call returns a unified
+//! observation with bounded 8 KiB per-stream previews advancing per-process
+//! cursors, while saved output remains readable through `output:` references.
+//! An [`Observer`] reads lifecycle notices and active counts without touching
+//! model cursors.
 
 #[cfg(test)]
 use super::OUTPUT_LIMIT;
-use super::{legacy, required_string};
+use super::required_string;
 use crate::cancel::Cancellation;
 use crate::json::Value;
 use crate::process::Started;
@@ -23,23 +23,19 @@ use std::time::{Duration, Instant};
 
 mod entry;
 mod lifecycle;
-mod monitor;
 mod observer;
-mod paging;
 mod root;
 pub use lifecycle::{Completion, RootNotice};
+use observer::Window;
 #[cfg(test)]
 use observer::read_window;
-pub use observer::{Notice, Observer, Page, Process, Window};
-#[cfg(test)]
-use paging::read_after;
-use paging::{OutputMode, complete_prefix};
+pub use observer::{Notice, Observer, Process};
 
 const STOP_WAIT: Duration = Duration::from_secs(10);
-/// How long a launch without `wait_ms` holds the call before yielding.
+/// Default initial wait for `execute` when `wait_ms` is omitted.
 pub(super) const DEFAULT_WAIT: Duration = Duration::from_secs(10);
-pub(super) const DEFAULT_OUTPUT_LIMIT: usize = 16 * 1024;
-pub(super) const MAX_OUTPUT_LIMIT: usize = 256 * 1024;
+/// Per-stream preview budget in bytes for each `execute`, `poll` or `stop` call.
+pub(super) const PREVIEW_LIMIT: usize = 8 * 1024;
 
 #[derive(Default)]
 pub(super) struct Registry {
@@ -54,7 +50,7 @@ struct Scope {
     entries: Mutex<Vec<Arc<Entry>>>,
     /// Numbers terminal transitions no call reported.
     sequence: AtomicUsize,
-    /// Wakes a local interface on lifecycle changes and opted-in updates.
+    /// Wakes a local interface on lifecycle changes.
     listener: Mutex<Option<lifecycle::Listener>>,
 }
 
@@ -71,9 +67,6 @@ struct Entry {
     state: Mutex<State>,
     changed: Condvar,
     monitor: Mutex<Option<JoinHandle<()>>>,
-    #[cfg(all(test, unix))]
-    capture_probe: Option<crate::process::CaptureProbe>,
-    terminal: Option<Arc<crate::pty::Control>>,
     started: Instant,
     scope: Weak<Scope>,
     /// The root's exit, observed while the boundary stays open.
@@ -82,12 +75,10 @@ struct Entry {
 
 #[derive(Default)]
 struct State {
-    updates: Option<monitor::Updates>,
     outcome: Option<Outcome>,
     cursors: [u64; 2],
     finished: Option<Instant>,
     /// Calls that will report this process's state when they stop waiting.
-    /// While there are any, a completion needs no announcement.
     waiters: usize,
     /// Set when no call reported the terminal transition; orders completions.
     sequence: Option<usize>,
@@ -109,31 +100,8 @@ pub(super) struct Outcome {
     pub status: &'static str,
     pub exit_code: Option<i32>,
     pub error: Option<String>,
-    pub stdout_bytes: usize,
-    pub stderr_bytes: usize,
-    /// False when supervision itself failed and no output counts exist.
-    pub supervised: bool,
-    /// The root's earlier exit when its descendants outlived it.
+    /// The root's earlier exit when descendants outlived it.
     pub root: Option<crate::process::RootExit>,
-}
-
-/// Controls the initial wait and the lifetime of one launched process.
-pub(super) struct Adoption<'a> {
-    pub updates: Option<monitor::Updates>,
-    pub timeout: Option<Duration>,
-    pub wait: Duration,
-    /// The caller left the wait to Jecode: the wait keeps the turn's
-    /// cancellation ownership and a finished command returns its final result.
-    pub foreground: bool,
-    pub output_limit: usize,
-    pub cancellation: &'a Cancellation,
-}
-
-/// What a launching call returns.
-pub(super) enum Launched {
-    /// A foreground command ended within its wait.
-    Finished(Outcome),
-    Report(Result<Value, String>),
 }
 
 /// Why a call stopped waiting for a process.
@@ -141,7 +109,7 @@ pub(super) enum Launched {
 enum WaitEnd {
     /// The process finished or the wait elapsed.
     Elapsed,
-    /// The root process exited while its descendants keep the process open.
+    /// The root process exited while descendants keep the tree open.
     RootExited,
     /// `cancellation` interrupted the wait.
     Cancelled,
@@ -165,66 +133,29 @@ impl Registry {
         *self.default_wait.lock().unwrap() = Some(wait);
     }
 
-    /// Adopts a launched process, then waits up to `wait` for completion.
+    /// Adopts a launched process, waits up to `wait`, and returns a unified
+    /// observation. Interrupting a default foreground wait stops the process.
     pub(super) fn adopt(
         &self,
         command: &str,
         streams: [Stream; 2],
         started: Started,
-        adoption: Adoption<'_>,
-    ) -> Launched {
-        self.adopt_control(command, streams, started, adoption, None)
-    }
-
-    pub(super) fn adopt_terminal(
-        &self,
-        command: &str,
-        streams: [Stream; 2],
-        started: Started,
-        adoption: Adoption<'_>,
-        terminal: Arc<crate::pty::Control>,
+        wait: Duration,
+        foreground: bool,
+        cancellation: &Cancellation,
     ) -> Result<Value, String> {
-        match self.adopt_control(command, streams, started, adoption, Some(terminal)) {
-            Launched::Report(report) => report,
-            Launched::Finished(_) => unreachable!("only a foreground wait returns a final result"),
-        }
-    }
-
-    fn adopt_control(
-        &self,
-        command: &str,
-        streams: [Stream; 2],
-        started: Started,
-        adoption: Adoption<'_>,
-        terminal: Option<Arc<crate::pty::Control>>,
-    ) -> Launched {
-        let Adoption {
-            updates,
-            timeout,
-            wait,
-            foreground,
-            output_limit,
-            cancellation,
-        } = adoption;
         let scope = self.scope();
-        #[cfg(all(test, unix))]
-        let capture_probe = started.capture_probe();
         let entry = Arc::new(Entry {
             id: format!("process-{}", crate::storage::identifier()),
             command: command.into(),
             streams,
             stop: Cancellation::default(),
-            // The launching call reports whatever happens from here on.
             state: Mutex::new(State {
-                updates,
                 waiters: 1,
                 ..State::default()
             }),
             changed: Condvar::new(),
             monitor: Mutex::new(None),
-            #[cfg(all(test, unix))]
-            capture_probe: Some(capture_probe),
-            terminal,
             started: Instant::now(),
             scope: Arc::downgrade(&scope),
             watch: started.watch(),
@@ -243,14 +174,11 @@ impl Registry {
                 });
             }
         });
-        // Register before waiting so an interrupted wait leaves a discoverable process.
+        // Register before waiting so an interrupted wait leaves a discoverable handle.
         scope.adopt(Arc::clone(&entry));
         let owner = Arc::clone(&entry);
         let monitor = thread::spawn(move || {
-            let result = started.supervise(timeout, &owner.stop, &mut |_| Ok(()));
-            if let Some(terminal) = &owner.terminal {
-                terminal.close();
-            }
+            let result = started.supervise(None, &owner.stop);
             let mut outcome = Outcome::from(result);
             outcome.root = owner.watch.root();
             owner.transition(|state| {
@@ -261,31 +189,12 @@ impl Registry {
             owner.notify();
         });
         *entry.monitor.lock().unwrap() = Some(monitor);
-        // The launching waiter was registered with the entry before the root
-        // could have been seen to exit.
         let end = entry.wait_held(wait, cancellation, false);
-        if !foreground {
-            return Launched::Report(entry.report(end, output_limit, OutputMode::Next));
-        }
-        if end == WaitEnd::Cancelled {
-            // Interrupting a foreground wait ends the command it was waiting for.
+        if foreground && end == WaitEnd::Cancelled {
             entry.stop.cancel();
             entry.wait_held(STOP_WAIT, &Cancellation::default(), true);
         }
-        if let Some(outcome) = entry.final_outcome() {
-            return Launched::Finished(outcome);
-        }
-        let mut report = entry.report(end, output_limit, OutputMode::Next);
-        // A process ending just now is a result, in the form of a process report.
-        if let Ok(Value::Object(fields)) = &mut report
-            && matches!(
-                fields.get("status").and_then(Value::as_str),
-                Some("running" | "stopping")
-            )
-        {
-            fields.insert("yielded".into(), Value::Bool(true));
-        }
-        Launched::Report(report)
+        entry.observe(if foreground { WaitEnd::Elapsed } else { end })
     }
 
     pub(super) fn execute(
@@ -295,25 +204,13 @@ impl Registry {
         redactor: &crate::redact::Redactor,
     ) -> Result<Value, String> {
         let action = required_string(arguments, "action")?;
-        if action != "watch" && arguments.get("notify").is_some() {
-            return Err("Only process watch accepts notify".into());
-        }
         if action == "list" {
             return Ok(self.list(redactor));
         }
-        if !matches!(
-            action,
-            "poll" | "stop" | "write" | "resize" | "interrupt" | "watch" | "unwatch"
-        ) {
-            return Err(
-                "action must be list, poll, stop, write, resize, interrupt, watch or unwatch"
-                    .into(),
-            );
+        if !matches!(action, "poll" | "stop") {
+            return Err("action must be list, poll or stop".into());
         }
         let id = required_string(arguments, "process_id")?;
-        let output_limit = output_limit(arguments)?;
-        let output_mode = OutputMode::parse(arguments)?;
-        // Checked before acting: a rejected call must not have delivered input.
         let wait = if action == "stop" {
             STOP_WAIT
         } else {
@@ -332,68 +229,12 @@ impl Registry {
                     "No process {id} belongs to this conversation runtime. Processes end when Jecode exits or the conversation changes and are never restarted; their saved output references remain readable. Use action list for current processes."
                 )
             })?;
-        if matches!(action, "watch" | "unwatch") {
-            if cancellation.requested() {
-                return Err("Operation cancelled".into());
-            }
-            // Configuration is not a poll. Leave both cursors and undelivered
-            // lifecycle events untouched, even when output is already available.
-            let enabled = entry.change_alerts(|updates| {
-                if action == "watch" {
-                    updates.watch(arguments.get("notify").ok_or("watch requires notify")?)?;
-                } else {
-                    updates.unwatch();
-                }
-                Ok(updates.enabled())
-            })?;
-            return Ok(Value::object([
-                ("process_id", Value::string(id)),
-                (
-                    "alerts",
-                    if enabled {
-                        Value::Bool(true)
-                    } else {
-                        Value::Null
-                    },
-                ),
-            ]));
-        }
-        if matches!(action, "write" | "resize" | "interrupt") {
-            if entry.state.lock().unwrap().outcome.is_some() || entry.stop.requested() {
-                return Err("The process has ended or is stopping".into());
-            }
-            let terminal = entry
-                .terminal
-                .as_ref()
-                .ok_or("This process has no interactive terminal")?;
-            match action {
-                "write" => {
-                    let bytes = match (arguments.get("text"), arguments.get("key")) {
-                        (Some(Value::String(text)), None) => text.as_bytes(),
-                        (None, Some(Value::String(key))) => crate::pty::key(key)?,
-                        _ => return Err("write needs either text or key".into()),
-                    };
-                    if arguments.get("key").and_then(Value::as_str) == Some("Ctrl+C") {
-                        terminal.interrupt(cancellation)?;
-                    } else {
-                        terminal.write(bytes, cancellation)?;
-                    }
-                }
-                "resize" => {
-                    if arguments.get("cols").is_none() || arguments.get("rows").is_none() {
-                        return Err("resize needs cols and rows".into());
-                    }
-                    terminal.resize(crate::pty::size(arguments)?, cancellation)?;
-                }
-                _ => terminal.interrupt(cancellation)?,
-            }
-        }
         if action == "stop" {
             entry.request_stop();
         }
         // A poll ends early when the root exits during it; a stop waits for the tree.
         let end = entry.wait(wait, cancellation, action == "stop");
-        entry.report(end, output_limit, output_mode)
+        entry.observe(end)
     }
 
     fn list(&self, redactor: &crate::redact::Redactor) -> Value {
@@ -406,11 +247,9 @@ impl Registry {
                     .iter()
                     .map(|entry| {
                         let mut state = entry.state.lock().unwrap();
-                        // A final status here is the model learning the outcome.
                         state.reported |= state.outcome.is_some();
                         let mut fields = entry.status(&state);
-                        let has_root = state.root.is_some();
-                        state.root_reported |= has_root;
+                        state.root_reported |= state.root.is_some();
                         fields.insert(
                             "command".into(),
                             Value::string(lifecycle::bounded_command(&entry.command, redactor)),
@@ -419,25 +258,19 @@ impl Registry {
                             "elapsed_seconds".into(),
                             Value::number(entry.elapsed(&state).as_secs()),
                         );
-                        for (stream, name) in entry.streams.iter().zip(["stdout", "stderr"]) {
-                            fields.insert(format!("{name}_file"), Value::string(&stream.reference));
-                        }
+                        fields.insert(
+                            "stdout_reference".into(),
+                            Value::string(&entry.streams[0].reference),
+                        );
+                        fields.insert(
+                            "stderr_reference".into(),
+                            Value::string(&entry.streams[1].reference),
+                        );
                         Value::Object(fields)
                     })
                     .collect(),
             ),
         )])
-    }
-
-    #[cfg(all(test, unix))]
-    pub(in crate::tools) fn capture_eof(&self, id: &str) -> Option<[Option<Instant>; 2]> {
-        self.scope()
-            .entries
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|entry| entry.id == id)
-            .and_then(|entry| entry.capture_probe.as_ref().map(|probe| probe.eof_at()))
     }
 
     /// Stops every owned process and forgets them; used when the conversation ends.
@@ -473,25 +306,24 @@ pub(super) fn wait_argument(arguments: &Value) -> Result<Option<Duration>, Strin
         .transpose()
 }
 
-/// Root-process facts for a final command result.
-pub(super) fn root_fields(root: &crate::process::RootExit) -> Vec<(String, Value)> {
-    root::fields(root, false)
+/// Complete UTF-8 prefix length, leaving any trailing incomplete multibyte
+/// sequence for a later read while the stream is still growing.
+pub(super) fn complete_prefix(bytes: &[u8]) -> usize {
+    let mut index = 0;
+    while index < bytes.len() {
+        match std::str::from_utf8(&bytes[index..]) {
+            Ok(_) => return bytes.len(),
+            Err(error) => {
+                index += error.valid_up_to();
+                match error.error_len() {
+                    Some(invalid) => index += invalid,
+                    None => return index,
+                }
+            }
+        }
+    }
+    bytes.len()
 }
 
-pub(super) fn output_limit(arguments: &Value) -> Result<usize, String> {
-    arguments
-        .get("output_limit_bytes")
-        .map(|value| {
-            value
-                .as_usize()
-                .filter(|value| *value > 0)
-                .ok_or_else(|| "output_limit_bytes must be a positive integer".to_string())
-        })
-        .transpose()
-        .map(|value| value.unwrap_or(DEFAULT_OUTPUT_LIMIT).min(MAX_OUTPUT_LIMIT))
-}
-
-#[cfg(test)]
-mod budget_tests;
 #[cfg(test)]
 mod tests;

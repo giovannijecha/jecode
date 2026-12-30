@@ -74,22 +74,22 @@ the OpenAI and OpenRouter routes they are sent with the next request only;
 afterwards the model can read the `attachment:ID` again to see them, or read
 several together to compare. References stay valid after compaction and resume.
 
-Collaborators share the project's attachments. They can read an
+Collaborators share their parent conversation's attachments. They can read an
 `attachment:ID` passed in an assignment, and the main agent can read files
 they import.
 
 ## Storage
 
-Copies live in the project's shared `attachments/` directory; see
+Copies live in the conversation's `attachments/` directory
+(`~/.jecode/sessions/<session>/attachments/`); see
 [Files Jecode keeps](../reference/FILES.md#stored-files). Drafts, staged,
 queued and saved messages keep their attachments across cancellation,
-switching conversations, restarts and crash recovery.
+restarts and crash recovery.
 
-An attachment is removed only when no saved conversation, collaborator history
-or recovery record in the project refers to it. When you quit the TUI, unused
-imports are kept for 10 minutes in case another Jecode instance is using them.
-[Deleting a conversation](SESSIONS.md#delete-a-conversation) releases its
-attachments immediately if nothing else needs them.
+Unused imports in an open conversation are kept for 10 minutes before cleanup
+on exit. [Deleting a conversation](SESSIONS.md#delete-a-conversation) removes
+its unreferenced attachments immediately as part of the session unit (retaining
+only assets still referenced by a retained collaborator record).
 
 [`/export`](COPY_AND_EXPORT.md#export) keeps attachment references but does not
 copy the files.

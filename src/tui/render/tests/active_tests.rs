@@ -138,18 +138,20 @@ fn a_rebuild_keeps_the_page_live_and_tool_events_cannot_restart_it() {
             arguments: Value::object([("path", Value::string(format!("src/{id}.rs")))]),
         });
         step(&mut display, &mut screen, &state, now);
-        // Only live status owns the running call, not the transcript.
-        let path = format!("{id}.rs");
+        // Only live status owns the running call, showing the turn phase.
         let visible = screen.visible();
-        assert_eq!(visible.matches(&path).count(), 1, "{visible}");
+        assert!(visible.contains("Working"), "{visible}");
+        assert!(!visible.contains(&format!("{id}.rs")), "{visible}");
         finish(&mut state, &id, 3);
         step(&mut display, &mut screen, &state, now);
+        let expected = if call == 0 {
+            "─ tool use ─".to_owned()
+        } else {
+            format!("─ tool use · {} ─", call + 1)
+        };
         let visible = screen.visible();
-        assert_eq!(visible.matches(&path).count(), 1, "{visible}");
         assert!(
-            visible
-                .lines()
-                .any(|line| line.starts_with('↳') && line.contains(&path)),
+            visible.lines().any(|line| line.contains(&expected)),
             "{visible}"
         );
         frames += 2;
@@ -174,7 +176,12 @@ fn a_rebuild_keeps_the_page_live_and_tool_events_cannot_restart_it() {
     display.scroll(crate::tui::viewport::Scroll::End);
     settle(&mut display, &mut screen, &state, later);
     let transcript = screen.visible();
-    assert!(transcript.contains(&format!("src/live{}.rs", frames / 2 - 1)));
+    let expected = if frames / 2 == 1 {
+        "─ tool use ─".to_owned()
+    } else {
+        format!("─ tool use · {} ─", frames / 2)
+    };
+    assert!(transcript.contains(&expected), "{transcript}");
 }
 
 /// Release measurement of frame cost while a long conversation keeps working:

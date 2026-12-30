@@ -228,7 +228,7 @@ fn resumed_conversation_reads_its_closed_collaborators_files() {
     assert_reads(&resumed, "tmp:notes.md", "child notes");
     assert_reads(&resumed, "tmp:a1:notes.md", "child notes");
     // The child's area is its own session folder's, in the parent's
-    // collaborator home: `sessions/<project>/<child>/tmp`.
+    // collaborator home: `sessions/<child>/tmp`.
     let children = resumed
         .sessions()
         .unwrap()
@@ -237,7 +237,6 @@ fn resumed_conversation_reads_its_closed_collaborators_files() {
         .join("sessions");
     let areas = std::fs::read_dir(children)
         .unwrap()
-        .flat_map(|bucket| std::fs::read_dir(bucket.unwrap().path()).unwrap())
         .map(|session| session.unwrap().path().join("tmp").join("notes.md"))
         .filter(|file| file.is_file())
         .count();

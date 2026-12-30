@@ -3,7 +3,7 @@ use crate::json;
 
 fn tool(index: usize) -> Value {
     json::parse(&format!(
-        r#"{{"id":"call_{index}","name":"bash","state":"done","text":"exit 0","arguments":{{"command":"node --test test/{index}.mjs"}},"result":{{"exit_code":0,"stdout":"{}"}}}}"#,
+        r#"{{"id":"call_{index}","name":"execute","state":"done","text":"exit 0","arguments":{{"executable":"node","args":["--test","test/{index}.mjs"]}},"result":{{"status":"completed","root_exit_code":0,"stdout":{{"head":"{}"}}}}}}"#,
         "x".repeat(4000)
     ))
     .unwrap()
@@ -112,7 +112,7 @@ fn inspect_adds_recent_work_as_short_lines() {
     assert_eq!(tools.len(), TOOLS);
     assert_eq!(
         tools.last().and_then(Value::as_str),
-        Some("bash node --test test/116.mjs → exit 0")
+        Some("execute node [\"--test\",\"test/116.mjs\"] → exit 0")
     );
     assert_eq!(
         view.get("updates").and_then(Value::as_array).unwrap().len(),
@@ -136,25 +136,31 @@ fn recent_tools_state_what_each_call_recorded() {
         )
     };
     assert_eq!(
-        line("bash", "done", "timed out", r#"{"command":"cargo test"}"#),
-        "bash cargo test → timed out"
+        line(
+            "execute",
+            "done",
+            "cancelled",
+            r#"{"executable":"cargo","args":["test"]}"#
+        ),
+        "execute cargo [\"test\"] → cancelled"
     );
     assert_eq!(
-        line("bash", "running", "", r#"{"command":"cargo build"}"#),
-        "bash cargo build → running"
+        line(
+            "execute",
+            "running",
+            "",
+            r#"{"executable":"cargo","args":["build"]}"#
+        ),
+        "execute cargo [\"build\"] → running"
     );
     assert_eq!(
         line(
             "edit",
             "done",
-            "changed 1 file; 1 failed",
-            r#"{"files":[{"path":"a.rs","edits":[]},{"path":"b.rs","edits":[]}]}"#
+            "edited · 2 replacements",
+            r#"{"path":"a.rs","edits":[]}"#
         ),
-        "edit a.rs, b.rs → changed 1 file; 1 failed"
-    );
-    assert_eq!(
-        line("todo_list", "done", "complete", r#"{"action":"get"}"#),
-        "todo_list get → complete"
+        "edit a.rs → edited · 2 replacements"
     );
 }
 

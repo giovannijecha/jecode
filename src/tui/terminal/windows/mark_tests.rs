@@ -1,7 +1,7 @@
 //! Rendered Markdown task lists, read back from the native console at 40 and
 //! 80 columns in both palettes. One renderer paints every transition, so stale
 //! marks or titles would remain.
-use super::work_tests::paint;
+use super::paint;
 use crate::tui::{line::Line, markdown, render::Renderer, theme};
 
 /// Task lists switch states and shrink between frames.

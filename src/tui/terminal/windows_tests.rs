@@ -2,13 +2,46 @@ use super::*;
 use crate::cancel::Cancellation;
 use crate::process;
 
+fn run_console_script(body: &str, timeout: Duration) -> Vec<String> {
+    let adapter = crate::native::helper("terminal").unwrap();
+    let script = format!(
+        "[void][Reflection.Assembly]::LoadFrom('{}')\n{body}",
+        adapter.to_string_lossy().replace('\'', "''")
+    );
+    let output = process::run(
+        Command::new("powershell.exe").args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &script,
+        ]),
+        None,
+        timeout,
+        4096,
+        &Cancellation::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        output.exit_code,
+        Some(0),
+        "timed_out={} cancelled={} stdout={} stderr={}",
+        output.timed_out,
+        output.cancelled,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
 #[test]
 fn native_records_preserve_unicode_and_distinguish_paste_from_shortcuts() {
-    let script = format!(
+    let lines = run_console_script(
         r#"
-Add-Type -TypeDefinition @'
-{}
-'@
 $records = New-Object JecodeConsole+Record[] 4
 $record = New-Object JecodeConsole+Record
 $record.Type = 1; $record.Down = 1; $record.Key = 65; $record.Character = 97; $records[0] = $record
@@ -54,44 +87,19 @@ $null = $text.Clear(); $burst = New-Object JecodeConsole+Burst
 $burst.Emit($records, 3, $writer, 0); $burst.Flush($writer)
 Write-Output ($text.ToString().Trim())
 $wheel = 0; $rows = 0
-for ($index = 0; $index -lt 15; $index++) {{ $rows += [JecodeConsole]::WheelRows([ref]$wheel, 128) }}
+for ($index = 0; $index -lt 15; $index++) { $rows += [JecodeConsole]::WheelRows([ref]$wheel, 128) }
 $fine = @(); $wheel = 0
-for ($index = 0; $index -lt 4; $index++) {{ $fine += [JecodeConsole]::WheelRows([ref]$wheel, 30) }}
+for ($index = 0; $index -lt 4; $index++) { $fine += [JecodeConsole]::WheelRows([ref]$wheel, 30) }
 $wheel = 0; $null = [JecodeConsole]::WheelRows([ref]$wheel, 60)
 Write-Output ("$rows " + ($fine -join ',') + " " + [JecodeConsole]::WheelRows([ref]$wheel, -128))
 $mixed = @(); $wheel = 0
-foreach ($delta in @(90, 120, 30, -90, -120, -30)) {{ $mixed += [JecodeConsole]::WheelRows([ref]$wheel, $delta) }}
+foreach ($delta in @(90, 120, 30, -90, -120, -30)) { $mixed += [JecodeConsole]::WheelRows([ref]$wheel, $delta) }
 Write-Output ($mixed -join ',')
 "#,
-        include_str!("../terminal.cs")
-    );
-    let output = process::run_observed(
-        Command::new("powershell.exe").args([
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &script,
-        ]),
-        None,
         Duration::from_secs(10),
-        4096,
-        &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
-    )
-    .unwrap();
-    assert_eq!(
-        output.exit_code,
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .lines()
-            .collect::<Vec<_>>(),
+        lines,
         [
             "P|97,55357,56898",
             "P|97,98,13",
@@ -113,10 +121,8 @@ Write-Output ($mixed -join ',')
 
 #[test]
 fn native_control_character_with_matching_letter_key_is_a_shortcut() {
-    let script = format!(
-        "Add-Type -TypeDefinition @'\n{}\n'@\n",
-        include_str!("../terminal.cs")
-    ) + r#"
+    let lines = run_console_script(
+        r#"
 function Record([int]$key, [int]$character, [int]$controls) {
     $record = New-Object JecodeConsole+Record
     $record.Type = 1; $record.Down = 1; $record.Repeat = 1
@@ -136,45 +142,19 @@ $writer = [IO.StringWriter]::new()
 $burst = New-Object JecodeConsole+Burst
 $burst.Emit(@((Record 85 21 8), (Record 50 64 9), (Record 0 10 0)), 3, $writer, 0)
 Write-Output ($writer.ToString().Trim() -replace "`r", '' -replace "`n", ';')
-"#;
-    let output = process::run_observed(
-        Command::new("powershell.exe").args([
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &script,
-        ]),
-        None,
+"#,
         Duration::from_secs(10),
-        4096,
-        &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
-    )
-    .unwrap();
-    assert_eq!(
-        output.exit_code,
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .lines()
-            .collect::<Vec<_>>(),
+        lines,
         ["K|85|4|21", "P|97,98;K|85|4|21", "K|85|4|21;P|64,10"]
     );
 }
 
 #[test]
 fn native_burst_joins_console_reads_and_keeps_keys_in_order() {
-    let adapter = crate::native::helper("terminal").unwrap();
-    let script = format!(
-        "[void][Reflection.Assembly]::LoadFrom('{}')\n",
-        adapter.to_string_lossy().replace('\'', "''")
-    ) + r#"
+    let lines = run_console_script(
+        r#"
 function Send([JecodeConsole+Burst]$burst, [IO.StringWriter]$writer, [string]$text, [long]$time) {
     $records = New-Object JecodeConsole+Record[] $text.Length
     for ($index = 0; $index -lt $text.Length; $index++) {
@@ -260,37 +240,11 @@ $burst.Emit($second, 9, $writer, 10)
 Write-Output ($writer.ToString().Length -eq 0)
 $burst.Idle($writer, 61)
 Write-Output $writer.ToString().Trim()
-"#;
-    let output = process::run_observed(
-        Command::new("powershell.exe").args([
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &script,
-        ]),
-        None,
+"#,
         Duration::from_secs(10),
-        4096,
-        &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
-    )
-    .unwrap();
-    assert_eq!(
-        output.exit_code,
-        Some(0),
-        "timed_out={} cancelled={} stdout={} stderr={}",
-        output.timed_out,
-        output.cancelled,
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .lines()
-            .collect::<Vec<_>>(),
+        lines,
         [
             "True",
             "True",
@@ -312,10 +266,8 @@ Write-Output $writer.ToString().Trim()
 
 #[test]
 fn native_alt_numpad_character_keeps_pasted_path_atomic() {
-    let script = format!(
-        "Add-Type -TypeDefinition @'\n{}\n'@\n",
-        include_str!("../terminal.cs")
-    ) + r#"
+    let lines = run_console_script(
+        r#"
 function Record([int]$down, [int]$key, [int]$character, [int]$controls) {
     $record = New-Object JecodeConsole+Record
     $record.Type = 1; $record.Down = $down; $record.Repeat = 1
@@ -341,45 +293,16 @@ $burst = New-Object JecodeConsole+Burst
 $writer = [IO.StringWriter]::new()
 $burst.Emit($other, [uint32]$other.Length, $writer, 0)
 Write-Output ($writer.ToString().Trim() -replace "`r", '' -replace "`n", ';')
-"#;
-    let output = process::run_observed(
-        Command::new("powershell.exe").args([
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &script,
-        ]),
-        None,
+"#,
         Duration::from_secs(10),
-        4096,
-        &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
-    )
-    .unwrap();
-    assert_eq!(
-        output.exit_code,
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .lines()
-            .collect::<Vec<_>>(),
-        ["P|97,96,98", "K|70|1|0;K|105|0|0"]
-    );
+    assert_eq!(lines, ["P|97,96,98", "K|70|1|0;K|105|0|0"]);
 }
 
 #[test]
 fn native_typing_arrives_on_each_read_and_bulk_continues_across_reads() {
-    let adapter = crate::native::helper("terminal").unwrap();
-    let script = format!(
-        "[void][Reflection.Assembly]::LoadFrom('{}')\n",
-        adapter.to_string_lossy().replace('\'', "''")
-    ) + r#"
+    let lines = run_console_script(
+        r#"
 function Send([JecodeConsole+Burst]$burst, [IO.StringWriter]$writer, [string]$text, [long]$time) {
     $records = New-Object JecodeConsole+Record[] $text.Length
     for ($index = 0; $index -lt $text.Length; $index++) {
@@ -427,43 +350,97 @@ Send $burst $writer '[20' 50
 Send $burst $writer '1~' 60
 Send $burst $writer "`r" 70
 Write-Output ($writer.ToString().Trim() -replace "`r", '' -replace "`n", ';')
-"#;
-    let output = process::run_observed(
-        Command::new("powershell.exe").args([
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &script,
-        ]),
-        None,
+"#,
         Duration::from_secs(10),
-        4096,
-        &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
-    )
-    .unwrap();
-    assert_eq!(
-        output.exit_code,
-        Some(0),
-        "timed_out={} cancelled={} stdout={} stderr={}",
-        output.timed_out,
-        output.cancelled,
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .lines()
-            .collect::<Vec<_>>(),
+        lines,
         [
             "True",
             "K|0|0|55357;K|0|0|56898",
             "K|0|0|55357;K|0|0|56898;K|13|0|13",
             "P|102,105,114,115,116,13,10,115,101,99,111,110,100",
             "K|0|0|27;P|91,50,48,48,126,104,105,13,10,55357,56898,27,91,50,48,49,126;K|13|0|13",
+        ]
+    );
+}
+
+#[test]
+fn native_slow_file_drop_and_split_overflow_remain_atomic() {
+    let lines = run_console_script(
+        r#"
+function Send([JecodeConsole+Burst]$burst, [IO.StringWriter]$writer, [string]$text, [long]$time) {
+    $records = New-Object JecodeConsole+Record[] $text.Length
+    for ($index = 0; $index -lt $text.Length; $index++) {
+        $record = New-Object JecodeConsole+Record
+        $record.Type = 1; $record.Down = 1; $record.Repeat = 1
+        $record.Character = [uint16][char]$text[$index]
+        $records[$index] = $record
+    }
+    $burst.Emit($records, [uint32]$records.Length, $writer, $time)
+}
+$burst = New-Object JecodeConsole+Burst
+$writer = [IO.StringWriter]::new()
+Send $burst $writer '"C:\fixture\' 0
+$burst.Idle($writer, 5)
+Write-Output ($writer.ToString().Length -eq 0)
+Send $burst $writer 'beta.txt"' 10
+$burst.Idle($writer, 60)
+Write-Output ($writer.ToString().Length -eq 0)
+$burst.Idle($writer, 61)
+$lines = @($writer.ToString().Trim() -split "`n")
+Write-Output ($lines.Length -eq 1 -and $lines[0].StartsWith('P|'))
+$path = -join ($lines[0].Substring(2).Split(',') | ForEach-Object { [char][int]$_ })
+Write-Output ($path -eq '"C:\fixture\beta.txt"')
+
+$record = New-Object JecodeConsole+Record
+$record.Type = 1; $record.Down = 1; $record.Repeat = 65535
+$record.Key = 88; $record.Character = 120
+$first = New-Object JecodeConsole+Record[] 8
+for ($index = 0; $index -lt 8; $index++) { $first[$index] = $record }
+$second = New-Object JecodeConsole+Record[] 9
+[array]::Copy($first, $second, 8)
+$record.Repeat = 18; $second[8] = $record
+$burst = New-Object JecodeConsole+Burst
+$writer = [IO.StringWriter]::new()
+$burst.Emit($first, 8, $writer, 0)
+$burst.Idle($writer, 5)
+Write-Output ($writer.ToString().Length -eq 0)
+$burst.Emit($second, 9, $writer, 10)
+$burst.Idle($writer, 61)
+Write-Output ($writer.ToString().Trim() -eq 'I|overflow')
+"#,
+        Duration::from_secs(20),
+    );
+    assert_eq!(lines, ["True", "True", "True", "True", "True", "True"]);
+}
+
+#[test]
+fn native_burst_preserves_backspace_tab_esc_and_following_enter() {
+    let lines = run_console_script(
+        r#"
+function Record([int]$key, [int]$character) {
+    $record = New-Object JecodeConsole+Record
+    $record.Type = 1; $record.Down = 1; $record.Repeat = 1
+    $record.Key = $key; $record.Character = $character
+    return $record
+}
+foreach ($pair in @(@(8,8), @(9,9), @(27,27))) {
+    $burst = New-Object JecodeConsole+Burst
+    $writer = [IO.StringWriter]::new()
+    $burst.Emit(@((Record 65 97), (Record $pair[0] $pair[1])), 2, $writer, 0)
+    $burst.Emit(@((Record 13 13)), 1, $writer, 10)
+    Write-Output ($writer.ToString().Trim() -replace "`r", '' -replace "`n", ';')
+}
+"#,
+        Duration::from_secs(10),
+    );
+    assert_eq!(
+        lines,
+        [
+            "K|65|0|97;K|8|0|8;K|13|0|13",
+            "K|65|0|97;K|9|0|9;K|13|0|13",
+            "K|65|0|97;K|27|0|27;K|13|0|13",
         ]
     );
 }

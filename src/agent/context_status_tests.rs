@@ -116,7 +116,7 @@ fn a_summary_shows_its_estimate_without_ordinary_usage() {
     );
     // Cross the threshold but leave enough space for a single in-place
     // summary with either browser catalog and no interactive question tool.
-    let capacity = agent.fixture_capacity(32_000, AUTO_COMPACT_DEFAULT);
+    let capacity = agent.fixture_capacity(35_000, AUTO_COMPACT_DEFAULT);
     agent.client.fixture_limits(capacity, Some(4096));
     agent.messages.lock().unwrap().extend([
         Value::object([
@@ -226,7 +226,7 @@ fn compaction_starts_with_the_meter_at_its_triggering_estimate() {
         };
         // Leave room for the tool exchange in the same summary portion
         // with the smaller browserless prompt.
-        let update = "Updated requirement. ".repeat(500);
+        let update = "Updated requirement. ".repeat(260);
         let probe = Agent::new(
             OpenRouter::fixture("http://127.0.0.1:1/chat/completions".into()),
             Tools::new(&workspace).unwrap(),

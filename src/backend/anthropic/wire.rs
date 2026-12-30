@@ -9,13 +9,14 @@ use crate::json::Value;
 
 const COMPATIBILITY_SYSTEM: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
 
-struct RequestOptions<'a> {
-    effort: Effort,
-    output_tokens: Option<usize>,
-    thinking_mode: Option<&'a str>,
-    subscription: bool,
+pub(super) struct RequestOptions<'a> {
+    pub effort: Effort,
+    pub output_tokens: Option<usize>,
+    pub thinking_mode: Option<&'a str>,
+    pub subscription: bool,
 }
 
+#[cfg(test)]
 pub(super) fn request(
     model: &str,
     effort: Effort,
@@ -39,30 +40,7 @@ pub(super) fn request(
     )
 }
 
-pub(super) fn api_request(
-    model: &str,
-    effort: Effort,
-    messages: &[Value],
-    catalog: Option<&Value>,
-    output_tokens: Option<usize>,
-    thinking_mode: Option<&str>,
-    pool: Option<&Pool>,
-) -> Result<Value, String> {
-    build_request(
-        model,
-        messages,
-        catalog,
-        pool,
-        RequestOptions {
-            effort,
-            output_tokens,
-            thinking_mode,
-            subscription: false,
-        },
-    )
-}
-
-fn build_request(
+pub(super) fn build_request(
     model: &str,
     messages: &[Value],
     catalog: Option<&Value>,
@@ -456,9 +434,7 @@ fn user(message: &Value, pool: Option<&Pool>) -> Result<Value, String> {
                 Err(error) => format!("image unavailable: {error}"),
             },
             (Kind::Pdf, Some(pool)) if attachment.size <= attachments::PDF_INLINE_BYTES => {
-                match pool.load(&attachment.id).and_then(|stored| {
-                    std::fs::read(stored.path).map_err(|error| error.to_string())
-                }) {
+                match pool.read_bytes(&attachment.id) {
                     Ok(bytes) => {
                         blocks.push(binary("document", "application/pdf", &bytes));
                         "PDF included".into()

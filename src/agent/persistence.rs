@@ -13,14 +13,14 @@ impl Agent {
     pub(super) fn enable_sessions_with_attachments(
         &mut self,
         home: &Path,
-        attachment_store: Option<&Store>,
+        parent_attachments: Option<(&Store, &str)>,
     ) -> Result<(), String> {
         if self.persistence.is_none() {
             self.skills.configure(home);
             self.tools.configure_browser_profiles(home);
             let mut store = Store::new(home.to_path_buf(), self.tools.root())?;
-            if let Some(parent) = attachment_store {
-                store.share_attachments(parent);
+            if let Some((parent, parent_id)) = parent_attachments {
+                store.share_attachments(parent, parent_id);
             }
             let mut document = Document::new(
                 self.tools.root().to_path_buf(),
@@ -33,11 +33,9 @@ impl Agent {
             )?;
             document.mode = Some(self.new_session_mode());
             document.backend = self.backend_id().into();
-            let attachments = store.attachments();
             let handle = Handle::new(store, document, self.redactor.clone())
                 .with_account_mask(self.account_mask.clone());
             let session = SessionResources::prepare(handle, self.redactor.clone())?;
-            self.tools.configure_attachments(attachments);
             self.context.reset_projection();
             self.bind_conversation(Some(session), None)?;
             self.checkpoint(Stage::Preserve)?;
@@ -54,10 +52,38 @@ impl Agent {
             .tools
             .attachments()
             .ok_or("Attachments need session storage, which is unavailable")?;
-        paths
-            .iter()
-            .map(|path| pool.import_file(path, &self.cancellation))
-            .collect()
+        let mut imported = Vec::with_capacity(paths.len());
+        for path in paths {
+            match pool.import_file(path, &self.cancellation) {
+                Ok(attachment) => imported.push(attachment),
+                Err(error) => {
+                    let ids: Vec<String> = imported.into_iter().map(|item| item.id).collect();
+                    self.discard_unreferenced_attachments(&ids);
+                    return Err(error);
+                }
+            }
+        }
+        Ok(imported)
+    }
+
+    /// Removes newly imported assets if the current session has not yet saved
+    /// a journal referencing them, and prunes empty provisional directories.
+    pub(crate) fn discard_unreferenced_attachments(&self, ids: &[String]) {
+        if ids.is_empty() {
+            return;
+        }
+        let Some(pool) = self.tools.attachments() else {
+            return;
+        };
+        let session_dir = self
+            .persistence
+            .as_ref()
+            .map(|handle| handle.store().session_directory(&handle.id()));
+        cleanup_unreferenced_attachments(pool, session_dir.as_deref(), ids);
+    }
+
+    pub(crate) fn attachments_pool(&self) -> Option<crate::attachments::Pool> {
+        self.tools.attachments().cloned()
     }
 
     pub fn sessions(&self) -> Option<Handle> {
@@ -141,5 +167,34 @@ impl Agent {
             ("partial_text", Value::string(partial)),
             ("after_message", Value::number(after_message)),
         ]));
+    }
+}
+
+pub(crate) fn cleanup_unreferenced_attachments(
+    pool: &crate::attachments::Pool,
+    session_dir: Option<&Path>,
+    ids: &[String],
+) {
+    if ids.is_empty() {
+        return;
+    }
+    if let Some(dir) = session_dir {
+        let journal = dir.join(crate::storage::layout::JOURNAL);
+        if let Ok(bytes) = std::fs::read(&journal) {
+            let referenced = crate::attachments::references(&bytes);
+            for id in ids {
+                if !referenced.contains(id) {
+                    let _ = pool.remove_asset(id);
+                }
+            }
+            return;
+        }
+    }
+    for id in ids {
+        let _ = pool.remove_asset(id);
+    }
+    if let Some(dir) = session_dir {
+        let _ = std::fs::remove_dir(dir.join(crate::storage::layout::ATTACHMENTS));
+        let _ = std::fs::remove_dir(dir);
     }
 }

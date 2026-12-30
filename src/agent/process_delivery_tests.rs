@@ -15,19 +15,21 @@ fn agent(directory: &Directory, endpoint: &str) -> Agent {
     agent
 }
 
-fn gate(name: &str) -> String {
-    format!("until [ -e {name} ]; do sleep 0.02; done; printf finished")
+fn start(id: &str, steps: &[&str]) -> Value {
+    let mut args = crate::test_support::execute_args(steps);
+    if let Value::Object(fields) = &mut args {
+        fields.insert("wait_ms".into(), Value::number(0));
+    }
+    tool_call(id, "execute", args)
 }
 
-fn start(id: &str, command: &str) -> Value {
-    tool_call(
-        id,
-        "bash",
-        Value::object([
-            ("command", Value::string(command)),
-            ("wait_ms", Value::number(0)),
-        ]),
-    )
+fn gate(name: &str) -> [String; 2] {
+    [format!("wait:{name}"), "out:finished".into()]
+}
+
+fn start_gate(id: &str, name: &str) -> Value {
+    let steps = gate(name);
+    start(id, &[steps[0].as_str(), steps[1].as_str()])
 }
 
 fn release(directory: &Directory, name: &str) {
@@ -75,7 +77,7 @@ fn saved_finishes(agent: &Agent) -> usize {
 fn a_finished_process_reaches_the_next_request_once_with_no_user_message() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![start("start", &gate("go"))])),
+        (200, completion("", vec![start_gate("start", "go")])),
         (
             200,
             completion(
@@ -110,7 +112,7 @@ fn a_finished_process_reaches_the_next_request_once_with_no_user_message() {
         })
         .unwrap();
     assert_eq!(finished.len(), 1);
-    assert_eq!(finished[0].status, "exited");
+    assert_eq!(finished[0].status, "completed");
     assert_eq!(saved_finishes(&agent), 1);
     assert!(!agent.can_continue_processes());
     agent.run_turn("And now?", &mut |_| Ok(())).unwrap();
@@ -124,7 +126,7 @@ fn a_finished_process_reaches_the_next_request_once_with_no_user_message() {
     let state = crate::test_support::latest_state(&requests[2].body);
     let id = &finished[0].id;
     assert!(
-        state.contains(&format!("{id}: exited with code 0")),
+        state.contains(&format!("{id}: completed with exit code 0")),
         "{state}"
     );
     assert!(state.contains("stdout_file: "), "{state}");
@@ -143,7 +145,7 @@ fn a_finished_process_reaches_the_next_request_once_with_no_user_message() {
 fn an_idle_conversation_continues_when_a_process_ends_by_itself() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![start("start", &gate("go"))])),
+        (200, completion("", vec![start_gate("start", "go")])),
         (200, completion("Started.", vec![])),
         (200, completion("It passed.", vec![])),
     ]);
@@ -185,7 +187,7 @@ fn an_idle_root_exit_reaches_the_model_once_before_its_tree_finishes() {
                 "",
                 vec![start(
                     "start",
-                    &format!("{}; (while :; do sleep 0.05; done) & exit 7", gate("go")),
+                    &["wait:go", "out:finished", "heartbeat", "exit:7"],
                 )],
             ),
         ),
@@ -239,7 +241,7 @@ fn an_idle_root_exit_reaches_the_model_once_before_its_tree_finishes() {
 fn an_explicit_stop_holds_the_continuation_until_the_user_sends_something() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![start("start", &gate("go"))])),
+        (200, completion("", vec![start_gate("start", "go")])),
         (200, completion("Started.", vec![])),
         (200, completion("Reviewed with your message.", vec![])),
     ]);
@@ -264,7 +266,7 @@ fn an_explicit_stop_holds_the_continuation_until_the_user_sends_something() {
 fn a_process_ending_during_the_final_answer_continues_the_same_turn() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![start("start", &gate("go"))])),
+        (200, completion("", vec![start_gate("start", "go")])),
         (200, completion("Started.", vec![])),
         (200, completion("Now it has finished.", vec![])),
     ]);
@@ -289,7 +291,7 @@ fn a_process_ending_during_the_final_answer_continues_the_same_turn() {
 fn a_rejected_request_keeps_the_completion_for_the_retry() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![start("start", &gate("go"))])),
+        (200, completion("", vec![start_gate("start", "go")])),
         (200, completion("Started.", vec![])),
         (
             503,
@@ -321,7 +323,7 @@ fn a_changed_conversation_never_receives_the_old_ones_processes() {
     let directory = Directory::new();
     let home = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![start("start", &gate("go"))])),
+        (200, completion("", vec![start_gate("start", "go")])),
         (200, completion("Started.", vec![])),
         (200, completion("A new conversation.", vec![])),
     ]);
@@ -348,7 +350,7 @@ fn a_delivered_completion_survives_resume_without_running_anything_again() {
                 "",
                 vec![start(
                     "start",
-                    &format!("printf 'run\\n' >> runs; {}", gate("go")),
+                    &["append:runs:run\n", "wait:go", "out:finished"],
                 )],
             ),
         ),
@@ -379,7 +381,7 @@ fn a_delivered_completion_survives_resume_without_running_anything_again() {
     assert_eq!(finished.len(), 1);
     assert_eq!(
         finished[0].get("status").and_then(Value::as_str),
-        Some("exited")
+        Some("completed")
     );
     assert_eq!(
         std::fs::read_to_string(directory.path().join("runs")).unwrap(),
@@ -392,7 +394,7 @@ fn a_delivered_completion_survives_resume_without_running_anything_again() {
 fn a_refused_command_launches_nothing() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![start("refused", &gate("go"))])),
+        (200, completion("", vec![start_gate("refused", "go")])),
         (200, completion("Refused.", vec![])),
     ]);
     let mut agent = agent(&directory, &fixture.endpoint);
@@ -425,7 +427,7 @@ fn background_resume_tells_the_model_what_happens_after_its_answer() {
 fn a_single_run_ends_with_its_answer_even_when_a_process_ends_during_it() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![start("start", &gate("go"))])),
+        (200, completion("", vec![start_gate("start", "go")])),
         (200, completion("Started.", vec![])),
         (200, completion("Unexpected second answer.", vec![])),
     ]);

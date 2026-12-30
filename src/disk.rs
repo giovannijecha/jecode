@@ -76,6 +76,36 @@ pub fn metadata_if_present(path: &Path) -> std::io::Result<Option<Metadata>> {
     }
 }
 
+/// Open an existing ordinary file for reading without following links or
+/// blocking on a special file such as a Unix FIFO.
+pub(crate) fn open_regular_read(path: &Path) -> std::io::Result<fs::File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Linux x64: O_NOFOLLOW | O_NONBLOCK.
+        const NOFOLLOW: i32 = 0o400000;
+        const NONBLOCK: i32 = 0o4000;
+        options.custom_flags(NOFOLLOW | NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || linked(&metadata) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Path is a link or non-regular file",
+        ));
+    }
+    Ok(file)
+}
+
 pub fn ordinary_directory(metadata: &Metadata) -> bool {
     metadata.is_dir() && !linked(metadata)
 }

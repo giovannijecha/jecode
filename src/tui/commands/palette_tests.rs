@@ -5,7 +5,7 @@ use crate::{
     test_support::Directory,
     tools::Tools,
     tui::{
-        Decoded, Kind,
+        Decoded,
         selector::{Choice, Purpose},
         state::State,
         terminal::Key,
@@ -138,10 +138,11 @@ fn the_palette_and_slash_share_one_continuous_list_and_filter_order() {
 }
 
 #[test]
-fn todo_from_commands_keeps_the_draft_attachment_and_caret() {
+fn mode_from_commands_keeps_the_draft_attachment_and_caret() {
     let (home, project) = (Directory::new(), Directory::new());
     let mut app = drafted(&home, &project);
-    let pool = app.persistence.as_ref().unwrap().store().attachments();
+    let handle = app.persistence.as_ref().unwrap();
+    let pool = handle.store().attachments(&handle.id());
     let attachment = pool
         .import_bytes("fixture.png", &crate::attachments::tests::png(2, 2))
         .unwrap();
@@ -149,9 +150,12 @@ fn todo_from_commands_keeps_the_draft_attachment_and_caret() {
     app.state.editor.cursor = 4;
     let draft = app.state.editor.clone();
     key(&mut app, CTRL_G, CTRL);
-    text(&mut app, "todo");
+    text(&mut app, "mode");
     key(&mut app, ENTER, 0);
-    assert!(app.state.todo_panel.is_some());
+    assert!(matches!(
+        app.state.selector.as_ref().map(|menu| &menu.purpose),
+        Some(Purpose::Mode { .. })
+    ));
     let frame = view::composer_frame(&app.state, "fixture/model", "project");
     assert!(frame.live.iter().all(|row| !row.plain().contains(DRAFT)));
     key(&mut app, ESC, 0);
@@ -167,11 +171,11 @@ fn a_menu_opens_over_the_draft_esc_goes_back_one_level_and_a_choice_goes_home() 
     let mut app = drafted(&home, &project);
     let before = app.state.editor.clone();
     key(&mut app, CTRL_G, CTRL);
-    text(&mut app, "settings");
+    text(&mut app, "mode");
     key(&mut app, ENTER, 0);
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
-        Purpose::Settings
+        Purpose::Mode { .. }
     ));
     assert_eq!(app.state.editor, before);
     assert!(live(&app.state).iter().all(|row| !row.contains(DRAFT)));
@@ -179,7 +183,7 @@ fn a_menu_opens_over_the_draft_esc_goes_back_one_level_and_a_choice_goes_home() 
     // One level back, then the composer.
     key(&mut app, ESC, 0);
     assert!(commands_open(&app), "{:#?}", live(&app.state));
-    assert_eq!(app.state.selector.as_ref().unwrap().editor.text, "settings");
+    assert_eq!(app.state.selector.as_ref().unwrap().editor.text, "mode");
     key(&mut app, ESC, 0);
     assert!(app.state.selector.is_none());
     assert_eq!(app.state.editor, before);
@@ -200,44 +204,16 @@ fn a_menu_opens_over_the_draft_esc_goes_back_one_level_and_a_choice_goes_home() 
 }
 
 #[test]
-fn a_settings_choice_returns_to_its_row_and_the_theme_applies_at_once() {
+fn configured_theme_applies_and_ignores_terminal_background() {
     let (home, project) = (Directory::new(), Directory::new());
     let mut app = drafted(&home, &project);
-    let before = app.state.editor.clone();
-    key(&mut app, CTRL_G, CTRL);
-    text(&mut app, "settings");
-    key(&mut app, ENTER, 0);
-    text(&mut app, "4");
-    assert!(matches!(
-        app.state.selector.as_ref().unwrap().purpose,
-        Purpose::Theme
-    ));
-    text(&mut app, "light");
-    key(&mut app, ENTER, 0);
-    let menu = app.state.selector.as_ref().unwrap();
-    assert!(matches!(menu.purpose, Purpose::Settings));
-    assert_eq!(menu.options[menu.selected].name, "Theme");
-    assert_eq!(menu.options[menu.selected].fact, "Light");
-    let notice = app.state.notice.as_ref().unwrap();
-    assert!(matches!(notice.kind, Kind::Notice));
-    assert!(
-        notice
-            .text
-            .contains("Theme: Auto → Light · this and new conversations"),
-        "{}",
-        notice.text
-    );
-    assert_eq!(app.config.settings.theme, crate::config::Theme::Light);
+    app.config.settings.theme = crate::config::Theme::Light;
+    app.apply_theme();
     // Light was on: turning it off is a change.
     assert!(theme::set_light(false));
-    assert_eq!(app.state.editor, before);
     // A chosen theme ignores the terminal's report: it stays light.
     app.terminal_background(false);
     assert!(theme::set_light(false));
-    key(&mut app, ESC, 0);
-    assert!(commands_open(&app));
-    key(&mut app, ESC, 0);
-    assert!(app.state.selector.is_none());
 }
 
 #[test]
@@ -309,11 +285,11 @@ fn resume_that_fails_hands_the_draft_back() {
 #[test]
 fn during_a_turn_what_can_run_runs_and_the_rest_says_when() {
     // What `submit` would run at once, and what it would queue.
-    for name in ["/copy", "/process", "/agents", "/mode"] {
+    for name in ["/copy", "/mode"] {
         assert!(!waits(name, true, true), "{name}");
         assert!(!waits(name, true, false), "{name}");
     }
-    for name in ["/model", "/settings", "/effort"] {
+    for name in ["/model", "/effort"] {
         assert!(!waits(name, true, true), "{name}");
         assert!(waits(name, true, false), "{name}");
     }
@@ -457,11 +433,11 @@ fn work_closing_what_the_sheet_opened_leaves_esc_to_the_composer() {
     let (home, project) = (Directory::new(), Directory::new());
     let mut app = drafted(&home, &project);
     key(&mut app, CTRL_G, CTRL);
-    text(&mut app, "todo");
+    text(&mut app, "mode");
     key(&mut app, ENTER, 0);
-    assert!(app.state.todo_panel.is_some() && app.from_commands);
-    // A panel also closes without a key: a question the turn withdrew, a failed load.
-    app.state.todo_panel = None;
+    assert!(app.state.selector.is_some() && app.from_commands);
+    // A panel also closes without a key: e.g. a failed load.
+    app.state.selector = None;
     app.poll().unwrap();
     key(&mut app, ESC, 0);
     assert!(app.state.selector.is_none());

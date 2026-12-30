@@ -2,17 +2,6 @@ use super::Agent;
 use crate::json::{self, Value};
 
 impl Agent {
-    /// Refresh the selector's entries and warnings together.
-    pub fn skill_catalog(&mut self) -> (Vec<crate::skills::SkillInfo>, usize) {
-        self.refresh_skills();
-        (self.skills.list(), self.skills.warnings().len())
-    }
-
-    /// Where the user library lives, so the selector can refresh it during a turn.
-    pub fn skill_directory(&self) -> Option<std::path::PathBuf> {
-        self.skills.directory().map(Into::into)
-    }
-
     pub(super) fn refresh_skills(&mut self) {
         if self.skills.refresh() {
             self.context.clear_measurement();
@@ -60,18 +49,9 @@ impl Agent {
 /// Recorded tool results can also contain skill references in saved file groups.
 /// A reference does not claim the model has seen the resource's text.
 pub(super) fn delivered(result: &Value) -> impl Iterator<Item = &str> {
-    let steps = result
-        .get("steps")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.get("result"));
+    let files = result.get("files").and_then(Value::as_array);
     std::iter::once(result)
-        .chain(steps)
-        .flat_map(|item| {
-            let files = item.get("files").and_then(Value::as_array);
-            std::iter::once(item).chain(files.into_iter().flatten())
-        })
+        .chain(files.into_iter().flatten())
         .flat_map(|item| {
             let single = item.get("skill_reference").and_then(Value::as_str);
             let saved = item

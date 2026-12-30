@@ -113,7 +113,7 @@ pub(super) fn client(
                 client,
                 Some(StartupNotice {
                     text,
-                    action: ("/settings", "providers"),
+                    action: ("jecode providers", "manage providers"),
                 }),
             ));
         }
@@ -139,7 +139,7 @@ pub(super) fn client(
         unconfigured::client(&settings.backend_id, model, None, text.clone()),
         Some(StartupNotice {
             text,
-            action: ("/settings", "configure provider"),
+            action: ("jecode setup", "configure provider"),
         }),
     ))
 }

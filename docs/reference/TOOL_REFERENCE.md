@@ -12,21 +12,20 @@ mode but never have `agent`.
 ## Arguments
 
 See [Scheduling](#scheduling) for how calls in one response are grouped and ordered.
-Unknown arguments are rejected before the tool executes. Jecode derives [Trace rows](../usage/TOOL_ACTIVITY.md#read-a-trace-row) from the operation and its result. Calls do not need display labels.
+Unknown arguments are rejected before the tool executes. Jecode groups consecutive tool calls into quiet [`tool use`](../usage/TOOL_ACTIVITY.md) dividers without requiring display labels from the model.
 
 | Tool | Required | Optional |
 | --- | --- | --- |
-| `read` | `path` | `offset`, `limit`, `byte_offset`, `encoding` (`output:` only) |
+| `read` | `path` | `offset`, `limit`, `byte_offset` |
 | `write` | `path`, `content` | — |
-| `edit` | `path` and `edits`, or `files` | — |
+| `edit` | `path`, `edits` | — |
 | `list` | — | `path`, `recursive`, `pattern`, `exclude`, `include_hidden`, `include_ignored`, `offset`, `limit` |
-| `search` | `query` | `path`, `pattern`, `regex`, `case_sensitive`, `context`, `include_hidden`, `include_ignored`, `offset`, `limit` |
-| `bash` | `command` or `executable` | `args`, `cwd`, `env`, `stdin`, `tty`, `cols`, `rows`, `timeout_seconds`, `wait_ms`, `output_limit_bytes`, `notify` (non-TTY) |
-| `process` | `action` | `process_id`, `text`, `key`, `cols`, `rows`, `wait_ms`, `output_limit_bytes`, `output_mode`, `notify` (`watch`) |
+| `search` | `query` | `path`, `pattern`, `exclude`, `case_sensitive`, `context`, `include_hidden`, `include_ignored`, `offset`, `limit` |
+| `execute` | `executable` | `args`, `cwd`, `env`, `wait_ms` |
+| `process` | `action` | `process_id`, `wait_ms` |
 | `web` | `action`; `url` for `fetch` and `download`; `urls` or `crawl_id` for `crawl` | `method`, `headers`, `body`, `timeout_seconds`, `max_bytes`, `max_pages`, `max_depth`, `same_origin`, `path_prefix` |
-| `browser` | `action`; `url` for `navigate`; `key` for `press`; `text` for `fill`/`type`; `expression` for `evaluate`; `method` for `cdp` | `url`, `visible`, `profile`, `browser_id`, `tab_id`, `selector`, `text`, `key`, `modifiers`, `params`, `timeout_ms`, `x`, `y`, `delta_y`, `width`, `height`, `filter`, `limit`, `cursor` |
+| `browser` | `action`; `url` for `navigate`; `selector` for `click`/`fill`; `selector` or `text` for `wait`; `key` for `press`; `text` for `fill`/`type`; `expression` for `evaluate`; `method` for `cdp` | `url`, `visible`, `profile`, `browser_id`, `tab_id`, `selector`, `text`, `key`, `modifiers`, `params`, `timeout_ms`, `x`, `y`, `delta_y`, `width`, `height`, `filter`, `limit`, `cursor` |
 | `agent` | `action` | See [Collaborating agents](../usage/COLLABORATION.md#agent-actions). |
-| `todo_list` | `action`: `get`, `set` or `update`; `title` and `tasks` for `set`; `tasks` for `update` | See [Plan format](../usage/QUESTIONS_AND_PLANS.md#plan-format) for task fields and examples. |
 
 ## Scheduling
 
@@ -37,7 +36,7 @@ on what a tool returns, wait for that result before deciding what to send.
 Adjacent eligible read-only calls run automatically in parallel waves of up to
 four workers: `list`, `search`, ordinary `read`, `process list` and bodyless
 GET or HEAD requests for `web fetch` and `web download`. State-changing calls,
-`bash`, `browser`, `agent`, `todo_list` and reads of `history:` or
+`execute`, `browser`, `agent` and reads of `history:` or
 `skill:` always run in order, one at a time.
 
 Results always enter the conversation in the original call order. One failure
@@ -52,18 +51,17 @@ readable.
 | --- | --- | --- |
 | `offset` | 1 | First line, 1-based. |
 | `limit` | 200 | Lines per page, capped at 2,000. |
-| `byte_offset` | — | Zero-based byte position; overrides `offset` and returns unnumbered text with a byte range. |
-| `encoding` | `utf-8` | Only for a single `output:` path. Also accepts `utf-16le` and `windows-1252`. |
+| `byte_offset` | 0 | Zero-based byte offset within line `offset`; must fall on a UTF-8 character boundary within that line. |
 
-Text pages hold up to 64 KiB of content. If `truncated` is true, continue
-with `next_offset` in line mode. If `partial_line: true` marks a split line,
-use `next_byte_offset` as `byte_offset` instead to avoid repeating the same
-line. Byte mode returns `offset: null` and uses only the byte cursor.
+Text pages hold up to 64 KiB of numbered UTF-8 lines (`{line}: ...`). If
+`truncated` is true, continue with `next_offset`. When a long line is split
+across pages, `partial_line: true` and `next_byte_offset` give the continuation
+byte offset within `next_offset` (`offset: next_offset, byte_offset:
+next_byte_offset`).
 
 At EOF, `truncated` is false, neither continuation field is present and
-line mode reports `total_lines`. The `partial_line` flag appears only for a
-split line. These limits apply per page, not per file. Images and PDFs are
-not paged.
+`total_lines` is reported. The `partial_line` flag appears only for a split
+line. These limits apply per page, not per file. Images and PDFs are not paged.
 
 Each call reads one `path`. For independent files or ranges, send separate
 `read` calls in the same model response. Each has its own access check,
@@ -87,7 +85,7 @@ invalid UTF-8 fail.
 | `tmp:AGENT:relative/path` | A file in one collaborator's temporary area, for example `tmp:a2:report.txt`. Read-only. |
 | `output:SESSION_ID:OUTPUT_ID:stdout` or `:stderr` | A command's complete saved stream, including one saved by the main agent or, for a main agent, by its collaborators. |
 | `history:N` | The original message at zero-based index `N`. |
-| `history:requests` | All your original requests, in order. |
+| `history:requests` | All your original requests in order, plus an index of long tool results (`>= 200` lines) pointing to their `history:N` references. |
 | `history:memory` | The current compaction summary. |
 | `history:processes` | Recorded process outcomes, one JSON object per line, including results saved before the model received them. Reading them does not restart a process. |
 | `skill:NAME`, `skill:NAME/path` | A skill's `SKILL.md`, or a file inside the skill. |
@@ -97,61 +95,35 @@ History pages survive compaction and resume, exclude provider-specific
 reasoning, and mask known credentials. Input you took back into the composer is
 excluded. Only `tmp:relative/path` can be written, and only in Full.
 
-### Windows command output
-
-Command previews and process windows assume UTF-8. If they contain NULs or
-invalid UTF-8, `encoding_hint` points to `read`. Use the exact `stdout_file` or
-`stderr_file` reference and the producer's encoding, for example:
-
-```json
-{"path":"output:SESSION_ID:OUTPUT_ID:stdout","encoding":"utf-16le","limit":1}
-{"path":"output:SESSION_ID:OUTPUT_ID:stderr","encoding":"windows-1252","offset":2}
-```
-
-Repeat `encoding` on every page. `byte_offset`, `bytes_returned` and
-`next_byte_offset` count saved bytes, not the UTF-8 text returned to the model.
-A UTF-16LE byte position must be even and not split a surrogate pair. A leading
-UTF-16LE BOM is optional and counts as two saved bytes but is not displayed.
-Line numbering and CRLF endings are preserved. Both the source range and the
-rendered page are bounded to 64 KiB.
-
-No encoding is inferred. Malformed UTF-16LE, undefined Windows-1252 bytes and
-binary controls such as NUL in decoded text produce errors. Not all binary data
-is distinguishable from text. Decoding never rewrites the stream or moves a
-process cursor. Project files and `search` still require UTF-8.
-
 ## write and edit
 
 Both tools require Full, including for temporary files.
 
-`write` creates or replaces a complete UTF-8 file and returns `bytes_written`.
-`edit` takes `edits: [{"old_text": "...", "new_text": "..."}, ...]`, applies
-them in order and installs the result once.
+`write` creates or replaces one complete UTF-8 file (creating missing parent
+directories) and returns `status` (`created`, `replaced` or `unchanged`) and
+`bytes`.
 
-To change several files in one call, send `files: [{"path": "...", "edits":
-[...]}, ...]` instead of `path` (any number of entries, each file once, not
-combined with top-level `edits`; a top-level `path` beside `files`
-is ignored). Each file is applied all or nothing like a single
-`edit`; a failed file does not stop the others, and the result lists each file
-in order with its own outcome or error.
-
-Successful edits report `changed`: `true` when a replacement was installed,
-`false` when none was needed. Emptying a file still reports `true` even though
-`bytes_written` is zero.
+`edit` takes `path` and `edits: [{"old_text": "...", "new_text": "..."}, ...]`,
+applies them in order to one existing file, installs the result atomically, and
+returns `status` (`edited` or `unchanged`) and `applied` (the number of edits
+applied, or `0` when unchanged). To edit several files, send separate `edit`
+calls in the same response; the retired `files` batch argument is rejected.
 
 An ambiguous edit returns two bounded literal `match_context` excerpts with
-match byte offsets and `excerpt_byte_offset`. `match_context_source` says
-`original` for the first replacement or `staged` after preceding replacements;
-only `original` offsets apply to `read` with `byte_offset`, because staged text
-is not on disk. Long matches also provide a bounded `after_text` excerpt at
-`after_byte_offset`, so the text after the match remains available without
-repeating the whole match. Use these excerpts to make the next exact match unique.
-`current_content` still previews the unchanged original file; no replacement
-was saved. For a missing match, read the required section before retrying.
+absolute file byte offsets (`offset` and `excerpt_byte_offset`).
+`match_context_source` says `original` for the first replacement or `staged`
+after preceding replacements. Long matches also provide a bounded `after_text`
+excerpt at absolute `after_byte_offset`, so the text after the match remains
+available without repeating the whole match. Use these excerpts to make the next
+exact match unique, or use `search` and `read` (with line `offset` and
+line-relative `byte_offset`) if more context is needed. `current_content` still
+previews the unchanged original file (with `current_tail` at absolute
+`current_tail_byte_offset` when truncated); no replacement was saved. For a
+missing match, read the required section before retrying.
 
 `edit` requires UTF-8 text without NUL bytes. `write` can replace an existing
 binary file with the supplied content, and skips touching disk when an existing
-writable file already has identical text (`changed: false`). Both refuse
+writable file already has identical text (`status: "unchanged"`). Both refuse
 read-only files and paths outside the allowed roots.
 
 Large edits keep the original file and the replacements as a virtual view, so
@@ -171,20 +143,20 @@ Absolute paths inside the project are accepted. In Inspect, the launch directory
 | --- | --- | --- |
 | Default page size | 200 entries | 100 matching lines |
 | Maximum returned per page | 2,000 | 1,000 |
-| Other defaults | `recursive: false` | `case_sensitive: true`, `context: 2` (0–10) |
+| Other defaults | `recursive: false` | `case_sensitive: true`, `context: 0` (0–10) |
 
 - `pattern` is a path glob with `*`, `?`, `**` and bracket classes. Without `/`
   it matches the basename; with `/` it matches the workspace-relative path.
   Windows matching ignores ASCII case. Patterns filter results without pruning
   directories from a recursive walk.
+- `exclude` accepts path globs on both `list` and `search`, pruning matching
+  entries before traversal; a trailing `/` matches only directories.
 - Each `list` entry has a `path` and `type`. Only files report `size` in bytes,
   including zero. Direct children have implicit `depth` 1. Deeper entries report
   their depth relative to the listed directory. Recursive listings show shallower
-  entries first. An `exclude` glob prunes matching entries before traversal;
-  a trailing `/` matches only directories.
-- `query` is non-empty, single-line text. It matches literally by default, or
-  as an extended regular expression when `regex: true`. `case_sensitive: false`
-  ignores ASCII case only.
+  entries first.
+- `query` is non-empty, single-line literal text. `case_sensitive: false` ignores
+  ASCII case only.
 - Links and Windows junctions are listed but never followed.
 - An explicitly selected path bypasses its own hidden, ignored or excluded
   status; its contents are still filtered.
@@ -193,17 +165,22 @@ Absolute paths inside the project are accepted. In Inspect, the launch directory
   `limit` above the page maximum returns a full page.
 - Search returns `blocks`. Each block contains a `path` and contiguous `lines` in
   source order. Overlapping windows share their lines. Every line has a 1-based
-  `line` and `text`. Only a hit on this page carries `byte_offset`, the zero-based
-  byte position of its first match. Zero is a valid offset.
+  `line` and `text`. Only a hit on this page carries `match_byte_offset`, the
+  zero-based byte position of its first match within the line. Zero is a valid
+  offset. When a long line is truncated to a 1 KiB preview centered on the
+  match, the line also reports `byte_offset` (the window's starting byte within
+  the line) and `text_truncated: true`.
 - `offset`, `limit`, `matches_returned` and `next_offset` count matching lines,
   not blocks. Context may cross a page boundary. A line included only as context
-  on one page can be a hit on another. `context: 0` returns just the hits.
-- Long lines are searched in chunks. Shortened previews set `text_truncated: true`;
-  otherwise the flag is absent. If one window exceeds the page budget its block
-  sets `clipped: true` and shortens context to preserve the matching preview.
-  Pass the block's `path` and the hit's `byte_offset` to `read` to resume at the
-  match, or use `offset: line` to read a line from the start. If the path itself
-  makes a page too large, retry with a shorter path.
+  on one page can be a hit on another. `context: 0` (the default) returns just
+  the hits.
+- Long lines are searched in chunks with a 1 KiB centered preview. Shortened
+  previews set `text_truncated: true`; otherwise the flag is absent. If one
+  window exceeds the page budget its block sets `clipped: true` and shortens
+  context to preserve the matching preview. Pass the block's `path`, the hit's
+  `line` as `offset`, and `match_byte_offset` as `byte_offset` to `read` to
+  resume at the match, or omit `byte_offset` to read the line from its start.
+  If the path itself makes a page too large, retry with a shorter path.
 - Both tools report only nonzero counts in `skipped`. An absent category
   means its count is zero. Search counts binary and non-UTF-8 files here.
 - Check `errors_count` even on the last page. If nonzero, `errors` contains
@@ -216,8 +193,8 @@ stream as its `path`. It resolves the reference exactly as `read` does, with the
 same conversation ownership and link checks in both modes,
 and searches the complete saved stream with the same streaming, context, case,
 paging and size rules. Blocks, errors and the result `path` name the logical
-reference, never the storage location, and `byte_offset` can be passed to `read`
-on that reference. A stream that is binary or not UTF-8 text is reported in
+reference, never the storage location, and `line` + `match_byte_offset` can be
+passed to `read` on that reference. A stream that is binary or not UTF-8 text is reported in
 `errors`, so `complete` is `false` rather than an empty result proving absence.
 `pattern` selects project paths, so it is refused for a
 reference; `include_hidden` and `include_ignored` are accepted and have no
@@ -232,123 +209,66 @@ Blocks have reusable `tmp:` paths. A single file such as a `text_path` from
 including collaborator references and absolute paths recognized in this area.
 Directory walks never extend to a collaborator's area or follow links.
 
-## bash
+## execute
 
-`bash` requires Full. The OS user's access applies outside the launch
-directory too. Every launch, including `bash` with `executable` and `tty: true`,
-belongs to the [conversation](../usage/TOOLS.md#processes). Pass either
-`command` or `executable`, never both. To start a GUI, server or watcher
-without waiting, set `wait_ms: 0`, then verify readiness. For example, request
-the server's health endpoint and check its response. A process ID alone does
-not establish readiness.
+`execute` requires Full. The OS user's access applies outside the launch
+directory too. Every launch belongs to the [conversation](../usage/TOOLS.md#processes)
+and starts one native program directly with exact literal `args` and no shell
+parsing, quoting or expansion. To start a GUI, server or watcher without
+waiting, set `wait_ms: 0`, then verify readiness. A process ID alone does not
+establish readiness.
 
 | Argument | Behavior |
 | --- | --- |
-| `timeout_seconds` | Positive integer measured from launch. Without it there is no timeout. |
-| `wait_ms` | Wait this many milliseconds, then return a `process_id` and the next output window, leaving the command running. `0` returns at once. Defaults to `0` for `tty: true`. Otherwise, omitting it waits up to 10 seconds and returns the result below if the command ends in time. |
-| `output_limit_bytes` | Preview size per stream, default 16 KiB, at most 256 KiB. Larger values are clamped. |
-| `notify` | Optional [live alert filter](#live-alert-filters) for a non-TTY process in the interactive Jecode UI. |
+| `executable` | Required. Absolute path, `cwd`-relative path, standalone `tmp:` path, or bare name found via `PATH`. |
+| `args` | Optional array of literal strings passed directly to the program. Standalone `tmp:` words resolve to the session temporary area. |
+| `cwd` | Optional working directory: workspace-relative, `tmp:`, or absolute (Full). |
+| `env` | Optional object of string values merged into the child environment after removing registered provider credentials. |
+| `wait_ms` | Optional nonnegative integer (default `10000`, i.e. 10 seconds). `0` returns at once. Waiting does not time out or end the process. |
 
-A non-TTY command that ends within the default wait returns `exit_code`, `cancelled`,
-`timed_out`, byte counts and a preview of each stream; truncated previews keep the
-beginning and end. `stdout_file` and `stderr_file` reference the complete saved
-streams. Known credentials are masked before output is saved. If saving output or
-confirming cleanup fails after launch, the result is `outcome: "unknown"`.
+Details:
 
-One still running after those 10 seconds returns `yielded: true` and the fields of
-a `process` result, and keeps running. Interrupting the turn during that wait stops
-the command; interrupting a wait the model chose returns `wait_cancelled: true` and
-leaves it running. See [Scheduling](#scheduling) for how waits affect dependencies.
-
-A command includes its root and [supervised descendants](../usage/PLATFORMS.md).
-The root can exit first, for example when a launcher starts an application.
-If descendants still keep the command open half a second later, the waiting
-call returns a `running` result with `yielded: true` and these native facts:
-
-| Field | Meaning |
-| --- | --- |
-| `root_process` | `pid`, `status: "exited"`, `exit_code` (`null` for a Unix signal) and `exited_after_ms`. |
-| `waiting_for` | What keeps the process open: `supervised descendant processes` on Windows; on Unix, `command output held open by descendant processes`. |
-| `descendants` | Windows only: `running`, the Job Object's process count, and up to 16 `processes` with `pid` and `image`. Console hosts end with their console clients and are not counted; a job left with only console hosts reports no root exit. |
-
-A root exit does not release descendants in the [supervised boundary](../usage/PLATFORMS.md).
-A timeout, `process stop` or conversation cleanup still stops those processes.
-A process that times out or is stopped
-keeps `root_process` in its result and completion report. Jecode never infers
-completion from output text.
-
-With **`command`**, `bash` runs the [command language](SHELL.md) with closed
-stdin and a fresh state per call. Its environment drops `BASH_ENV`, `ENV` and
-provider credentials, sets `TERM=dumb`, and honors `cwd` and `env`.
-
-With **`executable`**, `bash` runs one program directly with `args` passed
-literally: no shell parsing, quoting or expansion. Details:
-
-- A bare name is found through `PATH`. On Windows only the `PATH` entries are
-  searched, in order; a name without a dot is tried as `name.exe`, and a dotted
-  name such as `python3.11` is tried as written before adding `.exe`.
-- `cwd` is absolute or relative to the project (both modes). An executable path
-  with a directory resolves against `cwd`.
-- `env` maps names to strings to set, or to `null` to remove (both modes).
-  Provider credentials are removed first.
-- `stdin` sends a UTF-8 string and closes the stream; without it, stdin is
-  closed at once.
-- `tty: true` starts an interactive terminal and always returns a
-  `process_id`. Its stdout combines the program's stdout and stderr. `cols` and
-  `rows` default to 80 by 24 (1–1000). `stdin` cannot be combined with `tty`;
-  use `process write`. Requires Full.
-
-### Persistent launches
-
-`bash` rejects the retired `persistent` argument, even `persistent: false`, and
-the former `exec` tool name is rejected in favor of `bash` with `executable`.
-Omit `persistent` entirely. Setting `wait_ms: 0` changes only the wait, not ownership.
-The model's `process` tool cannot list, poll or stop legacy launches. Use the
-[manual controls](../usage/INTERFACE.md#legacy-launches) in the original
-conversation.
+- A bare executable name is found through `PATH`. On Windows, `PATH` entries
+  are searched in order; a name without a dot is tried as `name.exe`, and a
+  dotted name such as `python3.11` is tried as written before adding `.exe`.
+- Stdin is closed immediately.
+- Every `execute` call returns the unified process observation: `process_id`,
+  `status`, `root_exit_code` when known, and `stdout`/`stderr` preview objects
+  (`reference`, `stored_bytes`, `final`, `next`, `head`, plus `tail` and
+  `omitted_bytes` when unread bytes exceed 8 KiB). Known credentials are masked
+  before output is saved.
+- Interrupting a default foreground wait (`wait_ms` omitted) stops the process
+  and reports `status: "cancelled"`. Interrupting an explicit `wait_ms` wait
+  returns `wait_cancelled: true` and leaves the process running.
+- If the root exits while [supervised descendants](../usage/PLATFORMS.md) keep
+  the boundary open half a second later, the waiting call returns
+  `status: "running"` with `root_exit_code` set. Stopping the process or ending
+  the conversation still terminates all supervised descendants.
 
 ## process
 
 In Inspect only `list` and `poll` are available to the model. This does not
-stop processes launched in Full or limit your own `/process` controls.
+stop processes launched in Full.
 
 | Action | Behavior |
 | --- | --- |
-| `list` | IDs, commands up to 200 characters, statuses, elapsed seconds and output references for this conversation's running and recent processes. The oldest finished ones leave the list once the model has seen them; 32 are kept. |
-| `poll` | New output and status for `process_id`. Optional `wait_ms`, default 0. The wait also ends when the root process exits during it while descendants keep running. |
-| `watch` | Attach or replace a [filter](#live-alert-filters) on a running non-TTY `process_id` with `notify`. Only future lines qualify. |
-| `unwatch` | Remove the filter for `process_id` without stopping the command. |
-| `stop` | Stop the supervised process tree, waiting up to 10 seconds. If the status is `stopping`, poll again. |
-| `write` | Send `text`, or one `key`, to an interactive process. Keys: Enter, Tab, Escape, Backspace, Up, Down, Left, Right, Home, End, Delete, Ctrl+C, Ctrl+D, Ctrl+Z. Text of any length is delivered in order, 64 KiB at a time, each part confirmed before the next. If a part is not confirmed or Ctrl+C interrupts the write, the error says how many bytes were confirmed first; no later part is queued. |
-| `resize` | Resize an interactive process to `cols` by `rows` (1–1000). |
-| `interrupt` | Send the terminal interrupt, as Ctrl+C would. |
+| `list` | `processes` array with `process_id`, `status`, `root_exit_code` when known, `command` (up to 200 characters), `elapsed_seconds`, `stdout_reference` and `stderr_reference`. The oldest finished ones leave the list once the model has seen them; 32 are kept. |
+| `poll` | Unified observation with unread output and current status for `process_id`. Optional `wait_ms`, default `0`. The wait ends early if the root process exits while descendants keep running. |
+| `stop` | Stop the supervised process tree, waiting up to 10 seconds, and return the unified observation. If `status` is `stopping`, poll again. |
 
-Statuses are `running`, `stopping`, `exited`, `timed_out`, `stopped` and
-`unknown`. Only `exited` has an `exit_code`; it is the root process's code. A
-`running` result with `root_process` means the root has exited and descendants
-keep the process open; see [bash](#bash). `unknown` means
-completion or cleanup could not be confirmed. An empty output preview says
-nothing about readiness; check `status`.
+Statuses are `running`, `stopping`, `completed`, `cancelled` and `unknown`.
+`unknown` means completion or cleanup could not be confirmed after start. An
+empty output preview says nothing about readiness; check `status`.
+
+Each observation previews up to 8 KiB of unread bytes per stream: all unread
+bytes when they fit, or ~25% `head` and ~75% `tail` aligned to UTF-8 boundaries
+with `omitted_bytes`. The complete saved stream always stays readable through
+`read` and `search` via `reference` (`output:...`).
 
 If the root exits while the boundary stays open for 500 ms and no waiting call
 reported that fact, a separate root-exit notice joins the next accepted request.
 It carries the root outcome and saved-output references without advancing output
-cursors. It is delivered once, independently of the tree's final outcome, and can
-continue an idle conversation under the same rules as final process notifications.
-`/process` also shows the root's outcome and available remaining-process details.
-On Unix, an open capture pipe establishes only that command output remains open;
-it does not identify or count the processes holding it.
-
-Each result returns the next window of saved output per stream, 16 KiB by
-default (`output_limit_bytes` up to 256 KiB). `*_offset`, `*_next_offset` and
-`*_remaining_bytes` describe the window. The default `output_mode: "next"` never
-skips unread output. `output_mode: "tail"` on `poll` or `stop` returns the
-newest bytes instead and reports skipped bytes in `*_skipped_bytes`; the full
-log stays readable.
-
-A tiny byte limit can be exceeded to return one UTF-8 character. An incomplete
-trailing character waits while the process runs; once the stream is final, it is
-returned as a replacement character so the output cursor can reach the end.
+cursors.
 
 When no call is waiting for a process that ends, its outcome joins the session
 state of the next accepted request, once: identity, status, exit code when known,
@@ -356,50 +276,12 @@ elapsed time, command, `stdout_file`, `stderr_file` and up to 1 KiB from the end
 each stream, credential-masked. It moves no output cursor, so `poll` still returns
 everything unread. A `poll`, `stop` or `list` that reports the final status replaces
 this delivery. An idle main conversation continues when a process ends by itself,
-unless the turn was stopped or failed, or queued input, an open menu or a
-question comes first. The environment's `background_resume` is `automatic`
+unless the turn was stopped or failed, or queued input or an open selector
+comes first. The environment's `background_resume` is `automatic`
 for idle continuation in the TUI and `none` for single prompts and collaborators,
 whose answer ends the run even if a process ended while it was written.
-With `none`, the model waits for any outcome it needs for its answer rather
-than promising a follow-up that cannot start by itself. Saved outcomes stay readable through `history:processes`, and a compaction
-keeps an outcome that has left the window in its summary. Resuming a saved session
-does not reattach processes or automatically replay an outcome the model never
-received; the model can read its recorded result from `history:processes` before
-deciding whether another command is needed.
-
-A `write` receipt confirms delivery to the bridge input pipe, not that the
-program processed it. A part already in flight may still arrive after Ctrl+C.
-On Unix, `interrupt` follows the terminal's current `ISIG`,
-`VINTR` and `NOFLSH` settings; in raw mode the program receives byte `0x03`. On
-Windows it sends Ctrl+C through ConPTY. Interrupting a `poll` wait leaves the
-process running.
-
-### Live alert filters
-
-In Full mode in the interactive TUI, non-TTY `bash` accepts `notify` at
-launch. Use `process` with `action: "watch"` to configure one running command
-without relaunching it. For example:
-
-```json
-{"action":"watch","process_id":"process-123","notify":{"contains":["error","failed"],"stream":"stderr"}}
-```
-
-Supply exactly one filter:
-
-- `contains`: 1–8 nonblank literal strings, each at most 128 UTF-8 bytes,
-  without control characters. Any substring matches, ignoring ASCII letter
-  case. Defaults to both streams. No regular expressions or program parsers.
-- `prefix`: 1–64 ASCII letters, digits, underscores or hyphens. The line must
-  start with that exact token and a space; only its nonempty message is shown.
-  Defaults to stdout. Use `notify: {"prefix":"CHANGE"}` instead of the retired
-  `notify_prefix` argument.
-
-Optional `stream` selects `stdout`, `stderr` or `both`. Jecode matches complete,
-credential-masked UTF-8 lines of at most 4,096 bytes including the newline.
-Streams do not share fragments. Changing a filter discards pending alerts and
-partial lines, not saved output. `watch` returns `alerts: true` and `unwatch` returns
-`alerts: null`. A running process with a filter also reports `alerts` in `list`.
-See [live process alerts](../usage/TOOLS.md#live-process-alerts).
+Saved outcomes stay readable through `history:processes`, and resuming a saved
+session does not restart processes.
 
 ## web
 
@@ -410,8 +292,9 @@ See [live process alerts](../usage/TOOLS.md#live-process-alerts).
 | `crawl` | Starts from `urls`, or continues a previous crawl with `crawl_id`. Returns up to 20 page summaries and a `manifest_path` (JSON lines) with every fetched page. `errors_count` counts failed pages and HTTP error responses in this call, including pages outside the preview. |
 
 - `fetch` and `download` default to GET. Inspect permits only GET or HEAD
-  without `body`. In Full a `body` without `method` selects POST. HEAD saves
-  only the response headers.
+  without `body`. In Full a `body` without `method` selects POST. HEAD saves an
+  empty file and returns `requested_url`, `final_url`, `status`, `bytes`, `path`
+  and optional `mime`, without extraction.
 - `headers` is an object of strings. Values must contain only printable ASCII
   or horizontal tabs; other characters are rejected before sending. `Host`
   comes from each request URL, not from `headers`.
@@ -513,9 +396,9 @@ Actions: `open`, `tabs`, `navigate`, `snapshot`, `click`, `fill`, `press`, `type
   in a visible window. Before refusing a later action, Jecode refreshes pending
   dialog events through a browser-side command, so an external close also resumes
   the tab. A second dialog remains pending until it is answered in turn.
-- `wait` waits for `text` in the page or the selected element, up to
-  `timeout_ms` (default 15,000). On timeout it reports the elapsed time, tab,
-  URL and whether the selector or the text was missing.
+- `wait` waits for `selector`, `text` in the page, or `text` in the selected
+  element, up to `timeout_ms` (default 15,000). On timeout it reports the
+  elapsed time, tab, URL and whether the selector or the text was missing.
 - `scroll` takes `delta_y` and optional `x` and `y`. `evaluate` runs a
   JavaScript `expression`. `cdp` sends a raw DevTools `method` with `params`.
 - `screenshot` saves a PNG under `tmp:browser/` and returns a `reference`

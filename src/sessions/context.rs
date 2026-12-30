@@ -208,9 +208,6 @@ pub(super) fn validate_from(document: &Document, validated: &mut Validation) -> 
                     return Err("Returned turn contains more than unanswered input".into());
                 }
             }
-            "temporary_cleanup" => {
-                string(event, "result")?;
-            }
             "process_root_exited" => {
                 string(event, "process_id")?;
                 string(event, "command")?;
@@ -251,7 +248,7 @@ pub(super) fn validate_from(document: &Document, validated: &mut Validation) -> 
     Ok(())
 }
 
-pub(super) fn validate_batch_receipt(receipt: &Value) -> Result<(), String> {
+fn validate_batch_receipt(receipt: &Value) -> Result<(), String> {
     if string(receipt, "id")?.is_empty()
         || !matches!(receipt.get("result"), Some(Value::Object(_)))
         || !matches!(receipt.get("timing"), Some(Value::Object(_) | Value::Null))
@@ -328,13 +325,7 @@ impl Document {
                     }
                     continue;
                 }
-                // A call still waiting for a permission decision never ran.
-                let (outcome, error) = if pending_request(&self.events, id) {
-                    (
-                        "not_executed",
-                        "Tool was not executed: Jecode quit before a permission decision.",
-                    )
-                } else if self.pending.tool.as_deref() == Some(id)
+                let (outcome, error) = if self.pending.tool.as_deref() == Some(id)
                     || self.pending.reads.iter().any(|read| read == id)
                     || self.pending.batch.iter().any(|started| started == id)
                 {
@@ -366,20 +357,4 @@ impl Document {
         self.input.recover();
         interrupted
     }
-}
-
-/// Whether the call was waiting for a permission decision when Jecode quit.
-fn pending_request(events: &[Value], call_id: &str) -> bool {
-    let mut waiting = false;
-    for event in events {
-        if event.get("tool_call_id").and_then(Value::as_str) != Some(call_id) {
-            continue;
-        }
-        match event.get("type").and_then(Value::as_str) {
-            Some("permission_request") => waiting = true,
-            Some("permission_decision") => waiting = false,
-            _ => {}
-        }
-    }
-    waiting
 }

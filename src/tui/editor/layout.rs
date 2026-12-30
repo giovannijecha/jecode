@@ -6,7 +6,7 @@ use std::{borrow::Cow, ops::Range};
 pub struct Row {
     pub text: String,
     pub positions: Vec<(usize, usize)>,
-    /// Byte ranges of `text` that show attachment or reference chips.
+    /// Byte ranges of `text` that show attachment or folded-paste labels.
     pub labels: Vec<Range<usize>>,
 }
 
@@ -35,39 +35,22 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// `labels` replace the attachment markers of `source`, in order, and the
-    /// `chips` byte ranges of `source` show as reference chips. Each label and chip
-    /// is one unit: the cursor and wrapping never split it, and a label too wide
-    /// for a row is shortened on screen only.
-    pub fn new(
-        source: &str,
-        cursor: usize,
-        columns: usize,
-        labels: &[String],
-        chips: &[Range<usize>],
-    ) -> Self {
+    /// `labels` replace the attachment and folded-paste markers of `source`, in
+    /// order. Each label is one unit: the cursor and wrapping never split it,
+    /// and a label too wide for a row is shortened on screen only.
+    pub fn new(source: &str, cursor: usize, columns: usize, labels: &[String]) -> Self {
         let mut layout = Self::default();
-        layout.reflow(source, 0, columns, labels, chips);
+        layout.reflow(source, 0, columns, labels);
         layout.move_cursor(cursor);
         layout
     }
 
-    pub(super) fn reflow(
-        &mut self,
-        source: &str,
-        row: usize,
-        columns: usize,
-        labels: &[String],
-        chips: &[Range<usize>],
-    ) {
+    pub(super) fn reflow(&mut self, source: &str, row: usize, columns: usize, labels: &[String]) {
         let columns = columns.max(4);
         let mut byte = self.rows.get(row).map_or(0, |row| row.positions[0].0);
         self.rows.truncate(row);
         self.rows.push(Row::new(byte));
         let mut cells = 0;
-        let mut chips = chips[chips.partition_point(|chip| chip.end <= byte)..]
-            .iter()
-            .peekable();
         let mut label = if labels.is_empty() {
             0
         } else {
@@ -75,32 +58,7 @@ impl Layout {
         };
         let mut glyphs = super::glyphs(&source[byte..]);
         let mut break_at: Option<(usize, usize, usize, usize, usize)> = None;
-        loop {
-            if let Some(chip) = chips.next_if(|chip| chip.start <= byte) {
-                let name = text::ellipsize(&text::clean(&source[chip.clone()]), columns - 2);
-                let display = format!(" {name} ");
-                let size = text::cells(&display);
-                if cells > 0 && cells + size > columns {
-                    wrap_row(
-                        &mut self.rows,
-                        &mut cells,
-                        &mut break_at,
-                        byte,
-                        size,
-                        columns,
-                    );
-                }
-                let row = self.rows.last_mut().unwrap();
-                row.push(&display, true);
-                cells += size;
-                byte = chip.end;
-                row.positions.push((byte, cells));
-                glyphs = super::glyphs(&source[byte..]);
-                continue;
-            }
-            let Some(glyph) = glyphs.next() else {
-                break;
-            };
+        for glyph in glyphs.by_ref() {
             if glyph.text == "\n" {
                 self.rows.push(Row::new(byte + 1));
                 cells = 0;

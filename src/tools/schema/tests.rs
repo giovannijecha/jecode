@@ -135,45 +135,102 @@ fn tools_describe_their_contract_without_presentation_arguments() {
 }
 
 #[test]
-fn command_and_process_budgets_advertise_the_same_bounded_preview_contract() {
-    for tool in definitions().as_array().unwrap().iter().filter(|tool| {
-        matches!(
-            tool.get("name").and_then(Value::as_str),
-            Some("bash" | "process")
-        )
-    }) {
-        let budget = tool
-            .get("parameters")
+fn execute_and_process_schemas_advertise_the_direct_execution_and_three_action_contract() {
+    let tools = definitions().as_array().unwrap();
+    assert_eq!(
+        tools[6].get("name").and_then(Value::as_str),
+        Some("browser")
+    );
+    let execute = &tools[3];
+    assert_eq!(execute.get("name").and_then(Value::as_str), Some("execute"));
+    let parameters = execute.get("parameters").unwrap();
+    assert_eq!(
+        parameters.get("required"),
+        Some(&Value::Array(vec![Value::string("executable")]))
+    );
+    let fields = parameters.get("properties").unwrap();
+    assert_eq!(
+        fields.get("executable").unwrap().get("type"),
+        Some(&Value::string("string"))
+    );
+    assert_eq!(
+        fields
+            .get("args")
             .unwrap()
-            .get("properties")
+            .get("items")
             .unwrap()
-            .get("output_limit_bytes")
-            .unwrap();
-        assert_eq!(budget.get("minimum"), Some(&Value::number(1)));
-        assert!(budget.get("maximum").is_none());
-        if tool.get("name").and_then(Value::as_str) == Some("process") {
-            let mode = tool
-                .get("parameters")
-                .unwrap()
-                .get("properties")
-                .unwrap()
-                .get("output_mode")
-                .unwrap();
-            assert_eq!(
-                mode.get("enum"),
-                Some(&Value::Array(["next", "tail"].map(Value::string).into()))
-            );
-        }
+            .get("type"),
+        Some(&Value::string("string"))
+    );
+    assert_eq!(
+        fields
+            .get("env")
+            .unwrap()
+            .get("additionalProperties")
+            .unwrap()
+            .get("type"),
+        Some(&Value::string("string"))
+    );
+    assert_eq!(
+        fields.get("wait_ms").unwrap().get("minimum"),
+        Some(&Value::number(0))
+    );
+    for retired in [
+        "command",
+        "stdin",
+        "tty",
+        "cols",
+        "rows",
+        "timeout_seconds",
+        "output_limit_bytes",
+    ] {
+        assert!(fields.get(retired).is_none(), "retired field: {retired}");
+    }
+
+    let process = tools
+        .iter()
+        .find(|tool| tool.get("name").and_then(Value::as_str) == Some("process"))
+        .unwrap();
+    let fields = process
+        .get("parameters")
+        .unwrap()
+        .get("properties")
+        .unwrap();
+    let actions = fields
+        .get("action")
+        .unwrap()
+        .get("enum")
+        .unwrap()
+        .as_array()
+        .unwrap();
+    assert_eq!(
+        actions,
+        &["list", "poll", "stop"].map(Value::string).to_vec()
+    );
+    for retired in [
+        "text",
+        "key",
+        "cols",
+        "rows",
+        "output_mode",
+        "output_limit_bytes",
+    ] {
+        assert!(fields.get(retired).is_none(), "retired field: {retired}");
     }
 }
 
 #[test]
-fn edit_schema_advertises_ordered_replacements_for_one_file_or_several() {
+fn edit_schema_advertises_ordered_replacements_for_one_file() {
     let tools = definitions();
     let edit = &tools.as_array().unwrap()[2];
     let parameters = edit.get("parameters").unwrap();
-    // path with edits, or files; the tool reports a call that mixes them.
-    assert_eq!(parameters.get("required"), Some(&Value::Array(vec![])));
+    assert_eq!(
+        parameters.get("required"),
+        Some(&Value::Array(vec![
+            Value::string("path"),
+            Value::string("edits")
+        ]))
+    );
     assert_eq!(
         parameters.get("additionalProperties"),
         Some(&Value::Bool(false))
@@ -181,31 +238,18 @@ fn edit_schema_advertises_ordered_replacements_for_one_file_or_several() {
     let properties = parameters.get("properties").unwrap();
     assert!(properties.get("old_text").is_none());
     assert!(properties.get("new_text").is_none());
-    let replacements = |edits: &Value| {
-        assert_eq!(edits.get("minItems"), Some(&Value::number(1)));
-        let items = edits.get("items").unwrap();
-        assert_eq!(items.get("additionalProperties"), Some(&Value::Bool(false)));
-        assert_eq!(
-            items.get("required"),
-            Some(&Value::Array(vec![
-                Value::string("old_text"),
-                Value::string("new_text")
-            ]))
-        );
-    };
-    replacements(properties.get("edits").unwrap());
-    let files = properties.get("files").unwrap();
-    assert_eq!(files.get("minItems"), Some(&Value::number(1)));
-    assert!(files.get("maxItems").is_none());
-    let file = files.get("items").unwrap();
+    assert!(properties.get("files").is_none());
+    let edits = properties.get("edits").unwrap();
+    assert_eq!(edits.get("minItems"), Some(&Value::number(1)));
+    let items = edits.get("items").unwrap();
+    assert_eq!(items.get("additionalProperties"), Some(&Value::Bool(false)));
     assert_eq!(
-        file.get("required"),
+        items.get("required"),
         Some(&Value::Array(vec![
-            Value::string("path"),
-            Value::string("edits")
+            Value::string("old_text"),
+            Value::string("new_text")
         ]))
     );
-    replacements(file.get("properties").unwrap().get("edits").unwrap());
 }
 
 #[test]
@@ -228,123 +272,6 @@ fn provider_regression_unbounded_offsets_have_no_platform_sized_schema_maximum()
 }
 
 #[test]
-fn bash_advertises_both_command_language_and_structured_terminal_input() {
-    let tools = definitions().as_array().unwrap();
-    assert_eq!(
-        tools[6].get("name").and_then(Value::as_str),
-        Some("browser")
-    );
-    let bash = &tools[3];
-    assert_eq!(bash.get("name").and_then(Value::as_str), Some("bash"));
-    let parameters = bash.get("parameters").unwrap();
-    assert_eq!(parameters.get("required"), Some(&Value::Array(vec![])));
-    let fields = parameters.get("properties").unwrap();
-    assert_eq!(
-        fields.get("command").unwrap().get("type"),
-        Some(&Value::string("string"))
-    );
-    assert_eq!(
-        fields.get("executable").unwrap().get("type"),
-        Some(&Value::string("string"))
-    );
-    assert_eq!(
-        fields
-            .get("args")
-            .unwrap()
-            .get("items")
-            .unwrap()
-            .get("type"),
-        Some(&Value::string("string"))
-    );
-    assert_eq!(
-        fields.get("tty").unwrap().get("type"),
-        Some(&Value::string("boolean"))
-    );
-    for field in ["cols", "rows"] {
-        assert_eq!(
-            fields.get(field).unwrap().get("minimum"),
-            Some(&Value::number(1))
-        );
-        assert_eq!(
-            fields.get(field).unwrap().get("maximum"),
-            Some(&Value::number(1000))
-        );
-    }
-    assert_eq!(
-        fields
-            .get("env")
-            .unwrap()
-            .get("additionalProperties")
-            .unwrap()
-            .get("type"),
-        Some(&Value::Array(vec![
-            Value::string("string"),
-            Value::string("null")
-        ]))
-    );
-    let process = tools
-        .iter()
-        .find(|tool| tool.get("name").and_then(Value::as_str) == Some("process"))
-        .unwrap();
-    let fields = process
-        .get("parameters")
-        .unwrap()
-        .get("properties")
-        .unwrap();
-    let actions = fields
-        .get("action")
-        .unwrap()
-        .get("enum")
-        .unwrap()
-        .as_array()
-        .unwrap();
-    for action in ["write", "resize", "interrupt", "watch", "unwatch"] {
-        assert!(actions.contains(&Value::string(action)));
-    }
-    assert!(
-        fields
-            .get("key")
-            .unwrap()
-            .get("enum")
-            .unwrap()
-            .as_array()
-            .unwrap()
-            .contains(&Value::string("Ctrl+C"))
-    );
-}
-
-#[test]
-fn bash_contract_distinguishes_wait_from_execution_deadline() {
-    let tools = definitions();
-    let bash = tools
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|tool| tool.get("name").and_then(Value::as_str) == Some("bash"))
-        .unwrap();
-    let description = bash.get("description").and_then(Value::as_str).unwrap();
-    assert!(description.contains("Jecode's built-in command language"));
-    let properties = bash.get("parameters").unwrap().get("properties").unwrap();
-    let timeout = properties.get("timeout_seconds").unwrap();
-    let wait = properties.get("wait_ms").unwrap();
-    assert_eq!(timeout.get("minimum"), Some(&Value::number(1)));
-    assert_eq!(wait.get("minimum"), Some(&Value::number(0)));
-    assert!(
-        timeout
-            .get("description")
-            .and_then(Value::as_str)
-            .unwrap()
-            .contains("omitted means no deadline")
-    );
-    assert!(
-        wait.get("description")
-            .and_then(Value::as_str)
-            .unwrap()
-            .contains("does not end the process")
-    );
-}
-
-#[test]
 fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
     let tools = definitions().as_array().unwrap();
     assert!(tools.iter().all(|tool| tool.get("function").is_none()));
@@ -355,17 +282,8 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
     assert_eq!(
         names,
         [
-            "read",
-            "write",
-            "edit",
-            "bash",
-            "process",
-            "web",
-            "browser",
-            "list",
-            "search",
+            "read", "write", "edit", "execute", "process", "web", "browser", "list", "search",
             "agent",
-            "todo_list",
         ]
     );
     for (name, required, context_max) in [
@@ -405,9 +323,10 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
         }
         if let Some(context_max) = context_max {
             assert!(fields.get("recursive").is_none());
+            assert!(fields.get("regex").is_none());
             assert_eq!(
-                fields.get("regex").unwrap().get("type"),
-                Some(&Value::string("boolean"))
+                fields.get("exclude").unwrap().get("type"),
+                Some(&Value::string("array"))
             );
             assert_eq!(
                 fields.get("case_sensitive").unwrap().get("type"),
@@ -424,43 +343,57 @@ fn discovery_tools_append_to_the_existing_catalog_with_bounded_arguments() {
         } else {
             assert!(fields.get("query").is_none());
             assert_eq!(
+                fields.get("exclude").unwrap().get("type"),
+                Some(&Value::string("array"))
+            );
+            assert_eq!(
                 fields.get("recursive").unwrap().get("type"),
                 Some(&Value::string("boolean"))
             );
         }
     }
+    let read_schema = tools
+        .iter()
+        .find(|tool| tool.get("name").and_then(Value::as_str) == Some("read"))
+        .unwrap();
+    let read_fields = read_schema
+        .get("parameters")
+        .unwrap()
+        .get("properties")
+        .unwrap();
+    assert!(read_fields.get("encoding").is_none());
 }
 
 #[test]
-fn only_the_full_interactive_catalog_advertises_live_alerts() {
-    for audience in [Audience::Child, Audience::Single, Audience::Main] {
+fn execute_and_process_schemas_stay_minimal_across_audiences() {
+    for audience in [Audience::Child, Audience::Main] {
         for mode in Mode::ALL {
             let tools = &catalog(audience, true, mode).0;
-            let enabled = mode == Mode::Full && audience == Audience::Main;
-            let mut found = 0;
             for tool in tools.as_array().unwrap() {
                 let name = tool.get("name").unwrap().as_str().unwrap();
                 let properties = tool.get("parameters").unwrap().get("properties").unwrap();
-                assert!(properties.get("notify_prefix").is_none());
-                let supports = enabled && matches!(name, "bash" | "process");
-                assert_eq!(properties.get("notify").is_some(), supports, "{name}");
-                if supports {
-                    found += 1;
-                }
+                assert!(properties.get("notify").is_none(), "{name}");
+                assert!(properties.get("tty").is_none(), "{name}");
+                assert!(properties.get("stdin").is_none(), "{name}");
                 if name == "process" {
-                    let actions = properties
+                    let actions: Vec<&str> = properties
                         .get("action")
                         .unwrap()
                         .get("enum")
                         .unwrap()
                         .as_array()
-                        .unwrap();
-                    for action in ["watch", "unwatch"] {
-                        assert_eq!(actions.contains(&Value::string(action)), enabled);
-                    }
+                        .unwrap()
+                        .iter()
+                        .map(|v| v.as_str().unwrap())
+                        .collect();
+                    let expected = if mode == Mode::Full {
+                        vec!["list", "poll", "stop"]
+                    } else {
+                        vec!["list", "poll"]
+                    };
+                    assert_eq!(actions, expected);
                 }
             }
-            assert_eq!(found, if enabled { 2 } else { 0 });
         }
     }
 }

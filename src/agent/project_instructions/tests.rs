@@ -365,6 +365,37 @@ fn configured_credentials_are_masked_in_project_instructions() {
     assert!(!requests[0].body.encode().contains("isolated-fixture-key"));
 }
 
+#[test]
+fn withdrawn_prompt_references_do_not_keep_scoped_instructions() {
+    let directory = Directory::new();
+    fs::create_dir(directory.path().join("sub")).unwrap();
+    fs::write(directory.path().join("sub/file.rs"), "fn main() {}\n").unwrap();
+    fs::write(directory.path().join("sub").join(FILE_NAME), "Sub rules").unwrap();
+    let fixture = HttpFixture::new(vec![
+        (
+            400,
+            Value::object([("error", Value::string("rejected before answer"))]),
+        ),
+        (200, completion("Done", vec![])),
+    ]);
+    let mut agent = agent(&directory, &fixture);
+    let checkpoint = agent.input_checkpoint();
+    assert!(
+        agent
+            .run_turn("Inspect @sub/file.rs", &mut |_| Ok(()))
+            .is_err()
+    );
+    assert!(agent.project_instructions.contains("Sub rules"));
+    assert!(agent.return_input(checkpoint));
+    agent
+        .run_turn("Unrelated question", &mut |_| Ok(()))
+        .unwrap();
+    let requests = fixture.finish();
+    assert_eq!(requests.len(), 2);
+    assert!(current(&requests[0]).contains("Sub rules"));
+    assert!(!current(&requests[1]).contains("Sub rules"));
+}
+
 #[cfg(windows)]
 #[test]
 fn an_unreadable_file_stops_the_request_and_can_be_retried_after_unlocking() {

@@ -46,8 +46,8 @@ removal, and [identifying which installation runs](docs/usage/INSTALLATION.md#ex
    [compatibility caveat](docs/usage/PROVIDERS.md#claude-account).
 3. Choose a model and effort, then select **Inspect** as the default mode.
 4. Type *How does this project start? Show me the entry point and any tests
-   that cover it.* Press Enter. The `↳` rows show tool activity. Check the
-   files the answer points to.
+   that cover it.* Press Enter. Quiet `tool use` dividers mark tool activity.
+   Check the files the answer points to.
 
 If setup fails, run `jecode doctor` in your shell and see
 [provider troubleshooting](docs/usage/PROVIDERS.md#troubleshooting).
@@ -60,7 +60,7 @@ If setup fails, run `jecode doctor` in your shell and see
 | Open commands without replacing a draft | Ctrl+G. Type `/` in an empty composer to enter a command with arguments. |
 | Reference a file or a personal skill | Type `@` or `$`. [References](docs/usage/INTERFACE.md#reference-skills-and-files) name material; they do not paste it into the prompt. |
 | Add a correction while the model works | Press Enter to queue one follow-up. While it says `Queued`, press Up in an empty composer to take it back. |
-| Interrupt work or inspect a process | Esc in the composer stops the turn. Use `/process` to view output or request a stop. |
+| Interrupt work | Esc in the composer stops the turn. Switching conversations or quitting stops background processes. |
 | Continue later | Ctrl+Q quits. For a saved conversation, run the printed `jecode resume CODE` in the same folder. |
 
 After setup, use a prompt or pipe for a single request without the fullscreen
@@ -87,8 +87,8 @@ quit and append a message to its printed command: `jecode resume CODE "Show the 
 - [Inspect and Full](docs/usage/MODES.md): tools, defaults and limits.
 - [Project instructions](docs/usage/PROJECT_INSTRUCTIONS.md): set rules in
   `AGENTS.md` for a workspace, a project or a specific directory.
-- [Collaborating agents](docs/usage/COLLABORATION.md): follow parallel work in
-  the same project with `/agents`, with or without Git.
+- [Collaborating agents](docs/usage/COLLABORATION.md): delegate parallel work in
+  the same project, with or without Git.
 - [Documentation index](docs/README.md): every guide and reference.
 
 ## Status

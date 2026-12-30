@@ -37,7 +37,7 @@ impl App {
             return;
         }
         self.refresh_mode();
-        // Inspect affects new calls only. Even legacy apps keep their permissions.
+        // Inspect affects new calls only. Active processes keep their permissions.
         let active = if mode == Mode::Inspect {
             self.sync_process_observer();
             self.process_observer.active_count()
@@ -63,44 +63,6 @@ impl App {
             ),
         };
         self.state.notify(notice);
-    }
-
-    pub(super) fn save_default_mode(&mut self, mode: Mode) {
-        let previous = self.config.settings.default_mode;
-        if mode == previous {
-            self.return_to_settings();
-            return;
-        }
-        let mut settings = self.config.settings.clone();
-        settings.default_mode = mode;
-        let first_setup = !settings.has_model();
-        let saved = if !first_setup {
-            self.config.store.save(&settings)
-        } else {
-            Ok(())
-        };
-        if let Err(error) = saved {
-            self.finish_setting(Kind::Error, &error);
-            return;
-        }
-        self.config.settings = settings;
-        self.modes.set_default(mode);
-        let current = self.modes.current();
-        let fact = if first_setup {
-            "this session · choose a default model to save".into()
-        } else if current == mode {
-            "new conversations".into()
-        } else {
-            format!("this conversation stays {}", current.name())
-        };
-        self.finish_setting_change(
-            Kind::Notice,
-            &format!(
-                "Default mode: {} → {} · {fact}",
-                previous.name(),
-                mode.name()
-            ),
-        );
     }
 }
 

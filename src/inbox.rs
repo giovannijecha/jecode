@@ -1,8 +1,10 @@
 //! Prompts submitted while the agent works, shared by the interface and the
-//! agent. Ordinary messages join the active turn before its next model
-//! request; local commands stay here until the interface runs them while idle.
-//! One lock orders every change, so a prompt is either accepted into the
-//! conversation or still pending, never both.
+//! agent. Queued prompts wait for the next turn by default; pressing Ctrl+T
+//! (or pushing a steering update directly) marks an ordinary message to join
+//! the active turn before its next model request. Local commands stay here
+//! until the interface runs them while idle. One lock orders every change, so
+//! a prompt is either accepted into the conversation or still pending, never
+//! both.
 
 use crate::attachments::Prompt;
 use std::collections::VecDeque;
@@ -14,9 +16,15 @@ pub const LIMIT: usize = 8;
 #[derive(Clone, Default)]
 pub struct Inbox(Arc<Mutex<Entries>>);
 
+struct Entry {
+    id: u64,
+    prompt: Prompt,
+    steer: bool,
+}
+
 #[derive(Default)]
 pub struct Entries {
-    items: VecDeque<(u64, Prompt)>,
+    items: VecDeque<Entry>,
     next: u64,
     /// Entries below this identifier are in the interface's saved input,
     /// which no longer holds them as composer text or a paused draft.
@@ -53,10 +61,20 @@ impl Entries {
     }
 
     pub fn prompts(&self) -> impl Iterator<Item = &Prompt> {
-        self.items.iter().map(|(_, prompt)| prompt)
+        self.items.iter().map(|entry| &entry.prompt)
     }
 
+    /// Enqueues a prompt marked for mid-turn delivery (steering).
     pub fn push(&mut self, prompt: Prompt) -> Result<(), String> {
+        self.push_entry(prompt, true)
+    }
+
+    /// Enqueues a prompt to start the next turn unless promoted via `steer`.
+    pub fn push_queued(&mut self, prompt: Prompt) -> Result<(), String> {
+        self.push_entry(prompt, false)
+    }
+
+    fn push_entry(&mut self, prompt: Prompt, steer: bool) -> Result<(), String> {
         if self.items.len() >= LIMIT {
             return Err(format!(
                 "Queue is full ({LIMIT} messages). Your draft was kept."
@@ -64,17 +82,36 @@ impl Entries {
         }
         let id = self.next;
         self.next += 1;
-        self.items.push_back((id, prompt));
+        self.items.push_back(Entry { id, prompt, steer });
         Ok(())
     }
 
+    /// Promotes pending ordinary prompts to join the active turn before its
+    /// next model request. Returns whether any entry changed state.
+    pub fn steer(&mut self) -> bool {
+        let mut changed = false;
+        for entry in &mut self.items {
+            if ordinary(&entry.prompt) && !entry.steer {
+                entry.steer = true;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub fn steering(&self) -> bool {
+        self.items
+            .iter()
+            .any(|entry| entry.steer && ordinary(&entry.prompt))
+    }
+
     pub fn pop_front(&mut self) -> Option<Prompt> {
-        self.items.pop_front().map(|(_, prompt)| prompt)
+        self.items.pop_front().map(|entry| entry.prompt)
     }
 
     /// Removes every entry.
     pub fn drain(&mut self) -> Vec<Prompt> {
-        self.items.drain(..).map(|(_, prompt)| prompt).collect()
+        self.items.drain(..).map(|entry| entry.prompt).collect()
     }
 
     /// Pending prompts for the interface's saved input. Only recorded
@@ -105,28 +142,28 @@ impl Entries {
             return Ok(Vec::new());
         }
         let (accepted, remaining): (Vec<_>, Vec<_>) =
-            self.items.iter().partition(|(id, _)| ids.contains(id));
+            self.items.iter().partition(|entry| ids.contains(&entry.id));
         let prompts: Vec<_> = accepted
             .into_iter()
-            .map(|(_, prompt)| prompt.clone())
+            .map(|entry| entry.prompt.clone())
             .collect();
         let remaining = remaining
             .into_iter()
-            .map(|(_, prompt)| prompt.clone())
+            .map(|entry| entry.prompt.clone())
             .collect();
         accept(&prompts, remaining)?;
-        self.items.retain(|(id, _)| !ids.contains(id));
+        self.items.retain(|entry| !ids.contains(&entry.id));
         self.unacknowledged.extend(prompts.iter().cloned());
         Ok(prompts)
     }
 
-    /// Recorded ordinary messages.
+    /// Recorded ordinary messages explicitly marked for mid-turn steering.
     fn deliverable(&self) -> Vec<u64> {
         self.items
             .iter()
-            .take_while(|(id, _)| *id < self.recorded)
-            .filter(|(_, prompt)| ordinary(prompt))
-            .map(|(id, _)| *id)
+            .take_while(|entry| entry.id < self.recorded)
+            .filter(|entry| entry.steer && ordinary(&entry.prompt))
+            .map(|entry| entry.id)
             .collect()
     }
 }

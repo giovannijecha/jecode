@@ -230,3 +230,11 @@ fn hidden_alternatives_do_not_disqualify_a_visible_main() {
     assert_eq!(doc.preview(), "Current");
     assert!(doc.text.contains("Old"));
 }
+
+#[test]
+fn uppercase_hex_character_references_are_decoded() {
+    let doc = page("<title>It&#X27;s</title><main><a href='a&#X2F;b'>It&#X27;s ok</a></main>");
+    assert_eq!(doc.title.as_deref(), Some("It's"));
+    assert_eq!(doc.preview(), "It's ok");
+    assert_eq!(doc.links, ["https://example.org/docs/a/b"]);
+}

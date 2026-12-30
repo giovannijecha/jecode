@@ -5,10 +5,9 @@ conversation belongs to the directory where it started: you can resume it only
 from that directory, and moving the project to another path does not move its
 conversations. Starting `jecode` always opens a new conversation.
 
-Each conversation owns one folder, `sessions/<project>/<session>/`, holding its
-history, complete command output, [temporary files](TEMPORARY.md) and
-[collaborator](COLLABORATION.md) data; the project's
-[attachments](ATTACHMENTS.md) are shared in `sessions/<project>/attachments/`.
+Each conversation owns one folder, `sessions/<session>/`, holding its
+history, [attachments](ATTACHMENTS.md), complete command output,
+[temporary files](TEMPORARY.md) and [collaborator](COLLABORATION.md) data.
 See [Files Jecode keeps](../reference/FILES.md). The folder is
 created when the conversation first saves or uses one of those areas; only a
 folder with a saved history is a conversation you can resume.
@@ -51,8 +50,7 @@ a saved mode resumes in Inspect, even if your default is Full, unless you
 explicitly override it. Historical notes do not grant access. Resume uses the
 current credentials for that provider. Interrupted requests and tool calls are
 not replayed. Resume does not restart or reattach commands. Saved output and
-recorded outcomes (`history:processes`) remain readable. For applications left
-running by older versions, see [Legacy launches](INTERFACE.md#legacy-launches).
+recorded outcomes (`history:processes`) remain readable.
 A conversation open in another Jecode process cannot be resumed or deleted
 until that process exits.
 
@@ -125,14 +123,6 @@ another directory are reported and left unchanged. The current journal format
 is version 4, with version 2 session state. Experimental versions do not migrate
 older saved formats; those conversations cannot be resumed by this build.
 
-Earlier versions kept each conversation's files side by side in
-`sessions/<project>/` (`SESSION_ID.jsonl` and its sidecars, with `outputs/`,
-`collaboration/` and a separate `~/.jecode/tmp/` tree). This build reports those
-conversations in `/resume` and at startup as using an earlier storage layout,
-and refuses to resume or delete them. It does not move, convert or remove any of
-their files; their attachments stay in the shared pool while those histories
-refer to them.
-
 ## Delete a conversation
 
 In the TUI's `/resume` picker, select a conversation and press Ctrl+D to mark it,
@@ -142,14 +132,10 @@ add `--yes` when there is no terminal.
 
 Save your work in any applications the conversation started before confirming.
 Deletion stops the conversation's processes and their supervised descendants.
-It also stops [legacy launches](INTERFACE.md#legacy-launches) from that session,
-even after restarting Jecode. Jecode checks the records, asks the active
-guardians to stop their groups and waits for them to release their locks before
-rechecking the files for removal. It never signals a program by a saved PID.
 
-Deleting removes the conversation's saved history, recovery copies, complete
-command output and [temporary files](TEMPORARY.md). Attachments are removed when
-no other saved conversation uses them. Project files and
+Deleting removes the conversation's saved history, recovery copies,
+[attachments](ATTACHMENTS.md), complete command output and
+[temporary files](TEMPORARY.md) as a unit. Project files and
 [exports](COPY_AND_EXPORT.md#export) stay. If the conversation had
 [collaborators](COLLABORATION.md#stop-close-and-recover), Jecode keeps their
 histories, files and records in the conversation's `collaboration/` folder and

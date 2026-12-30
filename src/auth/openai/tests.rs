@@ -354,11 +354,11 @@ fn url_encoding_and_duplicate_callback_fields_are_strict() {
         "scope=openid%20email&state=a%2Bb"
     );
     assert_eq!(
-        wire::query("state=a%2Bb&scope=openid+email").unwrap()["state"],
+        crate::auth::oauth::query_map("state=a%2Bb&scope=openid+email").unwrap()["state"],
         "a+b"
     );
-    assert!(wire::query("state=a&state=b").is_err());
-    assert!(wire::query("state=%XZ").is_err());
+    assert!(crate::auth::oauth::query_map("state=a&state=b").is_err());
+    assert!(crate::auth::oauth::query_map("state=%XZ").is_err());
 }
 
 #[test]

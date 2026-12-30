@@ -20,8 +20,8 @@ impl Agent {
     }
 
     /// Whether a process that ended by itself still needs a main-agent
-    /// response. A stopped turn or a pending question keeps it waiting for
-    /// the user; the next request carries it either way.
+    /// response. A stopped turn keeps it waiting for the user; the next
+    /// request carries it either way.
     pub fn can_continue_processes(&self) -> bool {
         !self.ends_with_answer()
             && self.prepared.is_none()

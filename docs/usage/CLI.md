@@ -20,7 +20,7 @@ jecode doctor
 jecode completions bash|zsh|fish|powershell
 jecode update [--check]
 jecode uninstall
-jecode help [COMMAND]    jecode COMMAND --help    jecode --version
+jecode help [COMMAND [SUBCOMMAND]]    jecode COMMAND --help    jecode --version
 ```
 
 `jecode --help` lists the commands; `jecode help COMMAND` or
@@ -61,7 +61,7 @@ These apply to the TUI, single prompts and `resume`.
 
 Run options never change saved defaults. Change those with
 [`jecode settings`](../reference/CONFIGURATION.md#change-settings) or
-`/settings`.
+`jecode setup`.
 
 ### Provider, model, effort and mode
 
@@ -166,13 +166,12 @@ When a script or tool leaves stdin open, redirect it from an empty source:
 
 A single prompt runs one complete turn, including any tool calls, then exits.
 You can name a skill as `$name` or a project file as `@path`; see
-[Reference skills and files](INTERFACE.md#what-a-reference-means).
+[Reference skills and files](INTERFACE.md#reference-skills-and-files).
 
-- [Questions](QUESTIONS_AND_PLANS.md) return to the model as unavailable.
-- A run with redirected stdin or stdout, or with `--json`, never starts setup.
-  Without configuration or an explicitly selected configured provider and
-  model, it fails
-  with `Jecode is not configured. Run jecode setup in a terminal, then retry your task.`
+A run with redirected stdin or stdout, or with `--json`, never starts setup.
+Without configuration or an explicitly selected configured provider and
+model, it fails
+with `Jecode is not configured. Run jecode setup in a terminal, then retry your task.`
 
 In an interactive terminal, a new single prompt starts setup if the default
 provider has no credentials. With an existing configuration, `resume` uses the
@@ -227,9 +226,9 @@ Jecode masks saved API keys and account tokens in both forms, as in the TUI.
 
 | Command | Purpose | Interactive equivalent |
 | --- | --- | --- |
-| `jecode setup` | Guided provider, account, model and mode configuration. | `/settings` |
-| `jecode settings` | Show or change saved defaults; `settings path` prints the configuration file. | `/settings` |
-| `jecode providers` | Provider status, account listing and selection, `login` and `logout`. | Settings → Providers |
+| `jecode setup` | Guided provider, account, model and mode configuration. | — |
+| `jecode settings` | Show or change saved defaults; `settings path` prints the configuration file. | — |
+| `jecode providers` | Provider status, account listing and selection, `login` and `logout`. | — |
 | `jecode models` | List or show a provider's models. | `/model` |
 | `jecode sessions` | Manage this folder's conversations. | `/resume`, `/export` |
 | `jecode skills` | List or show personal skills. | `$` in the TUI |

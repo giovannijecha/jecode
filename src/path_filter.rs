@@ -3,7 +3,14 @@
 //! the user's global excludes file is not read.
 use std::collections::HashMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+
+/// Cap on `.gitignore` and `info/exclude` file reads so a huge rule file
+/// cannot stall discovery.
+const MAX_RULE_BYTES: u64 = 1024 * 1024;
+/// Cap on `.git` worktree pointer and `commondir` metadata files.
+const MAX_GIT_META_BYTES: u64 = 64 * 1024;
 
 #[derive(Default)]
 struct RuleFile {
@@ -117,17 +124,25 @@ impl Ignore {
 /// directory or a worktree's `gitdir:` file.
 fn exclude_file(directory: &Path) -> Option<PathBuf> {
     let marker = directory.join(".git");
-    let metadata = fs::metadata(&marker).ok()?;
+    let metadata = fs::symlink_metadata(&marker).ok()?;
+    if crate::disk::linked(&metadata) {
+        return None;
+    }
     let git = if metadata.is_dir() {
         marker
-    } else {
-        let text = fs::read_to_string(&marker).ok()?;
+    } else if metadata.is_file() {
+        let bytes = read_regular_bounded(&marker, MAX_GIT_META_BYTES)?;
+        let text = String::from_utf8(bytes).ok()?;
         let target = text.lines().next()?.strip_prefix("gitdir:")?.trim();
         let git = join(directory, target);
-        match fs::read_to_string(git.join("commondir")) {
-            Ok(common) => join(&git, common.trim()),
-            Err(_) => git,
+        match read_regular_bounded(&git.join("commondir"), MAX_GIT_META_BYTES)
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+        {
+            Some(common) => join(&git, common.trim()),
+            None => git,
         }
+    } else {
+        return None;
     };
     Some(git.join("info").join("exclude"))
 }
@@ -147,8 +162,15 @@ fn join(base: &Path, relative: &str) -> PathBuf {
     path
 }
 
+fn read_regular_bounded(path: &Path, limit: u64) -> Option<Vec<u8>> {
+    let file = crate::disk::open_regular_read(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(limit).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 fn load(path: &Path) -> RuleFile {
-    fs::read(path)
+    read_regular_bounded(path, MAX_RULE_BYTES)
         .map(|bytes| RuleFile::parse(&String::from_utf8_lossy(&bytes)))
         .unwrap_or_default()
 }

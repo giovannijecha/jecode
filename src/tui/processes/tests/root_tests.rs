@@ -10,12 +10,8 @@ fn root_and_final_notices_keep_their_cross_process_arrival_order() {
             completion(
                 "",
                 vec![
-                    bash("first", "until test -e finish_a; do sleep 0.02; done", true),
-                    bash(
-                        "second",
-                        "(until test -e release_b; do sleep 0.02; done) & until test -e root_b; do sleep 0.02; done; exit 7",
-                        true,
-                    ),
+                    exec("first", &["wait:finish_a"], true),
+                    exec("second", &["heartbeat", "wait:root_b", "exit:7"], true),
                 ],
             ),
         ),
@@ -83,9 +79,18 @@ fn root_and_final_notices_keep_their_cross_process_arrival_order() {
 fn a_root_notice_is_visible_saved_and_resumed_once_before_the_tree_ends() {
     let home = Directory::new();
     let directory = Directory::new();
-    let command = "(until test -e release; do sleep 0.02; done) & until test -e root_exit; do sleep 0.02; done; exit 7";
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![bash("start", command, true)])),
+        (
+            200,
+            completion(
+                "",
+                vec![exec(
+                    "start",
+                    &["heartbeat", "wait:root_exit", "exit:7"],
+                    true,
+                )],
+            ),
+        ),
         (200, completion("Waiting for the root.", vec![])),
         (
             200,

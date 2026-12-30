@@ -3,10 +3,9 @@ use crate::{events::EventSink, json::Value, sessions::Stage};
 
 /// A continuation sends no new user message, but providers treat a request
 /// that ends with an assistant answer as a prefix to extend, or reject it.
-/// This note ends the request with runtime context instead. Once accepted,
-/// it stays anchored outside the source transcript like other request state.
-pub(super) fn note_after(last: Option<&Value>) -> Option<Value> {
-    let open = match last
+/// Returns whether the request needs a trailing continuation state note.
+pub(super) fn needs_continuation(last: Option<&Value>) -> bool {
+    match last
         .and_then(|message| message.get("role"))
         .and_then(Value::as_str)
     {
@@ -16,8 +15,7 @@ pub(super) fn note_after(last: Option<&Value>) -> Option<Value> {
             .and_then(Value::as_array)
             .is_none_or(|calls| calls.is_empty()),
         _ => false,
-    };
-    open.then(|| crate::context::state_message(crate::context::CONTINUATION))
+    }
 }
 
 impl Agent {
@@ -89,29 +87,15 @@ mod tests {
     #[test]
     fn only_a_request_ending_with_a_finished_answer_gets_a_user_turn() {
         let call = Value::Array(vec![Value::object([("id", Value::string("c1"))])]);
-        for (last, added) in [
+        for (last, expected) in [
+            (message("system", None), true),
             (message("assistant", None), true),
             (message("assistant", Some(Value::Array(vec![]))), true),
             (message("assistant", Some(call)), false),
             (message("user", None), false),
             (message("tool", None), false),
         ] {
-            let mut messages = vec![message("system", None), last];
-            if let Some(note) = note_after(messages.last()) {
-                messages.push(note);
-            }
-            assert_eq!(messages.len(), if added { 3 } else { 2 });
-            assert_eq!(
-                messages
-                    .last()
-                    .and_then(|message| message.get("role"))
-                    .and_then(Value::as_str),
-                Some(if added {
-                    "user"
-                } else {
-                    messages[1].get("role").and_then(Value::as_str).unwrap()
-                })
-            );
+            assert_eq!(needs_continuation(Some(&last)), expected);
         }
     }
 }

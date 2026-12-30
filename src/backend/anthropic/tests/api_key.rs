@@ -29,7 +29,7 @@ fn api_key_catalog_and_tool_stream_use_standard_messages_route() {
     assert_eq!(Service::id(&api), "anthropic-api");
     assert_eq!(
         Service::account(&api).unwrap(),
-        crate::auth::key_scope(key, &Cancellation::default()).unwrap()
+        crate::auth::key_scope(key).unwrap()
     );
     assert_eq!(api.catalog().unwrap()[0].id, "claude-opus-5-5");
     let backend = api.create("claude-opus-5-5".into()).unwrap();

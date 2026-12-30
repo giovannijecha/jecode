@@ -1,12 +1,9 @@
-use super::{Terminal, probe};
+use super::Terminal;
 use crate::{
     events::Event,
-    tui::{activity::Activity, line::Line, render::Renderer, state::State, text, view::Frame},
+    tui::{activity::Activity, render::Renderer, state::State},
 };
-use std::{
-    io::{self, Write},
-    time::Duration,
-};
+use std::time::Duration;
 
 pub(super) fn console() {
     let terminal = Terminal::open().unwrap();
@@ -47,30 +44,7 @@ pub(super) fn console() {
         assert!(row.plain().contains("1h 10m"), "{}", row.plain());
         rows.push(row);
     }
-    paint_rows(rows, width, height);
+    super::paint(&mut Renderer::new(), rows, width, height);
 
     drop(terminal);
-}
-
-fn paint_rows(rows: Vec<Line>, width: usize, height: usize) {
-    assert!(rows.len() <= height);
-    let expected: String = (0..height)
-        .map(|index| {
-            let row = rows.get(index).map_or_else(String::new, |row| row.plain());
-            format!(
-                "{row}{}",
-                " ".repeat(width.saturating_sub(text::cells(&row)))
-            )
-        })
-        .collect();
-    let frame = Frame {
-        history: vec![],
-        live: rows,
-        cursor: None,
-        composer: height - 1,
-    };
-    let output = Renderer::new().paint(&frame, width, height);
-    write!(io::stdout(), "{output}").unwrap();
-    io::stdout().flush().unwrap();
-    assert_eq!(probe().lines().nth(1).unwrap(), expected);
 }

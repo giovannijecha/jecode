@@ -184,11 +184,13 @@ fn inspect_searches_the_whole_crawl_offline_without_inline_snippets() {
         Some(path),
         result.get("pages").unwrap().as_array().unwrap()[19].get("text_path")
     );
+    let line = hit.get("line").unwrap();
     let read = call(
         "read",
         Value::object([
             ("path", path.clone()),
-            ("byte_offset", hit.get("byte_offset").unwrap().clone()),
+            ("offset", line.clone()),
+            ("byte_offset", hit.get("match_byte_offset").unwrap().clone()),
         ]),
     );
     assert!(
@@ -196,7 +198,7 @@ fn inspect_searches_the_whole_crawl_offline_without_inline_snippets() {
             .unwrap()
             .as_str()
             .unwrap()
-            .starts_with("refresh_token")
+            .starts_with(&format!("{}: refresh_token", line.as_usize().unwrap()))
     );
 }
 

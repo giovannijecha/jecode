@@ -54,7 +54,7 @@ fn incomplete_first_launch_state_is_never_written_as_a_default_model() {
         store
             .save(&settings)
             .unwrap_err()
-            .contains("Settings > Model & effort")
+            .contains("Choose a default model")
     );
     assert!(!store.path().exists());
 }

@@ -10,9 +10,8 @@ use std::path::{Path, PathBuf};
 
 /// The area root and file of `alias` in the existing temporary area of
 /// `session` under `home`, the home where that session's agent saves its
-/// sessions: `home/sessions/<folder>/<session>/tmp`. Entries below `boundary`
-/// must be ordinary, and the area must record `session`. A linked project
-/// folder is skipped without being entered.
+/// sessions: `home/sessions/<session>/tmp`. Entries below `boundary` must be
+/// ordinary, and the area must record `session`.
 pub fn find(
     boundary: &Path,
     home: &Path,
@@ -31,41 +30,30 @@ pub fn find(
             return Ok(None);
         }
     }
-    for folder in fs::read_dir(&sessions).map_err(failure)? {
-        let folder = folder.map_err(failure)?.path();
-        let ordinary = crate::disk::metadata_if_present(&folder)
-            .ok()
-            .flatten()
-            .is_some_and(|metadata| crate::disk::ordinary_directory(&metadata));
-        if !ordinary {
-            continue;
-        }
-        let owner = folder.join(session);
-        let Some(metadata) = present(&owner)? else {
-            continue;
-        };
-        if !metadata.is_dir() {
-            return Err("Session folder must be a directory".into());
-        }
-        let area = owner.join(layout::TEMPORARY);
-        let Some(metadata) = present(&area)? else {
-            continue;
-        };
-        if !metadata.is_dir() {
-            return Err("Temporary area must be a directory".into());
-        }
-        validate_owner(&area, session)?;
-        let root = fs::canonicalize(&area).map_err(failure)?;
-        let mut path = root.clone();
-        for part in relative.components() {
-            path.push(part.as_os_str());
-            if present(&path)?.is_none() {
-                return Ok(None);
-            }
-        }
-        return Ok(Some((root, path)));
+    let owner = sessions.join(session);
+    let Some(metadata) = present(&owner)? else {
+        return Ok(None);
+    };
+    if !metadata.is_dir() {
+        return Err("Session folder must be a directory".into());
     }
-    Ok(None)
+    let area = owner.join(layout::TEMPORARY);
+    let Some(metadata) = present(&area)? else {
+        return Ok(None);
+    };
+    if !metadata.is_dir() {
+        return Err("Temporary area must be a directory".into());
+    }
+    validate_owner(&area, session)?;
+    let root = fs::canonicalize(&area).map_err(failure)?;
+    let mut path = root.clone();
+    for part in relative.components() {
+        path.push(part.as_os_str());
+        if present(&path)?.is_none() {
+            return Ok(None);
+        }
+    }
+    Ok(Some((root, path)))
 }
 
 /// The area's record names `session` and the folder that session worked in.

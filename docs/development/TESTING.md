@@ -235,17 +235,11 @@ performance.
 
 ## Conversation process checks
 
-Use disposable commands and session data. Check that `bash` refuses both
-`persistent: true` and `persistent: false` before starting a program. For
-`command` and `executable` (with and without `tty: true`), check that a ready background process
-survives a turn, a model or mode change and compaction. Verify that manual stop,
+Use disposable commands and session data. Check that `execute` starts programs
+directly with literal arguments, and that a ready background process survives a
+turn, a model or mode change and compaction. Verify that `process` `stop`,
 `/new`, a successful conversation switch, deletion and exit stop its supervised
 descendants too. Resume should show saved results without restarting commands.
-
-For a [legacy record](../reference/FILES.md#locks) with an active guardian,
-check that only the original conversation's manual `/process` controls expose
-it as `Legacy ·`. Check manual stop and session deletion separately from exit:
-exit must leave it running.
 
 ## Native terminal fixtures
 
@@ -271,7 +265,7 @@ The Windows fullscreen fixture checks titles in the raw ConPTY stream. Text
 checks ignore title and CSI sequences but preserve spaces, so they still catch
 an indented `jecode resume CODE` after title restoration.
 
-The fixture also reads question choices and steps, plan rows and Markdown
+The fixture also reads plan rows and Markdown
 task lists back from the native console. It reuses the renderer across frames
 so a change of focus or a shorter answer can expose stale cells. These checks
 use both palettes and 40- and 80-column layouts in an 80-column console.
@@ -283,6 +277,7 @@ checks transcript rebuilding and cancellation; compaction uses separate fixtures
 
 ```text
 cargo test --locked --offline tui::terminal::windows::native_tests::native_windows_fullscreen_controls_and_terminal_lifetime -- --exact --ignored --nocapture --test-threads=1
+cargo test --locked --offline tui::terminal::windows::native_tests::native_idle -- --ignored --nocapture --test-threads=1
 cargo test --locked --offline tui::terminal::windows::native_tests::native_direct_input::native_windows_direct_input -- --exact --ignored --nocapture --test-threads=1
 cargo test --locked --offline tui::terminal::windows::native_tests::native_processes::native_windows_process_panels -- --exact --ignored --nocapture --test-threads=1
 cargo test --locked --offline tui::terminal::windows::native_tests::native_references::native_windows_reference_sheets -- --exact --ignored --nocapture --test-threads=1
@@ -294,8 +289,8 @@ The Windows fixtures need Windows 10 or later with ConPTY. The Linux fixture
 needs the util-linux `script` tool. Do not run the private `native_pty_fixture`
 child directly. Other Windows fixtures cover the inks chosen
 on light terminals, with no background painted (`native_tests::native_background::`). The fullscreen
-fixture checks native Trace rows, selection surfaces, reference labels and
-question panels at several widths. It also splits the opening and closing
+fixture checks native Trace rows, selection surfaces and reference labels
+at several widths. It also splits the opening and closing
 markers of a bracketed paste across console reads. Only the pasted text
 should reach the draft. The process tests switch output streams,
 cancel and confirm a stop, and compare explicit stop with natural completion.
@@ -329,19 +324,17 @@ The fixture reads console cells and cursor at label boundaries and after edits;
 surfaces and other movement frames are checked in a VT model fed the same output.
 It uses an isolated skill library, workspace and configuration.
 
-On Linux, `cc` builds the interactive `bash` helper during the Cargo build, and the
-test suite uses it again for strict-warning and PTY contract checks. Under test the
-helper installs to `.tmp/native-tests`. Job-control cleanup uses `/proc`. Interrupt
-probes also use the system `stty` and `od`, and owner-loss tests use `ps`.
+On Linux, `cc` builds the native Unix helpers during the Cargo build. Owner-loss
+tests use `ps`.
 
 ## Conversation modes
 
 Use an isolated home and synthetic project files. Check the [mode rules](../usage/MODES.md)
 for both independent and conditional calls. Include an older configuration without `mode`
 and a saved conversation without `mode` under a Full default: both must fall
-back to Inspect without an explicit override. Check that switching to Inspect
-leaves a running process available for `list` and `poll` but prevents model
-input or termination. Stop it yourself through `/process`.
+back to Inspect without an explicit override. Check that switching to Inspect leaves a running process available for `list`
+and `poll` but prevents model termination. Switching conversations or quitting
+stops it cleanly.
 
 ## Installed-browser checks
 
@@ -445,9 +438,7 @@ version, architecture and terminal with the result.
 | Scroll up during a response, then resize wide and narrow | The reading position stays anchored; Alt+End returns to following new output. |
 | Resume a conversation with a long earlier answer and immediately use the wheel or Page Up | The movement takes effect once the rows are ready, even with only two turns. Alt+End cancels any pending movement. |
 | Scroll up from a completed turn that fills the screen, then press Alt+End | A blank row separates older content from the composer. At the end, the summary sits directly above the idle draft rule. |
-| Expand a non-final row in `/process`, `/agents` or `/todo` | The output, report or note appears between the selection and the next item, not at the end of the list. |
-| Open a long note on the last task in `/todo` and keep pressing Page Down | The last page stays open. Page Up moves back through the note. |
-| Open Ctrl+G, `/settings` and `/model` with a draft | Each panel keeps the draft and caret; Esc returns to the previous state. |
+| Open Ctrl+G, `/mode` and `/model` with a draft | Each panel keeps the draft and caret; Esc returns to the previous state. |
 | Queue a message, interrupt, quit and resume | Drafts and pending messages are restored without an interrupted command running again. |
 | Delete a disposable conversation from `/resume` | Ctrl+D marks it, Enter confirms, the list stays open and the content stays gone after a resize. |
 | Quit with Ctrl+Q | The previous shell screen and terminal modes are restored. |
@@ -583,10 +574,10 @@ directly under the sysroot's `ld.so` instead.
 ## CI
 
 [`CI.yml`](https://github.com/giovannijecha/jecode/blob/main/.github/workflows/CI.yml)
-runs formatting, the offline build, all-target Clippy and the test suite, then
-the platform's native checks: fullscreen, active-history Esc, direct-input and
-process panel fixtures on Windows, and the PTY fixture and native conversations
-on Linux.
+runs formatting, the offline build, all-target Clippy, the test suite and the
+browser keyboard live tests, then the platform's native checks: fullscreen,
+idle-loop wakeups, active-history Esc, direct-input and process panel fixtures
+on Windows, and the PTY fixture and native conversations on Linux.
 It also builds a release executable, tests npm packaging and the
 install/update/uninstall lifecycle, and runs the opt-in native terminal fixture
 through the npm launcher. The required checks are

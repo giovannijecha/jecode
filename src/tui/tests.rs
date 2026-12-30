@@ -12,8 +12,6 @@ mod flow_tests;
 mod native_smoke;
 mod project_instruction_tests;
 mod quit_tests;
-mod work_todo_large_tests;
-mod work_todo_tests;
 
 pub(super) fn config(directory: &Directory) -> SessionConfig {
     SessionConfig {
@@ -146,12 +144,13 @@ fn worker_results_previews_export_and_local_commands_use_the_same_conversation()
                         ]),
                     ),
                     tool_call(
-                        "bash-1",
-                        "bash",
-                        Value::object([(
-                            "command",
-                            Value::string("cat fixture.txt; printf 'problem' >&2; exit 7"),
-                        )]),
+                        "exec-1",
+                        "execute",
+                        crate::test_support::execute_args(&[
+                            "cat:fixture.txt",
+                            "err:problem",
+                            "exit:7",
+                        ]),
                     ),
                 ],
             ),
@@ -180,11 +179,11 @@ fn worker_results_previews_export_and_local_commands_use_the_same_conversation()
     let trace = rows
         .iter()
         .flatten()
-        .find(|row| row.plain().starts_with('↳'))
+        .find(|row| row.plain().contains("─ tool use"))
         .unwrap()
         .plain();
     assert!(
-        trace.contains("bash cat fixture.txt") && trace.contains("exit 7"),
+        !trace.contains("fixture.txt") && !trace.contains("exit 7"),
         "{trace}"
     );
     assert!(app.state.items.iter().any(|item| matches!(item, state::Item::Tool { result: Some(result), .. } if result.encode().contains("[redacted]"))));
@@ -254,10 +253,10 @@ fn one_tool_per_model_request_keeps_each_read_and_the_next_turn_preserves_it() {
         .iter()
         .flatten()
         .map(line::Line::plain)
-        .filter(|row| row.starts_with('↳'))
+        .filter(|row| row.contains("─ tool use"))
         .collect::<Vec<_>>();
     assert_eq!(trace.len(), 1);
-    assert!(trace[0].contains("read fixture.txt") && trace[0].contains("+1"));
+    assert!(trace[0].contains("─ tool use · 3 ─"), "{}", trace[0]);
     assert_eq!(
         app.state
             .items
@@ -302,11 +301,12 @@ fn cancellation_keeps_matching_results_stops_pending_writes_and_allows_another_t
                 vec![
                     tool_call(
                         "slow",
-                        "bash",
-                        Value::object([(
-                            "command",
-                            Value::string("printf 'started'; printf 'ready' > marker; sleep 20"),
-                        )]),
+                        "execute",
+                        crate::test_support::execute_args(&[
+                            "out:started",
+                            "write:marker:ready",
+                            "sleep:20000",
+                        ]),
                     ),
                     tool_call(
                         "pending",

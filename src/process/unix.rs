@@ -1,6 +1,5 @@
 use super::RunError;
 use crate::cancel::Cancellation;
-use std::fs::File;
 use std::io::{self, Read, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -70,11 +69,6 @@ pub(super) fn spawn(
             helper.env_remove(key);
         }
     }
-    helper
-        .env_remove("BASH_ENV")
-        .env_remove("ENV")
-        .env_remove("SHELLOPTS")
-        .env_remove("BASHOPTS");
     let mut child = helper
         .spawn()
         .map_err(|error| before_start(format!("Could not start Unix process guardian: {error}")))?;
@@ -94,9 +88,9 @@ pub(super) fn spawn(
         match receiver.recv_timeout(Duration::from_millis(10)) {
             Ok((stdout, Ok(header))) if header == *b"READY\n" => {
                 let _ = handshake.join();
-                let writer = pipe.zip(bytes).map(|(pipe, bytes)| {
-                    pipe.send(bytes, Arc::clone(&owner.stop), cancellation.clone())
-                });
+                let writer = pipe
+                    .zip(bytes)
+                    .map(|(pipe, bytes)| pipe.send(bytes, Arc::clone(&owner.stop)));
                 return Ok(Spawned {
                     child,
                     stdout,
@@ -138,10 +132,9 @@ pub(super) fn terminate(child: &mut Child) -> Result<(), String> {
         let mut cleanup = Command::new(crate::native::helper("process_unix")?);
         cleanup
             .args(["kill-group", &group])
-            .env("LC_ALL", "C")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped());
+            .stderr(Stdio::null());
         let mut cleanup = cleanup
             .spawn()
             .map_err(|error| format!("Could not start process-group cleanup: {error}"))?;
@@ -167,49 +160,17 @@ pub(super) fn terminate(child: &mut Child) -> Result<(), String> {
         if status.success() {
             return Ok(());
         }
-        let mut details = String::new();
-        if let Some(mut stderr) = cleanup.stderr.take() {
-            let _ = stderr.read_to_string(&mut details);
-        }
-        if details.contains("No such process") {
-            return Ok(());
-        }
         Err(format!(
-            "Process-group cleanup failed (exit {}): {}; outcome is unknown",
+            "Process-group cleanup failed (exit {}); outcome is unknown",
             status
                 .code()
                 .map_or("signal".into(), |code| code.to_string()),
-            details.trim()
         ))
     })();
     if child.kill().is_ok() {
         let _ = child.wait();
     }
     result
-}
-
-pub(super) fn cleanup_receipt(receipt: &mut File, deadline: Instant) -> Result<(), String> {
-    let mut byte = [0];
-    loop {
-        match receipt.read(&mut byte) {
-            Ok(1) if byte[0] == 1 => return Ok(()),
-            Ok(1) if byte[0] == 0 => {
-                return Err("Unix PTY watcher could not confirm session cleanup".into());
-            }
-            Ok(1) => return Err("Unix PTY watcher cleanup receipt was invalid".into()),
-            Ok(0) => return Err("Unix PTY watcher cleanup receipt was missing".into()),
-            Ok(_) => unreachable!(),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    return Err("Unix PTY watcher cleanup receipt timed out".into());
-                }
-                thread::sleep(remaining.min(Duration::from_millis(10)));
-            }
-            Err(error) => return Err(format!("Could not read Unix PTY cleanup receipt: {error}")),
-        }
-    }
 }
 
 #[cfg(test)]

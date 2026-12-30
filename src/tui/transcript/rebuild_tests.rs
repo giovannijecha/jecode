@@ -15,7 +15,6 @@ fn conversation(answer: &str) -> State {
         summary: "complete".into(),
         result: Value::object([("content", Value::string("fixture content"))]),
     });
-    state.close_tools();
     state.message(Kind::Assistant, answer);
     state.finish_tool_turn();
     state
@@ -81,8 +80,9 @@ fn a_trace_arriving_during_a_partial_rebuild_keeps_the_final_layout_exact() {
     assert_eq!(layout.blocks, fresh.blocks);
     assert!(
         layout
-            .pending(&state)
+            .blocks
             .iter()
-            .any(|row| row.plain().contains("exit 1"))
+            .flatten()
+            .any(|row| row.plain().contains("─ tool use ─"))
     );
 }

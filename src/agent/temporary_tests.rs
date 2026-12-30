@@ -1,0 +1,325 @@
+use crate::{
+    agent::Agent,
+    backend::openrouter::OpenRouter,
+    effort::Effort,
+    events::Event,
+    json::Value,
+    test_support::{Directory, HttpFixture, completion, tool_call},
+    tools::Tools,
+};
+use std::fs;
+
+fn agent(home: &Directory, project: &Directory, endpoint: &str) -> Agent {
+    let mut agent = Agent::new(
+        OpenRouter::fixture(endpoint.into()),
+        Tools::new(project.path()).unwrap(),
+    );
+    agent.enable_sessions(home.path()).unwrap();
+    agent
+}
+fn temporary_call(name: &str, id: &str) -> Value {
+    tool_call(
+        id,
+        name,
+        Value::object([
+            ("path", Value::string("tmp:probes/check.txt")),
+            ("content", Value::string("before\n")),
+        ]),
+    )
+}
+
+fn saved_exchange(agent: &Agent) {
+    for (role, content) in [("user", "Earlier request"), ("assistant", "Earlier answer")] {
+        agent.messages.lock().unwrap().push(Value::object([
+            ("role", Value::string(role)),
+            ("content", Value::string(content)),
+        ]));
+    }
+    agent.save_session().unwrap();
+}
+
+#[test]
+fn resumed_and_new_sessions_keep_their_own_working_files_and_complete_outputs() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let other_folder = Directory::new();
+    let fixture = HttpFixture::new(vec![
+        (
+            200,
+            completion(
+                "",
+                vec![
+                    temporary_call("write", "create"),
+                    tool_call(
+                        "run",
+                        "execute",
+                        crate::test_support::execute_args(&["cat-next", "tmp:probes/check.txt"]),
+                    ),
+                ],
+            ),
+        ),
+        (200, completion("Files ready", vec![])),
+        (
+            200,
+            completion(
+                "",
+                vec![tool_call(
+                    "read",
+                    "read",
+                    Value::object([("path", Value::string("tmp:probes/check.txt"))]),
+                )],
+            ),
+        ),
+        (200, completion("Working file reused", vec![])),
+    ]);
+    let mut first = agent(&home, &project, &fixture.endpoint);
+    first.modes().set(crate::mode::Mode::Full).unwrap();
+    first
+        .run_turn("Make a temporary working file", &mut |_| Ok(()))
+        .unwrap();
+    let id = first.sessions().unwrap().id();
+    let path = first.temporary_path();
+    let saved_history = first.archive().document();
+    drop(first);
+    let mut foreign = agent(&home, &other_folder, &fixture.endpoint);
+    assert!(foreign.resume(&id).is_err());
+    let mut resumed = agent(&home, &project, &fixture.endpoint);
+    resumed.resume(&id).unwrap();
+    assert_eq!(resumed.temporary_path(), path);
+    assert_eq!(
+        resumed.archive().document().get("messages"),
+        saved_history.get("messages")
+    );
+    resumed
+        .run_turn("Reuse that file", &mut |_| Ok(()))
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(path.join("probes/check.txt")).unwrap(),
+        "before\n"
+    );
+    let original_stdout = saved_history
+        .get("messages")
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message.get("role").and_then(Value::as_str) == Some("tool"))
+        .map(|message| {
+            crate::json::parse(message.get("content").unwrap().as_str().unwrap()).unwrap()
+        })
+        .find_map(|result| {
+            result
+                .get("stdout")
+                .and_then(|s| s.get("reference"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap();
+    let output = resumed.tools.execute(
+        "read",
+        &Value::object([("path", Value::string(original_stdout))]).encode(),
+    );
+    assert_eq!(
+        output.get("content").and_then(Value::as_str),
+        Some("1: before\n")
+    );
+    resumed
+        .start_new("fixture/model".into(), Effort::Default)
+        .unwrap();
+    assert_ne!(resumed.temporary_path(), path);
+    assert!(
+        resumed
+            .tools
+            .execute(
+                "read",
+                &Value::object([("path", Value::string("tmp:probes/check.txt"))]).encode()
+            )
+            .get("error")
+            .is_some()
+    );
+    resumed.resume(&id).unwrap();
+    assert_eq!(resumed.temporary_path(), path);
+    assert!(path.join("probes/check.txt").is_file());
+    assert_eq!(fs::read_dir(project.path()).unwrap().count(), 0);
+    let requests = fixture.finish();
+    assert_eq!(requests.len(), 4);
+    for request in requests {
+        let state = crate::test_support::latest_state(&request.body);
+        assert!(state.contains("tmp:relative/path"));
+        assert!(state.contains("JECODE_TMP"));
+        assert!(state.contains(path.to_str().unwrap()));
+    }
+}
+
+#[test]
+fn interruption_retains_temporary_files_without_automatically_repeating_tools() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let fixture = HttpFixture::new(vec![(
+        200,
+        completion("", vec![temporary_call("write", "write")]),
+    )]);
+    let mut first = agent(&home, &project, &fixture.endpoint);
+    first
+        .run_turn("Write then interrupt", &mut |event| {
+            if matches!(event, Event::ToolFinished { .. }) {
+                Err("fixture output interrupted".into())
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap_err();
+    let id = first.sessions().unwrap().id();
+    let path = first.temporary_path();
+    drop(first);
+    let mut resumed = agent(&home, &project, &fixture.endpoint);
+    resumed.resume(&id).unwrap();
+    assert_eq!(resumed.temporary_path(), path);
+    assert!(path.join("probes/check.txt").is_file());
+    assert_eq!(fixture.finish().len(), 1);
+}
+
+#[test]
+fn legacy_system_messages_get_current_tool_paths_without_rewriting_saved_evidence() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let mut first = Agent::new(
+        OpenRouter::fixture("http://127.0.0.1:1/chat/completions".into()),
+        Tools::new(project.path()).unwrap(),
+    );
+    let original = Value::object([
+        ("role", Value::string("system")),
+        (
+            "content",
+            Value::string("Legacy project-only file instructions"),
+        ),
+    ]);
+    first.messages.lock().unwrap()[0] = original.clone();
+    first.enable_sessions(home.path()).unwrap();
+    saved_exchange(&first);
+    first.record_local("/help", "Legacy conversation");
+    first.save_session().unwrap();
+    let id = first.sessions().unwrap().id();
+    drop(first);
+    let mut resumed = agent(&home, &project, "http://127.0.0.1:1/chat/completions");
+    resumed.resume(&id).unwrap();
+    resumed.context.summary = "Remember the original task and tmp:probe.txt".into();
+    resumed.context.from = resumed.messages.lock().unwrap().len();
+    let request = resumed.transport_messages();
+    assert!(
+        request
+            .last()
+            .unwrap()
+            .get("content")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .contains("tmp:relative/path")
+    );
+    assert!(
+        crate::test_support::durable_messages(&request)
+            .last()
+            .unwrap()
+            .get("content")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .contains("Remember the original task")
+    );
+    assert_eq!(resumed.messages.lock().unwrap()[0], original);
+    assert!(resumed.locked_estimate() >= resumed.tools.temporary_instructions().len());
+}
+
+fn write(agent: &Agent, path: &str, content: &str) {
+    let result = agent.tools.execute(
+        "write",
+        &Value::object([
+            ("path", Value::string(path)),
+            ("content", Value::string(content)),
+        ])
+        .encode(),
+    );
+    assert!(result.get("error").is_none(), "{result:?}");
+}
+
+fn listed(store: &crate::sessions::Store) -> Vec<String> {
+    let listing = store.list().unwrap();
+    assert!(listing.warnings.is_empty(), "{:?}", listing.warnings);
+    listing.sessions.into_iter().map(|entry| entry.id).collect()
+}
+
+#[test]
+fn each_session_folder_owns_its_area_across_new_and_deletion() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let outside = Directory::new();
+    let endpoint = "http://127.0.0.1:1/chat/completions";
+    let mut first = agent(&home, &project, endpoint);
+    let other = agent(&home, &project, endpoint);
+    let store = first.sessions().unwrap().store();
+    // Opening conversations creates no session folder.
+    assert!(!store.sessions_dir().exists());
+    saved_exchange(&first);
+    saved_exchange(&other);
+    let first_id = first.sessions().unwrap().id();
+    let other_id = other.sessions().unwrap().id();
+    write(&first, "tmp:old.txt", "first");
+    write(&other, "tmp:other.txt", "other");
+    let old = first.temporary_path();
+    assert_eq!(old, store.session_directory(&first_id).join("tmp"));
+    fs::write(outside.path().join("note.txt"), "attached").unwrap();
+    let attachment = first
+        .import_attachments(&[outside.path().join("note.txt")])
+        .unwrap()
+        .remove(0);
+
+    // /new keeps the previous conversation's area and opens another one.
+    first
+        .start_new("fixture/model".into(), Effort::Default)
+        .unwrap();
+    let second_id = first.sessions().unwrap().id();
+    let fresh = first.temporary_path();
+    assert_eq!(fresh, store.session_directory(&second_id).join("tmp"));
+    assert_eq!(fs::read_to_string(old.join("old.txt")).unwrap(), "first");
+    // A fresh conversation's existing area does not make it resumable.
+    let saved = listed(&store);
+    assert!(!saved.contains(&second_id), "{saved:?}");
+    assert!(saved.contains(&first_id) && saved.contains(&other_id));
+
+    write(&first, "tmp:new.txt", "second");
+    assert!(store.attachments(&first_id).load(&attachment.id).is_ok());
+
+    // Deleting the first conversation removes its own area only.
+    first.resume(&first_id).unwrap();
+    let (report, replaced) = first
+        .delete_session(&first_id, "fixture/model".into(), Effort::Default)
+        .unwrap();
+    assert!(replaced);
+    assert!(report.kept.is_empty() && report.retained_collaboration.is_none());
+    assert!(!old.exists());
+    assert!(fresh.join("new.txt").is_file());
+    assert!(
+        store
+            .session_directory(&first_id)
+            .join("session.lock")
+            .is_file()
+    );
+    assert!(!listed(&store).contains(&first_id));
+
+    // The other live conversation keeps working in its own area.
+    let output = other.tools.execute(
+        "execute",
+        &crate::test_support::execute_args(&["cat-next", "tmp:other.txt"]).encode(),
+    );
+    assert_eq!(
+        output
+            .get("stdout")
+            .and_then(|s| s.get("head"))
+            .and_then(Value::as_str),
+        Some("other"),
+        "{output:?}"
+    );
+    other.save_session().unwrap();
+    assert!(store.read(&other_id).is_ok());
+    assert!(listed(&store).contains(&other_id));
+}

@@ -39,24 +39,46 @@ fn turn_phases_stay_distinct_without_a_status_glyph() {
     );
 }
 #[test]
-fn idle_composer_has_no_prefix_and_exactly_two_hairlines() {
+fn idle_composer_uses_the_arrow_prefix_and_exactly_two_hairlines() {
     let mut state = State::default();
     for value in ["", "draft"] {
         state.editor.insert(value);
         let f = frame(&state, "model", "dir");
-        assert_eq!(f.cursor, Some((1, value.len())));
+        assert_eq!(f.cursor, Some((1, 2 + value.len())));
         assert_eq!(f.live.len(), 4);
         for index in [0, 2] {
             let rule = &f.live[index];
             assert_eq!(rule.plain(), "─".repeat(state.width));
             assert!(rule.spans.iter().all(|s| s.style == HAIRLINE));
         }
+        assert_eq!(f.live[1].spans[0].text, "→ ");
         assert!(f.live[1].plain().starts_with(if value.is_empty() {
-            "Write a message"
+            "→ Write a message"
         } else {
-            value
+            "→ draft"
         }));
     }
+}
+
+#[test]
+fn composer_wrapping_and_arrow_align_with_sent_requests() {
+    let mut state = State {
+        width: 24,
+        ..State::default()
+    };
+    let text = "align this wrapped prompt with sent text";
+    state.editor.insert(text);
+    state.message(crate::tui::state::Kind::User, text);
+    let draft = frame(&state, "model", "dir");
+    let sent: Vec<String> = state.rows()[0].iter().map(Line::plain).collect();
+    let composer_rows: Vec<String> = draft.live[1..1 + sent.len()]
+        .iter()
+        .map(|line| line.plain().trim_end().to_owned())
+        .collect();
+    let sent_trimmed: Vec<String> = sent.iter().map(|row| row.trim_end().to_owned()).collect();
+    assert_eq!(composer_rows, sent_trimmed);
+    assert!(composer_rows[0].starts_with("→ "));
+    assert!(composer_rows[1].starts_with("  "));
 }
 
 #[test]
@@ -67,7 +89,7 @@ fn ideographic_variation_keeps_the_next_character_and_caret_on_the_draft_row() {
         character: 0,
     };
     for width in [44, 80] {
-        let prefix = "p".repeat(width - 4);
+        let prefix = "p".repeat(width - 7);
         for glyph in ["葛", "葛\u{e0100}"] {
             let mut state = State {
                 width,
@@ -78,8 +100,8 @@ fn ideographic_variation_keeps_the_next_character_and_caret_on_the_draft_row() {
             assert!(state.editor.key(left));
             let f = frame(&state, "model", "dir");
             let (row, column) = f.cursor.unwrap();
-            assert_eq!(f.live[row].plain(), draft);
-            assert_eq!(column, width - 2);
+            assert_eq!(f.live[row].plain(), format!("→ {draft}"));
+            assert_eq!(column, width - 3);
             let caret = f.live[row].spans.last().unwrap();
             assert_eq!((caret.text.as_str(), caret.style), ("Z", CURSOR));
 
@@ -87,7 +109,7 @@ fn ideographic_variation_keeps_the_next_character_and_caret_on_the_draft_row() {
             assert_eq!(state.editor.cursor, prefix.len());
             let f = frame(&state, "model", "dir");
             let (row, column) = f.cursor.unwrap();
-            assert_eq!(column, width - 4);
+            assert_eq!(column, width - 5);
             assert!(
                 f.live[row]
                     .spans
@@ -106,12 +128,19 @@ fn empty_composer_hint_sweeps_once_without_moving_the_caret() {
             width,
             ..State::default()
         };
+        let inset = if width >= 7 { 2 } else { 0 };
         let input = |state: &State| {
             let f = frame(state, "model", "dir");
             let (row, column) = f.cursor.unwrap();
-            assert_eq!(column, 0);
+            assert_eq!(column, inset);
             let line = &f.live[row];
-            assert_eq!(line.spans[0].style, CURSOR);
+            let caret_span = if inset > 0 {
+                assert_eq!(line.spans[0].text, "→ ");
+                &line.spans[1]
+            } else {
+                &line.spans[0]
+            };
+            assert_eq!(caret_span.style, CURSOR);
             line.clone()
         };
         let still = input(&state);
@@ -124,7 +153,7 @@ fn empty_composer_hint_sweeps_once_without_moving_the_caret() {
         assert!(state.write_hint.moving());
         assert!(!state.advance_write_hint(105));
         // The last visible cell (including an ellipsis) gets the trailing highlight.
-        let end = 100 + text::cells(&still.plain()) + 6;
+        let end = 100 + (text::cells(&still.plain()) - inset) + 6;
         assert!(state.advance_write_hint(end - 1));
         assert_ne!(input(&state), still);
         assert!(state.advance_write_hint(end));
@@ -146,7 +175,7 @@ fn the_write_hint_stops_for_drafts_turns_and_panels() {
     assert!(
         frame(&state, "model", "dir").live[1]
             .plain()
-            .starts_with("draft")
+            .starts_with("→ draft")
     );
 
     state.editor = Default::default();
@@ -156,12 +185,12 @@ fn the_write_hint_stops_for_drafts_turns_and_panels() {
     assert!(!state.write_hint.moving());
     let f = frame(&state, "model", "dir");
     let queue = &f.live[f.cursor.unwrap().0];
-    assert_eq!(queue.plain(), "Queue a message");
-    assert!(queue.spans[1..].iter().all(|span| span.style == DIM));
+    assert_eq!(queue.plain(), "→ Queue a message");
+    assert!(queue.spans[2..].iter().all(|span| span.style == DIM));
 
     state.activity = None;
     assert!(state.advance_write_hint(8));
-    state.selector = Some(Selector::loading("Model", "Loading…", false));
+    state.selector = Some(Selector::loading("Model", "Loading…"));
     assert!(state.advance_write_hint(9));
     assert!(!state.write_hint.moving());
     assert!(!state.advance_write_hint(100));
@@ -203,12 +232,20 @@ fn queue_and_paused_input_use_the_upper_rule() {
     let rows = frame(&state, "model", "dir").live;
     assert!(rows[0].plain().contains("Queued · draft"));
     assert!(rows[0].plain().contains("↑ edit"));
+    state.activity = Some(Activity::new());
+    let rows = frame(&state, "model", "dir").live;
+    assert!(rows[1].plain().contains("Ctrl+T steer"));
+    assert!(state.queue.steer());
+    let rows = frame(&state, "model", "dir").live;
+    assert!(rows[1].plain().contains("Steering · draft"));
+    assert!(!rows[1].plain().contains("Ctrl+T steer"));
+    state.activity = None;
     state.editor.insert("second");
     state.queue.pause();
     let rows = frame(&state, "model", "dir").live;
     assert!(rows[0].plain().contains("Paused · draft"));
     assert!(!rows[0].plain().contains("↑ edit"));
-    assert!(rows[1].plain().starts_with("second"));
+    assert!(rows[1].plain().starts_with("→ second"));
 }
 #[test]
 fn command_list_is_above_the_filter_and_the_hidden_draft_stays_private() {
@@ -235,18 +272,5 @@ fn command_list_is_above_the_filter_and_the_hidden_draft_stays_private() {
             );
             assert_eq!(s.editor.text, "private draft");
         }
-    }
-}
-#[test]
-fn authentication_field_never_draws_the_secret() {
-    let mut s = State::default();
-    let mut selector = Selector::key("openai");
-    selector.editor.insert("synthetic-api-secret");
-    s.selector = Some(selector);
-    for width in [12, 44, 80] {
-        s.width = width;
-        let f = frame(&s, "model", "dir");
-        assert!(f.cursor.is_some());
-        assert!(!f.live.iter().any(|l| l.plain().contains("secret")));
     }
 }

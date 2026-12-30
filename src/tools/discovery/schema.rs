@@ -1,6 +1,6 @@
 use crate::{
     json::Value,
-    tools::schema::{boolean, integer, string, tool},
+    tools::schema::{boolean, integer, string, strings, tool},
 };
 
 pub(crate) fn definitions() -> Vec<Value> {
@@ -8,21 +8,17 @@ pub(crate) fn definitions() -> Vec<Value> {
         std::collections::BTreeMap::from([
             ("path".into(), string()),
             ("pattern".into(), string()),
+            ("exclude".into(), strings()),
             ("include_hidden".into(), boolean()),
             ("include_ignored".into(), boolean()),
             ("offset".into(), integer(1, None)),
         ])
     };
     let mut list = common();
-    list.insert(
-        "exclude".into(),
-        Value::object([("type", Value::string("array")), ("items", string())]),
-    );
     list.insert("recursive".into(), boolean());
     list.insert("limit".into(), integer(1, None));
     let mut search = common();
     search.insert("query".into(), string());
-    search.insert("regex".into(), boolean());
     search.insert("case_sensitive".into(), boolean());
     search.insert("context".into(), integer(0, Some(10)));
     search.insert("limit".into(), integer(1, None));
@@ -41,9 +37,9 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "search",
             concat!(
-                "Find single-line query in UTF-8. Literal by default; set regex:true for extended regular expressions (POSIX ERE plus \\d, \\w, \\s, \\b). Recurse from path (default '.', or own tmp: directory) or name a file. case_sensitive defaults true; false folds ASCII. context defaults 2 (0-10). ",
-                "blocks contain path and contiguous lines (1-based line, text). Only this page's hits carry byte_offset of the first match. Paging counts hits, not blocks. text_truncated:true flags shortened text; clipped:true flags oversized blocks. Recover with read(path,byte_offset) or read(path,offset) for context. ",
-                "Use list path, glob, filter and paging rules; offset 1, limit 100 (max 1000). Check errors_count, skipped and next_offset before concluding absence. Skip implicit links and non-text. Read failures or invalid tails report errors without losing prior hits. ",
+                "Find a single-line literal query in UTF-8 text (not a regex). Recurse from path (default '.', or own tmp: directory) or name a file. case_sensitive defaults true; false folds ASCII. context defaults 0 (0-10). ",
+                "blocks contain path and contiguous lines (1-based line, text). Hit lines carry match_byte_offset (0-based within the line). Lines over 1 KiB return a centered 1 KiB window with byte_offset (window start within the line) and text_truncated:true. Recover omitted text with read(path, offset=line, byte_offset=...). ",
+                "Use list path, glob, exclude, filter and paging rules; offset 1, limit 100 (max 1000). Check errors_count, skipped and next_offset before concluding absence. Skip implicit links and non-text. ",
                 "Single tmp: files, absolute session temporary files and output: streams use read access and keep the given path; no pattern, hidden/ignore flags have no effect.",
             ),
             Value::Object(search),

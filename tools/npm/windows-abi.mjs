@@ -22,16 +22,16 @@ const SubsystemCeiling = '10.0';
 export const reviewedPInvokes = {
   'advapi32.dll': ['EqualSid', 'GetAclInformation', 'GetSecurityDescriptorControl', 'GetSecurityInfo', 'SetSecurityInfo'],
   'kernel32.dll': [
-    'CloseHandle', 'ClosePseudoConsole', 'CreateFileW', 'CreateIoCompletionPort',
-    'CreateJobObject', 'CreatePipe', 'CreateProcessW', 'CreatePseudoConsole',
+    'CloseHandle', 'CreateFileW', 'CreateIoCompletionPort',
+    'CreateJobObject', 'CreatePipe', 'CreateProcessW',
     'DeleteProcThreadAttributeList', 'DuplicateHandle', 'GetConsoleMode',
     'GetConsoleOutputCP', 'GetConsoleScreenBufferInfo', 'GetConsoleScreenBufferInfoEx', 'GetConsoleTitleW', 'GetCurrentProcess',
-    'GetExitCodeProcess', 'GetFileInformationByHandleEx', 'GetNamedPipeServerProcessId',
+    'GetExitCodeProcess', 'GetFileInformationByHandleEx',
     'GetNumberOfConsoleInputEvents', 'GetQueuedCompletionStatus', 'GetStdHandle',
     'InitializeProcThreadAttributeList', 'LocalFree', 'OpenProcess', 'QueryFullProcessImageNameW',
     'QueryInformationJobObject', 'ReadConsoleInputW',
-    'ResizePseudoConsole', 'ResumeThread', 'SetConsoleMode', 'SetConsoleOutputCP', 'SetConsoleTitleW', 'SetHandleInformation',
-    'SetFileInformationByHandle', 'SetInformationJobObject', 'SetLastError', 'SetStdHandle', 'TerminateJobObject', 'TerminateProcess',
+    'ResumeThread', 'SetConsoleMode', 'SetConsoleOutputCP', 'SetConsoleTitleW', 'SetHandleInformation',
+    'SetFileInformationByHandle', 'SetInformationJobObject', 'SetLastError', 'TerminateJobObject', 'TerminateProcess',
     'UpdateProcThreadAttribute', 'WaitForSingleObject', 'WriteFile',
   ],
   'winhttp.dll': [
@@ -105,7 +105,7 @@ export function checkImage({subsystem, libraries}, build, file) {
 export function auditWindows(binary, mainBytes, outDir, build) {
   const files = embeddedFiles(outDir, mainBytes, bytes => bytes.toString('latin1', 0, 2) === 'MZ');
   requireFiles(files, [
-    'jecode-shell.exe', 'jecode-supervisor.exe', 'jecode-pty.exe', 'jecode-terminal.exe',
+    'jecode-supervisor.exe', 'jecode-terminal.exe',
     'jecode-openai_crypto.exe', 'jecode-http.exe', 'jecode-clipboard_windows.exe', 'jecode-file_replace.exe',
   ], 'Windows');
   files.set('jecode.exe', binary);

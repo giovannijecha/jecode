@@ -5,7 +5,7 @@ use crate::json::Value;
 
 impl Change {
     pub fn value(&self) -> Value {
-        let mut value = Value::object([
+        Value::object([
             ("added", Value::number(self.added)),
             ("removed", Value::number(self.removed)),
             ("created", Value::Bool(self.created)),
@@ -28,27 +28,7 @@ impl Change {
                         .collect(),
                 ),
             ),
-        ]);
-        // Single-file changes keep their saved shape.
-        if !self.files.is_empty()
-            && let Value::Object(fields) = &mut value
-        {
-            fields.insert(
-                "files".into(),
-                Value::Array(
-                    self.files
-                        .iter()
-                        .map(|(path, change)| {
-                            Value::object([
-                                ("path", Value::string(path)),
-                                ("change", change.value()),
-                            ])
-                        })
-                        .collect(),
-                ),
-            );
-        }
-        value
+        ])
     }
 
     pub fn from_value(value: &Value) -> Result<Self, String> {
@@ -78,23 +58,6 @@ impl Change {
                     .collect()
             })
             .collect::<Result<_, _>>()?;
-        let files = match value.get("files") {
-            None => Vec::new(),
-            Some(files) => files
-                .as_array()
-                .ok_or("Invalid file change files")?
-                .iter()
-                .map(|file| {
-                    let path = file
-                        .get("path")
-                        .and_then(Value::as_str)
-                        .ok_or("Invalid file change path")?;
-                    let change =
-                        Self::from_value(file.get("change").ok_or("Missing file change")?)?;
-                    Ok((path.to_owned(), change))
-                })
-                .collect::<Result<_, String>>()?,
-        };
         Ok(Self {
             added,
             removed,
@@ -102,7 +65,6 @@ impl Change {
             hunks,
             ending_change,
             final_newline,
-            files,
         })
     }
 }

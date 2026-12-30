@@ -4,6 +4,7 @@
 //! the newest `RETAINED` events and is reported as `missed`, so a page never
 //! implies a complete browser-session history.
 use crate::json::Value;
+use crate::redact::Redactor;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -126,7 +127,18 @@ impl EventLog {
         format!("{}.{sequence}", self.id)
     }
 
+    #[cfg(test)]
     pub fn page(&self, filter: Filter, limit: usize, cursor: Option<&str>) -> Result<Page, String> {
+        self.page_with_redactor(filter, limit, cursor, &Redactor::empty())
+    }
+
+    pub fn page_with_redactor(
+        &self,
+        filter: Filter,
+        limit: usize,
+        cursor: Option<&str>,
+        redactor: &Redactor,
+    ) -> Result<Page, String> {
         let start = match cursor {
             None => 0,
             Some(cursor) => {
@@ -165,7 +177,7 @@ impl EventLog {
                 break;
             }
             raw_bytes = raw_bytes.saturating_add(event_bytes);
-            let entry = self.entry(sequence, event);
+            let entry = self.entry(sequence, event, redactor);
             let mut record = entry.clone();
             if let Value::Object(fields) = &mut record {
                 fields.insert("event".into(), event.clone());
@@ -186,7 +198,7 @@ impl EventLog {
     }
 
     /// A compact, model-readable form of one CDP event.
-    fn entry(&self, sequence: u64, event: &Value) -> Value {
+    fn entry(&self, sequence: u64, event: &Value, redactor: &Redactor) -> Value {
         let method = text(event, &["method"]);
         let params = event.get("params").unwrap_or(&Value::Null);
         let (kind, level, message, source) = match method {
@@ -276,10 +288,10 @@ impl EventLog {
             ("seq", Value::number(sequence)),
             ("kind", Value::string(kind)),
             ("level", Value::string(level)),
-            ("text", Value::string(bounded(&message))),
+            ("text", Value::string(bounded(&message, redactor))),
         ]);
         if let (Some(source), Value::Object(fields)) = (source, &mut entry) {
-            fields.insert("source".into(), Value::string(bounded(&source)));
+            fields.insert("source".into(), Value::string(bounded(&source, redactor)));
         }
         entry
     }
@@ -328,9 +340,10 @@ fn location(frame: &Value, key: &str) -> String {
     )
 }
 
-fn bounded(text: &str) -> String {
+fn bounded(text: &str, redactor: &Redactor) -> String {
+    let text = redactor.text(text);
     if text.chars().count() <= TEXT_LIMIT {
-        return text.to_string();
+        return text;
     }
     let mut short: String = text.chars().take(TEXT_LIMIT).collect();
     short.push('…');

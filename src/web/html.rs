@@ -271,9 +271,11 @@ fn decode(input: &str) -> String {
             "quot" => Some('"'),
             "apos" | "#39" => Some('\''),
             "nbsp" => Some(' '),
-            value if value.starts_with("#x") => u32::from_str_radix(&value[2..], 16)
-                .ok()
-                .and_then(char::from_u32),
+            value if value.starts_with("#x") || value.starts_with("#X") => {
+                u32::from_str_radix(&value[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32)
+            }
             value if value.starts_with('#') => value[1..].parse().ok().and_then(char::from_u32),
             _ => None,
         };

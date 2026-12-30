@@ -92,11 +92,8 @@ fn user(message: Value, pool: Option<&Pool>, inputs: Inputs) -> Value {
         return message;
     };
     fields.remove("attachments");
-    let text = fields
-        .get("content")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let text = fields.get("content").and_then(Value::as_str).unwrap_or("");
+    let text = pool.map_or_else(|| text.to_owned(), |pool| pool.redact(text));
     let mut parts = Vec::new();
     let mut lines = Vec::new();
     for (index, attachment) in attachments.iter().enumerate() {
@@ -144,10 +141,7 @@ fn content(
                 crate::attachments::size(PDF_INLINE_BYTES)
             ),
         ),
-        Kind::Pdf => match pool
-            .load(&attachment.id)
-            .and_then(|stored| std::fs::read(&stored.path).map_err(|error| error.to_string()))
-        {
+        Kind::Pdf => match pool.read_bytes(&attachment.id) {
             Ok(bytes) => (
                 Some(file_part(&attachment.name, &bytes)),
                 format!(
@@ -176,13 +170,17 @@ fn line(number: usize, attachment: &Attachment, pool: Option<&Pool>, status: &st
         .and_then(|pool| pool.load(&attachment.id).ok())
         .map(|stored| format!("; local copy: {}", stored.path.display()))
         .unwrap_or_default();
-    format!(
+    let line = format!(
         "{} {} ({}); reference {}{location}; {status}",
         attachment.label(number),
         attachment.name,
         attachment.details(),
         attachment.reference()
-    )
+    );
+    match pool {
+        Some(pool) => pool.redact(&line),
+        None => line,
+    }
 }
 
 /// A user message with the images and PDFs that read results asked to show.

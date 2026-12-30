@@ -164,7 +164,7 @@ fn crash_child() {
     let result = Tools::new(&directory)
         .unwrap()
         .execute("write", &arguments.encode());
-    assert!(result.get("bytes_written").is_some());
+    assert_eq!(result.get("status"), Some(&Value::string("created")));
     // Deliberately stop after a real side effect and before saving its result.
     loop {
         thread::sleep(Duration::from_secs(1));

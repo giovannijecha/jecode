@@ -249,7 +249,6 @@ fn extraction_and_inline_links_are_bounded_while_raw_bytes_remain_complete() {
         status: 200,
         mime: Some("text/html".into()),
         bytes: html.len() as u64,
-        fetched_at: 1,
         alias: alias.into(),
         path: path.clone(),
     };
@@ -259,6 +258,7 @@ fn extraction_and_inline_links_are_bounded_while_raw_bytes_remain_complete() {
         &response,
         Extraction::Fetch,
         &Cancellation::default(),
+        &Redactor::empty(),
     )
     .unwrap()
     .value;
@@ -297,11 +297,48 @@ fn extraction_and_inline_links_are_bounded_while_raw_bytes_remain_complete() {
         &response,
         Extraction::None,
         &Cancellation::default(),
+        &Redactor::empty(),
     )
     .unwrap()
     .value;
-    assert_eq!(download.get("text_path"), Some(&Value::Null));
+    assert!(download.get("text_path").is_none());
     assert!(download.get("preview").is_none());
+}
+
+#[test]
+fn preview_masks_credential_crossing_truncation_boundary() {
+    let (_home, _project, area) = area();
+    let alias = "web/fetches/secret.body";
+    let (_, path) = area.file(alias, true).unwrap();
+    let secret = "sk-test-boundary-secret-9876543210";
+    let mut body = "a".repeat(PREVIEW_BYTES - 10);
+    body.push_str(secret);
+    body.push_str(" trailing");
+    fs::write(&path, body.as_bytes()).unwrap();
+    let url = Url::parse("https://example.org/plain.txt").unwrap();
+    let response = Response {
+        final_url: url.clone(),
+        status: 200,
+        mime: Some("text/plain".into()),
+        bytes: body.len() as u64,
+        alias: alias.into(),
+        path,
+    };
+    let redactor = Redactor::new(secret.into());
+    let result = describe_page(
+        &area,
+        &url,
+        &response,
+        Extraction::Fetch,
+        &Cancellation::default(),
+        &redactor,
+    )
+    .unwrap()
+    .value;
+    let preview = result.get("preview").and_then(Value::as_str).unwrap();
+    assert!(!preview.contains("sk-test-boundary"));
+    assert!(preview.contains("[redacted]") || preview.len() <= PREVIEW_BYTES);
+    assert_eq!(result.get("preview_truncated"), Some(&Value::Bool(true)));
 }
 
 #[test]

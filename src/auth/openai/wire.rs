@@ -1,8 +1,7 @@
-use crate::auth::oauth::{identity_code, identity_rejection};
+use crate::auth::oauth::{self, IdentityRequest};
 use crate::backend::Failure;
 use crate::cancel::Cancellation;
-use crate::json::{self, Value};
-use std::time::Duration;
+use crate::json::Value;
 
 pub(super) const AUTHORITY: &str = "https://auth.openai.com";
 pub(super) const AUTHORIZE: &str = "https://auth.openai.com/api/accounts/authorize";
@@ -12,9 +11,17 @@ pub(super) const RESOURCE: &str = "https://api.openai.com/v1";
 pub(super) const SCOPES: &str =
     "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 
-pub(super) use crate::auth::oauth::{
-    base64url, decode_base64url as decode64, form, query_map as query,
-};
+pub(super) use crate::auth::oauth::{base64url, decode_base64url as decode64, form};
+
+const SAFE_CODES: &[&str] = &[
+    "invalid_grant",
+    "invalid_client",
+    "invalid_refresh_token",
+    "token_expired",
+    "refresh_token_expired",
+    "refresh_token_invalidated",
+    "refresh_token_reused",
+];
 
 fn request(url: &str, body: Option<&str>, cancel: &Cancellation) -> Result<Value, Failure> {
     if !url.starts_with("https://auth.openai.com/") {
@@ -36,69 +43,18 @@ fn request(url: &str, body: Option<&str>, cancel: &Cancellation) -> Result<Value
     if body.is_some() {
         headers.push(("Content-Type", "application/x-www-form-urlencoded"));
     }
-    let mut decoder = crate::http::Decoder::default();
-    let mut response = Vec::new();
-    let output = crate::http::run(
-        crate::http::Request {
+    oauth::identity_request(
+        IdentityRequest {
+            provider: "OpenAI",
             url: &endpoint,
-            method: if body.is_some() { "POST" } else { "GET" },
             headers: &headers,
             body: body.map(str::as_bytes),
-            timeout: Some(Duration::from_secs(30)),
-            idle: None,
-            output_limit: 0,
+            code_fields: ["code", "type"],
+            safe_codes: SAFE_CODES,
+            allow_empty: true,
         },
         cancel,
-        &mut |bytes| {
-            decoder.feed(bytes, &mut |part| {
-                if response.len().saturating_add(part.len()) > 1024 * 1024 {
-                    return Err("OpenAI identity response was too large".into());
-                }
-                response.extend_from_slice(part);
-                Ok(())
-            })
-        },
-    )?;
-    if output.cancelled || cancel.requested() {
-        return Err("Operation cancelled".into());
-    }
-    if output.timed_out || output.exit_code != Some(0) {
-        return Err("Could not complete OpenAI identity request".into());
-    }
-    let body = String::from_utf8(response).map_err(|_| "OpenAI identity response was not UTF-8")?;
-    let status = decoder
-        .status
-        .ok_or("OpenAI identity response had no status")?;
-    if !(200..300).contains(&status) {
-        let value = json::parse(&body).ok();
-        let code = value
-            .as_ref()
-            .and_then(|v| v.get("error"))
-            .and_then(|error| identity_code(error, ["code", "type"]));
-        let safe = code.filter(|code| {
-            matches!(
-                *code,
-                "invalid_grant"
-                    | "invalid_client"
-                    | "invalid_refresh_token"
-                    | "token_expired"
-                    | "refresh_token_expired"
-                    | "refresh_token_invalidated"
-                    | "refresh_token_reused"
-            )
-        });
-        return Err(identity_rejection(
-            "OpenAI",
-            status,
-            code,
-            safe,
-            decoder.header("retry-after"),
-        ));
-    }
-    if body.trim().is_empty() {
-        return Ok(Value::Null);
-    }
-    json::parse(&body).map_err(|_| "OpenAI identity response was invalid JSON".into())
+    )
 }
 
 pub(super) fn machine_code(error: &str) -> Option<&str> {

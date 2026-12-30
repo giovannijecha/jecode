@@ -1,5 +1,4 @@
 mod driver;
-mod npm_tests;
 mod scenarios;
 use super::*;
 use crate::{
@@ -41,21 +40,12 @@ fn native_linux_tui_controls_and_terminal_lifetime() {
     let mut terminal = driver::Pty::new("interactive");
     terminal.wait("Write a message");
     terminal.send(b"\x07");
-    terminal.wait("/settings");
-    terminal.send(b"\x03/settings\r");
-    terminal.wait("Settings · saved defaults");
-    terminal.wait("Plans and API keys");
-    terminal.send(b"5");
-    terminal.wait("Settings › Providers");
-    terminal.send(b"router\r");
-    terminal.wait("Providers › OpenRouter API key");
-    terminal.wait("Enter validate and save");
+    terminal.wait("/mode");
+    terminal.send(b"\x03/mode\r");
+    terminal.wait("Mode · this conversation");
+    terminal.wait("Read project files and consult the web");
     terminal.send(b"\x03");
-    terminal.wait_screen("Settings › Providers", "Paste your key");
-    terminal.send(b"\x03");
-    terminal.wait_screen("Settings · saved defaults", "Settings › Providers");
-    terminal.send(b"\x03");
-    terminal.wait_screen("Write a message", "Settings");
+    terminal.wait_screen("Write a message", "Mode · this conversation");
     // The guardian reports each size; a report that never arrives leaves no repaint.
     // The opening keeps blinking, so only a clearing repaint proves one arrived.
     for (columns, rows) in [(40, 12), (5, 2), (80, 24)] {
@@ -351,4 +341,28 @@ fn native_pty_fixture() {
     assert!(sessions.fixture_load(id).is_err());
     assert_eq!(fixture.finish().len(), 2);
     eprintln!("PTY_VERIFIED");
+}
+
+mod npm_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    #[ignore = "requires a native PTY and a staged npm package"]
+    fn npm_launcher_native_tui() {
+        let node = PathBuf::from(
+            std::env::var_os("JECODE_NPM_NODE")
+                .expect("set JECODE_NPM_NODE to the absolute node path"),
+        );
+        let launcher = PathBuf::from(
+            std::env::var_os("JECODE_NPM_LAUNCHER")
+                .expect("set JECODE_NPM_LAUNCHER to the packed bin/jecode.cjs"),
+        );
+        assert!(node.is_absolute() && node.is_file());
+        assert!(launcher.is_absolute() && launcher.is_file());
+        let mut terminal = driver::Pty::new_external(&node, &launcher);
+        terminal.wait("Jecode is not configured.");
+        terminal.finish("");
+        terminal.ensure_no_text("jecode resume ", 0);
+    }
 }

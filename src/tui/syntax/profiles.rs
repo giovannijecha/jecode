@@ -30,8 +30,6 @@ pub(super) struct Profile {
     pub line_start_comments: &'static [&'static str],
     /// Raw strings `r#"…"#` and char literals `'a'`, as distinct from lifetimes.
     pub rust: bool,
-    /// Patterns and quote-like operators such as `s/a/b/g` and `qw(a b)`.
-    pub perl: bool,
     /// `$` belongs to identifiers, as in `$true` or `$scope`.
     pub dollar: bool,
     pub caseless: bool,
@@ -62,7 +60,6 @@ const BASE: Profile = Profile {
     long_strings: None,
     line_start_comments: &[],
     rust: false,
-    perl: false,
     dollar: false,
     caseless: false,
     at_rules: false,
@@ -224,7 +221,6 @@ pub(super) const PROFILES: &[Profile] = &[
         line_comments: HASH,
         quotes: "\"'`",
         dollar: true,
-        perl: true,
         keywords: "and bless chomp close cmp defined delete die do each else elsif eq eval \
             exists for foreach ge grep gt if join keys last le local lt map my ne next no \
             not open or our package pop print printf push redo ref require return say scalar \

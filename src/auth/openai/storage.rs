@@ -3,9 +3,8 @@ pub(super) use crate::auth::storage_io::now;
 use crate::auth::storage_io::{self, ReadError, hex};
 use crate::cancel::Cancellation;
 use crate::json::Value;
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 const LIMIT: usize = 128 * 1024;
 const LABEL: &str = "OpenAI account";
@@ -127,57 +126,17 @@ impl Files {
     }
 
     pub fn ensure(&self) -> Result<(), String> {
-        let parent = self
-            .directory
-            .parent()
-            .ok_or("Invalid OpenAI account path")?;
-        if parent.exists() {
-            check_path(parent, true)?;
-        }
-        fs::create_dir_all(&self.directory)
-            .map_err(|_| "Could not create OpenAI account directory")?;
-        check_path(&self.directory, true)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&self.directory, fs::Permissions::from_mode(0o700))
-                .map_err(|_| "Could not protect OpenAI account directory")?;
-        }
-        #[cfg(windows)]
-        native::protect(&self.directory, true)?;
-        Ok(())
+        storage_io::ensure_dir(&self.directory, LABEL)
     }
 
     pub fn lock(&self, cancel: &Cancellation) -> Result<File, String> {
-        self.ensure()?;
-        let path = self.directory.join(".lock");
-        if path.exists() {
-            check_path(&path, false)?;
-        }
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)
-            .map_err(|_| "Could not open OpenAI account lock")?;
-        protect_file(&path)?;
-        loop {
-            if cancel.requested() {
-                return Err("Operation cancelled".into());
-            }
-            match file.try_lock() {
-                Ok(()) => return Ok(file),
-                Err(TryLockError::WouldBlock) => cancel.wait(Duration::from_millis(50))?,
-                Err(TryLockError::Error(_)) => return Err("Could not lock OpenAI accounts".into()),
-            }
-        }
+        storage_io::lock_dir(&self.directory, LABEL, cancel)
     }
 
     pub fn host_id(&self, cancel: &Cancellation) -> Result<String, String> {
         let _lock = self.lock(cancel)?;
         let path = self.directory.join("host.json");
-        if let Some(value) = read_json(&path)? {
+        if let Some(value) = storage_io::read_json(&path, LIMIT, LABEL)? {
             let id = value
                 .get("ext_agent_host_id")
                 .and_then(Value::as_str)
@@ -235,7 +194,9 @@ impl Files {
         cancel: &Cancellation,
     ) -> Result<Record, String> {
         let path = self.record_path(client_id, subject, cancel)?;
-        let record = Record::parse(&read_json(&path)?.ok_or("OpenAI account is not saved")?)?;
+        let record = Record::parse(
+            &storage_io::read_json(&path, LIMIT, LABEL)?.ok_or("OpenAI account is not saved")?,
+        )?;
         if record.client_id != client_id || record.subject != subject {
             return Err("OpenAI account identity mismatch".into());
         }
@@ -263,7 +224,7 @@ impl Files {
             if !storage_io::is_account_record(&entry.file_name()) {
                 continue;
             }
-            match read_json(&entry.path()) {
+            match storage_io::read_json(&entry.path(), LIMIT, LABEL) {
                 Ok(Some(value)) => {
                     for key in ["access_token", "refresh_token", "id_token"] {
                         if let Some(secret) = value.get(key).and_then(Value::as_str) {
@@ -288,7 +249,7 @@ impl Files {
 
     pub fn active(&self) -> Result<Option<(String, String)>, String> {
         let path = self.directory.join("active.json");
-        let Some(value) = read_json(&path)? else {
+        let Some(value) = storage_io::read_json(&path, LIMIT, LABEL)? else {
             return Ok(None);
         };
         let client = value
@@ -321,18 +282,6 @@ impl Files {
         self.ensure()?;
         storage_io::atomic_write(&self.directory, path, value, LIMIT, LABEL)
     }
-}
-
-fn read_json(path: &Path) -> Result<Option<Value>, ReadError> {
-    storage_io::read_json(path, LIMIT, LABEL)
-}
-
-fn check_path(path: &Path, directory: bool) -> Result<(), String> {
-    storage_io::check_path(path, directory, LABEL)
-}
-
-fn protect_file(path: &Path) -> Result<(), String> {
-    storage_io::protect_file(path, LABEL)
 }
 
 fn valid_uuid(id: &str) -> bool {

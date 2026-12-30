@@ -198,7 +198,7 @@ fn failed_output_root_removal_preserves_journal_and_allows_a_later_delete() {
     let before = fs::read(&journal).unwrap();
     let root = store.session_directory(&document.id).join("outputs");
     let output = crate::output::Store::for_session(
-        store.bucket.clone(),
+        store.sessions.clone(),
         project.path().to_path_buf(),
         &document.id,
         crate::redact::Redactor::empty(),
@@ -271,32 +271,32 @@ fn linked_session_folder_is_rejected_before_anything_is_removed() {
 }
 
 #[test]
-fn invalid_bucket_is_rejected_before_creating_a_lock() {
+fn invalid_sessions_dir_is_rejected_before_creating_a_lock() {
     let (_home, _project, store, document) = fixture();
-    fs::create_dir_all(store.bucket.parent().unwrap()).unwrap();
-    fs::write(&store.bucket, "not a directory").unwrap();
+    fs::create_dir_all(store.sessions.parent().unwrap()).unwrap();
+    fs::write(&store.sessions, "not a directory").unwrap();
     assert!(store.delete(&document.id).is_err());
     assert_eq!(
-        fs::read_to_string(&store.bucket).unwrap(),
+        fs::read_to_string(&store.sessions).unwrap(),
         "not a directory"
     );
 }
 
 #[test]
-fn linked_bucket_is_rejected_before_writing_to_its_target() {
+fn linked_sessions_dir_is_rejected_before_writing_to_its_target() {
     let (_home, _project, store, document) = fixture();
     let target = Directory::new();
     let protected = target.path().join("outside.txt");
     fs::write(&protected, "outside").unwrap();
-    fs::create_dir_all(store.bucket.parent().unwrap()).unwrap();
-    crate::test_support::link_directory(target.path(), &store.bucket);
+    fs::create_dir_all(store.sessions.parent().unwrap()).unwrap();
+    crate::test_support::link_directory(target.path(), &store.sessions);
     assert!(store.delete(&document.id).is_err());
     assert!(!target.path().join(&document.id).exists());
     assert_eq!(fs::read_to_string(protected).unwrap(), "outside");
     #[cfg(windows)]
-    fs::remove_dir(&store.bucket).unwrap();
+    fs::remove_dir(&store.sessions).unwrap();
     #[cfg(unix)]
-    fs::remove_file(&store.bucket).unwrap();
+    fs::remove_file(&store.sessions).unwrap();
 }
 
 #[test]
@@ -328,49 +328,6 @@ fn launch_lookalikes_are_not_owned_by_the_session() {
         assert!(report.kept.contains(path), "removed {path:?}");
         assert_eq!(fs::read_to_string(path).unwrap(), data);
     }
-    assert!(!store.journal_path(&document.id).exists());
-}
-
-#[test]
-fn oversized_ended_launch_does_not_block_deletion() {
-    let (_home, _project, store, document) = fixture();
-    let lease = store.acquire(&document.id).unwrap();
-    lease.save(&document).unwrap();
-    drop(lease);
-    let dir = store.session_directory(&document.id);
-    let path = dir.join("persistent-1-2-3");
-    fs::write(
-        &path,
-        format!(
-            "jecode.launch.v1 {} persistent-1-2-3\n{}",
-            document.id,
-            "x".repeat(2048)
-        ),
-    )
-    .unwrap();
-    assert!(matches!(
-        legacy::for_deletion(&path),
-        Ok(legacy::Record::Ended)
-    ));
-    store.delete(&document.id).unwrap();
-    assert!(!path.exists() && !store.journal_path(&document.id).exists());
-}
-
-#[test]
-fn ended_launch_records_are_removed_even_when_damaged() {
-    let (_home, _project, store, document) = fixture();
-    let lease = store.acquire(&document.id).unwrap();
-    lease.save(&document).unwrap();
-    drop(lease);
-    // A crash between creating and writing a record leaves it empty. No
-    // guardian holds it, so it must not block deletion forever.
-    let record = store
-        .session_directory(&document.id)
-        .join("persistent-1-2-3");
-    fs::write(&record, "").unwrap();
-    let report = store.delete(&document.id).unwrap();
-    assert!(report.kept.is_empty());
-    assert!(!record.exists());
     assert!(!store.journal_path(&document.id).exists());
 }
 
@@ -415,13 +372,13 @@ fn deleting_a_current_session_leaves_older_copies_untouched() {
         format!("{}.json.damaged-1-2-3", document.id),
     ];
     for (index, name) in originals.iter().enumerate() {
-        fs::write(store.bucket.join(name), format!("old data {index}")).unwrap();
+        fs::write(store.sessions.join(name), format!("old data {index}")).unwrap();
     }
     store.delete(&document.id).unwrap();
     assert!(!store.journal_path(&document.id).exists());
     for (index, name) in originals.iter().enumerate() {
         assert_eq!(
-            fs::read_to_string(store.bucket.join(name)).unwrap(),
+            fs::read_to_string(store.sessions.join(name)).unwrap(),
             format!("old data {index}")
         );
     }

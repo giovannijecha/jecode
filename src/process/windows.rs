@@ -31,7 +31,6 @@ pub(super) struct Spawned {
     /// The supervisor's completion report.
     pub completion: Report,
     pub control: Option<File>,
-    pub target_pid: u32,
     /// The root's exit while descendants remain.
     pub watch: super::root::Watch,
 }

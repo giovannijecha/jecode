@@ -278,3 +278,19 @@ fn text_views_list_references() {
     let plain = json::parse(r#"{"role":"user","content":"hi"}"#).unwrap();
     assert_eq!(user_text(&plain), "hi");
 }
+
+#[test]
+fn manifest_masks_credentials_in_attachment_names_and_paths() {
+    let root = Directory::new();
+    let secret = "sk-or-attach-secret-99887766";
+    let redactor = crate::redact::Redactor::new(secret.into());
+    let pool = Pool::new(root.path().to_path_buf()).with_redactor(redactor);
+    let name = format!("report-{secret}.txt");
+    let text = pool.import_bytes(&name, b"hello").unwrap();
+    let prompt = Prompt::new(format!("check {MARKER}"), vec![text]);
+    let request = materialize(vec![prompt.message()], Some(&pool), Inputs::default()).unwrap();
+    let manifest = texts(&request[0]);
+    assert!(manifest.contains("local copy: "));
+    assert!(manifest.contains("[redacted]"));
+    assert!(!manifest.contains(secret));
+}

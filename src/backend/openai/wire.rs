@@ -242,9 +242,7 @@ fn user(message: &Value, pool: Option<&Pool>) -> Result<Value, String> {
                 Err(error) => format!("image unavailable: {error}"),
             },
             (Kind::Pdf, Some(pool)) if attachment.size <= attachments::PDF_INLINE_BYTES => {
-                match pool.load(&attachment.id).and_then(|stored| {
-                    std::fs::read(stored.path).map_err(|error| error.to_string())
-                }) {
+                match pool.read_bytes(&attachment.id) {
                     Ok(bytes) => {
                         parts.push(Value::object([
                             ("type", Value::string("input_file")),

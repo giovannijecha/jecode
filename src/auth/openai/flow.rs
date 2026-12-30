@@ -3,14 +3,25 @@ use super::{
     storage::{self, Record},
     wire,
 };
-use crate::auth::landing::{self, Landing};
+use crate::auth::{
+    landing::Landing,
+    oauth::{self, CallbackConfig},
+};
 use crate::backend::Failure;
 use crate::cancel::Cancellation;
 use crate::json::Value;
-use std::io::Read;
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+const CALLBACK: CallbackConfig<'static> = CallbackConfig {
+    provider: "OpenAI",
+    host: "127.0.0.1",
+    path_prefix: "/auth/callback?",
+    wrong_path_status: "404 Not Found",
+    include_error_detail: true,
+    max_code_len: None,
+};
 
 /// A callback's parameters and the browser that waits for the outcome.
 type Callback = (std::collections::BTreeMap<String, String>, Landing);
@@ -26,18 +37,8 @@ pub(super) fn sign_in(
         if cancel.requested() {
             return Err("Operation cancelled".into());
         }
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .map_err(|_| "Could not start OpenAI sign-in callback listener")?;
-        listener
-            .set_nonblocking(true)
-            .map_err(|_| "Could not configure OpenAI sign-in callback listener")?;
-        let redirect = format!(
-            "http://127.0.0.1:{}/auth/callback",
-            listener
-                .local_addr()
-                .map_err(|_| "Could not read callback address")?
-                .port()
-        );
+        let (listener, port) = oauth::bind_callback("OpenAI")?;
+        let redirect = format!("http://127.0.0.1:{port}/auth/callback");
         let state = wire::base64url(&native::random(32, cancel)?);
         let nonce = wire::base64url(&native::random(32, cancel)?);
         let verifier = wire::base64url(&native::random(48, cancel)?);
@@ -280,139 +281,7 @@ fn await_callback(
     state: &str,
     cancel: &Cancellation,
 ) -> Result<Callback, String> {
-    let deadline = Instant::now() + Duration::from_secs(300);
-    while Instant::now() < deadline {
-        if cancel.requested() {
-            return Err("Operation cancelled".into());
-        }
-        match listener.accept() {
-            Ok((stream, address)) => {
-                if !address.ip().is_loopback() {
-                    continue;
-                }
-                if let Some(callback) = handle_callback(
-                    stream,
-                    listener
-                        .local_addr()
-                        .map_err(|_| "Could not read callback address")?
-                        .port(),
-                    state,
-                    cancel,
-                )? {
-                    return Ok(callback);
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                cancel.wait(Duration::from_millis(50))?
-            }
-            Err(_) => return Err("OpenAI callback listener failed".into()),
-        }
-    }
-    Err("OpenAI sign-in timed out".into())
-}
-
-fn handle_callback(
-    mut stream: TcpStream,
-    port: u16,
-    state: &str,
-    cancel: &Cancellation,
-) -> Result<Option<Callback>, String> {
-    stream
-        .set_nonblocking(false)
-        .map_err(|_| "Could not configure callback connection")?;
-    stream
-        .set_read_timeout(Some(Duration::from_millis(200)))
-        .map_err(|_| "Could not configure callback connection")?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(2)))
-        .map_err(|_| "Could not configure callback connection")?;
-    let mut input = Vec::with_capacity(1024);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while !input.windows(4).any(|part| part == b"\r\n\r\n") {
-        if cancel.requested() {
-            return Err("Operation cancelled".into());
-        }
-        if Instant::now() >= deadline || input.len() >= 8192 {
-            landing::answer(&mut stream, "400 Bad Request", false);
-            return Ok(None);
-        }
-        let mut chunk = [0u8; 1024];
-        match stream.read(&mut chunk) {
-            Ok(0) => {
-                landing::answer(&mut stream, "400 Bad Request", false);
-                return Ok(None);
-            }
-            Ok(size) => input.extend_from_slice(&chunk[..size]),
-            Err(error)
-                if error.kind() == std::io::ErrorKind::TimedOut
-                    || error.kind() == std::io::ErrorKind::WouldBlock =>
-            {
-                continue;
-            }
-            Err(_) => {
-                landing::answer(&mut stream, "400 Bad Request", false);
-                return Ok(None);
-            }
-        }
-    }
-    let Ok(request) = std::str::from_utf8(&input) else {
-        landing::answer(&mut stream, "400 Bad Request", false);
-        return Ok(None);
-    };
-    let Some((head, _)) = request.split_once("\r\n") else {
-        landing::answer(&mut stream, "400 Bad Request", false);
-        return Ok(None);
-    };
-    let Some(target) = head
-        .strip_prefix("GET ")
-        .and_then(|rest| rest.strip_suffix(" HTTP/1.1"))
-    else {
-        landing::answer(&mut stream, "405 Method Not Allowed", false);
-        return Ok(None);
-    };
-    let Some(query) = target.strip_prefix("/auth/callback?") else {
-        landing::answer(&mut stream, "404 Not Found", false);
-        return Ok(None);
-    };
-    let host = format!("Host: 127.0.0.1:{port}");
-    if !request
-        .split("\r\n")
-        .any(|line| line.eq_ignore_ascii_case(&host))
-    {
-        landing::answer(&mut stream, "400 Bad Request", false);
-        return Ok(None);
-    }
-    let Ok(values) = wire::query(query) else {
-        landing::answer(&mut stream, "400 Bad Request", false);
-        return Ok(None);
-    };
-    if values.get("state").map(String::as_str) != Some(state) {
-        landing::answer(&mut stream, "400 Bad Request", false);
-        return Ok(None);
-    }
-    if let Some(error) = values.get("error") {
-        if error.is_empty() {
-            landing::answer(&mut stream, "400 Bad Request", false);
-            return Ok(None);
-        }
-        landing::answer(&mut stream, "200 OK", false);
-        return Err(format!(
-            "OpenAI authorization was declined: {}",
-            if error
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            {
-                error.as_str()
-            } else {
-                "authorization_error"
-            }
-        ));
-    }
-    if values.get("code").is_none_or(String::is_empty) {
-        landing::answer(&mut stream, "400 Bad Request", false);
-        return Ok(None);
-    }
-    Ok(Some((values, Landing::new(stream))))
+    oauth::await_callback(listener, &CALLBACK, state, cancel)
 }
 
 pub(crate) fn open_browser(url: &str) -> Result<(), String> {

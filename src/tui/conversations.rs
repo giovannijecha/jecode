@@ -14,7 +14,7 @@ impl App {
         }
         if agent.needs_configuration() && !agent.services().is_configured() {
             return Err(Feedback::result(Kind::Warning, "No configured provider")
-                .action("/settings", "configure provider"));
+                .action("jecode setup", "configure provider"));
         }
         if !agent.has_model() {
             return Err(
@@ -30,10 +30,6 @@ impl App {
     }
 
     pub(super) fn new_conversation(&mut self) {
-        if let Err(error) = self.flush_alerts() {
-            self.warn(&error);
-            return;
-        }
         let (backend, model, effort) = match self.new_conversation_selection() {
             Ok(selection) => selection,
             Err(notice) => {
@@ -59,14 +55,12 @@ impl App {
         }
         let agent = self.agent.as_ref().unwrap();
         self.archive = agent.archive();
-        self.todo_message_len = usize::MAX;
         self.persistence = agent.sessions();
         self.watch_autosave();
         self.state.effort = agent.effort().name().into();
         self.state.clear();
         self.input_dirty = true;
         self.refresh_mode();
-        self.refresh_todo();
         self.reset_agents_observer();
         self.refresh_context();
         self.local_start("/new");

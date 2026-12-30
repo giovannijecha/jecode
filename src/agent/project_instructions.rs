@@ -120,7 +120,10 @@ impl Agent {
             scope.reset();
         }
         let mut paths = Vec::new();
-        for message in &messages[scope.scanned..] {
+        for (index, message) in messages.iter().enumerate().skip(scope.scanned) {
+            if self.context.returned.contains(&index) {
+                continue;
+            }
             match message.get("role").and_then(Value::as_str) {
                 Some("user") => {
                     let text = message.get("content").and_then(Value::as_str);

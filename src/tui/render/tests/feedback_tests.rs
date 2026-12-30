@@ -1,6 +1,6 @@
 use super::resize_tests::{drain, geometry, owned_transcript, step, transcript};
 use super::*;
-use crate::tui::{Feedback, display::Display, information::Information, state::Item};
+use crate::tui::{Feedback, display::Display, selector::Selector, state::Item};
 use std::time::{Duration, Instant};
 
 #[test]
@@ -65,15 +65,10 @@ fn feedback_and_information_panels_are_erased_and_never_return_in_resized_histor
     assert!(state.expire_feedback(now + Duration::from_secs(5)));
     step(&mut display, &mut screen, &state, now);
     assert!(!transcript(&screen).contains("Temporary result"));
-    state.information = Some(Information::new(
-        "Temporary information".into(),
-        (0..25)
-            .map(|index| (format!("key {index}"), format!("detail {index}")))
-            .collect(),
-    ));
+    state.selector = Some(Selector::commands(|_| false));
     step(&mut display, &mut screen, &state, now);
-    assert!(screen.visible().contains("Temporary information"));
-    state.information = None;
+    assert!(screen.visible().contains("Commands"));
+    state.selector = None;
     state.copy_notice = Some(Feedback::at(Kind::Notice, "Temporary copy result", now));
     step(&mut display, &mut screen, &state, now);
     state.dismiss_on_edit();

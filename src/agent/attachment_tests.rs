@@ -79,10 +79,12 @@ fn attachments_are_sent_as_parts_and_pdf_annotations_are_replayed() {
     let directory = Directory::new();
     let home = Directory::new();
     let tools = Tools::new(directory.path()).unwrap();
-    // The same bucket the agent will open, so fixture responses can name ids.
-    let pool = Store::new(home.path().to_path_buf(), tools.root())
-        .unwrap()
-        .attachments();
+    let mut client = OpenRouter::fixture("http://127.0.0.1:1/chat/completions".into());
+    client.fixture_inputs(&["text", "image", "file"]);
+    let mut agent = Agent::new(client, tools);
+    agent.enable_sessions(home.path()).unwrap();
+    let handle = agent.sessions().unwrap();
+    let pool = handle.store().attachments(&handle.id());
     let pdf = pool.import_bytes("report.pdf", PDF).unwrap();
     let image = pool
         .import_bytes("shot.png", &crate::attachments::tests::png(4, 3))
@@ -104,8 +106,7 @@ fn attachments_are_sent_as_parts_and_pdf_annotations_are_replayed() {
     ]);
     let mut client = OpenRouter::fixture(fixture.endpoint.clone());
     client.fixture_inputs(&["text", "image", "file"]);
-    let mut agent = Agent::new(client, tools);
-    agent.enable_sessions(home.path()).unwrap();
+    agent.client = Box::new(client);
     agent
         .run_turn(
             Prompt::new(format!("Summarize {MARKER}"), vec![pdf.clone()]),
@@ -187,13 +188,14 @@ fn pdf_annotation_images_stay_in_pool_across_save_resume_history_and_replay() {
     client.fixture_inputs(&["text", "file"]);
     let mut agent = Agent::new(client, Tools::new(directory.path()).unwrap());
     agent.enable_sessions(home.path()).unwrap();
-    let pdf = agent
-        .sessions()
-        .unwrap()
-        .store()
-        .attachments()
-        .import_bytes("report.pdf", PDF)
-        .unwrap();
+    let pdf = {
+        let handle = agent.sessions().unwrap();
+        handle
+            .store()
+            .attachments(&handle.id())
+            .import_bytes("report.pdf", PDF)
+            .unwrap()
+    };
     agent
         .run_turn(Prompt::new(MARKER.to_string(), vec![pdf]), &mut |_| Ok(()))
         .unwrap();
@@ -205,7 +207,7 @@ fn pdf_annotation_images_stay_in_pool_across_save_resume_history_and_replay() {
     let refs = crate::attachments::references(saved[2].encode().as_bytes());
     assert_eq!(refs.len(), 1);
     let asset = refs.iter().next().unwrap();
-    let pool = agent.sessions().unwrap().store().attachments();
+    let pool = agent.sessions().unwrap().store().attachments(&id);
     assert_eq!(std::fs::read(pool.load(asset).unwrap().path).unwrap(), png);
     let history = agent.execute_tool(&ToolCall {
         id: "history-read".into(),
@@ -318,11 +320,10 @@ fn text_only_model_does_not_budget_for_unsent_image_parts() {
     client.fixture_inputs(&["text"]);
     let mut agent = Agent::new(client, Tools::new(directory.path()).unwrap());
     agent.enable_sessions(home.path()).unwrap();
-    let image = agent
-        .sessions()
-        .unwrap()
+    let handle = agent.sessions().unwrap();
+    let image = handle
         .store()
-        .attachments()
+        .attachments(&handle.id())
         .import_bytes("shot.png", &crate::attachments::tests::png(4, 3))
         .unwrap();
     agent

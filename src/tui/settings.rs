@@ -1,14 +1,13 @@
+//! Selector choices, model/effort application and theme synchronization.
+
 use super::{
     App, Kind,
     held::{self, Deferred},
     jobs::{CatalogPurpose, Job, ResultValue},
-    selector::{Choice, Purpose, Selector, Setting},
+    selector::{Choice, Purpose, Selector},
+    theme,
 };
-use crate::{backend, effort::Effort};
-
-mod auto_compact;
-mod prompt_cache;
-mod theme;
+use crate::{backend, config::Theme, effort::Effort};
 
 impl App {
     pub(super) fn choose(&mut self, choice: Choice) -> Result<(), String> {
@@ -33,71 +32,19 @@ impl App {
                     }
                 }
             }
-            (Choice::Model(index), Purpose::Models { defaults }) => {
+            (Choice::Model(index), Purpose::Models) => {
                 let model = self.catalog[index].clone();
-                let current = if *defaults {
-                    self.config.settings.effort
-                } else {
-                    self.facts().effort
-                };
-                self.show_efforts(model, *defaults, current);
+                let current = self.facts().effort;
+                self.show_efforts(model, current);
                 let efforts = self.state.selector.as_mut().unwrap();
                 efforts.parent = Some("Model");
                 efforts.previous = Some(Box::new(menu));
             }
-            (Choice::Provider(id), Purpose::Providers { defaults }) => {
-                self.load_provider_models(id, *defaults)
+            (Choice::Provider(id), Purpose::Providers) => self.load_provider_models(id),
+            (Choice::Effort(effort), Purpose::Efforts { model }) => {
+                self.apply_selection(model.id.clone(), effort)
             }
-            (Choice::Provider(provider @ ("openai" | "anthropic")), Purpose::Access) => {
-                self.open_accounts_for(provider)
-            }
-            (Choice::ApiKey(id), Purpose::Access) => self.state.selector = Some(Selector::key(id)),
-            (Choice::Account(index), Purpose::Accounts) => {
-                self.state.selector = Some(menu);
-                self.activate_account(index);
-            }
-            (Choice::AddAccount, Purpose::Accounts) => self.start_sign_in(None),
-            (Choice::Effort(effort), Purpose::Efforts { model, defaults }) => {
-                self.apply_selection(model.id.clone(), effort, *defaults)
-            }
-            (Choice::Setting(setting), Purpose::Settings | Purpose::Context) => {
-                self.settings_filters.push(menu.editor);
-                self.settings_parent = Some(setting);
-                match setting {
-                    Setting::Model => self.open_model_providers(true),
-                    Setting::Effort => self.load_catalog(CatalogPurpose::Effort {
-                        defaults: true,
-                        model: self.config.settings.model.clone(),
-                        effort: None,
-                    }),
-                    Setting::Mode => {
-                        self.state.selector =
-                            Some(Selector::default_mode(self.config.settings.default_mode))
-                    }
-                    Setting::Context => self.state.selector = Some(self.context_menu()),
-                    Setting::AutoCompact => {
-                        self.state.selector =
-                            Some(Selector::auto_compact(self.config.settings.auto_compact))
-                    }
-                    Setting::PromptCache => {
-                        self.state.selector =
-                            Some(Selector::prompt_cache(self.config.settings.cache_retention))
-                    }
-                    Setting::Theme => {
-                        self.state.selector = Some(Selector::theme(self.config.settings.theme))
-                    }
-                    Setting::Providers => self.open_access(),
-                }
-            }
-            (Choice::Retention(retention), Purpose::PromptCache) => {
-                self.save_prompt_cache(retention)
-            }
-            (Choice::Theme(theme), Purpose::Theme) => self.save_theme(theme),
             (Choice::Mode(mode), Purpose::Mode { .. }) => self.apply_mode(mode),
-            (Choice::Mode(mode), Purpose::DefaultMode) => self.save_default_mode(mode),
-            (Choice::Mode(mode), Purpose::InitialMode { model, effort }) => {
-                self.commit_selection(model.clone(), *effort, true, Some(mode));
-            }
             _ => {
                 self.state.selector = Some(menu);
             }
@@ -106,48 +53,13 @@ impl App {
     }
 
     pub(super) fn finish_setting(&mut self, kind: Kind, result: &str) {
-        self.finish_setting_with_change(kind, result, false);
+        self.catalog_services = None;
+        self.local_finish(kind, result);
     }
 
     pub(super) fn finish_setting_change(&mut self, kind: Kind, result: &str) {
-        self.finish_setting_with_change(kind, result, true);
-    }
-
-    fn finish_setting_with_change(&mut self, kind: Kind, result: &str, change: bool) {
-        // A finished setting ends any provider-scoped model selection.
         self.catalog_services = None;
-        if self.settings_parent.is_some() && self.pending_command.is_none() {
-            self.local_start("/settings");
-        }
-        if change {
-            self.local_finish_change(kind, result);
-        } else {
-            self.local_finish(kind, result);
-        }
-        self.return_to_settings();
-    }
-
-    /// Context's own rows return to Context, which then returns to Settings.
-    pub(super) fn return_to_settings(&mut self) {
-        if let Some(parent) = self.settings_parent.take() {
-            let mut menu = if matches!(parent, Setting::AutoCompact | Setting::PromptCache) {
-                self.settings_parent = Some(Setting::Context);
-                self.context_menu()
-            } else {
-                self.settings_menu()
-            };
-            if let Some(filter) = self.settings_filters.pop() {
-                menu.editor = filter;
-                menu.refresh();
-            }
-            let index = menu.setting_index(parent);
-            menu.selected = menu
-                .filtered
-                .iter()
-                .position(|hit| hit.index == index)
-                .unwrap_or(0);
-            self.state.selector = Some(menu);
-        }
+        self.local_finish_change(kind, result);
     }
 
     pub(super) fn cancel_setting(&mut self) {
@@ -156,112 +68,12 @@ impl App {
             Kind::Warning,
             "Selection cancelled · previous settings kept",
         );
-        self.return_to_settings();
     }
 
-    pub(super) fn apply_selection(&mut self, model: String, effort: Effort, defaults: bool) {
-        if !self.config.settings.has_model() {
-            // Commit the first model and mode together. Esc drops the pending
-            // selection without saving credentials or changing the live mode.
-            let mut menu = Selector::default_mode(self.config.settings.default_mode);
-            menu.purpose = Purpose::InitialMode { model, effort };
-            self.state.selector = Some(menu);
-            return;
-        }
-        self.commit_selection(model, effort, defaults, None);
-    }
-
-    fn commit_selection(
-        &mut self,
-        model: String,
-        effort: Effort,
-        defaults: bool,
-        initial_mode: Option<crate::mode::Mode>,
-    ) {
+    pub(super) fn apply_selection(&mut self, model: String, effort: Effort) {
         self.state.selector = None;
-        self.auth_model_switch = false;
         let selected = self.catalog_services.take();
-        if defaults {
-            let first_setup = initial_mode.is_some();
-            let mut settings = self.config.settings.clone();
-            if let Some(mode) = initial_mode {
-                settings.default_mode = mode;
-            }
-            if let Some(services) = &selected
-                && services.id() != settings.backend_id
-            {
-                let key = settings
-                    .credential_for(services.id())
-                    .unwrap_or("")
-                    .to_owned();
-                if let Err(error) = settings.select_backend(services.id(), key) {
-                    self.finish_setting(Kind::Error, &error);
-                    return;
-                }
-            }
-            settings.model = model.clone();
-            settings.effort = effort;
-            match self.config.store.save(&settings) {
-                Ok(()) => {
-                    if let Some(mode) = initial_mode {
-                        self.modes.set_default(mode);
-                    }
-                    if let Some(services) = selected {
-                        if first_setup {
-                            let result = services.create(model.clone()).and_then(|mut client| {
-                                client.set_effort(effort);
-                                self.agent.as_mut().unwrap().replace_backend(client)
-                            });
-                            if let Err(error) = result {
-                                self.config.settings = settings;
-                                self.finish_setting(Kind::Error, &error);
-                                return;
-                            }
-                            self.state.effort = effort.name().into();
-                        }
-                        self.defer(Deferred::Register(services));
-                    }
-                    let changed_provider = self.config.settings.backend_id != settings.backend_id;
-                    let previous = format!(
-                        "{} ({})",
-                        if changed_provider {
-                            format!(
-                                "{} / {}",
-                                self.config.settings.backend_id, self.config.settings.model
-                            )
-                        } else {
-                            self.config.settings.model.clone()
-                        },
-                        self.config.settings.effort.name()
-                    );
-                    self.config.settings = settings;
-                    if first_setup {
-                        self.refresh_context();
-                        self.finish_setting(
-                            Kind::Notice,
-                            &format!(
-                                "Configuration saved · {model} ({}) · ready for this conversation",
-                                effort.name()
-                            ),
-                        );
-                        return;
-                    }
-                    let next = if changed_provider {
-                        format!("{} / {model}", self.config.settings.backend_id)
-                    } else {
-                        model.clone()
-                    };
-                    self.finish_setting_change(
-                        Kind::Notice,
-                        &format!(
-                            "Default model: {previous} → {next} ({}) · new conversations",
-                            effort.name()
-                        ),
-                    );
-                }
-                Err(error) => self.finish_setting(Kind::Error, &error),
-            }
-        } else if self.agent.is_none() {
+        if self.agent.is_none() {
             let facts = self.facts();
             let provider = selected
                 .as_ref()
@@ -324,110 +136,76 @@ impl App {
         if !self.job.as_ref().is_some_and(Job::finished) {
             return Ok(false);
         }
-        let result = self.job.take().unwrap().finish()?;
+        let ResultValue::Catalog(purpose, result) = self.job.take().unwrap().finish()?;
         self.state.selector = None;
         match result {
-            ResultValue::Catalog(purpose, result) => match result {
-                Err(error) => match purpose {
-                    CatalogPurpose::Models {
-                        defaults,
-                        id: Some(id),
-                    } => {
-                        self.apply_selection(id, Effort::Default, defaults);
+            Err(error) => match purpose {
+                CatalogPurpose::Models { id: Some(id) } => {
+                    self.apply_selection(id, Effort::Default);
+                }
+                CatalogPurpose::Models { id: None } => self.model_catalog_failed(&error),
+                CatalogPurpose::Effort { .. } => self.finish_setting(Kind::Error, &error),
+            },
+            Ok(models) => {
+                self.catalog = models;
+                match purpose {
+                    CatalogPurpose::Models { id: None } => {
+                        if self.catalog.is_empty() {
+                            self.model_catalog_failed("No models available");
+                        } else {
+                            self.state.selector = Some(self.models_menu());
+                        }
                     }
-                    _ if self.auth_model_switch => {
-                        self.auth_model_switch = false;
-                        self.open_accounts();
-                        self.warn(&error);
+                    CatalogPurpose::Models { id: Some(id) } => {
+                        if let Some(model) =
+                            self.catalog.iter().find(|model| model.id == id).cloned()
+                        {
+                            self.show_efforts(model, self.facts().effort);
+                        } else {
+                            self.apply_selection(id, Effort::Default);
+                        }
                     }
-                    CatalogPurpose::Models { defaults, id: None } => {
-                        self.model_catalog_failed(defaults, &error)
-                    }
-                    _ => self.finish_setting(Kind::Error, &error),
-                },
-                Ok(models) => {
-                    self.catalog = models;
-                    self.state.clear_progress();
-                    match purpose {
-                        CatalogPurpose::Models { defaults, id: None } => {
-                            if self.catalog.is_empty() {
-                                if self.auth_model_switch {
-                                    self.auth_model_switch = false;
-                                    self.open_accounts();
-                                    self.warn("No models available");
+                    CatalogPurpose::Effort { model, effort } => {
+                        if let Some(model) =
+                            self.catalog.iter().find(|value| value.id == model).cloned()
+                        {
+                            if let Some(effort) = effort {
+                                if model.efforts.contains(&effort)
+                                    || self
+                                        .catalog_services
+                                        .as_ref()
+                                        .is_some_and(|services| !services.validates_effort())
+                                {
+                                    self.apply_selection(model.id, effort);
                                 } else {
-                                    self.model_catalog_failed(defaults, "No models available");
+                                    self.finish_setting(
+                                        Kind::Error,
+                                        &format!(
+                                            "{} does not support effort {}",
+                                            model.id,
+                                            effort.name()
+                                        ),
+                                    );
                                 }
                             } else {
-                                self.state.selector = Some(self.models_menu(defaults));
+                                self.show_efforts(model, self.facts().effort);
                             }
-                        }
-                        CatalogPurpose::Models {
-                            defaults,
-                            id: Some(id),
-                        } => {
-                            if let Some(model) =
-                                self.catalog.iter().find(|model| model.id == id).cloned()
-                            {
-                                self.show_efforts(model, defaults, self.facts().effort);
-                            } else {
-                                self.apply_selection(id, Effort::Default, defaults);
-                            }
-                        }
-                        CatalogPurpose::Effort {
-                            defaults,
-                            model,
-                            effort,
-                        } => {
-                            if let Some(model) =
-                                self.catalog.iter().find(|value| value.id == model).cloned()
-                            {
-                                if let Some(effort) = effort {
-                                    if model.efforts.contains(&effort)
-                                        || self
-                                            .catalog_services
-                                            .as_ref()
-                                            .is_some_and(|services| !services.validates_effort())
-                                    {
-                                        self.apply_selection(model.id, effort, defaults);
-                                    } else {
-                                        self.finish_setting(
-                                            Kind::Error,
-                                            &format!(
-                                                "{} does not support effort {}",
-                                                model.id,
-                                                effort.name()
-                                            ),
-                                        );
-                                    }
-                                } else {
-                                    let current = if defaults {
-                                        self.config.settings.effort
-                                    } else {
-                                        self.facts().effort
-                                    };
-                                    self.show_efforts(model, defaults, current);
-                                }
-                            } else {
-                                self.finish_setting(
-                                    Kind::Error,
-                                    "Current model is not available in this catalog",
-                                );
-                            }
+                        } else {
+                            self.finish_setting(
+                                Kind::Error,
+                                "Current model is not available in this catalog",
+                            );
                         }
                     }
                 }
-            },
-            ResultValue::SignIn(provider, result) => self.finish_sign_in(provider, result),
-            ResultValue::SignOut(result) => self.finish_sign_out(result),
-            ResultValue::Key(key, result) => self.finish_key(key, result)?,
+            }
         }
         Ok(true)
     }
 
-    fn show_efforts(&mut self, model: backend::Model, defaults: bool, current: Effort) {
+    fn show_efforts(&mut self, model: backend::Model, current: Effort) {
         let unknown = model.efforts == [Effort::Default];
-        let mut menu = Selector::efforts(model, defaults, current);
+        let mut menu = Selector::efforts(model, current);
         if unknown
             && self
                 .catalog_services
@@ -439,5 +217,22 @@ impl App {
             }
         }
         self.state.selector = Some(menu);
+    }
+
+    /// The terminal reported its background, which only Auto follows.
+    pub(in crate::tui) fn terminal_background(&mut self, light: bool) {
+        self.light_terminal = light;
+        self.apply_theme();
+    }
+
+    pub(in crate::tui) fn apply_theme(&mut self) {
+        let light = match self.config.settings.theme {
+            Theme::Auto => self.light_terminal,
+            Theme::Dark => false,
+            Theme::Light => true,
+        };
+        if theme::set_light(light) {
+            self.renderer.repaint();
+        }
     }
 }

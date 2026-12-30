@@ -139,7 +139,7 @@ fn a_rejected_calibrated_growth_request_recovers_with_native_compaction() {
 /// One rejected request, four summary portions and a successful retry.
 /// Keep the original objective within one portion even without a browser.
 pub(super) fn rejected_turn(directory: &Directory) -> (Agent, HttpFixture, String) {
-    let prompt = "original objective ".repeat(900);
+    let prompt = "original objective ".repeat(700);
     let mut responses = vec![(
         400,
         Value::object([(
@@ -249,13 +249,11 @@ fn an_unsaved_summary_is_not_applied_and_no_following_tool_runs() {
     agent.client.fixture_limits(capacity, Some(4096));
     agent.prepare_turn("Inspect").unwrap();
     let handle = agent.sessions().unwrap();
-    let bucket = std::fs::read_dir(home.path().join("sessions"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let path = bucket.join(handle.id()).join("session.jsonl");
+    let path = home
+        .path()
+        .join("sessions")
+        .join(handle.id())
+        .join("session.jsonl");
     let mut original_permissions = None;
     let error = agent
         .run_turn("Inspect", &mut |event| {
@@ -314,7 +312,7 @@ fn carried_memory_can_exceed_eight_kib_while_fitting_the_active_context() {
     );
     agent.context.summary = memory;
     // Preserve room for this >8 KiB carried memory within the active context.
-    let capacity = agent.fixture_capacity(agent.context.summary.len() + 16_384, 80);
+    let capacity = agent.fixture_capacity(agent.context.summary.len() + 20_480, 80);
     agent.client.fixture_limits(capacity, Some(4096));
     agent.messages.lock().unwrap().extend([
         Value::object([
@@ -326,12 +324,12 @@ fn carried_memory_can_exceed_eight_kib_while_fitting_the_active_context() {
         ]),
         Value::object([
             ("role", Value::string("assistant")),
-            ("content", Value::string("a".repeat(14000))),
+            ("content", Value::string("a".repeat(12_000))),
         ]),
         Value::object([
             ("role", Value::string("assistant")),
             // Keep this tail verbatim even with the smaller browserless catalog.
-            ("content", Value::string("b".repeat(8_000))),
+            ("content", Value::string("b".repeat(9_000))),
         ]),
     ]);
     agent

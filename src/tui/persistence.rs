@@ -6,6 +6,26 @@ use crate::{
 };
 
 impl App {
+    pub(super) fn prepare_resume(
+        &mut self,
+        resume: Option<Option<String>>,
+        selection: &crate::cli::Selection,
+    ) -> Result<(), String> {
+        match resume {
+            Some(Some(id)) => self.resume_with_selection(&id, selection)?,
+            Some(None) => {
+                self.open_sessions();
+                if let Some(menu) = self.state.selector.as_mut()
+                    && let super::selector::Purpose::Sessions { launch, .. } = &mut menu.purpose
+                {
+                    *launch = (!selection.is_empty()).then(|| selection.clone());
+                }
+            }
+            None => {}
+        }
+        Ok(())
+    }
+
     pub(super) fn watch_autosave(&self) {
         if let (Some(handle), Some(terminal)) = (&self.persistence, &self.terminal) {
             let waker = terminal.waker();
@@ -101,7 +121,6 @@ impl App {
 
     pub(super) fn open_sessions(&mut self) {
         self.state.clear_notice();
-        self.state.information = None;
         let result = crate::session::delete::sessions(self.agent.as_ref().unwrap());
         match result {
             Ok((mut sessions, warnings)) => {
@@ -139,42 +158,51 @@ impl App {
         id: &str,
         selection: &crate::cli::Selection,
     ) -> Result<(), String> {
-        self.flush_alerts()?;
         self.cancel_copy();
         // A draft still in the composer, from the commands sheet, comes along.
         let carried = self.take_composer();
+        let carried_ids: std::collections::BTreeSet<String> = carried
+            .attachments
+            .iter()
+            .map(|attachment| attachment.id.clone())
+            .collect();
+        let previous = self.persistence.as_ref().map(|handle| {
+            (
+                handle.store().attachments(&handle.id()),
+                handle.store().session_directory(&handle.id()),
+            )
+        });
         self.capture_input();
-        let result = crate::selection::resume(
+        let result = crate::selection::resume_with_attachments(
             self.agent.as_mut().unwrap(),
             id,
             selection,
             &self.config.settings,
             &self.config.store,
+            &carried_ids,
         );
         match result {
             Ok(status) => {
                 let agent = self.agent.as_ref().unwrap();
                 self.archive = agent.archive();
-                self.todo_message_len = usize::MAX;
                 self.persistence = agent.sessions();
                 self.watch_autosave();
                 let handle = self.persistence.as_ref().unwrap();
+                if !carried_ids.is_empty()
+                    && let Some((old_pool, old_dir)) = previous
+                    && !old_dir.join(crate::storage::layout::JOURNAL).exists()
+                {
+                    for id in &carried_ids {
+                        let _ = old_pool.remove_asset(id);
+                    }
+                    let _ = std::fs::remove_dir(old_dir.join(crate::storage::layout::ATTACHMENTS));
+                    let _ = std::fs::remove_dir(&old_dir);
+                }
                 let document = handle.snapshot();
                 let label = crate::sessions::label(&handle.store().code_for(&document.id));
-                if self.state.items.is_empty() {
-                    self.state.generation = self.state.generation.wrapping_add(1);
-                    self.state.changed();
-                } else {
-                    self.state.clear();
-                }
+                self.state.clear();
                 self.renderer.select(self.state.generation);
                 self.pending_command = None;
-                self.state.selector = None;
-                self.state.activity = None;
-                self.state.information = None;
-                self.state.clear_notice();
-                // The last outcome belonged to the conversation just left.
-                self.state.ending = None;
                 self.state
                     .queue
                     .reset(document.input.paused.as_ref().map(|draft| {
@@ -261,9 +289,7 @@ impl App {
                             resume_collaboration(&mut self.state, &mut running, turn_recorded);
                         }
                         Record::Local { .. } => self.state.separate_trace(),
-                        Record::ProcessUpdate { event }
-                        | Record::ProcessFinished { event }
-                        | Record::ProcessRootExited { event } => {
+                        Record::ProcessFinished { event } | Record::ProcessRootExited { event } => {
                             let event = self.archive.redactor.value(&event);
                             if event.get("in_turn") == Some(&Value::Bool(false)) {
                                 self.state.finish_tool_turn();
@@ -302,7 +328,6 @@ impl App {
                     self.state.process_receipt(event);
                 }
                 resume_collaboration(&mut self.state, &mut running, turn_recorded);
-                self.state.close_tools();
                 self.collaboration_observer = agent.collaboration();
                 self.watch_collaboration();
                 self.collaboration_records.clear();
@@ -314,21 +339,8 @@ impl App {
                     .map(|record| self.archive.redactor.value(&record))
                     .collect();
                 self.collaboration_return_pending = agent.has_open_collaboration_report();
-                // Saved records do not contain execution timings, except the
-                // time a process row carries in its own event.
                 if turn_recorded {
                     self.state.finish_tool_turn();
-                }
-                for item in &mut self.state.items {
-                    if let Item::Tool {
-                        id, presentation, ..
-                    } = item
-                    {
-                        presentation.started = None;
-                        if !id.starts_with("process:") {
-                            presentation.elapsed = None;
-                        }
-                    }
                 }
                 let cursor = document.input.draft.cursor;
                 self.state.editor.set(document.input.draft.prompt());
@@ -338,7 +350,6 @@ impl App {
                 self.state.suggestions.refresh(&self.state.editor.text);
                 self.input_dirty = true;
                 self.restore_staged();
-                self.refresh_todo();
                 self.local_start(&format!("/resume {id}"));
                 self.refresh_mode();
                 let mode = self.state.mode.name();
@@ -352,6 +363,16 @@ impl App {
             }
             Err(error) => {
                 super::recovery::carry_draft(&mut self.state.editor, carried);
+                self.capture_input();
+                if let Some(handle) = &self.persistence
+                    && handle
+                        .store()
+                        .session_directory(&handle.id())
+                        .join(crate::storage::layout::JOURNAL)
+                        .exists()
+                {
+                    let _ = handle.flush();
+                }
                 self.edited();
                 self.state.selector = None;
                 Err(self.archive.redactor.text(&error))

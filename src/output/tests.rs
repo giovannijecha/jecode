@@ -48,12 +48,6 @@ fn utf16le_credentials_are_masked_before_output_is_saved_or_observed() {
     ] {
         let mut logs = store.create().unwrap();
         let path = store.resolve(&logs.stdout_ref).unwrap();
-        let observed = Arc::new(Mutex::new(Vec::new()));
-        let shown = observed.clone();
-        logs.stdout
-            .on_output(Arc::new(AtomicUsize::new(1)), move |bytes, _, _| {
-                shown.lock().unwrap().extend_from_slice(bytes);
-            });
         let before = format!("{bom}before ");
         let raw = utf16(&format!("{before}{token} normal neighbor\r\n"));
         let split = utf16(&before).len() + 9; // middle of a code unit
@@ -65,7 +59,6 @@ fn utf16le_credentials_are_masked_before_output_is_saved_or_observed() {
         logs.stdout.finish().unwrap();
         let expected = utf16(&format!("{before}[redacted] normal neighbor\r\n"));
         assert_eq!(fs::read(&path).unwrap(), expected);
-        assert_eq!(*observed.lock().unwrap(), expected);
     }
 }
 

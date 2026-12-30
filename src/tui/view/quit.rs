@@ -41,16 +41,12 @@ pub(super) fn sheet<'a>(
         aside: Line::default(),
         field: None,
         draft_caret: false,
-        head: Vec::new(),
         body: Box::new(move |room| rows(&work, columns, room)),
-        total: None,
-        tail: Box::new(move |_| {
-            panel::confirm(
-                question,
-                &[key("Enter", "quit"), key("Esc", "cancel")],
-                width,
-            )
-        }),
+        tail: panel::confirm(
+            question,
+            &[key("Enter", "quit"), key("Esc", "cancel")],
+            width,
+        ),
         confirming: true,
     }
 }

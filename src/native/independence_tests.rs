@@ -19,14 +19,12 @@ fn turn_fixture() {
             completion(
                 "",
                 vec![tool_call(
-                    "owned-shell",
-                    "bash",
-                    Value::object([(
-                        "command",
-                        Value::string(
-                            "mkdir -p nested; printf ready > nested/value.txt; cat nested/value.txt",
-                        ),
-                    )]),
+                    "owned-write",
+                    "write",
+                    Value::object([
+                        ("path", Value::string("nested/value.txt")),
+                        ("content", Value::string("ready")),
+                    ]),
                 )],
             ),
         ),
@@ -57,7 +55,7 @@ fn turn_fixture() {
     );
     let archive = agent.archive();
     let messages = archive.messages.lock().unwrap();
-    for id in ["owned-shell", "owned-read"] {
+    for id in ["owned-write", "owned-read"] {
         let message = messages
             .iter()
             .find(|message| message.get("tool_call_id").and_then(Value::as_str) == Some(id))
@@ -65,7 +63,9 @@ fn turn_fixture() {
         let result =
             crate::json::parse(message.get("content").and_then(Value::as_str).unwrap()).unwrap();
         assert!(result.get("error").is_none(), "{result:?}");
-        assert!(result.encode().contains("ready"), "{result:?}");
+        if id == "owned-read" {
+            assert!(result.encode().contains("ready"), "{result:?}");
+        }
     }
     drop(messages);
     assert_eq!(fixture.finish().len(), 3);

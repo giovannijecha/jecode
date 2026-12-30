@@ -45,7 +45,10 @@ impl Tools {
         self.collaborators = collaborators;
     }
     pub fn include_credentials(&mut self, redactor: crate::redact::Redactor) {
-        self.outputs.include(redactor);
+        self.outputs.include(redactor.clone());
+        if let Some(pool) = &mut self.attachments {
+            pool.include_redactor(redactor);
+        }
     }
 
     pub fn configure_attachments(&mut self, pool: crate::attachments::Pool) {
@@ -72,12 +75,7 @@ impl Tools {
 
     /// Local inspection and stop control for the current conversation's processes.
     pub fn observe_processes(&self, redactor: crate::redact::Redactor) -> processes::Observer {
-        // A failed deletion can reset the runtime without changing the session.
-        let session = self
-            .temporary
-            .as_ref()
-            .and_then(|area| area.path().parent());
-        self.processes.observer(redactor, session)
+        self.processes.observer(redactor)
     }
 
     /// Terminal transitions the model has not seen, for the next request.

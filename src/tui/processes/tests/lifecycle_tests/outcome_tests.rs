@@ -25,11 +25,7 @@ fn a_failed_process_keeps_its_result_without_hiding_the_turn_summary() {
             200,
             completion(
                 "",
-                vec![bash(
-                    "start",
-                    "printf 'broken\\n' >&2; until [ -e go ]; do sleep 0.02; done; exit 3",
-                    true,
-                )],
+                vec![exec("start", &["err:broken\n", "wait:go", "exit:3"], true)],
             ),
         ),
         (200, completion("Started.", vec![])),
@@ -41,7 +37,7 @@ fn a_failed_process_keeps_its_result_without_hiding_the_turn_summary() {
     create(&directory, "go");
     wait_until(&mut app, |app| completion_rows(app) == 1);
     let transcript = rows(&app);
-    assert!(transcript.contains(" · exit 3"), "{transcript}");
+    assert!(transcript.contains("─ tool use ─"), "{transcript}");
     assert!(
         app.state.notice.is_none(),
         "completion must not create a notice"
@@ -59,7 +55,7 @@ fn a_failed_process_keeps_its_result_without_hiding_the_turn_summary() {
 fn a_successful_process_keeps_the_turn_ending_visible() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![bash("start", GATED, true)])),
+        (200, completion("", vec![exec("start", GATED, true)])),
         (200, completion("Started.", vec![])),
         (200, completion("It passed.", vec![])),
     ]);
@@ -83,13 +79,13 @@ fn a_saved_process_row_keeps_its_time_on_resume() {
     let home = Directory::new();
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![bash("start", GATED, true)])),
+        (200, completion("", vec![exec("start", GATED, true)])),
         (200, completion("Started.", vec![])),
     ]);
     let mut app = session_app(&home, &directory, &fixture);
     submit(&mut app, "Build.");
     wait_until(&mut app, |app| app.worker.is_none());
-    submit(&mut app, "/settings");
+    submit(&mut app, "/resume");
     create(&directory, "go");
     wait_until(&mut app, |app| completion_rows(app) == 1);
     let id = app.persistence.as_ref().unwrap().id();
@@ -99,10 +95,12 @@ fn a_saved_process_row_keeps_its_time_on_resume() {
     resumed.resume_session(&id);
     let elapsed = resumed.state.items.iter().find_map(|item| match item {
         Item::Tool {
-            id, presentation, ..
-        } if id.starts_with("process:") => Some(presentation.elapsed),
+            id,
+            result: Some(result),
+            ..
+        } if id.starts_with("process:") => result.get("elapsed_ms").and_then(Value::as_usize),
         _ => None,
     });
-    assert!(elapsed.unwrap().is_some());
+    assert!(elapsed.is_some());
     fixture.finish();
 }

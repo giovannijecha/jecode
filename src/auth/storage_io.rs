@@ -3,10 +3,10 @@
 use crate::auth::openai::native;
 use crate::cancel::Cancellation;
 use crate::json::{self, Value};
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{Read, Write};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub(crate) enum ReadError {
     Invalid(String),
@@ -64,6 +64,59 @@ pub(crate) fn protect_file(path: &Path, label: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub(super) fn ensure_dir(directory: &Path, label: &str) -> Result<(), String> {
+    let parent = directory
+        .parent()
+        .ok_or_else(|| format!("Invalid {label} path"))?;
+    if parent.exists() {
+        check_path(parent, true, label)?;
+    }
+    fs::create_dir_all(directory).map_err(|_| format!("Could not create {label} directory"))?;
+    check_path(directory, true, label)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(directory, fs::Permissions::from_mode(0o700))
+            .map_err(|_| format!("Could not protect {label} directory"))?;
+    }
+    #[cfg(windows)]
+    native::protect(directory, true)?;
+    Ok(())
+}
+
+pub(super) fn lock_dir(
+    directory: &Path,
+    label: &str,
+    cancel: &Cancellation,
+) -> Result<File, String> {
+    ensure_dir(directory, label)?;
+    let path = directory.join(".lock");
+    if crate::disk::metadata_if_present(&path)
+        .map_err(|_| format!("Could not inspect {label} lock"))?
+        .is_some()
+    {
+        check_path(&path, false, label)?;
+    }
+    let file = crate::disk::private_options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(|_| format!("Could not open {label} lock"))?;
+    protect_file(&path, label)?;
+    loop {
+        if cancel.requested() {
+            return Err("Operation cancelled".into());
+        }
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => cancel.wait(Duration::from_millis(50))?,
+            Err(TryLockError::Error(_)) => return Err(format!("Could not lock {label}s")),
+        }
+    }
+}
+
 pub(crate) fn atomic_write(
     directory: &Path,
     path: &Path,
@@ -113,6 +166,11 @@ pub(crate) fn read_json(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(ReadError::Io(format!("Could not inspect {label} record"))),
     };
+    if crate::disk::linked(&metadata) {
+        return Err(ReadError::Io(format!(
+            "{label} path contains a link or junction"
+        )));
+    }
     if !metadata.is_file() {
         return Err(ReadError::Io(format!(
             "{label} path has an unexpected type"
@@ -121,7 +179,6 @@ pub(crate) fn read_json(
     if metadata.len() > limit as u64 {
         return Err(ReadError::Invalid(format!("Invalid {label} record")));
     }
-    check_path(path, false, label).map_err(ReadError::Io)?;
     protect_file(path, label).map_err(ReadError::Io)?;
     let mut bytes = Vec::new();
     File::open(path)

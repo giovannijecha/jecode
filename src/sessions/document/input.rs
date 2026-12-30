@@ -1,5 +1,5 @@
 //! The composer state a session keeps: draft, queued prompts, the paused
-//! draft, staged attachments and an unanswered question's answers.
+//! draft and staged attachments.
 
 use super::{integer, prompt_list, prompts, required, string};
 use crate::attachments::{Attachment, Prompt};
@@ -64,7 +64,7 @@ impl Draft {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Input {
     pub draft: Draft,
-    /// Attachments staged by the line-based chat for its next message.
+    /// Attachments staged from an older saved session for the next message.
     pub staged: Vec<Attachment>,
     pub queued: Vec<Prompt>,
     pub paused: Option<Draft>,
@@ -121,9 +121,14 @@ impl Input {
     }
 
     pub(in crate::sessions) fn redacted(&self, redactor: &Redactor) -> Self {
+        let attachment = |item: &Attachment| Attachment {
+            name: redactor.text(&item.name),
+            ..item.clone()
+        };
+        let attachments = |items: &[Attachment]| items.iter().map(attachment).collect::<Vec<_>>();
         let draft = |draft: &Draft| {
             let (text, cursor) = redactor.text_cursor(&draft.text, draft.cursor);
-            let prompt = Prompt::new(text, draft.attachments.clone());
+            let prompt = Prompt::new(text, attachments(&draft.attachments));
             Draft {
                 cursor: if prompt.text.is_char_boundary(cursor) && cursor <= prompt.text.len() {
                     cursor
@@ -134,11 +139,15 @@ impl Input {
                 attachments: prompt.attachments,
             }
         };
-        let prompt =
-            |prompt: &Prompt| Prompt::new(redactor.text(&prompt.text), prompt.attachments.clone());
+        let prompt = |prompt: &Prompt| {
+            Prompt::new(
+                redactor.text(&prompt.text),
+                attachments(&prompt.attachments),
+            )
+        };
         Self {
             draft: draft(&self.draft),
-            staged: self.staged.clone(),
+            staged: attachments(&self.staged),
             queued: self.queued.iter().map(prompt).collect(),
             paused: self.paused.as_ref().map(draft),
             previous: self.previous.as_ref().map(draft),

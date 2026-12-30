@@ -1,6 +1,6 @@
 //! Help text rendered from the command table. Help never runs a command.
 
-use super::grammar::{self, Command, Opt};
+use super::grammar::{self, Opt};
 
 pub fn text(path: &[&str]) -> String {
     let command = grammar::command(path).unwrap_or(&grammar::ROOT);
@@ -115,15 +115,5 @@ fn option_rows(options: &[&Opt]) -> String {
                 if option.repeat { " (repeatable)" } else { "" }
             )
         })
-        .collect()
-}
-
-/// Shell-level commands for discovery inside the TUI.
-pub fn command_summaries() -> Vec<(String, String)> {
-    grammar::ROOT
-        .subcommands
-        .iter()
-        .filter(|command| command.name != "help")
-        .map(|command: &Command| (format!("jecode {}", command.name), command.summary.into()))
         .collect()
 }

@@ -21,7 +21,7 @@ public static class JecodeOpenAiNative {
 
     static int Fields(string op) {
         switch (op) {
-            case "random": case "sha256": case "protect_directory": case "protect_file": return 1;
+            case "random": case "protect_directory": case "protect_file": return 1;
             case "verify": return 4;
             default: return -1;
         }
@@ -72,9 +72,6 @@ public static class JecodeOpenAiNative {
             byte[] bytes = new byte[count];
             using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes);
             return Encoded(bytes);
-        } else if (op == "sha256") {
-            byte[] data = Convert.FromBase64String(lines[1]);
-            using (var hash = SHA256.Create()) return Encoded(hash.ComputeHash(data));
         } else if (op == "verify") {
             byte[] data = Convert.FromBase64String(lines[1]);
             byte[] signature = Convert.FromBase64String(lines[2]);

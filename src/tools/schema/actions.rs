@@ -4,16 +4,12 @@
 pub(in crate::tools) fn accepts(tool: &str, action: &str, field: &str) -> bool {
     match (tool, field) {
         ("process", "process_id") => action != "list",
-        ("process", "text" | "key") => action == "write",
-        ("process", "cols" | "rows") => action == "resize",
-        ("process", "wait_ms") => matches!(action, "poll" | "write" | "resize" | "interrupt"),
-        ("process", "output_limit_bytes" | "output_mode") => {
-            matches!(action, "poll" | "stop" | "write" | "resize" | "interrupt")
-        }
-        ("web", "url") => matches!(action, "fetch" | "download"),
-        ("web", "urls" | "crawl_id" | "max_pages" | "max_depth" | "same_origin") => {
-            action == "crawl"
-        }
+        ("process", "wait_ms") => action == "poll",
+        ("web", "url" | "body") => matches!(action, "fetch" | "download"),
+        (
+            "web",
+            "urls" | "crawl_id" | "path_prefix" | "max_pages" | "max_depth" | "same_origin",
+        ) => action == "crawl",
         ("browser", "browser_id") => action != "open",
         ("browser", "tab_id") => !matches!(action, "open" | "tabs" | "stop"),
         ("browser", "url") => matches!(action, "open" | "navigate"),
@@ -34,9 +30,28 @@ pub(in crate::tools) fn accepts(tool: &str, action: &str, field: &str) -> bool {
         ("agent", "tasks") => action == "create",
         ("agent", "instructions" | "context") => action == "update",
         ("agent", "timeout_ms") => action == "wait",
-        ("agent", "note" | "report_version") => action == "review",
+        ("agent", "note" | "report_version" | "close") => action == "review",
         ("agent", "path" | "offset" | "limit") => action == "diff",
-        ("todo_list", "title" | "tasks") => action != "get",
         _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accepts;
+
+    #[test]
+    fn action_specific_fields_are_gated_before_dispatch() {
+        assert!(accepts("process", "poll", "wait_ms"));
+        assert!(!accepts("process", "list", "wait_ms"));
+        assert!(!accepts("process", "stop", "wait_ms"));
+        assert!(accepts("process", "stop", "process_id"));
+        assert!(!accepts("process", "list", "process_id"));
+        assert!(accepts("web", "crawl", "path_prefix"));
+        assert!(!accepts("web", "fetch", "path_prefix"));
+        assert!(accepts("web", "fetch", "body"));
+        assert!(!accepts("web", "crawl", "body"));
+        assert!(accepts("agent", "review", "close"));
+        assert!(!accepts("agent", "list", "close"));
     }
 }

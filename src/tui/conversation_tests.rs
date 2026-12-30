@@ -136,7 +136,7 @@ fn new_without_a_usable_selection_keeps_the_draft_and_offers_configuration() {
         let notice = app.state.notice.as_ref().unwrap();
         assert!(matches!(notice.kind, Kind::Warning));
         assert_eq!(notice.text, "No configured provider");
-        assert_eq!(notice.action.unwrap().0, "/settings");
+        assert_eq!(notice.action.unwrap().0, "jecode setup");
         assert_eq!(app.persistence.as_ref().unwrap().id(), old);
         assert_eq!(app.state.editor.text, "kept draft");
         assert!(
@@ -165,7 +165,7 @@ fn deleting_current_without_a_usable_selection_warns_before_starting_the_job() {
         let notice = app.state.notice.as_ref().unwrap();
         assert!(matches!(notice.kind, Kind::Warning));
         assert_eq!(notice.text, "No configured provider");
-        assert_eq!(notice.action.unwrap().0, "/settings");
+        assert_eq!(notice.action.unwrap().0, "jecode setup");
         assert_eq!(app.persistence.as_ref().unwrap().id(), old);
         assert_eq!(app.state.editor.text, "kept draft");
     }

@@ -10,11 +10,8 @@ fn active_command_controls_describe_execution_queueing_and_closing() {
         ("/", "queue"),
         ("/copy", "run"),
         ("/COPY latest", "run"),
-        ("/process", "run"),
-        ("/TODO", "run"),
-        ("/settings", "run"),
         ("/MODEL", "run"),
-        ("/agents", "run"),
+        ("/mode", "run"),
         ("/resume ABC123", "queue"),
     ] {
         state.editor.replace(command.into());
@@ -43,7 +40,7 @@ fn active_command_controls_describe_execution_queueing_and_closing() {
 
 #[test]
 fn narrow_panels_keep_the_keyboard_controls_readable_instead_of_cutting_the_footer() {
-    let mut state = State {
+    let state = State {
         width: 40,
         selector: Some(Selector::sessions(&sessions(), "1234-56-0")),
         ..State::default()
@@ -60,30 +57,6 @@ fn narrow_panels_keep_the_keyboard_controls_readable_instead_of_cutting_the_foot
     assert!(controls.contains("Ctrl+D delete"), "{controls}");
     assert!(controls.contains("Esc close"), "{controls}");
     assert!(!controls.contains('…'));
-    // The key form's keys end the dock whole, wrapping when they must.
-    state.selector = Some(Selector::key("openrouter"));
-    for width in [30, 40, 60] {
-        state.width = width;
-        let key = frame(&state, "fixture/model", "directory");
-        let rows: Vec<_> = key.live.iter().map(Line::plain).collect();
-        // The title rule sits above the field, which holds the only caret.
-        let title = rows
-            .iter()
-            .position(|row| row.contains("Provider") || row.contains("API key"))
-            .unwrap();
-        assert!(title < key.cursor.unwrap().0, "{rows:#?}");
-        let controls = rows[key.cursor.unwrap().0 + 1..].concat();
-        assert!(controls.contains("Enter validate and save"), "{rows:#?}");
-        assert!(controls.contains("Esc back"), "{rows:#?}");
-        assert!(!controls.contains('…'), "{rows:#?}");
-    }
-    // With room, the title rule names where the key is stored.
-    assert!(
-        frame(&state, "fixture/model", "directory")
-            .live
-            .iter()
-            .any(|line| line.plain().contains("~/.jecode/config.json"))
-    );
 }
 
 #[test]
@@ -95,7 +68,7 @@ fn narrow_key_rows_keep_enter_and_escape_before_movement() {
     ];
     for width in [24, 30] {
         let one = panel::row(&hints, width).plain();
-        let many = panel::keys(&hints, width, true)
+        let many = panel::keys(&hints, width)
             .into_iter()
             .map(|line| line.plain())
             .collect::<Vec<_>>()

@@ -373,7 +373,7 @@ fn plain_staged_attachments_become_one_visible_tui_element() {
     );
     first.enable_sessions(home.path()).unwrap();
     let handle = first.sessions().unwrap();
-    let pool = handle.store().attachments();
+    let pool = handle.store().attachments(&handle.id());
     let attachment = pool.import_bytes("pending.txt", b"pending").unwrap();
     let mut input = handle.snapshot().input;
     input.draft = crate::sessions::Draft::from_prompt("existing draft".into());

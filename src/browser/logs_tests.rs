@@ -510,3 +510,31 @@ fn logs_action_pages_compact_entries_and_saves_raw_records() {
     drop(browser);
     server.join().unwrap();
 }
+
+#[test]
+fn logs_mask_credential_crossing_text_limit_boundary() {
+    let mut log = EventLog::default();
+    let secret = "sk-browser-boundary-secret-123456";
+    let mut message = "x".repeat(290);
+    message.push_str(secret);
+    log.push(Value::object([
+        ("method", Value::string("Runtime.consoleAPICalled")),
+        (
+            "params",
+            Value::object([
+                ("type", Value::string("log")),
+                (
+                    "args",
+                    Value::Array(vec![Value::object([("value", Value::string(&message))])]),
+                ),
+            ]),
+        ),
+    ]));
+    let redactor = crate::redact::Redactor::new(secret.into());
+    let page = log
+        .page_with_redactor(Filter::Default, 10, None, &redactor)
+        .unwrap();
+    let entry_text = page.entries[0].get("text").and_then(Value::as_str).unwrap();
+    assert!(!entry_text.contains("sk-browser-boundary"));
+    assert!(entry_text.contains("[redacted]") || entry_text.ends_with('…'));
+}

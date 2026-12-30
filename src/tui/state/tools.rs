@@ -55,8 +55,7 @@ impl State {
 
     fn record_result(&mut self, index: usize) -> Option<usize> {
         let Item::Tool {
-            name,
-            result: Some(result),
+            result: Some(_),
             presentation,
             ..
         } = &self.items[index]
@@ -64,9 +63,8 @@ impl State {
             return None;
         };
         let start = presentation.trace_start;
-        let priority = crate::tui::cards::priority(name, result);
         if let Item::Tool { presentation, .. } = &mut self.items[start] {
-            presentation.trace.record(index, priority);
+            presentation.trace.record();
         }
         Some(start)
     }
@@ -108,7 +106,6 @@ impl State {
 
     /// Local commands and compaction break adjacency without adding a row or ending a turn.
     pub(in crate::tui) fn separate_trace(&mut self) {
-        self.close_tools();
         self.tool_details.next_group();
     }
 

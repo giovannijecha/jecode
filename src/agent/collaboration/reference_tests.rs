@@ -19,11 +19,12 @@ fn main_agent(project: &Directory, home: &Directory) -> Agent {
 /// The saved stdout reference of a command that prints `text`.
 fn saved(agent: &Agent, text: &str) -> String {
     let result = agent.tools.execute(
-        "bash",
-        &Value::object([("command", Value::string(format!("printf '{text}'")))]).encode(),
+        "execute",
+        &crate::test_support::execute_args(&[&format!("out:{text}")]).encode(),
     );
     result
-        .get("stdout_file")
+        .get("stdout")
+        .and_then(|s| s.get("reference"))
         .and_then(Value::as_str)
         .unwrap_or_else(|| panic!("{result:?}"))
         .to_owned()

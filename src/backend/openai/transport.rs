@@ -1,19 +1,12 @@
 //! Native HTTPS boundary for OpenAI requests.
 
 use super::{Api, Credential};
+use crate::backend::headers::{HttpRequest, HttpResponse, sanitize_failure};
 use crate::backend::{Failure, FailureKind, FailureReason, quota_exhausted};
 use crate::json::{self, Value};
 use crate::redact::Redactor;
-use std::time::Duration;
 
 const DIAGNOSTIC_LIMIT: usize = 64 * 1024;
-
-pub(super) struct Response {
-    pub body: String,
-    pub status: u16,
-    pub request_id: Option<String>,
-    pub retry_after: Option<Duration>,
-}
 
 impl Api {
     pub(super) fn get(&self, path: &str) -> Result<Value, Failure> {
@@ -27,7 +20,7 @@ impl Api {
         body: &str,
         session: Option<&str>,
         observer: &mut dyn FnMut(&[u8]) -> Result<(), String>,
-    ) -> Result<Response, Failure> {
+    ) -> Result<HttpResponse, Failure> {
         self.raw("POST", path, Some(body), session, observer)
     }
 
@@ -45,7 +38,7 @@ impl Api {
         body: Option<&str>,
         session: Option<&str>,
         observer: &mut dyn FnMut(&[u8]) -> Result<(), String>,
-    ) -> Result<Response, Failure> {
+    ) -> Result<HttpResponse, Failure> {
         let token = self.bearer()?;
         let url = format!("{}{path}", self.base_url);
         let authorization = format!("Bearer {token}");
@@ -60,101 +53,29 @@ impl Api {
         if let (Credential::Account(_), Some(session)) = (&self.credential, session) {
             headers.push(("session-id", session));
         }
-        let mut decoder = crate::backend::headers::ResponseHeaders::new(
-            "OpenAI",
-            Some("x-request-id"),
-            DIAGNOSTIC_LIMIT,
-            body.is_none(),
-        );
-        let mut observer_failed = false;
-        let output = crate::http::run(
-            crate::http::Request {
+        crate::backend::headers::send(
+            HttpRequest {
+                provider: "OpenAI",
                 url: &url,
                 method,
                 headers: &headers,
                 body: body.map(str::as_bytes),
-                timeout: None,
-                idle: Some(Duration::from_secs(120)),
-                output_limit: DIAGNOSTIC_LIMIT,
+                request_id_header: Some("x-request-id"),
+                diagnostic_limit: DIAGNOSTIC_LIMIT,
+                collect_body: body.is_none(),
             },
             &self.cancellation,
-            &mut |bytes| {
-                let result = decoder.feed(bytes, observer);
-                if result.is_err() {
-                    observer_failed = true;
+            &self.redactor(),
+            observer,
+            |status, text| {
+                let parsed = json::parse(text).ok();
+                let mut error = failure(parsed.as_ref(), Some(status));
+                if parsed.is_none() {
+                    error.diagnostic = Some(text.to_owned());
                 }
-                result
+                error
             },
         )
-        .map_err(|error| {
-            let message = self.redactor().text(&error);
-            let mut failure = if observer_failed || self.cancellation.requested() {
-                Failure::from(message)
-            } else {
-                Failure::temporary(message)
-            };
-            if let Some(status) = decoder.status {
-                failure.message.push_str(&format!("; HTTP {status}"));
-            }
-            if let Some(id) = &decoder.request_id {
-                failure.message.push_str(&format!("; request id: {id}"));
-            }
-            failure.retry_after = decoder.retry_after;
-            failure
-        })?;
-        if output.cancelled {
-            return Err(Failure::from("Operation cancelled"));
-        }
-        if output.timed_out {
-            return Err(Failure::temporary("OpenAI connection became inactive"));
-        }
-        if output.exit_code != Some(0) {
-            let (_, stderr) = self
-                .redactor()
-                .byte_prefix(&output.stderr, output.stderr_bytes == output.stderr.len());
-            let stderr = String::from_utf8_lossy(&stderr);
-            let message = format!(
-                "Could not reach OpenAI via native HTTP (exit {}): {}",
-                output
-                    .exit_code
-                    .map_or_else(|| "unknown".into(), |code| code.to_string()),
-                stderr.trim()
-            );
-            return Err(if crate::http::retryable(&output) {
-                Failure::temporary(message)
-            } else {
-                Failure::from(message)
-            });
-        }
-        let status = decoder
-            .status
-            .ok_or_else(|| Failure::temporary("OpenAI returned no HTTP status"))?;
-        let body = if (200..300).contains(&status) {
-            String::from_utf8(decoder.body)
-                .map_err(|_| Failure::from("OpenAI returned invalid UTF-8"))?
-        } else {
-            // A bounded diagnostic can end inside a UTF-8 sequence.
-            String::from_utf8_lossy(&decoder.body).into_owned()
-        };
-        if !(200..300).contains(&status) {
-            let parsed = json::parse(&body).ok();
-            let mut error = failure(parsed.as_ref(), Some(status));
-            error.retry_after = decoder.retry_after;
-            if parsed.is_none() {
-                error.diagnostic = Some(body);
-            }
-            if let Some(id) = decoder.request_id {
-                error.message.push_str(&format!("; request id: {id}"));
-            }
-            sanitize(&mut error, &self.redactor());
-            return Err(error);
-        }
-        Ok(Response {
-            body,
-            status,
-            request_id: decoder.request_id,
-            retry_after: decoder.retry_after,
-        })
     }
 }
 
@@ -226,7 +147,18 @@ pub(super) fn failure(value: Option<&Value>, status: Option<u16>) -> Failure {
         } else {
             FailureKind::Terminal
         },
-        reason: rate_limited.then_some(FailureReason::RateLimited),
+        reason: if rate_limited {
+            Some(FailureReason::RateLimited)
+        } else if !quota
+            && (status == Some(401)
+                || markers
+                    .into_iter()
+                    .any(|marker| matches!(marker, "invalid_api_key" | "authentication_error")))
+        {
+            Some(FailureReason::RejectedKey)
+        } else {
+            None
+        },
         message,
         diagnostic: value.map(Value::encode),
         retry_after: None,
@@ -235,18 +167,7 @@ pub(super) fn failure(value: Option<&Value>, status: Option<u16>) -> Failure {
 }
 
 pub(super) fn sanitize(failure: &mut Failure, redactor: &Redactor) {
-    fn field(value: &mut String, redactor: &Redactor) {
-        *value = redactor.text(value);
-        if value.len() > 8192 {
-            let end = value.floor_char_boundary(8192);
-            value.truncate(end);
-            value.push_str(" [diagnostic truncated]");
-        }
-    }
-    field(&mut failure.message, redactor);
-    if let Some(diagnostic) = &mut failure.diagnostic {
-        field(diagnostic, redactor);
-    }
+    sanitize_failure(failure, redactor);
 }
 
 #[cfg(test)]
@@ -372,5 +293,41 @@ mod tests {
                 .unwrap()
                 .contains("[diagnostic truncated]")
         );
+    }
+
+    #[test]
+    fn rejected_key_is_classified_only_for_authentication_failures() {
+        let unauthorized = failure(
+            Some(&json::parse(r#"{"error":{"message":"Incorrect API key provided"}}"#).unwrap()),
+            Some(401),
+        );
+        assert_eq!(unauthorized.kind, FailureKind::Terminal);
+        assert_eq!(unauthorized.reason, Some(FailureReason::RejectedKey));
+
+        for body in [
+            r#"{"error":{"code":"invalid_api_key","message":"bad key"}}"#,
+            r#"{"error":{"type":"authentication_error","message":"bad auth"}}"#,
+        ] {
+            let parsed = json::parse(body).unwrap();
+            let err = failure(Some(&parsed), Some(400));
+            assert_eq!(err.kind, FailureKind::Terminal);
+            assert_eq!(err.reason, Some(FailureReason::RejectedKey));
+        }
+
+        let forbidden = failure(
+            Some(&json::parse(r#"{"error":{"message":"org mismatch"}}"#).unwrap()),
+            Some(403),
+        );
+        assert_eq!(forbidden.reason, None);
+
+        let quota = failure(
+            Some(
+                &json::parse(r#"{"error":{"code":"insufficient_quota","message":"quota"}}"#)
+                    .unwrap(),
+            ),
+            Some(401),
+        );
+        assert_eq!(quota.kind, FailureKind::Terminal);
+        assert_eq!(quota.reason, None);
     }
 }

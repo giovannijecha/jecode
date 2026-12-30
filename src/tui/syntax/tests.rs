@@ -367,34 +367,6 @@ fn profiles_cover_markdown_c_toml_and_powershell() {
 }
 
 #[test]
-fn perl_patterns_and_quote_like_operators_never_open_stray_strings() {
-    let perl = lexed(
-        "perl",
-        &[
-            "$text =~ s/harness's/x/g; # fix",
-            "print \"ok\" if $#items > 0;",
-            "my @parts = split /,/, qw(a b);",
-            "$name =~ m{a{2}}i and print 'done';",
-        ],
-    );
-    assert!(styled(&perl[0], "s/harness's/x/g", CODE_STRING));
-    assert!(styled(&perl[0], "; ", CODE_TEXT));
-    assert!(styled(&perl[0], "# fix", MUTED));
-    // The apostrophe left no string open for the following lines.
-    assert!(styled(&perl[1], "print", KEYWORD));
-    assert!(styled(&perl[1], "\"ok\"", CODE_STRING));
-    assert!(styled(&perl[1], "$#items > ", CODE_TEXT));
-    assert!(styled(&perl[2], "my", KEYWORD));
-    assert!(styled(&perl[2], "/,/", CODE_STRING));
-    assert!(styled(&perl[2], "qw(a b)", CODE_STRING));
-    assert!(styled(&perl[3], "m{a{2}}i", CODE_STRING));
-    assert!(styled(&perl[3], "and", KEYWORD));
-    assert!(styled(&perl[3], "'done'", CODE_STRING));
-    // Division stays code.
-    assert!(styled(&lexed("pm", &["$x / $y"])[0], "$x / $y", CODE_TEXT));
-}
-
-#[test]
 fn profiles_cover_ruby_lua_php_and_batch() {
     let ruby = lexed("rb", &["def ready? # ask", "  return \"yes\" unless nil"]);
     assert!(styled(&ruby[0], "def", KEYWORD));
@@ -478,4 +450,11 @@ fn short_and_long_fenced_labels_select_the_same_profiles() {
     }
     let row = Highlighter::new("unknown").line("fn x() { \"s\" } // 40");
     assert!(row.spans.iter().all(|span| span.style == CODE_TEXT));
+}
+
+#[test]
+fn html_comment_ignores_overlapping_opening_delimiter() {
+    let row = Highlighter::new("html").line("<!--> still comment --><b>ok</b>");
+    assert!(styled(&row, "still comment", MUTED));
+    assert!(styled(&row, "<b", STRONG));
 }

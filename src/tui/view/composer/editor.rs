@@ -6,7 +6,7 @@ use crate::tui::{
     motion::WriteHint,
     state::State,
     text,
-    theme::{BADGE_IDLE, CURSOR, DIM, LIT, STRONG},
+    theme::{BADGE_IDLE, CURSOR, DIM, LIT, MUTED, STRONG},
 };
 
 pub(super) struct Input {
@@ -40,14 +40,20 @@ pub(super) fn input(state: &State, columns: usize, limit: usize) -> Input {
     let editor = &state.editor;
     if editor.text.is_empty() {
         editor.set_scroll(0);
+        let line = placeholder(state, columns).caret(0, CURSOR);
+        let (line, column) = if columns >= 7 {
+            (line.indent("→ ", STRONG), 2)
+        } else {
+            (line, 0)
+        };
         return Input {
-            lines: vec![placeholder(state, columns).caret(0, CURSOR)],
-            cursor: (0, 0),
+            lines: vec![line],
+            cursor: (0, column),
             position: String::new(),
         };
     }
     if columns < 7 {
-        let (value, column) = editor.viewport(columns, false);
+        let (value, column) = editor.viewport(columns);
         return Input {
             lines: vec![Line::new(&value, STRONG).caret(column, CURSOR)],
             cursor: (0, column),
@@ -56,7 +62,7 @@ pub(super) fn input(state: &State, columns: usize, limit: usize) -> Input {
     }
     let limit = limit.clamp(1, window(state));
     let width = super::super::input_width(columns);
-    let layout = editor.layout(width, true);
+    let layout = editor.layout(width);
     let total = layout.rows.len();
     // Anchor the viewport stably: scroll only when the caret leaves the visible window.
     let mut start = editor.scroll().min(total.saturating_sub(limit));
@@ -80,15 +86,68 @@ pub(super) fn input(state: &State, columns: usize, limit: usize) -> Input {
         }
         line.push(&row.text[at..], STRONG);
         if index == layout.cursor.0 {
-            let column = layout.cursor.1.min(columns.saturating_sub(1));
+            let column = layout.cursor.1.min(width);
             line = line.caret(column, CURSOR);
-            cursor = (lines.len(), column);
+            cursor = (lines.len(), (column + 2).min(columns.saturating_sub(1)));
         }
-        lines.push(line);
+        let (prefix, style) = if index == 0 {
+            ("→ ", STRONG)
+        } else {
+            ("  ", MUTED)
+        };
+        lines.push(line.indent(prefix, style));
     }
     Input {
         lines,
         cursor,
         position: panel::position(start, end, total),
     }
+}
+
+/// Draw the active filter at the same origin as the draft.
+pub(super) fn field_rows(
+    field: &panel::Field,
+    columns: usize,
+    limit: usize,
+) -> (Vec<Line>, (usize, usize)) {
+    let width = columns.max(1);
+    if field.value.is_empty() {
+        let line = Line::new(&field.placeholder, DIM);
+        return (vec![line.shortened(columns).caret(0, CURSOR)], (0, 0));
+    }
+    // Split at the width, finding the caret's row and cell as it passes.
+    let mut parts = vec![String::new()];
+    let (mut cells, mut at, mut caret) = (0, 0, None);
+    for glyph in crate::tui::text::glyphs(&field.value) {
+        if cells > 0 && cells + glyph.cells > width {
+            parts.push(String::new());
+            cells = 0;
+        }
+        if caret.is_none() && at >= field.caret {
+            caret = Some((parts.len() - 1, cells));
+        }
+        parts.last_mut().unwrap().push_str(glyph.text);
+        cells += glyph.cells;
+        at += glyph.cells;
+    }
+    // A caret past the last glyph needs a cell of its own.
+    if caret.is_none() && cells >= columns {
+        parts.push(String::new());
+        cells = 0;
+    }
+    let (row, cell) = caret.unwrap_or((parts.len() - 1, cells));
+    let limit = limit.max(1);
+    let first = row
+        .saturating_sub(limit / 2)
+        .min(parts.len().saturating_sub(limit));
+    let shown = parts.len().min(first + limit);
+    let mut lines = Vec::with_capacity(shown - first);
+    for (index, part) in parts.iter().enumerate().take(shown).skip(first) {
+        let mut line = Line::new(part, STRONG).shortened(columns);
+        if index == row {
+            line = line.caret(cell.min(width - 1), CURSOR);
+        }
+        lines.push(line);
+    }
+    (lines, (row - first, cell.min(width - 1)))
 }

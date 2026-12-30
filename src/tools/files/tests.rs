@@ -64,7 +64,8 @@ fn file_change_is_captured_only_after_successful_text_modification() {
         &Cancellation::default(),
     )
     .unwrap();
-    assert_eq!(result.get("bytes_written"), Some(&Value::number(8)));
+    assert_eq!(result.get("status"), Some(&Value::string("created")));
+    assert_eq!(result.get("bytes"), Some(&Value::number(8)));
     let created = created.unwrap();
     assert!(created.created);
     assert_eq!((created.added, created.removed), (2, 0));
@@ -97,7 +98,8 @@ fn replacing_binary_content_keeps_write_available_without_claiming_a_creation() 
         &Cancellation::default(),
     )
     .unwrap();
-    assert_eq!(result.get("bytes_written"), Some(&Value::number(5)));
+    assert_eq!(result.get("status"), Some(&Value::string("replaced")));
+    assert_eq!(result.get("bytes"), Some(&Value::number(5)));
     assert!(change.is_none());
     assert_eq!(fs::read_to_string(root.join("binary")).unwrap(), "text\n");
 }
@@ -113,7 +115,8 @@ fn oversized_previous_text_does_not_prevent_a_write_or_claim_a_diff() {
         &Cancellation::default(),
     )
     .unwrap();
-    assert_eq!(result.get("bytes_written"), Some(&Value::number(12)));
+    assert_eq!(result.get("status"), Some(&Value::string("replaced")));
+    assert_eq!(result.get("bytes"), Some(&Value::number(12)));
     assert!(change.is_none());
     assert_eq!(
         fs::read_to_string(root.join("large.txt")).unwrap(),
@@ -133,10 +136,8 @@ fn editing_large_text_preserves_exact_content_without_a_diff_payload() {
         &Cancellation::default(),
     )
     .unwrap();
-    assert_eq!(
-        result.get("bytes_written"),
-        Some(&Value::number(original.len()))
-    );
+    assert_eq!(result.get("status"), Some(&Value::string("edited")));
+    assert_eq!(result.get("applied"), Some(&Value::number(1)));
     assert!(change.is_none());
     assert_eq!(
         fs::read_to_string(root.join("large.txt")).unwrap(),
@@ -294,13 +295,14 @@ fn invalid_text_is_rejected_and_large_files_are_paged_without_losing_long_lines(
             &root,
             &Value::object([
                 ("path", Value::string("source")),
+                ("offset", Value::number(1)),
                 ("byte_offset", Value::number(byte_offset)),
             ]),
         )
         .unwrap();
         let text = page.get("content").and_then(Value::as_str).unwrap();
         assert!(text.len() <= OUTPUT_LIMIT);
-        restored.push_str(text);
+        restored.push_str(text.strip_prefix("1: ").unwrap());
         if let Some(next) = page.get("next_byte_offset").and_then(Value::as_usize) {
             assert!(next > byte_offset);
             byte_offset = next;
@@ -309,18 +311,17 @@ fn invalid_text_is_rejected_and_large_files_are_paged_without_losing_long_lines(
         }
     }
     assert_eq!(restored, content);
-    let eof = read(
-        &root,
-        &Value::object([
-            ("path", Value::string("source")),
-            ("byte_offset", Value::number(content.len())),
-        ]),
-    )
-    .unwrap();
-    assert_eq!(eof.get("bytes_returned"), Some(&Value::number(0)));
-    assert_eq!(eof.get("offset"), Some(&Value::Null));
-    assert_eq!(eof.get("truncated"), Some(&Value::Bool(false)));
-    assert!(eof.get("next_byte_offset").is_none());
+    assert!(
+        read(
+            &root,
+            &Value::object([
+                ("path", Value::string("source")),
+                ("offset", Value::number(1)),
+                ("byte_offset", Value::number(content.len())),
+            ]),
+        )
+        .is_err()
+    );
     let editable = format!("{content}\nunique-tail");
     write(
         &root,
@@ -404,7 +405,7 @@ fn symbolic_links_cannot_escape_the_file_tool_root() {
 }
 
 #[test]
-fn split_numbered_lines_resume_by_byte_without_repeating_the_prefix() {
+fn split_numbered_lines_resume_by_line_relative_byte_offset() {
     let source = format!("first\r\n{}\nend", "🦀".repeat(17_000));
     let read = |args| {
         read_text_page(&source, &args, &Cancellation::default(), &Redactor::empty()).unwrap()
@@ -423,19 +424,27 @@ fn split_numbered_lines_resume_by_byte_without_repeating_the_prefix() {
         .strip_prefix("2: ")
         .unwrap();
     let next = page.get("next_byte_offset").unwrap();
-    assert_eq!(next.as_usize(), Some("first\r\n".len() + preview.len()));
-    let rest = read(Value::object([("byte_offset", next.clone())]));
+    assert_eq!(next.as_usize(), Some(preview.len()));
+    let rest = read(Value::object([
+        ("offset", Value::number(2)),
+        ("byte_offset", next.clone()),
+    ]));
     assert_eq!(rest.get("truncated"), Some(&Value::Bool(false)));
-    for key in [
-        "partial_line",
-        "next_offset",
-        "next_byte_offset",
-        "total_lines",
-    ] {
+    assert_eq!(rest.get("total_lines"), Some(&Value::number(3)));
+    for key in ["partial_line", "next_offset", "next_byte_offset"] {
         assert!(rest.get(key).is_none(), "unexpected {key}");
     }
     let tail = rest.get("content").unwrap().as_str().unwrap();
-    assert_eq!(format!("first\r\n{preview}{tail}"), source);
+    let (line2_rest, line3) = tail.split_once('\n').unwrap();
+    assert_eq!(
+        format!(
+            "first\r\n{}{}\n{}",
+            preview,
+            line2_rest.strip_prefix("2: ").unwrap(),
+            line3.strip_prefix("3: ").unwrap()
+        ),
+        source
+    );
 }
 
 #[test]
@@ -451,13 +460,13 @@ fn large_writes_compare_content_even_when_no_diff_is_captured() {
         )
         .unwrap()
     };
-    assert_eq!(save(&text).get("changed"), Some(&Value::Bool(false)));
+    assert_eq!(save(&text).get("status"), Some(&Value::string("unchanged")));
+    assert_eq!(save(&text).get("bytes"), Some(&Value::number(text.len())));
     text.pop();
     text.push('y');
-    assert_eq!(
-        save(&text).get("bytes_written"),
-        Some(&Value::number(text.len()))
-    );
+    let replaced = save(&text);
+    assert_eq!(replaced.get("status"), Some(&Value::string("replaced")));
+    assert_eq!(replaced.get("bytes"), Some(&Value::number(text.len())));
     assert_eq!(fs::read_to_string(root.join("large.txt")).unwrap(), text);
 }
 
@@ -470,14 +479,15 @@ fn writing_identical_content_skips_disk_replacement_and_reports_unchanged() {
         &arguments(&[("path", "same.txt"), ("content", "unchanged\n")]),
     )
     .unwrap();
-    assert_eq!(first.get("bytes_written"), Some(&Value::number(10)));
+    assert_eq!(first.get("status"), Some(&Value::string("created")));
+    assert_eq!(first.get("bytes"), Some(&Value::number(10)));
     let second = write(
         &root,
         &arguments(&[("path", "same.txt"), ("content", "unchanged\n")]),
     )
     .unwrap();
-    assert_eq!(second.get("bytes_written"), Some(&Value::number(0)));
-    assert_eq!(second.get("changed"), Some(&Value::Bool(false)));
+    assert_eq!(second.get("status"), Some(&Value::string("unchanged")));
+    assert_eq!(second.get("bytes"), Some(&Value::number(10)));
     assert_eq!(
         fs::read_to_string(root.join("same.txt")).unwrap(),
         "unchanged\n"

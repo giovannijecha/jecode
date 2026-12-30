@@ -71,7 +71,7 @@ fn layout_work_is_bounded_and_finalization_appends_the_original_stream_only_once
 }
 
 #[test]
-fn a_finished_tool_stays_live_until_bookkeeping_is_settled_without_visual_change() {
+fn a_finished_tool_settles_immediately_into_cached_blocks() {
     let mut state = State::default();
     state.event(Event::ToolStarted {
         id: "one".into(),
@@ -86,24 +86,9 @@ fn a_finished_tool_stays_live_until_bookkeeping_is_settled_without_visual_change
     });
     let mut layout = Layout::default();
     layout.prepare(&state, 39, 64);
-    assert_eq!(layout.blocks.len(), 1);
-    assert!(
-        layout.pending(&state)[0]
-            .plain()
-            .starts_with("↳ read fixture.rs")
-    );
-    let pending = layout.pending(&state).to_vec();
-    state.close_tools();
-    layout.prepare(&state, 39, 64);
     assert_eq!(layout.blocks.len(), 2);
-    assert_eq!(layout.blocks[1], pending);
-    assert!(matches!(
-        state.items[0],
-        Item::Tool {
-            last: Some(true),
-            ..
-        }
-    ));
+    assert!(layout.pending(&state).is_empty());
+    assert!(layout.blocks[1][0].plain().contains("─ tool use ─"));
 }
 
 #[test]
@@ -237,12 +222,12 @@ fn simultaneous_read_completions_keep_the_earlier_layout_cached() {
             layout.blocks.len()
         );
         assert_eq!(&layout.blocks[..prior.len()], prior.as_slice());
-        state.close_tools();
         let output = shown(&mut layout, &state);
-        assert_eq!(output.matches('↳').count(), 1);
-        assert!(output.contains("read src/0.rs"));
-        assert!(output.contains(&format!("read src/{}.rs", calls - 1)));
-        assert!(output.contains(&format!("+{}", calls - 2)));
+        assert_eq!(output.matches("tool use").count(), 1);
+        assert!(
+            output.contains(&format!("─ tool use · {calls} ─")),
+            "{output}"
+        );
     }
 }
 
@@ -255,7 +240,6 @@ fn a_layout_older_than_the_bounded_tool_history_still_matches_a_fresh_layout() {
     state.begin_tool_turn();
     read(&mut state, "a", "src/a.rs");
     finish_read(&mut state, "a");
-    state.close_tools();
     state.finish_tool_turn();
     let mut layout = Layout::default();
     shown(&mut layout, &state);
@@ -267,7 +251,6 @@ fn a_layout_older_than_the_bounded_tool_history_still_matches_a_fresh_layout() {
             read(&mut state, &id, &format!("src/{id}.rs"));
             finish_read(&mut state, &id);
         }
-        state.close_tools();
         state.finish_tool_turn();
     }
     assert_eq!(

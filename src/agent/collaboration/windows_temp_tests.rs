@@ -16,7 +16,7 @@ fn collaborator_under_a_long_home_starts_programs_through_cmd() {
     let base = Directory::new();
     // Long enough that the collaborator's area exceeds MAX_PATH while the
     // main agent's stays within it, as in the reported benchmark home.
-    let padding = 140usize
+    let padding = 210usize
         .saturating_sub(base.path().as_os_str().len())
         .max(1);
     let home = base.path().join("h".repeat(padding));
@@ -28,15 +28,18 @@ fn collaborator_under_a_long_home_starts_programs_through_cmd() {
                 "",
                 vec![tool_call(
                     "first",
-                    "bash",
+                    "execute",
                     Value::object([
+                        ("executable", Value::string("cmd.exe")),
                         (
-                            "command",
-                            Value::string(
-                                "printf '%s|%s|' \"$JECODE_TMP\" \"$TMP\"; cmd.exe /C cmd.exe /C echo nested",
-                            ),
+                            "args",
+                            Value::Array(vec![
+                                Value::string("/C"),
+                                Value::string(
+                                    "echo %JECODE_TMP%^|%TMP%^|& cmd.exe /C cmd.exe /C echo nested",
+                                ),
+                            ]),
                         ),
-                        ("timeout_seconds", Value::number(30)),
                     ]),
                 )],
             ),
@@ -67,22 +70,26 @@ fn collaborator_under_a_long_home_starts_programs_through_cmd() {
         .and_then(|tools| tools.first())
         .and_then(|tool| tool.get("result"))
         .unwrap_or_else(|| panic!("{record:?}"));
-    let stdout = result.get("stdout").and_then(Value::as_str).unwrap();
+    let stdout = result
+        .get("stdout")
+        .and_then(|s| s.get("head"))
+        .and_then(Value::as_str)
+        .unwrap();
     let [area, inherited, output] = stdout.splitn(3, '|').collect::<Vec<_>>()[..] else {
         panic!("{result:?}");
     };
     assert!(area.encode_utf16().count() > 260, "{area}");
     assert_eq!(
-        result.get("timed_out"),
-        Some(&Value::Bool(false)),
+        result.get("status"),
+        Some(&Value::string("completed")),
         "{result:?}"
     );
     assert_eq!(
-        result.get("exit_code"),
+        result.get("root_exit_code"),
         Some(&Value::number(0)),
         "{result:?}"
     );
     assert_eq!(output.trim(), "nested");
     // Windows programs keep the inherited temporary directory instead.
-    assert_ne!(inherited, area);
+    assert_ne!(inherited.trim(), area.trim());
 }

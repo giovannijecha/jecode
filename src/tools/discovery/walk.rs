@@ -160,10 +160,13 @@ impl<'a> Walk<'a> {
             .transpose()?;
         let mut walk = Self {
             root,
-            pinned: matches!(source, Source::Temporary | Source::TemporaryFile(_))
-                .then(|| pinned::Root::new(root))
-                .transpose()
-                .map_err(|error| error.to_string())?,
+            pinned: match source {
+                Source::Temporary | Source::TemporaryFile(_) => Some(pinned::Root::new(root)),
+                Source::Project => Some(pinned::Root::project(root)),
+                Source::Outside | Source::Output(_) => None,
+            }
+            .transpose()
+            .map_err(|error| error.to_string())?,
             cancellation,
             pending: vec![Pending {
                 absolute,
@@ -417,7 +420,7 @@ impl<'a> Walk<'a> {
             return false;
         };
         // A queued directory can become a link before its page is built.
-        let unchanged = if matches!(self.source, Source::Temporary) {
+        let unchanged = if self.pinned.is_some() {
             self.metadata(&directory.absolute)
                 .map(|metadata| crate::disk::ordinary_directory(&metadata))
         } else {

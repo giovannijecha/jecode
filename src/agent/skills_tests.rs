@@ -31,9 +31,9 @@ fn skill_call(path: &str) -> ToolCall {
 #[test]
 fn catalog_refresh_invalidates_measurement_and_exposes_current_metadata() {
     let (home, _project, mut agent) = fixture();
-    let (skills, skipped) = agent.skill_catalog();
-    assert_eq!(skills[0].name, "audit");
-    assert_eq!(skipped, 0);
+    agent.refresh_skills();
+    assert_eq!(agent.skills.list()[0].name, "audit");
+    assert_eq!(agent.skills.warnings().len(), 0);
     agent.context.input_tokens = Some(10);
     agent.context.measured_end = 1;
     fs::write(
@@ -158,23 +158,5 @@ fn skill_references_cannot_be_written_through_file_tools() {
             .and_then(Value::as_str)
             .unwrap()
             .contains("read-only")
-    );
-}
-
-#[test]
-fn a_recorded_sequence_still_identifies_delivered_skills() {
-    let result = Value::object([(
-        "steps",
-        Value::Array(vec![Value::object([
-            ("tool", Value::string("read")),
-            (
-                "result",
-                Value::object([("skill_reference", Value::string("skill:review"))]),
-            ),
-        ])]),
-    )]);
-    assert_eq!(
-        super::skills::delivered(&result).collect::<Vec<_>>(),
-        ["review"]
     );
 }

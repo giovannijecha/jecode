@@ -1,14 +1,13 @@
-//! Deterministic native sheets for checking the design catalog's synthetic views.
+//! Deterministic native sheets for the exported design gallery.
 use crate::{
     backend::Model,
     copy::Target,
     effort::Effort,
     sessions::Summary,
-    tui::{selector::Selector, state::State, theme, view},
+    tui::{selector::Selector, state::State},
 };
 
 const MODEL: &str = "deepseek/deepseek-v4";
-const DIRECTORY: &str = r"C:\Projects\example";
 
 fn base(columns: usize) -> State {
     State {
@@ -26,7 +25,7 @@ fn selector(columns: usize, menu: Selector) -> State {
 }
 
 pub(super) fn scenes(columns: usize) -> Vec<(&'static str, State)> {
-    let mut loading = Selector::loading("Model", "Loading model catalog…", false);
+    let mut loading = Selector::loading("Model", "Loading model catalog…");
     loading.context = "OpenRouter · API key".into();
     let model = Model {
         id: MODEL.into(),
@@ -67,27 +66,13 @@ pub(super) fn scenes(columns: usize) -> Vec<(&'static str, State)> {
         ("modelLoading", selector(columns, loading)),
         (
             "effort",
-            selector(
-                columns,
-                Selector::efforts(model.clone(), false, Effort::High),
-            ),
+            selector(columns, Selector::efforts(model, Effort::High)),
         ),
         (
-            "defaultEffort",
-            selector(columns, Selector::efforts(model, true, Effort::Medium)),
-        ),
-        (
-            "settings",
+            "mode",
             selector(
                 columns,
-                Selector::settings(
-                    "anthropic/claude-sonnet-5.5",
-                    Effort::High,
-                    80,
-                    Default::default(),
-                    Default::default(),
-                    Default::default(),
-                ),
+                Selector::mode(crate::mode::Mode::Inspect, crate::mode::Mode::Full),
             ),
         ),
         (
@@ -112,22 +97,4 @@ pub(super) fn scenes(columns: usize) -> Vec<(&'static str, State)> {
         ),
         ("resumeDeleting", selector(columns, deleting)),
     ]
-}
-
-#[test]
-#[ignore = "prints current native sheets for catalog parity"]
-fn catalog_sheets() {
-    for (palette, light) in [("dark", false), ("light", true)] {
-        theme::set_light(light);
-        for columns in [44, 80, 120] {
-            for (id, state) in scenes(columns) {
-                println!("@@ {id} {columns} {palette}");
-                for line in view::composer_frame(&state, MODEL, DIRECTORY).live {
-                    println!("|{}", line.plain().trim_end());
-                }
-                println!("@@END");
-            }
-        }
-    }
-    theme::set_light(false);
 }

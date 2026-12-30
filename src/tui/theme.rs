@@ -125,10 +125,6 @@ pub const BASE: Surface = Surface(None);
 pub const USER_SURFACE: Surface = Surface::ink(0x292A2F, 0xE6E8EC);
 pub const SELECTED_SURFACE: Surface = Surface::ink(0x3A3B42, 0xD8DBE0);
 pub const CODE_SURFACE: Surface = Surface::ink(0x212226, 0xEEF0F4);
-pub const DIFF_ADDED_SURFACE: Surface = Surface::ink(0x1A2A1F, 0xDCF2DF);
-pub const DIFF_REMOVED_SURFACE: Surface = Surface::ink(0x312026, 0xFFE4E4);
-pub const DIFF_ADDED_STRONG: Surface = Surface::ink(0x2C4A33, 0xC8ECCE);
-pub const DIFF_REMOVED_STRONG: Surface = Surface::ink(0x523039, 0xFFD5D5);
 
 // Chip surface for attachments, references and folded pastes.
 pub const BADGE_IDLE: Surface = Surface::ink(0x3A3B42, 0xD8DBE0);
@@ -184,22 +180,9 @@ impl Rgb {
         }
     }
 
-    /// The closest entry of the standard palette: its 6x6x6 cube or grey ramp. Dark
-    /// tints that mean something would all turn grey, so they keep a chosen hue.
+    /// The closest entry of the standard palette: its 6x6x6 cube or grey ramp.
     fn nearest_palette_index(self) -> u8 {
         const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
-        const TINTS: [(Surface, u8); 4] = [
-            (DIFF_ADDED_SURFACE, 22),
-            (DIFF_ADDED_STRONG, 22),
-            (DIFF_REMOVED_SURFACE, 52),
-            (DIFF_REMOVED_STRONG, 52),
-        ];
-        if let Some((_, index)) = TINTS
-            .iter()
-            .find(|(surface, _)| surface.0.is_some_and(|ink| ink.dark == self))
-        {
-            return *index;
-        }
         let Self(red, green, blue) = self;
         let level = |channel: u8| {
             (0..LEVELS.len())

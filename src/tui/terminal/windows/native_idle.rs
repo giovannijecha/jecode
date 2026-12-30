@@ -4,28 +4,7 @@ use crate::{attachments::Prompt, test_support::Response};
 use std::{fs, path::Path, sync::mpsc};
 
 fn run(scenario: &str) {
-    let directory = Directory::new();
-    let executable = std::env::current_exe().unwrap();
-    let result = native_script::pty(
-        native_pty_source(),
-        "Run",
-        &[
-            &executable.to_string_lossy(),
-            &directory.path().to_string_lossy(),
-            scenario,
-        ],
-        &directory,
-        Duration::from_secs(60),
-        false,
-    );
-    assert_eq!(
-        result.exit_code,
-        Some(0),
-        "{}\n{}",
-        String::from_utf8_lossy(&result.stderr),
-        String::from_utf8_lossy(&result.stdout)
-    );
-    assert!(!result.timed_out);
+    run_scenario(scenario, Duration::from_secs(60));
 }
 
 #[test]

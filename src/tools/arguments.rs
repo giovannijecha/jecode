@@ -21,11 +21,8 @@ pub(crate) fn validate_call(name: &str, arguments: &Value) -> Result<(), String>
     if name == "read" && arguments.get("paths").is_some() {
         return Err("Use one read per path. Send independent reads in the same response.".into());
     }
-    if matches!(name, "bash" | "exec" | "process") && arguments.get("notify_prefix").is_some() {
-        return Err("notify_prefix was removed; use notify with prefix instead".into());
-    }
-    if matches!(name, "exec" | "bash") && arguments.get("persistent").is_some() {
-        return Err("The persistent option was removed; nothing was launched. Omit it to run in this conversation.".into());
+    if name == "edit" && arguments.get("files").is_some() {
+        return Err("Use one edit per path. Send independent edits in the same response.".into());
     }
     let Some(parameters) = schema::parameters(name) else {
         return Ok(());
@@ -48,13 +45,6 @@ pub(crate) fn validate_call(name: &str, arguments: &Value) -> Result<(), String>
         return Err(format!(
             "Argument {key:?} does not apply to {name} action {action:?}"
         ));
-    }
-    if name == "read"
-        && arguments.get("encoding").is_some()
-        && let Some(path) = arguments.get("path").and_then(Value::as_str)
-        && !crate::output::is_reference(path)
-    {
-        return Err("encoding requires a single output: reference".into());
     }
     Ok(())
 }

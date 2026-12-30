@@ -1,7 +1,6 @@
 use super::{
     App, Feedback, Kind,
     drafts::History,
-    information::Information,
     selector::{Purpose, Selector},
 };
 use crate::{agent::Agent, sessions::DeleteReport};
@@ -21,10 +20,6 @@ impl App {
             .as_ref()
             .ok_or("Session deletion requires a ready turn")?;
         let (backend, model, effort) = if agent.sessions().is_some_and(|handle| handle.id() == id) {
-            if let Err(error) = self.flush_alerts() {
-                self.warn(&error);
-                return Ok(());
-            }
             match self.new_conversation_selection() {
                 Ok(selection) => selection,
                 Err(notice) => {
@@ -95,27 +90,14 @@ impl App {
         self.archive = agent.archive();
         self.agent = Some(agent);
         self.refresh_context();
-        let mut failure = None;
         match result {
             Ok((report, current)) => {
                 if current {
-                    // A final batch can arrive while deletion runs off-thread.
-                    // It belongs to the deleted journal, never to its replacement.
-                    self.pending_alerts.clear();
                     self.cancel_copy();
-                    self.todo_message_len = usize::MAX;
-                    self.state.todo_plan = None;
-                    self.state.todo_panel = None;
-                    self.state.todo_calls = Default::default();
-                    self.state.finish_tool_turn();
-                    self.state.items.clear();
+                    self.state.clear_conversation(true);
                     self.reset_agents_observer();
                     self.state.history = History::default();
                     self.edited();
-                    self.state.information = None;
-                    self.state.activity = None;
-                    self.state.ending = None;
-                    self.state.generation = self.state.generation.wrapping_add(1);
                     self.pending_command = None;
                     self.save_error = None;
                     self.state.effort = self.agent.as_ref().unwrap().effort().name().into();
@@ -148,10 +130,9 @@ impl App {
                     eprintln!("{error}");
                 }
                 self.state.notify(Feedback::result(Kind::Error, &error));
-                failure = Some((job.id, error));
             }
         }
-        self.refresh_sessions(failure);
+        self.refresh_sessions();
         self.state.status = "Ready".into();
         self.state.changed();
         self.capture_input();
@@ -159,33 +140,7 @@ impl App {
         Ok(true)
     }
 
-    /// Tab in `/resume` opens the last failed deletion, unless a pending
-    /// confirmation owns the keys. Returns whether the sheet opened.
-    pub(super) fn deletion_details(&mut self) -> bool {
-        let Some(menu) = &self.state.selector else {
-            return false;
-        };
-        let Purpose::Sessions {
-            failure: Some((id, error)),
-            ..
-        } = &menu.purpose
-        else {
-            return false;
-        };
-        if menu.delete_target().is_some() {
-            return false;
-        }
-        self.state.information = Some(Information::new(
-            "Deletion details".into(),
-            vec![
-                ("Session".into(), id.clone()),
-                ("Error".into(), error.clone()),
-            ],
-        ));
-        true
-    }
-
-    fn refresh_sessions(&mut self, failure: Option<(String, String)>) {
+    fn refresh_sessions(&mut self) {
         let Some(previous) = self.state.selector.take() else {
             return;
         };
@@ -196,14 +151,9 @@ impl App {
         let current = self.persistence.as_ref().unwrap().id();
         let mut menu = Selector::sessions(&self.saved_sessions, &current);
         if let Purpose::Sessions { launch, .. } = &previous.purpose
-            && let Purpose::Sessions {
-                launch: next,
-                failure: last,
-                ..
-            } = &mut menu.purpose
+            && let Purpose::Sessions { launch: next, .. } = &mut menu.purpose
         {
             *next = launch.clone();
-            *last = failure;
         }
         menu.searchable |= previous.searchable;
         menu.editor = previous.editor;

@@ -218,7 +218,8 @@ impl Agent {
         crate::disk::ensure_private_directory(&child_home)
             .map_err(|error| format!("Could not prepare collaborator storage: {error}"))?;
         child.parent_conversation = Some(handle.id());
-        child.enable_sessions_with_attachments(&child_home, Some(&handle.store()))?;
+        child
+            .enable_sessions_with_attachments(&child_home, Some((&handle.store(), &handle.id())))?;
         // References the main agent hands over resolve in its own storage.
         child.tools.inherit_references(&self.tools);
 

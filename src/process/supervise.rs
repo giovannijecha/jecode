@@ -1,11 +1,6 @@
 use super::*;
 
 impl Started {
-    #[cfg(windows)]
-    pub(crate) fn bridge_pid(&self) -> u32 {
-        self.target_pid
-    }
-
     /// The root's exit while supervised descendants keep the boundary open.
     pub fn watch(&self) -> Watch {
         self.watch.clone()
@@ -17,7 +12,6 @@ impl Started {
         self,
         timeout: Option<Duration>,
         cancellation: &Cancellation,
-        observer: &mut impl FnMut(&[u8]) -> Result<(), String>,
     ) -> Result<Output, RunError> {
         let Self {
             mut child,
@@ -29,21 +23,14 @@ impl Started {
             completion,
             #[cfg(windows)]
             control,
-            #[cfg(windows)]
-                target_pid: _,
             #[cfg(unix)]
             mut owner,
-            #[cfg(unix)]
-            pty_cleanup_receipt,
             started,
-            idle,
             watch: _watch,
         } = self;
-        let mut last_activity = started;
         let mut status = None;
         let mut timed_out = false;
         let mut cancelled = false;
-        let mut observer_error = None;
         let mut cleanup_error = None;
         #[cfg(windows)]
         let mut terminated = false;
@@ -64,16 +51,7 @@ impl Started {
 
         loop {
             events.collect();
-            for chunk in events.chunks() {
-                last_activity = Instant::now();
-                if observer_error.is_none() {
-                    observer_error = observer(&chunk).err();
-                }
-            }
-            if observer_error.is_some()
-                || stdout.lock().unwrap().error.is_some()
-                || stderr.lock().unwrap().error.is_some()
-            {
+            if stdout.lock().unwrap().error.is_some() || stderr.lock().unwrap().error.is_some() {
                 #[cfg(windows)]
                 {
                     terminated = true;
@@ -116,7 +94,6 @@ impl Started {
             }
             if cancellation.requested()
                 || timeout.is_some_and(|timeout| started.elapsed() >= timeout)
-                || idle.is_some_and(|idle| last_activity.elapsed() >= idle)
             {
                 cancelled = cancellation.requested();
                 timed_out = !cancelled;
@@ -136,11 +113,7 @@ impl Started {
                     status = child.try_wait().ok().flatten().or(status);
                 }
                 // An inherited pipe must not make an already timed-out command block forever.
-                #[cfg(unix)]
-                let pty_owned = pty_cleanup_receipt.is_some();
-                #[cfg(windows)]
-                let pty_owned = false;
-                let drain_limit = if confirmed || pty_owned {
+                let drain_limit = if confirmed {
                     Duration::from_secs(5)
                 } else {
                     Duration::from_millis(250)
@@ -159,12 +132,6 @@ impl Started {
                             .into()
                     });
                 }
-                #[cfg(unix)]
-                if let Some(mut receipt) = pty_cleanup_receipt
-                    && let Err(error) = unix::cleanup_receipt(&mut receipt, deadline)
-                {
-                    cleanup_error.get_or_insert(error);
-                }
                 break;
             }
             // Output and stream ends wake the loop at once; the interval
@@ -177,15 +144,7 @@ impl Started {
         }
 
         events.collect();
-        for chunk in events.chunks() {
-            if observer_error.is_none() {
-                observer_error = observer(&chunk).err();
-            }
-        }
         let cleanup = |error: Option<String>| error.map_or(String::new(), |e| format!("; {e}"));
-        if let Some(error) = observer_error {
-            return Err(format!("{error}{}", cleanup(cleanup_error)).into());
-        }
         let mut stdout = stdout.lock().unwrap();
         let mut stderr = stderr.lock().unwrap();
         // A failed capture is why the run stopped; cleanup only adds detail.
@@ -242,6 +201,7 @@ impl Started {
                 }
             },
             timed_out,
+            #[cfg(test)]
             stdout_bytes: stdout.total_bytes,
             stderr_bytes: stderr.total_bytes,
             stdout_truncated: stdout.truncated,

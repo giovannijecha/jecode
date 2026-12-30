@@ -74,20 +74,18 @@ fn owner_exit_fixture() {
     command
         .args(["--exact", CHILD_FIXTURE])
         .env("JECODE_PROCESS_FIXTURE", "root");
-    let _ = run_observed(
+    let started = start(
         &mut command,
         None,
-        None,
-        4096,
         &Cancellation::default(),
-        None,
-        &mut |bytes| {
-            if String::from_utf8_lossy(bytes).contains("root finished") {
-                std::process::exit(0);
-            }
-            Ok(())
+        CaptureOptions {
+            limit: 4096,
+            spools: [None, None],
         },
-    );
+    )
+    .unwrap();
+    started.watch().on_change(|| std::process::exit(0));
+    let _ = started.supervise(None, &Cancellation::default());
     panic!("owner fixture did not exit after target started");
 }
 
@@ -133,7 +131,7 @@ fn owner_disappearance_stops_the_job() {
 fn supervisor_exit_without_completion_is_unknown() {
     let directory = Directory::new();
     let spawned = windows::spawn(
-        &command(&directory, "sleep 20"),
+        &fixture_command(&directory, &["sleep:20000"]),
         None,
         &Cancellation::default(),
     )
@@ -164,14 +162,12 @@ fn descendant_command(directory: &Directory) -> Command {
 fn clean_exit_waits_for_descendant_and_keeps_its_output() {
     let directory = Directory::new();
     let started = Instant::now();
-    let output = run_observed(
+    let output = run(
         &mut descendant_command(&directory),
         None,
         None,
         4096,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert_eq!(
@@ -191,16 +187,7 @@ fn clean_exit_waits_for_descendant_and_keeps_its_output() {
 fn pathless_executable_uses_the_windows_search_path() {
     let mut command = Command::new("curl.exe");
     command.arg("--version");
-    let output = run_observed(
-        &mut command,
-        None,
-        None,
-        4096,
-        &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
-    )
-    .unwrap();
+    let output = run(&mut command, None, None, 4096, &Cancellation::default()).unwrap();
     assert_eq!(
         output.exit_code,
         Some(0),
@@ -217,22 +204,24 @@ fn cancellation_stops_descendant_after_root_exits() {
     let cancellation = Cancellation::default();
     let signal = cancellation.clone();
     let started = Instant::now();
-    let output = run_observed(
+    let child = start(
         &mut descendant_command(&directory),
         None,
-        None,
-        4096,
         &cancellation,
-        None,
-        &mut |bytes| {
-            if String::from_utf8_lossy(bytes).contains("root finished") {
-                std::thread::sleep(Duration::from_millis(250));
-                signal.cancel();
-            }
-            Ok(())
+        CaptureOptions {
+            limit: 4096,
+            spools: [None, None],
         },
     )
     .unwrap();
+    child.watch().on_change(move || {
+        let signal = signal.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(250));
+            signal.cancel();
+        });
+    });
+    let output = child.supervise(None, &cancellation).unwrap();
     assert!(output.cancelled);
     assert!(String::from_utf8_lossy(&output.stdout).contains("root finished"));
     assert!(started.elapsed() < Duration::from_secs(2));
@@ -245,14 +234,12 @@ fn cancellation_stops_descendant_after_root_exits() {
 fn timeout_stops_descendant_after_root_exits() {
     let directory = Directory::new();
     let started = Instant::now();
-    let output = run_observed(
+    let output = run(
         &mut descendant_command(&directory),
         None,
         Duration::from_millis(700),
         4096,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert!(output.timed_out);
@@ -263,10 +250,20 @@ fn timeout_stops_descendant_after_root_exits() {
     assert!(!directory.path().join("survivor").exists());
 }
 
-fn command(directory: &Directory, text: &str) -> Command {
-    let mut command = Command::new(crate::shell::executable().unwrap());
+fn fixture_command(directory: &Directory, steps: &[&str]) -> Command {
+    let mut command = Command::new(crate::test_support::command_fixture());
     command
-        .args(["--noprofile", "--norc", "-c", text])
+        .args(steps)
+        .current_dir(directory.path())
+        .env_remove("OPENROUTER_API_KEY");
+    command
+}
+
+#[cfg(unix)]
+fn shell_command(directory: &Directory, text: &str) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", text])
         .current_dir(directory.path())
         .env_remove("OPENROUTER_API_KEY")
         .env_remove("BASH_ENV")
@@ -277,17 +274,15 @@ fn command(directory: &Directory, text: &str) -> Command {
 #[test]
 fn rejected_large_input_preserves_child_diagnostics() {
     let directory = Directory::new();
-    let output = run_observed(
-        &mut command(
+    let output = run(
+        &mut fixture_command(
             &directory,
-            "printf 'response'; printf 'input rejected' >&2; exit 23",
+            &["out:response", "err:input rejected", "exit:23"],
         ),
         Some(vec![b'x'; 16 * 1024 * 1024]),
         Duration::from_secs(10),
         4096,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert_eq!(output.exit_code, Some(23));
@@ -300,14 +295,12 @@ fn rejected_large_input_preserves_child_diagnostics() {
 #[test]
 fn successful_child_can_still_reject_incomplete_input() {
     let directory = Directory::new();
-    let output = run_observed(
-        &mut command(&directory, "printf 'accepted'; exit 0"),
+    let output = run(
+        &mut fixture_command(&directory, &["out:accepted", "exit:0"]),
         Some(vec![b'x'; 16 * 1024 * 1024]),
         Duration::from_secs(10),
         4096,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert_eq!(output.exit_code, Some(0));
@@ -319,14 +312,12 @@ fn successful_child_can_still_reject_incomplete_input() {
 #[test]
 fn fully_consumed_input_has_no_delivery_error() {
     let directory = Directory::new();
-    let output = run_observed(
-        &mut command(&directory, "wc -c"),
+    let output = run(
+        &mut fixture_command(&directory, &["count-stdin"]),
         Some(vec![b'x'; 256 * 1024]),
         Duration::from_secs(10),
         4096,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert_eq!(output.exit_code, Some(0));
@@ -340,21 +331,23 @@ fn cancellation_during_large_input_does_not_wait_for_writer() {
     let cancellation = Cancellation::default();
     let signal = cancellation.clone();
     let started = Instant::now();
-    let output = run_observed(
-        &mut command(&directory, "printf 'ready'; sleep 20"),
+    let ready = directory.path().join("ready");
+    let watcher = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !ready.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        signal.cancel();
+    });
+    let output = run(
+        &mut fixture_command(&directory, &["write:ready:ready", "sleep:20000"]),
         Some(vec![b'x'; 16 * 1024 * 1024]),
         None,
         4096,
         &cancellation,
-        None,
-        &mut |bytes| {
-            if bytes == b"ready" {
-                signal.cancel();
-            }
-            Ok(())
-        },
     )
     .unwrap();
+    watcher.join().unwrap();
     assert!(output.cancelled);
     assert!(started.elapsed() < Duration::from_secs(8));
 }
@@ -367,8 +360,8 @@ const BACKGROUND_CHILD: &str =
 #[test]
 fn cleanup_accepts_an_already_finished_process_group() {
     use std::os::unix::process::CommandExt;
-    let mut child = Command::new("bash")
-        .args(["--noprofile", "--norc", "-c", "true"])
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "true"])
         .process_group(0)
         .spawn()
         .unwrap();
@@ -381,14 +374,12 @@ fn cleanup_accepts_an_already_finished_process_group() {
 fn clean_exit_waits_for_descendant_after_root_exits() {
     let directory = Directory::new();
     let started = Instant::now();
-    let output = run_observed(
-        &mut command(&directory, BACKGROUND_CHILD),
+    let output = run(
+        &mut shell_command(&directory, BACKGROUND_CHILD),
         None,
         None,
         4096,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert_eq!(output.exit_code, Some(0));
@@ -403,22 +394,24 @@ fn cancellation_stops_descendant_after_root_exits() {
     let directory = Directory::new();
     let cancellation = Cancellation::default();
     let signal = cancellation.clone();
-    let output = run_observed(
-        &mut command(&directory, BACKGROUND_CHILD),
+    let child = start(
+        &mut shell_command(&directory, BACKGROUND_CHILD),
         None,
-        None,
-        4096,
         &cancellation,
-        None,
-        &mut |bytes| {
-            if String::from_utf8_lossy(bytes).contains("root-finished") {
-                std::thread::sleep(Duration::from_millis(250));
-                signal.cancel();
-            }
-            Ok(())
+        CaptureOptions {
+            limit: 4096,
+            spools: [None, None],
         },
     )
     .unwrap();
+    child.watch().on_change(move || {
+        let signal = signal.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(250));
+            signal.cancel();
+        });
+    });
+    let output = child.supervise(None, &cancellation).unwrap();
     assert!(output.cancelled);
     assert!(String::from_utf8_lossy(&output.stdout).contains("root-finished"));
     std::thread::sleep(Duration::from_millis(2200));
@@ -429,14 +422,12 @@ fn cancellation_stops_descendant_after_root_exits() {
 #[test]
 fn timeout_stops_descendant_after_root_exits() {
     let directory = Directory::new();
-    let output = run_observed(
-        &mut command(&directory, BACKGROUND_CHILD),
+    let output = run(
+        &mut shell_command(&directory, BACKGROUND_CHILD),
         None,
         Duration::from_millis(700),
         4096,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert!(output.timed_out);
@@ -450,49 +441,15 @@ fn cancellation_before_spawn_never_runs_the_command() {
     let directory = Directory::new();
     let cancellation = Cancellation::default();
     cancellation.cancel();
-    let result = run_observed(
-        &mut command(&directory, "printf ran > marker"),
+    let result = run(
+        &mut fixture_command(&directory, &["write:marker:ran"]),
         None,
         None,
         4096,
         &cancellation,
-        None,
-        &mut |_| Ok(()),
     );
     assert_eq!(result.err().as_deref(), Some("Operation cancelled"));
     assert!(!directory.path().join("marker").exists());
-}
-
-#[test]
-fn response_activity_extends_the_idle_deadline_without_limiting_total_duration() {
-    let directory = Directory::new();
-    let started = Instant::now();
-    let mut command = command(
-        &directory,
-        "for value in 1 2 3; do printf 'heartbeat\\n'; sleep 0.45; done",
-    );
-    let output = run_observed(
-        &mut command,
-        None,
-        None,
-        4096,
-        &Cancellation::default(),
-        Some(Duration::from_secs(1)),
-        &mut |_| Ok(()),
-    )
-    .unwrap();
-    assert_eq!(
-        output.exit_code,
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(!output.timed_out);
-    assert!(started.elapsed() > Duration::from_secs(1));
-    assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
-        "heartbeat\n".repeat(3)
-    );
 }
 
 #[test]
@@ -502,13 +459,12 @@ fn output_failure_after_start_is_distinguished_from_a_command_that_never_started
     let probe = directory.path().join("read-handle");
     std::fs::write(&probe, "fixture").unwrap();
     let logs = store.create().unwrap();
-    let error = run_logged(
-        &mut command(&directory, "printf 'executed' > marker; printf 'output'"),
-        None,
-        4096,
+    let error = start_logged(
+        &mut fixture_command(&directory, &["write:marker:executed", "out:output"]),
         &Cancellation::default(),
         [output::Spool::read_only_fixture(&probe), logs.stderr],
     )
+    .and_then(|started| started.supervise(None, &Cancellation::default()))
     .err()
     .unwrap();
     assert!(error.started);
@@ -518,13 +474,12 @@ fn output_failure_after_start_is_distinguished_from_a_command_that_never_started
         "executed"
     );
     let logs = store.create().unwrap();
-    let error = run_logged(
+    let error = start_logged(
         &mut Command::new(directory.path().join("missing-executable")),
-        None,
-        4096,
         &Cancellation::default(),
         [logs.stdout, logs.stderr],
     )
+    .and_then(|started| started.supervise(None, &Cancellation::default()))
     .err()
     .unwrap();
     assert!(!error.started);

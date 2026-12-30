@@ -185,7 +185,7 @@ pub fn search_hits(result: &Value) -> Vec<&Value> {
     let hits: Vec<_> = blocks
         .iter()
         .flat_map(|block| block.get("lines").unwrap().as_array().unwrap())
-        .filter(|line| line.get("byte_offset").is_some())
+        .filter(|line| line.get("match_byte_offset").is_some())
         .collect();
     assert_eq!(
         result.get("matches_returned").and_then(Value::as_usize),
@@ -430,4 +430,166 @@ fn dropping_http_fixture_cancels_an_unreleased_stream() {
     let started = Instant::now();
     drop(fixture);
     assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+/// Compiles one small cross-platform native test runner with `rustc` once per
+/// test binary, avoiding any external shell dependency on Windows or Unix.
+pub(crate) fn command_fixture() -> &'static Path {
+    static FIXTURE: std::sync::OnceLock<(Directory, PathBuf)> = std::sync::OnceLock::new();
+    FIXTURE
+        .get_or_init(|| {
+            let directory = Directory::new();
+            let source = directory.path().join("cmd_fixture.rs");
+            fs::write(
+                &source,
+                r#"
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::Duration;
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if let Some(text) = arg.strip_prefix("out:") {
+            let mut out = io::stdout().lock();
+            out.write_all(text.as_bytes()).unwrap();
+            out.flush().unwrap();
+        } else if let Some(text) = arg.strip_prefix("err:") {
+            let mut err = io::stderr().lock();
+            err.write_all(text.as_bytes()).unwrap();
+            err.flush().unwrap();
+        } else if let Some(rest) = arg.strip_prefix("write:") {
+            let (path, text) = rest.split_once(':').unwrap();
+            fs::write(path, text).unwrap();
+        } else if let Some(rest) = arg.strip_prefix("append:") {
+            let (path, text) = rest.split_once(':').unwrap();
+            let mut file = OpenOptions::new().create(true).append(true).open(path).unwrap();
+            file.write_all(text.as_bytes()).unwrap();
+            file.flush().unwrap();
+        } else if let Some(path) = arg.strip_prefix("wait:") {
+            while !Path::new(path).exists() {
+                thread::sleep(Duration::from_millis(20));
+            }
+        } else if let Some(ms) = arg.strip_prefix("sleep:") {
+            thread::sleep(Duration::from_millis(ms.parse().unwrap()));
+        } else if arg == "count-stdin" {
+            let mut input = Vec::new();
+            io::stdin().read_to_end(&mut input).unwrap();
+            print!("{}", input.len());
+            io::stdout().flush().unwrap();
+        } else if let Some(count) = arg.strip_prefix("pad:") {
+            let n: usize = count.parse().unwrap();
+            let mut out = io::stdout().lock();
+            out.write_all(&vec![b' '; n]).unwrap();
+            out.write_all(b"y").unwrap();
+            out.flush().unwrap();
+        } else if let Some(count) = arg.strip_prefix("pad-err:") {
+            let n: usize = count.parse().unwrap();
+            let mut err = io::stderr().lock();
+            err.write_all(&vec![b' '; n]).unwrap();
+            err.write_all(b"y").unwrap();
+            err.flush().unwrap();
+        } else if let Some(path) = arg.strip_prefix("cat:") {
+            let bytes = fs::read(path).unwrap();
+            let mut out = io::stdout().lock();
+            out.write_all(&bytes).unwrap();
+            out.flush().unwrap();
+        } else if arg == "cat-next" {
+            let path = args.next().unwrap();
+            let bytes = fs::read(path).unwrap();
+            let mut out = io::stdout().lock();
+            out.write_all(&bytes).unwrap();
+            out.flush().unwrap();
+        } else if let Some(path) = arg.strip_prefix("cat-err:") {
+            let bytes = fs::read(path).unwrap();
+            let mut err = io::stderr().lock();
+            err.write_all(&bytes).unwrap();
+            err.flush().unwrap();
+        } else if arg == "check-tmp" {
+            for var in ["JECODE_TMP", "TMPDIR", "TEMP", "TMP"] {
+                let value = std::env::var(var).expect(var);
+                assert!(!value.is_empty(), "{var} is empty");
+            }
+            let tmp = std::env::var("TMPDIR").unwrap();
+            let created = Path::new(&tmp).join("check.tmp");
+            fs::write(&created, "temp").unwrap();
+            let mut out = io::stdout().lock();
+            writeln!(out, "{}", created.display()).unwrap();
+            out.flush().unwrap();
+        } else if arg == "heartbeat" {
+            Command::new(std::env::current_exe().unwrap())
+                .arg("heartbeat-child")
+                .stdin(Stdio::null())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .unwrap();
+        } else if arg == "heartbeat-child" {
+            loop {
+                let mut file = OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open("heartbeat")
+                    .unwrap();
+                file.write_all(b"x").unwrap();
+                file.flush().unwrap();
+                thread::sleep(Duration::from_millis(50));
+            }
+        } else if let Some(rest) = arg.strip_prefix("short-child:") {
+            let (ms, text) = rest.split_once(':').unwrap();
+            Command::new(std::env::current_exe().unwrap())
+                .args([&format!("sleep:{ms}"), &format!("out:{text}")])
+                .stdin(Stdio::null())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .unwrap();
+        } else if let Some(code) = arg.strip_prefix("exit:") {
+            std::process::exit(code.parse().unwrap());
+        }
+    }
+}
+"#,
+            )
+            .unwrap();
+            let executable = directory
+                .path()
+                .join(format!("cmd_fixture{}", std::env::consts::EXE_SUFFIX));
+            let mut compiler = std::process::Command::new(
+                std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()),
+            );
+            compiler
+                .arg(&source)
+                .args(["--edition=2024", "-o"])
+                .arg(&executable);
+            if let Some(linker) = std::env::var_os("CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER")
+            {
+                let mut option = std::ffi::OsString::from("linker=");
+                option.push(linker);
+                compiler.arg("-C").arg(option);
+            }
+            let status = compiler
+                .status()
+                .expect("rustc must compile the original command test fixture");
+            assert!(status.success());
+            (directory, executable)
+        })
+        .1
+        .as_path()
+}
+
+pub(crate) fn execute_args(steps: &[&str]) -> Value {
+    Value::object([
+        (
+            "executable",
+            Value::string(command_fixture().to_string_lossy()),
+        ),
+        (
+            "args",
+            Value::Array(steps.iter().map(|step| Value::string(*step)).collect()),
+        ),
+    ])
 }

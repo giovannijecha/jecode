@@ -151,37 +151,3 @@ fn a_retained_source_does_not_hide_a_withdrawal_after_compaction() {
     assert!(pending[0].starts_with(SKILLS_HEADER));
     assert!(pending[0].contains("Personal skills: none"));
 }
-
-#[test]
-fn a_saved_joint_snapshot_is_not_split_or_mistaken_for_session_state() {
-    let project = Directory::new();
-    let agent = Agent::new(
-        OpenRouter::fixture("http://127.0.0.1:1".into()),
-        Tools::new(project.path()).unwrap(),
-    );
-    let joint = "Jecode instruction snapshot. It replaces every earlier instruction snapshot.\n\nProject instructions from AGENTS.md:\n\nOld rules\n\nPersonal skills: old catalog";
-    let mut context = Context::default();
-    context.anchor_state(2, joint.into());
-    context.anchor_state(2, "Mode: Full.".into());
-    let mut context = Context::parse(Some(&context.value())).unwrap();
-    let original = context.states.clone();
-    let replay = crate::context::state_message(&context.states[0].text);
-    assert_eq!(replay.get("content").and_then(Value::as_str), Some(joint));
-    let updates: Vec<_> = agent.pending_snapshots(&context).collect();
-    assert_eq!(updates.len(), 2);
-    assert!(updates[0].contains("AGENTS.md: none"));
-    assert!(updates[1].contains("Personal skills: none"));
-    for update in updates {
-        context.anchor_state(4, update);
-    }
-    assert!(context.states.starts_with(&original));
-    assert_eq!(
-        context.latest_state(StateKind::Session).unwrap().text,
-        "Mode: Full."
-    );
-    assert!(agent.pending_snapshots(&context).next().is_none());
-    context.from = 4;
-    context.compact_states();
-    assert_eq!(context.states.len(), 2);
-    assert!(agent.pending_snapshots(&context).next().is_none());
-}

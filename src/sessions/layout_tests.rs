@@ -1,5 +1,6 @@
-//! The session folder layout: what each session owns, when folders appear,
-//! and how files of the earlier flat layout are reported and left unchanged.
+//! The flat session folder layout (`sessions/<id>/`): what each session owns,
+//! when folders appear, and how sessions from different working directories stay
+//! isolated in the shared `sessions/` root.
 
 use super::*;
 use crate::{effort::Effort, json::Value, redact::Redactor, test_support::Directory};
@@ -41,7 +42,7 @@ fn names(path: &std::path::Path) -> Vec<String> {
 }
 
 #[test]
-fn each_session_owns_one_folder_created_only_when_used() {
+fn each_session_owns_one_flat_folder_created_only_when_used() {
     let home = Directory::new();
     let a = Directory::new();
     let b = Directory::new();
@@ -50,12 +51,12 @@ fn each_session_owns_one_folder_created_only_when_used() {
     let doc = document(&a);
     let sessions = home.path().join("sessions");
     let folder = store_a.session_directory(&doc.id);
-    assert_eq!(store_a.bucket().parent(), Some(sessions.as_path()));
-    assert_eq!(folder, store_a.bucket().join(&doc.id));
-    assert_ne!(store_a.bucket(), store_b.bucket());
+    assert_eq!(store_a.sessions_dir(), sessions.as_path());
+    assert_eq!(store_b.sessions_dir(), sessions.as_path());
+    assert_eq!(folder, sessions.join(&doc.id));
     assert_eq!(
-        store_a.attachments().directory(),
-        store_a.bucket().join("attachments")
+        store_a.attachments(&doc.id).directory(),
+        folder.join("attachments")
     );
     assert_eq!(
         store_a.collaborator_home(&doc.id),
@@ -85,86 +86,135 @@ fn each_session_owns_one_folder_created_only_when_used() {
             "tmp"
         ]
     );
-    assert_eq!(names(store_a.bucket()), [doc.id.as_str()]);
-    assert_eq!(names(&sessions).len(), 1);
+    assert_eq!(names(&sessions), [doc.id.as_str()]);
     let listing = store_a.list().unwrap();
     assert_eq!(listing.sessions.len(), 1);
     assert_eq!(listing.sessions[0].id, doc.id);
-    assert!(store_b.list().unwrap().sessions.is_empty());
+    // Another working directory sees no session and no spurious warning.
+    let other_listing = store_b.list().unwrap();
+    assert!(other_listing.sessions.is_empty());
+    assert!(other_listing.warnings.is_empty());
     assert!(store_b.load(&doc.id).is_err());
-    assert!(!store_b.session_directory(&doc.id).exists());
+    assert!(store_b.delete(&doc.id).is_err());
 }
 
 #[test]
-fn unsupported_flat_session_is_reported_and_left_unchanged() {
+fn sessions_from_different_projects_coexist_in_flat_root() {
     let home = Directory::new();
-    let directory = Directory::new();
-    let store = store(&home, &directory);
-    let doc = document(&directory);
-    // The earlier flat layout: journals beside each other in the bucket, with
-    // bucket-level outputs and collaborators and a home-level temporary area.
-    let legacy = Document::new(doc.directory.clone(), "fixture/model".into(), doc.effort).unwrap();
-    let hash = store.bucket.file_name().unwrap().to_owned();
-    let files = [
-        store.bucket.join(format!("{}.json", doc.id)),
-        store.bucket.join(format!("{}.jsonl", legacy.id)),
-        store.bucket.join(format!("{}.lock", legacy.id)),
-        store.bucket.join(format!("{}.summary.json", legacy.id)),
-        store
-            .bucket
-            .join(format!("{}.jsonl.damaged-1-2-3", legacy.id)),
-        store
-            .bucket
-            .join("outputs")
-            .join(&legacy.id)
-            .join("1-2-3.stdout"),
-        store
-            .bucket
-            .join("collaboration")
-            .join(&legacy.id)
-            .join("parent-1.json"),
-        home.path()
-            .join("tmp")
-            .join(&hash)
-            .join(&legacy.id)
-            .join("probe.txt"),
-    ];
-    for (index, path) in files.iter().enumerate() {
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, format!("previous session data {index}")).unwrap();
-    }
-    for id in [&doc.id, &legacy.id] {
-        for error in [
-            store.load(id).err().unwrap(),
-            store.create(id).err().unwrap(),
-            Handle::open(store.clone(), id, Redactor::empty())
-                .err()
-                .unwrap(),
-            store.delete(id).unwrap_err(),
-        ] {
-            assert!(error.contains("earlier Jecode version"), "{error}");
-        }
-        // No folder of the current layout appears beside the old files.
-        assert!(!store.session_directory(id).exists());
-    }
-    let listing = store.list().unwrap();
-    assert!(listing.sessions.is_empty());
-    for id in [&doc.id, &legacy.id] {
-        assert!(
-            listing
-                .warnings
-                .iter()
-                .any(|warning| warning == &format!("Session {id}: {}", crate::sessions::LEGACY)),
-            "{:?}",
-            listing.warnings
+    let a = Directory::new();
+    let b = Directory::new();
+    let store_a = store(&home, &a);
+    let store_b = store(&home, &b);
+    let doc_a = document(&a);
+    let doc_b = document(&b);
+    store_a.acquire(&doc_a.id).unwrap().save(&doc_a).unwrap();
+    store_b.acquire(&doc_b.id).unwrap().save(&doc_b).unwrap();
+
+    // Remove summary caches to verify journal-header directory filtering too.
+    let _ = fs::remove_file(store_a.summary_path(&doc_a.id));
+    let _ = fs::remove_file(store_b.summary_path(&doc_b.id));
+
+    let list_a = store_a.list_read_only().unwrap();
+    assert_eq!(list_a.sessions.len(), 1);
+    assert_eq!(list_a.sessions[0].id, doc_a.id);
+    assert!(list_a.warnings.is_empty());
+
+    let list_b = store_b.list_read_only().unwrap();
+    assert_eq!(list_b.sessions.len(), 1);
+    assert_eq!(list_b.sessions[0].id, doc_b.id);
+    assert!(list_b.warnings.is_empty());
+
+    // Deleting a session deletes its own attachments as a unit.
+    let asset = store_a
+        .attachments(&doc_a.id)
+        .import_bytes("note.txt", b"hello")
+        .unwrap();
+    assert!(store_a.attachments(&doc_a.id).load(&asset.id).is_ok());
+    store_a.delete(&doc_a.id).unwrap();
+    assert!(store_a.attachments(&doc_a.id).load(&asset.id).is_err());
+    assert!(store_b.read(&doc_b.id).is_ok());
+}
+
+#[test]
+fn linked_sessions_root_and_linked_attachments_dir_are_rejected() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let outside = Directory::new();
+    fs::write(outside.path().join("att-1-2-3.json"), "{}").unwrap();
+    let store = store(&home, &project);
+    let doc = document(&project);
+
+    // A linked sessions/ root is rejected by list, acquire and load.
+    crate::test_support::link_directory(outside.path(), store.sessions_dir());
+    assert!(store.list().is_err());
+    assert!(store.acquire(&doc.id).is_err());
+    assert!(store.load(&doc.id).is_err());
+    #[cfg(windows)]
+    fs::remove_dir(store.sessions_dir()).unwrap();
+    #[cfg(unix)]
+    fs::remove_file(store.sessions_dir()).unwrap();
+
+    // A linked session attachments/ folder is rejected on delete without touching outside files.
+    store.acquire(&doc.id).unwrap().save(&doc).unwrap();
+    let attachments = store.session_directory(&doc.id).join("attachments");
+    crate::test_support::link_directory(outside.path(), &attachments);
+    assert!(store.delete(&doc.id).is_err());
+    assert!(outside.path().join("att-1-2-3.json").is_file());
+    #[cfg(windows)]
+    fs::remove_dir(&attachments).unwrap();
+    #[cfg(unix)]
+    fs::remove_file(&attachments).unwrap();
+}
+
+#[test]
+fn replaced_directory_link_cannot_reassociate_an_earlier_session() {
+    let home = Directory::new();
+    let container = Directory::new();
+    let dir_a = container.path().join("a");
+    let dir_b = container.path().join("b");
+    let moved_a = container.path().join("a-moved");
+    fs::create_dir(&dir_a).unwrap();
+    fs::create_dir(&dir_b).unwrap();
+    let store_a = Store::new(home.path().to_path_buf(), &dir_a).unwrap();
+    let doc_a = Document::new(dir_a.clone(), "fixture/model".into(), Effort::High).unwrap();
+    store_a.acquire(&doc_a.id).unwrap().save(&doc_a).unwrap();
+
+    // Rename A and replace it with a link to B: B must not adopt A's session.
+    fs::rename(&dir_a, &moved_a).unwrap();
+    crate::test_support::link_directory(&dir_b, &dir_a);
+    let store_b = Store::new(home.path().to_path_buf(), &dir_b).unwrap();
+    assert!(store_b.list().unwrap().sessions.is_empty());
+    assert!(store_b.load(&doc_a.id).is_err());
+    assert!(store_b.delete(&doc_a.id).is_err());
+    #[cfg(windows)]
+    fs::remove_dir(&dir_a).unwrap();
+    #[cfg(unix)]
+    fs::remove_file(&dir_a).unwrap();
+}
+
+#[test]
+fn invalid_summary_cache_cannot_hide_a_valid_session() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let other = Directory::new();
+    let store = store(&home, &project);
+    let doc = document(&project);
+    store.acquire(&doc.id).unwrap().save(&doc).unwrap();
+    // Tamper summary.json with a different working_directory AND an invalid title
+    // (control char); full validation must reject the cache and fall back to the journal.
+    let summary_path = store.summary_path(&doc.id);
+    let mut cached = crate::json::parse(&fs::read_to_string(&summary_path).unwrap()).unwrap();
+    if let Value::Object(fields) = &mut cached {
+        fields.insert(
+            "working_directory".into(),
+            Value::string(other.path().to_string_lossy()),
         );
+        fields.insert("title".into(), Value::string("bad\ntitle"));
     }
-    for (index, path) in files.iter().enumerate() {
-        assert_eq!(
-            fs::read_to_string(path).unwrap(),
-            format!("previous session data {index}")
-        );
-    }
+    fs::write(&summary_path, cached.encode()).unwrap();
+    let listed = store.list_read_only().unwrap();
+    assert_eq!(listed.sessions.len(), 1);
+    assert_eq!(listed.sessions[0].id, doc.id);
 }
 
 #[cfg(unix)]

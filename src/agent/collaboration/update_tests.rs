@@ -190,8 +190,8 @@ fn update_during_child_command_is_received_before_its_next_request() {
                 "Running a check.",
                 vec![tool_call(
                     "check",
-                    "bash",
-                    Value::object([("command", Value::string("sleep 0.6"))]),
+                    "execute",
+                    crate::test_support::execute_args(&["sleep:600"]),
                 )],
             ),
         ),

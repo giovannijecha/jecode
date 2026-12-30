@@ -26,7 +26,8 @@ fn write_creates_the_missing_parents_of_a_new_file() {
         &Cancellation::default(),
     )
     .unwrap();
-    assert_eq!(result.get("bytes_written"), Some(&Value::number(4)));
+    assert_eq!(result.get("status"), Some(&Value::string("created")));
+    assert_eq!(result.get("bytes"), Some(&Value::number(4)));
     assert!(change.is_some());
     assert_eq!(
         fs::read_to_string(root.join("src/core/todo.js")).unwrap(),

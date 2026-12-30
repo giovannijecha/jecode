@@ -93,11 +93,8 @@ fn a_receipt_polled_before_its_call_starts_still_joins_that_call() {
     };
     let (placed, rows) = shown(true);
     assert_eq!((placed, rows.clone()), shown(false));
-    assert!(
-        rows.contains("read src/r1.rs") && rows.contains("read src/r3.rs"),
-        "{rows}"
-    );
-    assert_eq!(rows.matches('↳').count(), 1, "{rows}");
+    assert!(rows.contains("─ tool use ·"), "{rows}");
+    assert_eq!(rows.matches("tool use").count(), 1, "{rows}");
 }
 
 #[test]
@@ -222,10 +219,6 @@ fn resumed_events_take_the_places_they_had_live() {
         ));
     }
     let rows = all(&resumed.state);
-    assert!(
-        rows.contains("read src/r1.rs")
-            && rows.contains("collaboration Agent 2 returned")
-            && rows.contains("collaboration Agent 3 unknown"),
-        "{rows}"
-    );
+    assert!(rows.contains("─ tool use · 3 ─"), "{rows}");
+    assert_eq!(rows.matches("tool use").count(), 4, "{rows}");
 }

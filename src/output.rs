@@ -2,7 +2,6 @@ use crate::redact::{BytePatterns, Redactor};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod ownership;
@@ -36,15 +35,7 @@ pub struct Logs {
     pub stderr_ref: String,
 }
 
-type Observe = Box<dyn FnMut(&[u8], bool, usize) + Send>;
-
-struct OutputListener {
-    generation: Arc<AtomicUsize>,
-    observe: Observe,
-}
-
 pub struct Spool {
-    listener: Option<OutputListener>,
     file: File,
     redactor: Arc<Mutex<Redactor>>,
     pending: Vec<u8>,
@@ -130,7 +121,6 @@ impl Store {
                 .open(directory.join(format!("{id}.{stream}")))
                 .map_err(|error| format!("Could not save tool output: {error}"))?;
             Ok::<_, String>(Spool {
-                listener: None,
                 file,
                 redactor: self.redactor.clone(),
                 pending: vec![],
@@ -216,7 +206,6 @@ impl Spool {
     #[cfg(test)]
     pub fn read_only_fixture(path: &std::path::Path) -> Self {
         Self {
-            listener: None,
             file: File::open(path).unwrap(),
             redactor: Arc::new(Mutex::new(Redactor::empty())),
             pending: vec![],
@@ -224,19 +213,6 @@ impl Spool {
             odd_start: false,
             cached: None,
         }
-    }
-
-    /// Observe only masked, written bytes. The flag reports whether the
-    /// redactor is withholding a possible secret, never the fragment itself.
-    pub fn on_output(
-        &mut self,
-        generation: Arc<AtomicUsize>,
-        observe: impl FnMut(&[u8], bool, usize) + Send + 'static,
-    ) {
-        self.listener = Some(OutputListener {
-            generation,
-            observe: Box::new(observe),
-        });
     }
 
     pub fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
@@ -250,11 +226,6 @@ impl Spool {
     }
 
     fn append(&mut self, finish: bool) -> std::io::Result<()> {
-        // Sample before publication. Do not hold a monitor lock across file I/O.
-        let generation = self
-            .listener
-            .as_ref()
-            .map(|l| l.generation.load(Ordering::Acquire));
         let revision = crate::redact::revision();
         let renewed = match &self.cached {
             Some((cached_revision, _)) if *cached_revision == revision => false,
@@ -295,9 +266,6 @@ impl Spool {
             }
         } else {
             self.file.write_all(&redacted)?;
-        }
-        if let (Some(listener), Some(generation)) = (&mut self.listener, generation) {
-            (listener.observe)(&redacted, consumed < self.pending.len(), generation);
         }
         self.pending.drain(..consumed);
         self.published = self.published.saturating_sub(consumed);

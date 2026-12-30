@@ -10,10 +10,6 @@ pub enum Record {
     Collaboration {
         event: Value,
     },
-    /// A local monitor batch, never an outcome or input to the agent.
-    ProcessUpdate {
-        event: Value,
-    },
     /// A process's outcome reached the conversation, independently of model delivery.
     ProcessFinished {
         event: Value,
@@ -55,7 +51,6 @@ impl Document {
         }
         let mut calls = HashMap::new();
         let mut display_numbers = HashMap::new();
-        let mut alerts = HashMap::new();
         for (index, events) in events.into_iter().enumerate() {
             for event in events {
                 if hidden(event, index, &self.context.returned) {
@@ -72,25 +67,6 @@ impl Document {
                         {
                             display_numbers.insert(id.to_owned(), number);
                         }
-                    }
-                }
-                // Later checkpoints replace only the displayed content. The first
-                // receipt anchors the group even if a worker checkpoint raced it.
-                if event.get("type").and_then(Value::as_str) == Some("process_update")
-                    && let (Ok(process), Ok(update)) =
-                        (string(event, "process_id"), string(event, "update_id"))
-                {
-                    let at = *alerts.entry((process, update)).or_insert(records.len());
-                    if let Some(Record::ProcessUpdate {
-                        event: Value::Object(fields),
-                    }) = records.get_mut(at)
-                    {
-                        for key in ["count", "stdout", "stderr_file"] {
-                            if let Some(value) = event.get(key) {
-                                fields.insert(key.into(), value.clone());
-                            }
-                        }
-                        continue;
                     }
                 }
                 append_event(&mut records, event);
@@ -126,10 +102,6 @@ impl Document {
                     json::parse(arguments).unwrap_or_else(|_| Value::string(arguments));
                 numbered(name, &mut arguments, &display_numbers);
                 let result = json::parse(string(message, "content").unwrap()).unwrap();
-                if name == "steps" && result.get("steps").is_some() {
-                    step_records(&mut records, id, &arguments, &result, &display_numbers);
-                    continue;
-                }
                 records.push(Record::Tool {
                     id: id.into(),
                     name: name.into(),
@@ -161,46 +133,6 @@ fn numbered(name: &str, arguments: &mut Value, numbers: &HashMap<String, usize>)
     }
 }
 
-/// One card per step that ran, with the same identifiers as when it was live.
-fn step_records(
-    records: &mut Vec<Record>,
-    id: &str,
-    arguments: &Value,
-    result: &Value,
-    numbers: &HashMap<String, usize>,
-) {
-    let (Some(calls), Some(results)) = (
-        arguments.get("steps").and_then(Value::as_array),
-        result.get("steps").and_then(Value::as_array),
-    ) else {
-        return;
-    };
-    for (index, (call, entry)) in calls.iter().zip(results).enumerate() {
-        let (Some(tool), Some(result)) = (
-            entry.get("tool").and_then(Value::as_str),
-            entry.get("result"),
-        ) else {
-            continue;
-        };
-        let mut arguments = match call.get("arguments") {
-            Some(Value::String(text)) => {
-                json::parse(text).unwrap_or_else(|_| Value::string(text.as_str()))
-            }
-            Some(value) => value.clone(),
-            None => Value::object([]),
-        };
-        crate::tools::coerce::recorded(tool, &mut arguments);
-        numbered(tool, &mut arguments, numbers);
-        records.push(Record::Tool {
-            id: format!("{id}_s{}", index + 1),
-            name: tool.into(),
-            arguments,
-            summary: tool_summary(tool, result),
-            result: result.clone(),
-        });
-    }
-}
-
 fn hidden(event: &Value, index: usize, returned: &BTreeSet<usize>) -> bool {
     let returned_turn = || {
         index
@@ -225,9 +157,6 @@ fn hidden(event: &Value, index: usize, returned: &BTreeSet<usize>) -> bool {
 fn append_event(records: &mut Vec<Record>, event: &Value) {
     match event.get("type").and_then(Value::as_str) {
         Some("collaboration") => records.push(Record::Collaboration {
-            event: event.clone(),
-        }),
-        Some("process_update") => records.push(Record::ProcessUpdate {
             event: event.clone(),
         }),
         Some("process_finished") => records.push(Record::ProcessFinished {

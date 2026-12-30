@@ -105,20 +105,6 @@ fn every_label_holds_its_contrast_on_the_surfaces_it_uses() {
         (KEYWORD, CODE_SURFACE),
         (CODE_STRING, CODE_SURFACE),
         (CODE_NUMBER, CODE_SURFACE),
-        (DIM, DIFF_ADDED_SURFACE),
-        (DIM, DIFF_REMOVED_SURFACE),
-        (CODE_TEXT, DIFF_ADDED_SURFACE),
-        (CODE_TEXT, DIFF_REMOVED_SURFACE),
-        (KEYWORD, DIFF_ADDED_SURFACE),
-        (KEYWORD, DIFF_REMOVED_SURFACE),
-        (CODE_STRING, DIFF_ADDED_SURFACE),
-        (CODE_STRING, DIFF_REMOVED_SURFACE),
-        (CODE_NUMBER, DIFF_ADDED_SURFACE),
-        (CODE_NUMBER, DIFF_REMOVED_SURFACE),
-        (GOOD, DIFF_ADDED_SURFACE),
-        (GOOD, DIFF_ADDED_STRONG),
-        (BAD, DIFF_REMOVED_SURFACE),
-        (BAD, DIFF_REMOVED_STRONG),
     ] {
         assert!(
             contrast(foreground, surface) >= 4.5,
@@ -171,44 +157,18 @@ fn the_palette_keeps_text_legible_on_every_surface() {
     for (foreground, surface) in [
         (BODY, USER_SURFACE),
         (CODE_TEXT, CODE_SURFACE),
-        (CODE_TEXT, DIFF_ADDED_SURFACE),
-        (CODE_TEXT, DIFF_REMOVED_SURFACE),
-        (MUTED, DIFF_ADDED_SURFACE),
-        (MUTED, DIFF_REMOVED_SURFACE),
-        (GOOD, DIFF_ADDED_STRONG),
-        (BAD, DIFF_REMOVED_STRONG),
         (STRONG, SELECTED_SURFACE),
         (LIT, BADGE_IDLE),
     ] {
-        // The palette cannot hold the 24-bit floors exactly: 4 for text, and 3
-        // for muted text on an added row.
-        let added = foreground == MUTED && surface == DIFF_ADDED_SURFACE;
-        let floor = if added { 3.0 } else { 4.0 };
         let ratio = contrast_after(foreground, surface);
-        assert!(ratio >= floor, "{foreground:?} on {surface:?}: {ratio:.2}");
+        assert!(ratio >= 4.0, "{foreground:?} on {surface:?}: {ratio:.2}");
     }
     // Rows keep a visible surface instead of falling to the terminal's background.
-    for surface in [
-        USER_SURFACE,
-        CODE_SURFACE,
-        SELECTED_SURFACE,
-        DIFF_ADDED_SURFACE,
-        DIFF_REMOVED_SURFACE,
-    ] {
+    for surface in [USER_SURFACE, CODE_SURFACE, SELECTED_SURFACE] {
         let ink = surface.0.unwrap();
         assert_ne!(mapped(ink.dark), Rgb(0, 0, 0), "{surface:?}");
         assert_ne!(mapped(ink.light), Rgb(255, 255, 255), "{surface:?}");
     }
-    // Colour still separates added from removed, and failure from ordinary tools.
-    let ink = |surface: Surface| surface.0.unwrap();
-    assert_ne!(
-        mapped(ink(DIFF_ADDED_SURFACE).dark),
-        mapped(ink(DIFF_REMOVED_SURFACE).dark)
-    );
-    assert_ne!(
-        mapped(ink(DIFF_ADDED_SURFACE).light),
-        mapped(ink(DIFF_REMOVED_SURFACE).light)
-    );
 }
 
 #[test]
@@ -247,10 +207,4 @@ fn only_a_declared_terminal_receives_true_color() {
     ] {
         assert!(!declares(pairs), "{pairs:?}");
     }
-}
-
-#[test]
-fn changed_fragments_paint_their_own_surface() {
-    assert_eq!(DIFF_ADDED_STRONG.to_string(), "48;2;44;74;51");
-    assert_eq!(DIFF_REMOVED_STRONG.to_string(), "48;2;82;48;57");
 }

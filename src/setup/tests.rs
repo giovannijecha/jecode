@@ -243,8 +243,8 @@ fn guided_setup_validates_searches_saves_and_reopens_without_environment() {
         &["fixture & tools", "9", "1", "", "", "workspace", "2"],
         &["isolated-fixture-key"],
     );
-    let saved = configure_with(&store, None, &mut ui, "openrouter", |_, key| {
-        crate::config::validate_key(key)?;
+    let saved = configure_with(&store, None, &mut ui, "openrouter", |id, key| {
+        crate::backend::validate_credential(id, key)?;
         Ok(Services::fixture(&fixture.endpoint))
     })
     .unwrap()
@@ -297,8 +297,8 @@ fn cancelling_or_rejecting_a_key_preserves_existing_settings() {
         &["invalid whitespace key", "isolated-fixture-key", "/cancel"],
     );
     assert!(
-        configure_with(&store, Some(&settings), &mut ui, "openrouter", |_, key| {
-            crate::config::validate_key(key)?;
+        configure_with(&store, Some(&settings), &mut ui, "openrouter", |id, key| {
+            crate::backend::validate_credential(id, key)?;
             Ok(Services::fixture(&fixture.endpoint))
         })
         .unwrap()

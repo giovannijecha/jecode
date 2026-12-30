@@ -26,7 +26,7 @@ fn a_growing_trace_preserves_a_reading_anchor_and_stays_one_row_after_resize() {
         finish(&mut state, "first", "not for display");
         step(&mut display, &mut screen, &state, now);
         drain(&mut display, &mut screen, &state, now);
-        assert_eq!(screen.visible().matches('↳').count(), 1);
+        assert_eq!(screen.visible().matches("tool use").count(), 1);
         display.scroll(Scroll::Rows(-20));
         step(&mut display, &mut screen, &state, now);
         let anchor = screen
@@ -41,7 +41,6 @@ fn a_growing_trace_preserves_a_reading_anchor_and_stays_one_row_after_resize() {
             start(&mut state, &id);
             finish(&mut state, &id, "not for display");
         }
-        state.close_tools();
         state.finish_tool_turn();
         step(&mut display, &mut screen, &state, now);
         drain(&mut display, &mut screen, &state, now);
@@ -54,8 +53,8 @@ fn a_growing_trace_preserves_a_reading_anchor_and_stays_one_row_after_resize() {
         display.scroll(Scroll::End);
         step(&mut display, &mut screen, &state, settled);
         let visible = screen.visible();
-        assert_eq!(visible.matches('↳').count(), 1, "{visible}");
-        assert!(visible.contains("bash test 199") && visible.contains("exit 0"));
+        assert_eq!(visible.matches("tool use").count(), 1, "{visible}");
+        assert!(visible.contains("─ tool use · 201 ─"), "{visible}");
         assert!(!visible.contains("not for display"));
         assert!(screen.history.is_empty());
     }

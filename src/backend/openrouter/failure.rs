@@ -133,21 +133,8 @@ impl super::Api {
     }
 
     pub(super) fn sanitize_failure(&self, mut failure: Failure) -> Failure {
-        // Redact before clipping: otherwise a clipped key could retain a secret prefix.
-        self.sanitize_message(&mut failure.message);
-        if let Some(diagnostic) = &mut failure.diagnostic {
-            self.sanitize_message(diagnostic);
-        }
+        crate::backend::headers::sanitize_failure(&mut failure, &self.redactor());
         failure
-    }
-
-    fn sanitize_message(&self, message: &mut String) {
-        *message = self.redact(message);
-        if message.len() > 8192 {
-            let end = message.floor_char_boundary(8192);
-            message.truncate(end);
-            message.push_str(" [provider diagnostic truncated]");
-        }
     }
 }
 

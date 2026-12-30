@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    backend::openrouter::OpenRouter,
+    backend::{Backend, openrouter::OpenRouter},
     effort::Effort,
     json::Value,
     test_support::{Directory, HttpFixture, Response, completion, tool_call},

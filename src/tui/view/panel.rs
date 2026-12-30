@@ -6,7 +6,7 @@
 use crate::tui::{
     line::{Line, Span},
     text,
-    theme::{ACCENT, BAD, DIM, FAINT, HAIRLINE, MUTED, SELECTED_SURFACE, STRONG, Style, Surface},
+    theme::{BAD, DIM, FAINT, MUTED, SELECTED_SURFACE, STRONG, Style, Surface},
 };
 
 pub(super) fn position(start: usize, end: usize, total: usize) -> String {
@@ -100,29 +100,6 @@ pub(super) fn title(parent: Option<&str>, title: &str, context: &str) -> Vec<Lin
     vec![full, line]
 }
 
-/// Section names at column 2, the active one bold over an accent `━` on a
-/// hairline divider to the edge; `mode` ends two cells before the edge.
-pub(super) fn tabs(names: &[&str], active: usize, mode: Line, columns: usize) -> [Line; 2] {
-    let mut strip = Line::default();
-    let mut under = Line::new("  ", MUTED);
-    for (index, name) in names.iter().enumerate() {
-        if index > 0 {
-            strip.push("   ", MUTED);
-            under.push("───", HAIRLINE);
-        }
-        let on = index == active;
-        strip.push(name, if on { STRONG.bold() } else { MUTED });
-        under.push(
-            &(if on { "━" } else { "─" }).repeat(text::cells(name)),
-            if on { ACCENT } else { HAIRLINE },
-        );
-    }
-    let rest = columns.saturating_sub(cells(&under));
-    under.push(&"─".repeat(rest), HAIRLINE);
-    let strip = spread(strip, mode, text_width(columns), None);
-    [indent(strip, columns), under.shortened(columns)]
-}
-
 /// The scrollbar cell of visible row `index` for `total` rows shown `limit`
 /// at a time from `start`: a `┃` thumb on a `│` track.
 pub(super) fn scrollbar(
@@ -131,7 +108,12 @@ pub(super) fn scrollbar(
     total: usize,
     limit: usize,
 ) -> (&'static str, Style) {
-    let size = (limit * limit).div_ceil(total).clamp(1, limit);
+    let max_size = if total > limit {
+        limit.saturating_sub(1).max(1)
+    } else {
+        limit
+    };
+    let size = (limit * limit).div_ceil(total).clamp(1, max_size);
     let travel = total.saturating_sub(limit).max(1);
     let thumb = (start * (limit - size) + travel / 2) / travel;
     if index >= thumb && index < thumb + size {
@@ -175,57 +157,6 @@ pub(super) fn window(
         .collect()
 }
 
-/// Leave one row for the selected item when paging a report or note.
-pub(super) fn detail_page(
-    lines: &[Line],
-    offset: usize,
-    room: usize,
-) -> impl ExactSizeIterator<Item = (Line, Part)> {
-    let page = room.saturating_sub(1);
-    let offset = offset.min(lines.len().saturating_sub(page));
-    lines
-        .iter()
-        .skip(offset)
-        .take(page)
-        .cloned()
-        .map(|line| (line, Part::Keep))
-}
-
-/// Measure the scrollbar and focus distances in items, not detail rows.
-pub(super) fn list<T>(
-    items: &[T],
-    selected: usize,
-    columns: usize,
-    room: usize,
-    mut details: impl ExactSizeIterator<Item = (Line, Part)>,
-    render: impl Fn(&T, bool) -> Line,
-) -> Vec<(Line, Part)> {
-    let limit = room.saturating_sub(details.len()).max(1);
-    let start = start(selected, items.len(), limit);
-    let shown = items
-        .iter()
-        .enumerate()
-        .skip(start)
-        .take(limit)
-        .map(|(index, item)| {
-            let on = index == selected;
-            (render(item, on), on.then_some(SELECTED_SURFACE))
-        })
-        .collect();
-    let lines = window(shown, start, items.len(), limit, columns);
-    let mut rows = Vec::with_capacity(lines.len() + details.len());
-    for (index, line) in lines.into_iter().enumerate() {
-        let distance = (start + index).abs_diff(selected);
-        if distance == 0 {
-            rows.push((line, Part::Keep));
-            rows.extend(&mut details);
-        } else {
-            rows.push((line, Part::Row(distance)));
-        }
-    }
-    rows
-}
-
 /// An option row for `window`: `content` from column 0 ends two cells
 /// before the edge; the focused row takes the selected surface.
 pub(super) fn choice(content: Line, on: bool, columns: usize) -> (Line, Option<Surface>) {
@@ -241,7 +172,6 @@ pub(super) fn choice(content: Line, on: bool, columns: usize) -> (Line, Option<S
 pub(super) struct Key<'a> {
     pub key: &'a str,
     pub label: &'a str,
-    pub scroll: bool,
     pub optional: bool,
 }
 
@@ -249,7 +179,6 @@ pub(super) const fn key<'a>(key: &'a str, label: &'a str) -> Key<'a> {
     Key {
         key,
         label,
-        scroll: false,
         optional: false,
     }
 }
@@ -257,10 +186,6 @@ pub(super) const fn key<'a>(key: &'a str, label: &'a str) -> Key<'a> {
 impl Key<'_> {
     pub const fn optional(mut self) -> Self {
         self.optional = true;
-        self
-    }
-    pub const fn scrolling(mut self) -> Self {
-        self.scroll = true;
         self
     }
 }
@@ -296,12 +221,8 @@ pub(super) fn row(keys: &[Key], width: usize) -> Line {
 }
 
 /// The key row; what still does not fit wraps onto more rows.
-pub(super) fn keys(keys: &[Key], width: usize, overflow: bool) -> Vec<Line> {
-    let mut shown: Vec<Key> = keys
-        .iter()
-        .copied()
-        .filter(|key| overflow || !key.scroll)
-        .collect();
+pub(super) fn keys(keys: &[Key], width: usize) -> Vec<Line> {
+    let mut shown = keys.to_vec();
     trim_keys(&mut shown, width, false);
     let mut rows: Vec<Vec<Key>> = vec![vec![]];
     for key in shown {
@@ -364,13 +285,10 @@ pub(super) fn confirm(question: &str, keys: &[Key], width: usize) -> Vec<Line> {
 
 /// Text typed in a sheet: it names itself on its own row and holds the only caret.
 pub(super) struct Field {
-    /// The visible value, one dot per character for a secret.
     pub value: String,
     /// The caret's cell within `value`.
     pub caret: usize,
     pub placeholder: String,
-    /// Muted text after the value, such as a unit.
-    pub suffix: &'static str,
 }
 
 /// Body rows for a room of `rows`, each with its part.
@@ -384,28 +302,22 @@ pub(super) struct Sheet<'a> {
     pub field: Option<Field>,
     /// Completion: the draft is the filter, so the composer stays.
     pub draft_caret: bool,
-    /// Tabs or a column header, full width.
-    pub head: Vec<Line>,
     pub body: Body<'a>,
-    /// Rows a scrolling body holds; its keys depend on whether they overflow.
-    pub total: Option<usize>,
-    /// The keys or the confirmation at the text width, for an overflowing
-    /// body or one that fits; the first is never shorter.
-    pub tail: Box<dyn Fn(bool) -> Vec<Line> + 'a>,
+    /// The keys or the confirmation at the text width.
+    pub tail: Vec<Line>,
     pub confirming: bool,
 }
 
 /// What a row is, for fitting the dock to a short terminal: spacing leaves
-/// first, then extra draft rows, the column header or tabs, the status row
-/// and the top rule, then rows far from the focus. `Keep` rows stay while
-/// any row fits; the caret row and a confirmation (`Focus`) stay longest.
+/// first, then extra draft rows, the status row and the top rule, then rows
+/// far from the focus. `Keep` rows stay while any row fits; the caret row and
+/// a confirmation (`Focus`) stay longest.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Part {
     Focus,
     Keep,
     Row(usize),
     Chrome,
-    Header,
     Draft,
 }
 
@@ -416,7 +328,6 @@ impl Part {
             Self::Keep => 1,
             Self::Row(distance) => 2 + distance,
             Self::Chrome => 1 << 20,
-            Self::Header => 2 << 20,
             Self::Draft => 3 << 20,
         }
     }

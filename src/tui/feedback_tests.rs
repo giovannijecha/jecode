@@ -56,7 +56,10 @@ fn clipped_rejected_key_diagnostic_still_offers_settings() {
     tests::finish(&mut app);
     let ending = app.state.ending.as_ref().unwrap();
     assert!(matches!(ending.kind, Kind::Error));
-    assert_eq!(ending.action, Some(("/settings", "update key")));
+    assert_eq!(
+        ending.action,
+        Some(("jecode providers", "update credentials"))
+    );
     // The diagnostic stays as the turn's last transcript row.
     let Some(crate::tui::state::Item::Text {
         kind: Kind::Error,
@@ -65,7 +68,7 @@ fn clipped_rejected_key_diagnostic_still_offers_settings() {
     else {
         panic!("the failed turn ends with its diagnostic");
     };
-    assert!(text.contains("[provider diagnostic truncated]"));
+    assert!(text.contains("[diagnostic truncated]"));
     assert!(!text.contains("jecode setup"));
     fixture.finish();
 }
@@ -86,7 +89,7 @@ fn a_new_successful_turn_discards_stale_backend_failure_metadata() {
     assert!(app.state.backend_failure.is_none());
     assert_ne!(
         app.state.notice.as_ref().and_then(|notice| notice.action),
-        Some(("/settings", "update key"))
+        Some(("jecode providers", "update credentials"))
     );
     fixture.finish();
 }
@@ -139,7 +142,7 @@ fn automatic_queue_dispatch_and_catalog_loading_keep_an_unread_error() {
         if prompt == "/model" {
             assert!(matches!(
                 app.state.selector.as_ref().unwrap().purpose,
-                selector::Purpose::Models { .. }
+                selector::Purpose::Models
             ));
         }
         assert_eq!(fixture.finish().len(), if prompt == "/new" { 1 } else { 2 });
@@ -156,13 +159,9 @@ fn autosave_recovery_clears_bookkeeping_but_keeps_the_error_until_the_next_send(
         ("content", Value::string("Saved request")),
     ]));
     app.agent.as_ref().unwrap().save_session().unwrap();
-    let bucket = std::fs::read_dir(home.path().join("sessions"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let journal = bucket
+    let journal = home
+        .path()
+        .join("sessions")
         .join(app.persistence.as_ref().unwrap().id())
         .join("session.jsonl");
     let original = std::fs::metadata(&journal).unwrap().permissions();
@@ -223,54 +222,7 @@ fn worker_completion_and_connection_events_keep_a_pending_session_error_visible(
 }
 
 #[test]
-fn api_key_removal_is_immediate_scoped_and_safe_under_repeat() {
-    let home = Directory::new();
-    let project = Directory::new();
-    let mut app = app(&home, &project, "http://127.0.0.1:1/chat/completions");
-    app.config
-        .settings
-        .credentials
-        .insert("anthropic-api".into(), "other-fixture-key".into());
-    app.config.store.save(&app.config.settings).unwrap();
-    app.open_access();
-    key(&mut app, 40, 0); // No saved OpenAI API key.
-    assert!(!live(&app).contains("Ctrl+D"));
-    key(&mut app, 68, 4);
-    assert!(app.config.settings.credential_for("openrouter").is_some());
-    app.input(Decoded::Text("anthropic api".into())).unwrap();
-    assert!(live(&app).contains("Ctrl+D remove"));
-    key(&mut app, 68, 4);
-    assert!(
-        app.config
-            .settings
-            .credential_for("anthropic-api")
-            .is_none()
-    );
-    let menu = app.state.selector.as_ref().unwrap();
-    assert_eq!(
-        menu.chosen(),
-        Some(selector::Choice::ApiKey("anthropic-api"))
-    );
-    assert!(menu.configured_key().is_none());
-    assert!(!live(&app).contains("other-fixture-key"));
-    // Even if focus returns to the first saved key, a held shortcut is inert.
-    app.open_access();
-    key(&mut app, 68, 4);
-    let saved = app.config.store.load().unwrap().unwrap();
-    assert!(saved.credential_for("anthropic-api").is_none());
-    assert!(saved.credential_for("openrouter").is_some());
-    key(&mut app, 40, 0);
-    key(&mut app, 38, 0);
-    key(&mut app, 68, 4);
-    assert!(app.config.settings.credential_for("openrouter").is_none());
-    let saved = std::fs::read_to_string(app.config.store.path()).unwrap();
-    assert!(!saved.contains("isolated-fixture-key") && saved.contains("fixture/model"));
-    assert_eq!(app.archive.model, "fixture/model");
-    assert!(!live(&app).contains("OpenRouter API key removed"));
-}
-
-#[test]
-fn closing_selectors_and_settings_is_silent_and_retains_the_draft() {
+fn closing_selectors_is_silent_and_retains_the_draft() {
     let home = Directory::new();
     let project = Directory::new();
     let mut app = app(&home, &project, "http://127.0.0.1:1/chat/completions");
@@ -281,26 +233,16 @@ fn closing_selectors_and_settings_is_silent_and_retains_the_draft() {
         app.state.selector = Some(selector::Selector::loading(
             "Model",
             "Loading model catalog…",
-            false,
         ));
         key(&mut app, 27, 0);
         assert!(app.state.selector.is_none());
         assert!(app.state.notice.is_none());
         assert!(!live(&app).contains("Selection cancelled"));
     }
-    app.dispatch("/settings".into()).unwrap();
-    app.input(Decoded::Text("5".into())).unwrap();
-    key(&mut app, 13, 0);
-    key(&mut app, 27, 0);
+    app.dispatch("/mode".into()).unwrap();
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
-        selector::Purpose::Access
-    ));
-    assert!(app.state.notice.is_none());
-    key(&mut app, 27, 0);
-    assert!(matches!(
-        app.state.selector.as_ref().unwrap().purpose,
-        selector::Purpose::Settings
+        selector::Purpose::Mode { .. }
     ));
     key(&mut app, 27, 0);
     assert!(app.state.selector.is_none());
@@ -323,55 +265,11 @@ fn closing_selectors_and_settings_is_silent_and_retains_the_draft() {
 }
 
 #[test]
-fn keyboard_help_closes_without_sending_or_losing_a_preserved_draft() {
-    let home = Directory::new();
-    let project = Directory::new();
-    let mut app = app(&home, &project, "http://127.0.0.1:1/chat/completions");
-    app.state.editor.replace("first\nsecond".into());
-    app.state.editor.cursor = 2;
-    {
-        app.help();
-        assert!(app.state.information.is_some());
-        assert!(
-            view::frame(&app.state, "fixture", "fixture")
-                .cursor
-                .is_none()
-        );
-        assert!(app.state.rows().iter().all(Vec::is_empty));
-        assert!(
-            !app.state
-                .expire_feedback(Instant::now() + Duration::from_secs(60))
-        );
-        assert!(app.state.information.is_some());
-        key(&mut app, 13, 0);
-        assert!(app.state.information.is_none());
-        assert!(app.worker.is_none());
-        assert_eq!(app.state.editor.text, "first\nsecond");
-        assert_eq!(app.state.editor.cursor, 2);
-        app.help();
-        key(&mut app, 67, 4);
-        assert!(app.state.information.is_none());
-        assert_eq!(app.state.editor.text, "first\nsecond");
-    }
-    // The sheet holds the keys: nothing reaches the draft it hides.
-    app.help();
-    app.input(Decoded::Text("α🙂\n".into())).unwrap();
-    app.input(Decoded::Paste("pasted".into())).unwrap();
-    key(&mut app, 8, 0);
-    key(&mut app, 71, 4);
-    assert!(app.state.information.is_some());
-    assert!(app.state.selector.is_none());
-    assert_eq!(app.state.editor.text, "first\nsecond");
-    assert_eq!(app.state.editor.cursor, 2);
-    assert!(app.worker.is_none());
-}
-
-#[test]
 fn ignored_input_in_a_loading_selector_keeps_the_warning() {
     let home = Directory::new();
     let project = Directory::new();
     let mut app = app(&home, &project, "http://127.0.0.1:1/chat/completions");
-    app.state.selector = Some(selector::Selector::loading("Models", "Loading", false));
+    app.state.selector = Some(selector::Selector::loading("Models", "Loading"));
     app.warn("Insertion rejected");
     app.input(Decoded::Text("ignored".into())).unwrap();
     key(&mut app, 13, 0);
@@ -429,7 +327,7 @@ fn expired_feedback_is_redrawn_while_idle_and_typing_dismisses_both_result_slots
 }
 
 #[test]
-fn catalog_and_key_validation_use_one_correct_loading_title() {
+fn catalog_loading_uses_one_correct_loading_title() {
     let home = Directory::new();
     let project = Directory::new();
     let fixture = HttpFixture::new(vec![(200, interaction_tests::catalog())]);
@@ -441,22 +339,6 @@ fn catalog_and_key_validation_use_one_correct_loading_title() {
     assert!(!live(&app).contains("Loading model catalog…"));
     key(&mut app, 27, 0);
     assert!(app.state.notice.is_none());
-    fixture.finish();
-
-    let fixture = HttpFixture::new(vec![(200, Value::object([("data", Value::Null)]))]);
-    app.agent
-        .as_mut()
-        .unwrap()
-        .replace_client(OpenRouter::fixture(fixture.endpoint.clone()));
-    app.dispatch("/settings".into()).unwrap();
-    app.input(Decoded::Text("5".into())).unwrap();
-    key(&mut app, 13, 0);
-    app.input(Decoded::Text("isolated-key".into())).unwrap();
-    key(&mut app, 13, 0);
-    assert_eq!(live(&app).matches("Checking API key…").count(), 1);
-    assert!(!live(&app).contains("Loading model catalog"));
-    assert!(app.state.notice.is_none());
-    wait_job(&mut app);
     fixture.finish();
 }
 
@@ -507,7 +389,6 @@ fn resume_keeps_conversation_and_audit_records_without_reviving_old_ui_messages(
         assert!(!rows.contains(old));
         assert!(!live(&resumed).contains(old));
     }
-    assert!(resumed.state.information.is_none());
     let saved = resumed.persistence.as_ref().unwrap().snapshot();
     assert!(saved.events.iter().any(|event| event.get("error").and_then(Value::as_str) == Some("Old connection error")));
     assert!(

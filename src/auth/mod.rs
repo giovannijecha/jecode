@@ -12,16 +12,12 @@ pub(crate) mod landing;
 pub(crate) mod oauth;
 pub mod openai;
 pub(crate) mod storage_io;
-pub use accounts::{Account, AccountSession, AccountStore, SignInUpdate, account_backend};
+pub use accounts::{AccountSession, AccountStore, SignInUpdate, account_backend};
 pub(crate) use credential_mask::AccountMask;
-pub(crate) use openai::open_browser;
 
 /// A stable credential scope for saved measurements and provider-owned history.
 /// Only the digest is retained beside conversation data.
-pub(crate) fn key_scope(
-    key: &str,
-    _cancellation: &crate::cancel::Cancellation,
-) -> Result<String, String> {
+pub(crate) fn key_scope(key: &str) -> Result<String, String> {
     let digest = crate::identity::sha256_bytes(key.as_bytes())?;
     Ok(format!("key-sha256:{}", crate::base64::encode(&digest)))
 }

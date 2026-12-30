@@ -139,13 +139,14 @@ fn subscription_replays_failed_and_yielded_tool_results_through_resume() {
             ("input", input),
         ])
     };
-    let wait_for_exit = |command: &str| {
-        Value::object([
-            ("command", Value::string(command)),
-            ("wait_ms", Value::number(10_000)),
-        ])
+    let wait_for_exit = |steps: &[&str]| {
+        let mut args = crate::test_support::execute_args(steps);
+        if let Value::Object(fields) = &mut args {
+            fields.insert("wait_ms".into(), Value::number(10_000));
+        }
+        args
     };
-    let bash = |id: &str, command: &str| tool(id, "bash", wait_for_exit(command));
+    let exec = |id: &str, steps: &[&str]| tool(id, "execute", wait_for_exit(steps));
     let write = |id: &str, path: &str| {
         tool(
             id,
@@ -160,19 +161,16 @@ fn subscription_replays_failed_and_yielded_tool_results_through_resume() {
         catalog(),
         reply(&[
             signed("", "sig-1"),
-            bash("toolu_exit", "exit 7"),
+            exec("toolu_exit", &["exit:7"]),
             read("toolu_missing", r#"{"path":"not-there.txt"}"#),
-            bash("toolu_ok", "printf ok"),
+            exec("toolu_ok", &["out:ok"]),
             write("toolu_failed", "existing-folder"),
             write("toolu_saved", "saved.txt"),
-            bash("toolu_failed_command", "exit 7"),
+            exec("toolu_failed_command", &["exit:7"]),
             tool(
                 "toolu_yielded",
-                "bash",
-                Value::object([(
-                    "command",
-                    Value::string("until test -e release; do sleep 0.02; done"),
-                )]),
+                "execute",
+                crate::test_support::execute_args(&["wait:release"]),
             ),
         ]),
         reply(&[signed("", "sig-2"), text("I inspected the results.")]),
@@ -205,19 +203,18 @@ fn subscription_replays_failed_and_yielded_tool_results_through_resume() {
         );
     }
     let report = crate::json::parse(results[0].get("content").unwrap().as_str().unwrap()).unwrap();
-    assert_eq!(report.get("exit_code"), Some(&Value::number(7)));
+    assert_eq!(report.get("root_exit_code"), Some(&Value::number(7)));
     let receipt = |index: usize| {
         crate::json::parse(results[index].get("content").unwrap().as_str().unwrap()).unwrap()
     };
     assert!(receipt(3).get("error").is_some());
     assert!(directory.path().join("saved.txt").is_file());
-    assert_eq!(receipt(5).get("exit_code"), Some(&Value::number(7)));
+    assert_eq!(receipt(5).get("root_exit_code"), Some(&Value::number(7)));
     let pending = receipt(6);
     assert_eq!(
         pending.get("status").and_then(Value::as_str),
         Some("running")
     );
-    assert_eq!(pending.get("yielded"), Some(&Value::Bool(true)));
 
     let resume_fixture = HttpFixture::streaming(vec![
         catalog(),

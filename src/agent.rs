@@ -8,9 +8,10 @@ use crate::export::{Archive, Messages};
 use crate::json::Value;
 use crate::tools::Tools;
 pub(crate) use backend::TurnUsage;
+pub use input::TurnInput;
 pub(crate) use lifecycle::ResumeOptions;
+pub(crate) use persistence::cleanup_unreferenced_attachments;
 pub(crate) use processes::Resume as ProcessResume;
-pub use retraction::TurnInput;
 use std::sync::{Arc, Mutex, atomic::AtomicU8};
 
 pub struct Agent {
@@ -47,6 +48,11 @@ pub struct Agent {
 
 impl Agent {
     #[cfg(test)]
+    pub(crate) fn temporary_path(&self) -> std::path::PathBuf {
+        crate::scratch::environment_path(&self.tools.temporary().unwrap().ensure().unwrap())
+    }
+
+    #[cfg(test)]
     fn fixture_capacity(&self, headroom: usize, auto_percent: u8) -> usize {
         // Keep fixture budgets relative to native prompt/tool overhead, not
         // to the conversation whose compaction the test exercises.
@@ -56,9 +62,7 @@ impl Agent {
         let system = self.current_system_message_for(&[initial], environment.mode);
         let fixed = system.encode().len()
             + crate::tools::encoded_size_for(!self.child, Some(&system))
-            + self
-                .request_environment_for(&environment, &[], &self.context)
-                .len();
+            + environment.instructions.len();
         crate::context::Context::default()
             .estimate_bytes(fixed + headroom)
             .saturating_mul(100)
@@ -267,6 +271,7 @@ impl Agent {
             }
             let completion = self.next_completion(limits, events)?;
             let mut message = completion.message;
+            crate::conversation::sanitize_for_history(&mut message);
             crate::conversation::record_output_tokens(
                 &mut message,
                 completion
@@ -414,13 +419,10 @@ mod prompts;
 #[cfg(test)]
 mod read_tests;
 mod recovery;
-mod retraction;
 mod skills;
 mod streaming;
 mod summary;
-mod temporary;
 mod timing;
-mod todo;
 
 #[cfg(test)]
 mod affinity_tests;
@@ -457,8 +459,6 @@ mod local_read_tests;
 #[cfg(test)]
 mod long_work_tests;
 #[cfg(test)]
-mod multi_edit_tests;
-#[cfg(test)]
 mod network_tests;
 #[cfg(test)]
 mod persistence_tests;
@@ -478,6 +478,8 @@ mod request_timing_tests;
 mod skills_tests;
 #[cfg(test)]
 mod summary_tests;
+#[cfg(test)]
+mod temporary_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

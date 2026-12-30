@@ -16,18 +16,18 @@ pub(super) fn fast_yield(tools: &Tools) {
     tools.set_default_wait(Duration::from_millis(50));
 }
 
-/// Runs `bash` on its own thread, for a call that blocks while the test acts.
+/// Runs `execute` on its own thread, for a call that blocks while the test acts.
 pub(super) fn launch(
     tools: &Arc<Tools>,
-    command: &str,
+    steps: &[&str],
     cancellation: &Cancellation,
 ) -> JoinHandle<Value> {
-    let (tools, command, cancellation) =
-        (Arc::clone(tools), command.to_owned(), cancellation.clone());
-    thread::spawn(move || {
-        let arguments = Value::object([("command", Value::string(command))]);
-        tools.execute_with_cancel("bash", &arguments.encode(), &cancellation)
-    })
+    let (tools, arguments, cancellation) = (
+        Arc::clone(tools),
+        execute_args(steps).encode(),
+        cancellation.clone(),
+    );
+    thread::spawn(move || tools.execute_with_cancel("execute", &arguments, &cancellation))
 }
 
 #[test]
@@ -37,11 +37,11 @@ fn a_command_is_discoverable_and_controllable_during_its_initial_wait() {
     tools.set_default_wait(Duration::from_secs(30));
     let observer = observer(&tools);
     let cancellation = Cancellation::default();
-    let call = launch(&tools, "printf started; sleep 20", &cancellation);
+    let call = launch(&tools, &["out:started", "sleep:20000"], &cancellation);
     wait_for(|| observer.processes().is_some_and(|list| !list.is_empty()));
     let running = only(&observer);
     assert_eq!(running.status, "running");
-    assert_eq!(running.command, "printf started; sleep 20");
+    assert!(running.command.contains("out:started"));
     wait_for(|| {
         observer
             .read(&running.id, 0, Window::Tail)
@@ -56,12 +56,8 @@ fn a_command_is_discoverable_and_controllable_during_its_initial_wait() {
     // An individual stop ends it, and the waiting call reports the final state.
     observer.request_stop(&running.id).unwrap();
     let result = call.join().unwrap();
-    assert_eq!(
-        result.get("cancelled"),
-        Some(&Value::Bool(true)),
-        "{result:?}"
-    );
-    assert_eq!(text(&result, "stdout"), "started");
+    assert_eq!(text(&result, "status"), "cancelled", "{result:?}");
+    assert_eq!(stream_head(&result, "stdout"), "started");
     assert!(observer.completions_since(0).1.is_empty());
 }
 
@@ -72,28 +68,28 @@ fn the_documented_default_wait_is_the_one_in_use() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|tool| tool.get("name").and_then(Value::as_str) == Some("bash"))
+        .find(|tool| tool.get("name").and_then(Value::as_str) == Some("execute"))
         .unwrap();
-    let description = definition.get("description").and_then(Value::as_str);
-    assert!(description.unwrap().contains("10 seconds"));
+    let encoded = definition.encode();
+    assert!(encoded.contains("10000") || encoded.contains("10 seconds"));
 }
 
 #[test]
-fn a_short_command_returns_its_final_result_with_no_process_id() {
+fn a_short_command_returns_unified_completed_observation() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
     let observer = observer(&tools);
-    let result = bash(&tools, "printf out; printf err >&2; exit 3", &[]);
-    assert!(result.get("process_id").is_none(), "{result:?}");
-    assert!(result.get("yielded").is_none());
-    assert_eq!(number(&result, "exit_code"), 3);
-    assert_eq!(text(&result, "stdout"), "out");
-    assert_eq!(text(&result, "stderr"), "err");
-    assert_eq!(number(&result, "stdout_bytes"), 3);
+    let result = exec(&tools, &["out:out", "err:err", "exit:3"], &[]);
+    assert!(result.get("process_id").is_some(), "{result:?}");
+    assert_eq!(text(&result, "status"), "completed");
+    assert_eq!(number(&result, "root_exit_code"), 3);
+    assert_eq!(stream_head(&result, "stdout"), "out");
+    assert_eq!(stream_head(&result, "stderr"), "err");
+    assert_eq!(number(stream(&result, "stdout"), "stored_bytes"), 3);
     // The receipt carried the outcome, so nothing is announced after it.
     assert!(observer.completions_since(0).1.is_empty());
     assert!(!tools.process_completion_waiting());
-    assert_eq!(only(&observer).label(), "exited 3");
+    assert_eq!(only(&observer).label(), "exit 3");
 }
 
 #[test]
@@ -103,24 +99,20 @@ fn a_long_command_yields_keeps_running_and_never_restarts() {
     fast_yield(&tools);
     let observer = observer(&tools);
     let started = Instant::now();
-    let first = bash(
+    let first = exec(
         &tools,
-        &format!(
-            "printf 'run\\n' >> runs; printf early; {}; printf late",
-            gate("go")
-        ),
+        &["append:runs:run\n", "out:early", "wait:go", "out:late"],
         &[],
     );
     assert!(started.elapsed() < Duration::from_secs(8), "{first:?}");
     assert_eq!(text(&first, "status"), "running");
-    assert_eq!(first.get("yielded"), Some(&Value::Bool(true)));
     let id = text(&first, "process_id");
     assert_eq!(observer.active_count(), 1);
 
     // Other work continues while it runs, and ends within its own wait.
     tools.set_default_wait(Duration::from_secs(30));
-    let read = bash(&tools, "printf independent", &[]);
-    assert_eq!(text(&read, "stdout"), "independent");
+    let read = exec(&tools, &["out:independent"], &[]);
+    assert_eq!(stream_head(&read, "stdout"), "independent");
     assert_eq!(
         observer.processes().unwrap()[0].status,
         "running",
@@ -136,37 +128,28 @@ fn a_long_command_yields_keeps_running_and_never_restarts() {
     let completions = tools.process_completions(&Redactor::empty());
     assert_eq!(completions.len(), 1);
     assert_eq!(completions[0].id, id);
-    assert_eq!(completions[0].status, "exited");
+    assert_eq!(completions[0].status, "completed");
     assert_eq!(completions[0].exit_code, Some(0));
     // The receipt and the poll hold all the output between them, once.
     let rest = process(&tools, "poll", &id, None);
-    assert_eq!(text(&first, "stdout") + &text(&rest, "stdout"), "earlylate");
+    assert_eq!(
+        stream_head(&first, "stdout") + &stream_head(&rest, "stdout"),
+        "earlylate"
+    );
 }
 
 #[test]
-fn an_explicit_wait_elapses_without_ending_the_command_and_a_timeout_ends_it() {
+fn an_explicit_wait_elapses_without_ending_the_command() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
-    let waited = bash(&tools, &gate("go"), &[("wait_ms", Value::number(30))]);
+    let waited = exec(&tools, &["wait:go"], &[("wait_ms", Value::number(30))]);
     assert_eq!(text(&waited, "status"), "running");
-    assert!(waited.get("yielded").is_none(), "{waited:?}");
     release(&directory, "go");
     let id = text(&waited, "process_id");
     assert_eq!(
         text(&process(&tools, "poll", &id, Some(10_000)), "status"),
-        "exited"
+        "completed"
     );
-
-    // The deadline and the wait are separate: it ends during a long wait.
-    let bounded = bash(
-        &tools,
-        "sleep 20",
-        &[
-            ("timeout_seconds", Value::number(1)),
-            ("wait_ms", Value::number(10_000)),
-        ],
-    );
-    assert_eq!(text(&bounded, "status"), "timed_out");
 }
 
 #[test]
@@ -176,7 +159,7 @@ fn interrupting_a_foreground_wait_stops_it_and_an_explicit_wait_preserves_it() {
     tools.set_default_wait(Duration::from_secs(60));
     let observer = observer(&tools);
     let cancellation = Cancellation::default();
-    let call = launch(&tools, "printf partial; sleep 20", &cancellation);
+    let call = launch(&tools, &["out:partial", "sleep:20000"], &cancellation);
     wait_for(|| {
         observer.processes().is_some_and(|list| {
             list.first().is_some_and(|first| {
@@ -190,27 +173,20 @@ fn interrupting_a_foreground_wait_stops_it_and_an_explicit_wait_preserves_it() {
     cancellation.cancel();
     let result = call.join().unwrap();
     assert!(started.elapsed() < Duration::from_secs(8));
-    assert_eq!(
-        result.get("cancelled"),
-        Some(&Value::Bool(true)),
-        "{result:?}"
-    );
-    assert_eq!(result.get("timed_out"), Some(&Value::Bool(false)));
-    assert_eq!(text(&result, "stdout"), "partial");
+    assert_eq!(text(&result, "status"), "cancelled", "{result:?}");
+    assert_eq!(stream_head(&result, "stdout"), "partial");
     assert!(observer.completions_since(0).1.is_empty());
 
     // The same interruption of an explicit wait leaves the process alone.
     let cancellation = Cancellation::default();
     let explicit = {
         let (tools, cancellation) = (Arc::clone(&tools), cancellation.clone());
-        let command = format!("{}; printf finished", gate("go"));
-        thread::spawn(move || {
-            let arguments = Value::object([
-                ("command", Value::string(command)),
-                ("wait_ms", Value::number(60_000)),
-            ]);
-            tools.execute_with_cancel("bash", &arguments.encode(), &cancellation)
-        })
+        let mut arguments = execute_args(&["wait:go", "out:finished"]);
+        if let Value::Object(fields) = &mut arguments {
+            fields.insert("wait_ms".into(), Value::number(60_000));
+        }
+        let encoded = arguments.encode();
+        thread::spawn(move || tools.execute_with_cancel("execute", &encoded, &cancellation))
     };
     wait_for(|| {
         observer
@@ -224,5 +200,5 @@ fn interrupting_a_foreground_wait_stops_it_and_an_explicit_wait_preserves_it() {
     release(&directory, "go");
     let id = text(&waited, "process_id");
     let finished = process(&tools, "poll", &id, Some(10_000));
-    assert_eq!(text(&finished, "stdout"), "finished");
+    assert_eq!(stream_head(&finished, "stdout"), "finished");
 }

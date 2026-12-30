@@ -29,7 +29,16 @@ fn retired_commands_stay_local_and_cannot_clean_session_files() {
     let mut app = app(&home, &project, &fixture.endpoint);
     let path = app.agent.as_ref().unwrap().temporary_path();
     fs::write(path.join("keep"), "file").unwrap();
-    for name in ["/init", "/tmp clean", "/skills", "/help", "/ask"] {
+    for name in [
+        "/init",
+        "/tmp clean",
+        "/skills",
+        "/help",
+        "/ask",
+        "/process",
+        "/settings",
+        "/setup",
+    ] {
         submit(&mut app, name);
         assert!(
             app.state
@@ -40,7 +49,7 @@ fn retired_commands_stay_local_and_cannot_clean_session_files() {
                 .contains("Unknown command"),
             "{name}"
         );
-        assert!(app.state.selector.is_none() && app.state.information.is_none());
+        assert!(app.state.selector.is_none());
         assert_eq!(app.state.editor.text, name);
         assert!(app.state.queue.is_empty() && app.worker.is_none());
     }

@@ -34,8 +34,8 @@ fn batch_edits_use_unique_matches_in_staged_order_and_report_one_change() {
         &Cancellation::default(),
     )
     .unwrap();
-    assert_eq!(result.get("bytes_written"), Some(&Value::number(6)));
-    assert_eq!(result.get("changed"), Some(&Value::Bool(true)));
+    assert_eq!(result.get("status"), Some(&Value::string("edited")));
+    assert_eq!(result.get("applied"), Some(&Value::number(2)));
     assert_eq!(
         fs::read_to_string(root.join("source.txt")).unwrap(),
         "delta\n"
@@ -193,7 +193,8 @@ fn batch_rejects_invalid_shapes_and_noop_does_not_replace_file() {
         &Cancellation::default(),
     )
     .unwrap();
-    assert_eq!(result.get("bytes_written"), Some(&Value::number(0)));
+    assert_eq!(result.get("status"), Some(&Value::string("unchanged")));
+    assert_eq!(result.get("applied"), Some(&Value::number(0)));
     assert!(change.is_none());
     assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), before);
     assert_eq!(fs::read(&path).unwrap(), b"original");
@@ -230,11 +231,8 @@ fn streaming_batch_composes_each_step_and_installs_only_after_validation() {
         &Cancellation::default(),
     )
     .unwrap();
-    assert_eq!(
-        result.get("bytes_written"),
-        Some(&Value::number(original.len() + 1))
-    );
-    assert_eq!(result.get("changed"), Some(&Value::Bool(true)));
+    assert_eq!(result.get("status"), Some(&Value::string("edited")));
+    assert_eq!(result.get("applied"), Some(&Value::number(3)));
     assert!(change.is_none());
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
@@ -247,8 +245,8 @@ fn streaming_batch_composes_each_step_and_installs_only_after_validation() {
         &Cancellation::default(),
     )
     .unwrap();
-    assert_eq!(noop.get("bytes_written"), Some(&Value::number(0)));
-    assert_eq!(noop.get("changed"), Some(&Value::Bool(false)));
+    assert_eq!(noop.get("status"), Some(&Value::string("unchanged")));
+    assert_eq!(noop.get("applied"), Some(&Value::number(0)));
     assert!(change.is_none());
     assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
 }
@@ -271,10 +269,8 @@ fn streaming_batch_matches_across_inserted_and_original_utf8_ranges() {
     ];
     let result = edit(&root, &batch(&steps)).unwrap();
     let expected = format!("🦀\r\n{filler}Z");
-    assert_eq!(
-        result.get("bytes_written"),
-        Some(&Value::number(expected.len()))
-    );
+    assert_eq!(result.get("status"), Some(&Value::string("edited")));
+    assert_eq!(result.get("applied"), Some(&Value::number(steps.len())));
     assert_eq!(fs::read_to_string(&path).unwrap(), expected);
     assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
 }

@@ -17,8 +17,8 @@ pub(super) struct Environment {
     // One snapshot for the request's prompt, catalog, state and size estimate.
     // Tool execution still checks the live mode at dispatch.
     pub(super) mode: Mode,
-    instructions: String,
-    pub(super) reports: Vec<(String, String)>,
+    pub(super) instructions: String,
+    pub(super) reports: Vec<String>,
     pub(super) completions: Vec<crate::tools::processes::Completion>,
     pub(super) roots: Vec<crate::tools::processes::RootNotice>,
 }
@@ -54,7 +54,6 @@ impl Agent {
                 Value::string(self.tools.root().to_string_lossy()),
             ),
             ("host_operating_system", Value::string(std::env::consts::OS)),
-            ("command_shell", Value::string("Jecode shell")),
             (
                 "file_tool_access",
                 Value::string(if mode == Mode::Full {
@@ -64,7 +63,7 @@ impl Agent {
                 }),
             ),
             (
-                "bash_access",
+                "execute_access",
                 Value::string(if mode == Mode::Full {
                     "Full"
                 } else {
@@ -123,9 +122,6 @@ impl Agent {
             if !browser {
                 fields.insert(crate::tools::NO_BROWSER.into(), Value::Bool(true));
             }
-            if mode == Mode::Full && self.background_resume() == "none" {
-                fields.insert(crate::tools::NO_LIVE_ALERTS.into(), Value::Bool(true));
-            }
         }
         message
     }
@@ -178,9 +174,7 @@ impl Agent {
 
     #[cfg(test)]
     pub(super) fn request_environment(&self) -> String {
-        let environment = self.environment();
-        let messages = self.messages.lock().unwrap();
-        self.request_environment_for(&environment, &messages, &self.context)
+        self.environment().instructions
     }
 
     /// Reads the request instructions that do not depend on messages. Call it
@@ -215,81 +209,13 @@ impl Agent {
             mode,
             instructions: join([
                 access.into(),
-                self.temporary_instructions(),
+                self.tools.temporary_instructions(),
                 collaboration_instructions(&records),
             ]),
             reports: collaboration_reports(&records),
             completions,
             roots,
         }
-    }
-
-    pub(super) fn request_environment_for(
-        &self,
-        environment: &Environment,
-        messages: &[Value],
-        context: &crate::context::Context,
-    ) -> String {
-        join([
-            environment.instructions.clone(),
-            Self::todo_instructions(messages, context),
-        ])
-    }
-
-    fn todo_instructions(messages: &[Value], context: &crate::context::Context) -> String {
-        let Some(receipt) = crate::todo::latest_receipt(messages) else {
-            return String::new();
-        };
-        let plan = receipt.plan;
-        if receipt.call_index >= context.from
-            && !context.returned.contains(&receipt.call_index)
-            && !context.returned.contains(&receipt.result_index)
-        {
-            return format!(
-                "Current conversation plan, revision {}. See the matching tool result or use todo_list action=get for the full plan.",
-                plan.revision
-            );
-        }
-        fn short(text: &str, chars: usize) -> String {
-            match text.char_indices().nth(chars) {
-                Some((end, _)) => format!("{}…", &text[..end]),
-                None => text.to_owned(),
-            }
-        }
-        // Once the receipt leaves the model window, surface obstacles and
-        // current work first, even on a long plan. History keeps the full notes.
-        let mut text = format!(
-            "Current conversation plan, revision {}: {}. Use todo_list action=get for the full plan.",
-            plan.revision,
-            short(&plan.title, 240)
-        );
-        let mut tasks: Vec<_> = plan.tasks.iter().collect();
-        tasks.sort_by_key(|task| match task.status.as_str() {
-            "blocked" => 0,
-            "in_progress" | "waiting" => 1,
-            "pending" => 2,
-            _ => 3,
-        });
-        for task in tasks {
-            let mut row = format!(
-                "\n{} [{}] {}",
-                short(&task.id, 80),
-                task.status,
-                short(&task.title, 240)
-            );
-            if let Some(agent) = &task.agent {
-                row.push_str(&format!(" ({})", short(agent, 60)));
-            }
-            if !task.note.is_empty() {
-                row.push_str(&format!(" — {}", short(&task.note, 240)));
-            }
-            if text.len() + row.len() > 3950 {
-                text.push_str("\nFurther tasks omitted.");
-                break;
-            }
-            text.push_str(&row);
-        }
-        text
     }
 }
 
@@ -338,18 +264,19 @@ fn collaboration_instructions(records: &[Value]) -> String {
     lines.join("\n")
 }
 
-/// Reports of active collaborators as `(marker, entry)`. Runtime state
-/// carries each report once, where it arrived, rather than on every update.
-fn collaboration_reports(records: &[Value]) -> Vec<(String, String)> {
+/// Reports of active collaborators. Runtime state carries each report
+/// once, where it arrived, rather than on every update.
+fn collaboration_reports(records: &[Value]) -> Vec<String> {
     records.iter().filter_map(collaboration_report).collect()
 }
 
-pub(super) fn collaboration_report(record: &Value) -> Option<(String, String)> {
+pub(super) fn collaboration_report(record: &Value) -> Option<String> {
     let id = record.get("id").and_then(Value::as_str)?;
     let report = record.get("report")?;
     let version = report.get("version").and_then(Value::as_usize)?;
     let text = report.get("text").and_then(Value::as_str)?;
-    let marker = format!("{id} report v{version}:");
-    let entry = format!("{marker} {}", text.chars().take(2000).collect::<String>());
-    Some((marker, entry))
+    Some(format!(
+        "{id} report v{version}: {}",
+        text.chars().take(2000).collect::<String>()
+    ))
 }

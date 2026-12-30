@@ -98,8 +98,8 @@ fn large_multimodal_request_preserves_image_data() {
     assert_eq!(received, body.as_bytes());
 }
 
-fn transport_output(stdout: &[u8], stderr: &[u8], exit: i32) -> process::Output {
-    process::Output {
+fn transport_output(stdout: &[u8], stderr: &[u8], exit: i32) -> crate::process::Output {
+    crate::process::Output {
         stdout: stdout.to_vec(),
         stderr: stderr.to_vec(),
         exit_code: Some(exit),
@@ -112,36 +112,64 @@ fn transport_output(stdout: &[u8], stderr: &[u8], exit: i32) -> process::Output 
     }
 }
 
+fn finish_response(
+    api: &Api,
+    output: crate::process::Output,
+    status: Option<u16>,
+    body: Vec<u8>,
+    retry_after: Option<Duration>,
+) -> Result<String, Failure> {
+    crate::backend::headers::finish(
+        "OpenRouter",
+        output,
+        status,
+        body,
+        None,
+        retry_after,
+        &api.redactor(),
+        |status, text| {
+            let parsed = json::parse(text).unwrap_or(Value::Null);
+            api.failure(&parsed, status)
+        },
+    )
+    .map(|response| response.body)
+}
+
 #[test]
 fn request_failures_retain_native_http_and_status_diagnostics() {
     let api = Api::fixture("http://127.0.0.1:1/chat/completions");
-    let native = api
-        .response(
-            transport_output(b"", b"native diagnostic", 26),
-            None,
-            Vec::new(),
-            None,
-        )
-        .unwrap_err();
+    let native = finish_response(
+        &api,
+        transport_output(b"", b"native diagnostic", 26),
+        None,
+        Vec::new(),
+        None,
+    )
+    .unwrap_err();
     for detail in ["exit 26", "native diagnostic"] {
         assert!(native.message.contains(detail));
     }
     let delay = Some(Duration::from_secs(2));
-    let http = api
-        .response(
-            transport_output(b"", b"", 0),
-            Some(503),
-            b"{\"error\":{\"message\":\"overloaded\"}}".to_vec(),
-            delay,
-        )
-        .unwrap_err();
+    let http = finish_response(
+        &api,
+        transport_output(b"", b"", 0),
+        Some(503),
+        b"{\"error\":{\"message\":\"overloaded\"}}".to_vec(),
+        delay,
+    )
+    .unwrap_err();
     assert_eq!(http.kind, crate::backend::FailureKind::Temporary);
     assert_eq!(http.retry_after, delay);
     assert!(http.message.contains("HTTP 503"));
     assert!(http.message.contains("overloaded"));
-    let invalid = api
-        .response(transport_output(b"", b"", 0), Some(200), vec![0xff], None)
-        .unwrap_err();
+    let invalid = finish_response(
+        &api,
+        transport_output(b"", b"", 0),
+        Some(200),
+        vec![0xff],
+        None,
+    )
+    .unwrap_err();
     assert!(invalid.message.contains("invalid UTF-8"));
 }
 
@@ -149,7 +177,7 @@ fn request_failures_retain_native_http_and_status_diagnostics() {
 fn native_http_failure_preserves_safe_diagnostic() {
     let api = Api::fixture("http://127.0.0.1:1/chat/completions");
     let output = transport_output(b"", b"Native HTTP request failed: SocketException", 1);
-    let error = api.response(output, None, Vec::new(), None).unwrap_err();
+    let error = finish_response(&api, output, None, Vec::new(), None).unwrap_err();
     assert!(error.message.contains("native HTTP (exit 1)"));
     assert!(error.message.contains("SocketException"));
 }
@@ -159,7 +187,7 @@ fn invalid_native_request_is_terminal() {
     let api = Api::fixture("http://127.0.0.1:1/chat/completions");
     let output = transport_output(b"", b"Native HTTP request header is invalid", 1);
     assert_eq!(
-        api.response(output, None, Vec::new(), None)
+        finish_response(&api, output, None, Vec::new(), None)
             .unwrap_err()
             .kind,
         crate::backend::FailureKind::Terminal
@@ -171,7 +199,7 @@ fn native_transport_failure_is_temporary() {
     let api = Api::fixture("http://127.0.0.1:1/chat/completions");
     let output = transport_output(b"", b"Native HTTP receive failed", 2);
     assert_eq!(
-        api.response(output, None, Vec::new(), None)
+        finish_response(&api, output, None, Vec::new(), None)
             .unwrap_err()
             .kind,
         crate::backend::FailureKind::Temporary

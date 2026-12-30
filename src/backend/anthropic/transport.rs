@@ -1,10 +1,10 @@
 //! Native HTTP boundary for account metadata and streamed Messages.
 
 use super::{Api, Credential};
+use crate::backend::headers::{HttpRequest, HttpResponse, sanitize_failure};
 use crate::backend::{Failure, FailureKind, FailureReason, quota_exhausted};
 use crate::json::{self, Value};
 use crate::redact::Redactor;
-use std::time::Duration;
 
 const DIAGNOSTIC_LIMIT: usize = 64 * 1024;
 const VERSION: &str = "2023-06-01";
@@ -12,12 +12,6 @@ const ACCOUNT_BETA: &str = "oauth-2025-04-20";
 const GENERATION_BETA: &str = "claude-code-20250219,oauth-2025-04-20";
 const GENERATION_AGENT: &str = "claude-cli/2.1.314";
 const ACCOUNT_AGENT: &str = "jecode/0.1";
-
-pub(super) struct Response {
-    pub status: u16,
-    pub request_id: Option<String>,
-    pub retry_after: Option<Duration>,
-}
 
 impl Api {
     #[cfg(test)]
@@ -32,26 +26,25 @@ impl Api {
     }
 
     pub(super) fn get(&self, path: &str) -> Result<Value, Failure> {
-        let (response, body) = self.raw("GET", path, None, &mut |_| Ok(()))?;
+        let response = self.raw("GET", path, None, &mut |_| Ok(()))?;
         if response.status != 200 {
             return Err(
                 format!("Anthropic model catalog returned HTTP {}", response.status).into(),
             );
         }
-        json::parse(&body).map_err(|error| Failure::from(self.redactor().text(&error)))
+        json::parse(&response.body).map_err(|error| Failure::from(self.redactor().text(&error)))
     }
 
     pub(super) fn post_stream(
         &self,
         body: &str,
         observer: &mut dyn FnMut(&[u8]) -> Result<(), String>,
-    ) -> Result<Response, Failure> {
+    ) -> Result<HttpResponse, Failure> {
         let path = match self.credential {
             Credential::Session(_) => "/v1/messages?beta=true",
             Credential::ApiKey { .. } => "/v1/messages",
         };
         self.raw("POST", path, Some(body), observer)
-            .map(|(response, _)| response)
     }
 
     fn raw(
@@ -60,7 +53,7 @@ impl Api {
         path: &str,
         body: Option<&str>,
         observer: &mut dyn FnMut(&[u8]) -> Result<(), String>,
-    ) -> Result<(Response, String), Failure> {
+    ) -> Result<HttpResponse, Failure> {
         let token = match &self.credential {
             Credential::Session(session) => session.access_token(&self.cancellation)?,
             Credential::ApiKey { key, .. } => key.clone(),
@@ -102,98 +95,29 @@ impl Api {
             }
             headers.push(("accept", "application/json"));
         }
-        let mut decoder = crate::backend::headers::ResponseHeaders::new(
-            "Anthropic",
-            Some("request-id"),
-            DIAGNOSTIC_LIMIT,
-            body.is_none(),
-        );
-        let mut observer_failed = false;
-        let output = crate::http::run(
-            crate::http::Request {
+        crate::backend::headers::send(
+            HttpRequest {
+                provider: "Anthropic",
                 url: &url,
                 method,
                 headers: &headers,
                 body: body.map(str::as_bytes),
-                timeout: None,
-                idle: Some(Duration::from_secs(120)),
-                output_limit: DIAGNOSTIC_LIMIT,
+                request_id_header: Some("request-id"),
+                diagnostic_limit: DIAGNOSTIC_LIMIT,
+                collect_body: body.is_none(),
             },
             &self.cancellation,
-            &mut |bytes| {
-                let result = decoder.feed(bytes, observer);
-                if result.is_err() {
-                    observer_failed = true;
+            &self.redactor(),
+            observer,
+            |status, text| {
+                let parsed = json::parse(text).ok();
+                let mut error = failure(parsed.as_ref(), Some(status));
+                if parsed.is_none() {
+                    error.diagnostic = Some(text.to_owned());
                 }
-                result
+                error
             },
         )
-        .map_err(|error| {
-            let message = self.redactor().text(&error);
-            let mut failure = if observer_failed || self.cancellation.requested() {
-                Failure::from(message)
-            } else {
-                Failure::temporary(message)
-            };
-            if let Some(status) = decoder.status {
-                failure.message.push_str(&format!("; HTTP {status}"));
-            }
-            failure.retry_after = decoder.retry_after;
-            failure
-        })?;
-        if output.cancelled {
-            return Err(Failure::from("Operation cancelled"));
-        }
-        if output.timed_out {
-            return Err(Failure::temporary("Anthropic connection became inactive"));
-        }
-        if output.exit_code != Some(0) {
-            let (_, stderr) = self
-                .redactor()
-                .byte_prefix(&output.stderr, output.stderr_bytes == output.stderr.len());
-            let message = format!(
-                "Could not reach Anthropic via native HTTP (exit {}): {}",
-                output
-                    .exit_code
-                    .map_or_else(|| "unknown".into(), |code| code.to_string()),
-                String::from_utf8_lossy(&stderr).trim()
-            );
-            return Err(if crate::http::retryable(&output) {
-                Failure::temporary(message)
-            } else {
-                Failure::from(message)
-            });
-        }
-        let status = decoder
-            .status
-            .ok_or_else(|| Failure::temporary("Anthropic returned no HTTP status"))?;
-        let text = if (200..300).contains(&status) {
-            String::from_utf8(decoder.body)
-                .map_err(|_| Failure::from("Anthropic returned invalid UTF-8"))?
-        } else {
-            String::from_utf8_lossy(&decoder.body).into_owned()
-        };
-        if !(200..300).contains(&status) {
-            let parsed = json::parse(&text).ok();
-            let mut error = failure(parsed.as_ref(), Some(status));
-            error.retry_after = decoder.retry_after;
-            if parsed.is_none() {
-                error.diagnostic = Some(text);
-            }
-            if let Some(id) = &decoder.request_id {
-                error.message.push_str(&format!("; request id: {id}"));
-            }
-            sanitize(&mut error, &self.redactor());
-            return Err(error);
-        }
-        Ok((
-            Response {
-                status,
-                request_id: decoder.request_id,
-                retry_after: decoder.retry_after,
-            },
-            text,
-        ))
     }
 }
 
@@ -257,18 +181,5 @@ pub(super) fn failure(value: Option<&Value>, status: Option<u16>) -> Failure {
 }
 
 pub(super) fn sanitize(failure: &mut Failure, redactor: &Redactor) {
-    failure.message = clip(&failure.message, redactor);
-    failure.diagnostic = failure
-        .diagnostic
-        .as_deref()
-        .map(|value| clip(value, redactor));
-}
-
-fn clip(value: &str, redactor: &Redactor) -> String {
-    let mut value = redactor.text(value);
-    if value.len() > 8192 {
-        value.truncate(value.floor_char_boundary(8192));
-        value.push_str(" [diagnostic truncated]");
-    }
-    value
+    sanitize_failure(failure, redactor);
 }

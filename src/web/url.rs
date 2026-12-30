@@ -18,10 +18,7 @@ impl Url {
         }
         let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
         let authority = &rest[..end];
-        if authority.is_empty()
-            || authority.contains('@')
-            || authority.chars().any(char::is_whitespace)
-        {
+        if authority.is_empty() || authority.contains('@') || authority.starts_with(':') {
             return Err("URL must have a host and must not contain user credentials".into());
         }
         let scheme = scheme.to_ascii_lowercase();
@@ -179,6 +176,8 @@ mod tests {
             "http://example.com/a/b?p=2"
         );
         assert!(base.resolve("mailto:a@b").is_none());
+        assert!(Url::parse("http://:80/a").is_err());
+        assert!(Url::parse("https://:443/b").is_err());
         for (path, expected) in [
             ("/a//b/../c", "/a//c"),
             ("/a/b/.", "/a/b/"),

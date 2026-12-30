@@ -4,7 +4,7 @@
 
 use super::{App, Kind};
 use crate::{agent::Agent, backend::Services, effort::Effort};
-use std::{borrow::Cow, path::PathBuf};
+use std::borrow::Cow;
 
 /// What the menus read about the conversation's agent.
 #[derive(Clone)]
@@ -15,12 +15,6 @@ pub(super) struct Facts {
     pub has_model: bool,
     pub model: String,
     pub effort: Effort,
-    /// A live preference shared with the execution worker and its collaborators.
-    pub auto_compact: std::sync::Arc<std::sync::atomic::AtomicU8>,
-    /// Whether Claude prompt caches last an hour, shared the same way.
-    pub cache_retention: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// The user skill library's directory.
-    pub skills: Option<PathBuf>,
 }
 
 impl Facts {
@@ -32,9 +26,6 @@ impl Facts {
             has_model: agent.has_model(),
             model: agent.model().into(),
             effort: agent.effort(),
-            auto_compact: agent.auto_compact_preference(),
-            cache_retention: agent.cache_retention_preference(),
-            skills: agent.skill_directory(),
         }
     }
 }
@@ -46,10 +37,6 @@ pub(super) enum Deferred {
         effort: Effort,
         services: Option<Services>,
     },
-    Register(Services),
-    /// The active account changed for this provider.
-    Credentials(&'static str),
-    Key(Services),
 }
 
 impl App {
@@ -73,26 +60,18 @@ impl App {
     /// Waits for the turn, or applies at once when the agent is here.
     pub(super) fn defer(&mut self, change: Deferred) {
         if let Some(held) = &mut self.held {
-            // Later menus show the conversation as it will be.
-            match &change {
-                Deferred::Model {
-                    model,
-                    effort,
-                    services,
-                } => {
-                    if let Some(services) = services {
-                        held.backend_id = services.id();
-                        held.services = services.clone();
-                        held.needs_configuration = false;
-                    }
-                    model.clone_into(&mut held.model);
-                    held.effort = *effort;
-                }
-                Deferred::Key(services) if held.backend_id == services.id() => {
-                    held.services = services.clone();
-                }
-                _ => {}
+            let Deferred::Model {
+                model,
+                effort,
+                services,
+            } = &change;
+            if let Some(services) = services {
+                held.backend_id = services.id();
+                held.services = services.clone();
+                held.needs_configuration = false;
             }
+            model.clone_into(&mut held.model);
+            held.effort = *effort;
         }
         self.deferred.push(change);
         if self.agent.is_some() {
@@ -104,31 +83,13 @@ impl App {
     pub(super) fn apply_deferred(&mut self) {
         self.held = None;
         for change in std::mem::take(&mut self.deferred) {
-            match change {
-                Deferred::Model {
-                    model,
-                    effort,
-                    services,
-                } => {
-                    let result = self.switch_model(model, effort, services);
-                    self.record("/model", result);
-                }
-                Deferred::Register(services) => {
-                    let agent = self.agent.as_mut().unwrap();
-                    agent.register_backend(services);
-                    self.archive = agent.archive();
-                }
-                Deferred::Credentials(provider) => {
-                    if let Err(error) = self.sync_account_credentials(provider) {
-                        self.warn(&error);
-                    }
-                }
-                Deferred::Key(services) => {
-                    if let Err(error) = self.adopt_key(services) {
-                        self.record("/settings", Err(error));
-                    }
-                }
-            }
+            let Deferred::Model {
+                model,
+                effort,
+                services,
+            } = change;
+            let result = self.switch_model(model, effort, services);
+            self.record("/model", result);
         }
     }
 
@@ -142,10 +103,10 @@ impl App {
     }
 }
 
-/// `openai / gpt-5 (high)` when the provider changes, `gpt-5 (high)` otherwise.
 pub(super) fn selection(provider: Option<&str>, model: &str, effort: Effort) -> String {
-    match provider {
-        Some(provider) => format!("{provider} / {model} ({})", effort.name()),
-        None => format!("{model} ({})", effort.name()),
-    }
+    let model = match provider {
+        Some(provider) => format!("{provider} / {model}"),
+        None => model.to_owned(),
+    };
+    format!("{model} ({})", effort.name())
 }

@@ -28,26 +28,18 @@ fn file_tools_keep_each_address_even_when_its_path_is_missing() {
     assert_eq!(
         named(
             &tools,
-            "read",
-            Value::object([(
-                "paths",
-                Value::Array(vec![Value::string("web/src/app.ts"), Value::string("docs")]),
-            )]),
+            "edit",
+            Value::object([
+                ("path", Value::string("api/lib.rs")),
+                (
+                    "edits",
+                    Value::Array(vec![Value::object([
+                        ("old_text", Value::string("a")),
+                        ("new_text", Value::string("b")),
+                    ])]),
+                ),
+            ]),
         ),
-        ["web/src/app.ts", "docs"]
-    );
-    let files = Value::Array(vec![Value::object([
-        ("path", Value::string("api/lib.rs")),
-        (
-            "edits",
-            Value::Array(vec![Value::object([
-                ("old_text", Value::string("a")),
-                ("new_text", Value::string("b")),
-            ])]),
-        ),
-    ])]);
-    assert_eq!(
-        named(&tools, "edit", Value::object([("files", files)])),
         ["api/lib.rs"]
     );
 }
@@ -79,21 +71,21 @@ fn the_working_directory_outside_paths_and_own_storage_name_nothing() {
     assert!(
         named(
             &tools,
-            "bash",
-            Value::object([("command", Value::string("cd web"))])
+            "execute",
+            Value::object([("executable", Value::string("cargo"))])
         )
         .is_empty()
     );
 }
 
 #[test]
-fn commands_name_an_explicit_working_directory_and_steps_name_their_calls() {
+fn commands_name_an_explicit_working_directory() {
     let directory = Directory::new();
     let tools = Tools::new(directory.path()).unwrap();
     assert_eq!(
         named(
             &tools,
-            "exec",
+            "execute",
             Value::object([
                 ("executable", Value::string("cargo")),
                 ("cwd", Value::string("api")),
@@ -104,31 +96,10 @@ fn commands_name_an_explicit_working_directory_and_steps_name_their_calls() {
     assert!(
         named(
             &tools,
-            "exec",
+            "execute",
             Value::object([("executable", Value::string("cargo"))])
         )
         .is_empty()
-    );
-    let steps = Value::Array(vec![
-        Value::object([
-            ("tool", Value::string("read")),
-            (
-                "arguments",
-                Value::object([("paths", Value::string(r#"["app/one","lib/two"]"#))]),
-            ),
-        ]),
-        Value::object([
-            ("tool", Value::string("jecode.read")),
-            ("arguments", path("docs/guide.md")),
-        ]),
-        Value::object([
-            ("tool", Value::string("list")),
-            ("arguments", Value::string(path("web").encode())),
-        ]),
-    ]);
-    assert_eq!(
-        named(&tools, "steps", Value::object([("steps", steps)])),
-        ["app/one", "lib/two", "docs/guide.md", "web"]
     );
 }
 

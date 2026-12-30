@@ -14,12 +14,14 @@ pub(crate) struct ResumeOptions {
     pub effort: Option<Effort>,
     pub mode: Option<Mode>,
     pub summary: Option<String>,
+    pub carry_attachments: std::collections::BTreeSet<String>,
 }
 
 /// Resolve both tool stores against the same session before releasing the
 /// previous conversation's workers. No fallible path lookup during binding.
 pub(super) struct SessionResources {
     handle: Handle,
+    attachments: crate::attachments::Pool,
     temporary: crate::scratch::Area,
     outputs: crate::output::Store,
 }
@@ -32,9 +34,10 @@ impl SessionResources {
         let store = handle.store();
         let id = handle.id();
         Ok(Self {
-            handle,
+            attachments: store.attachments(&id).with_redactor(redactor.clone()),
             temporary: store.temporary_area(&id)?,
             outputs: store.outputs(&id, redactor)?,
+            handle,
         })
     }
 }
@@ -88,6 +91,7 @@ impl Agent {
         restored: Option<crate::collaboration::Observer>,
     ) -> Result<(), String> {
         self.persistence = session.map(|session| {
+            self.tools.configure_attachments(session.attachments);
             self.tools.configure_output_store(session.outputs);
             self.tools.configure_temporary(session.temporary);
             session.handle
@@ -158,6 +162,10 @@ impl Agent {
             let next = Handle::new(old.store(), document, redactor.clone())
                 .with_account_mask(self.account_mask.clone());
             let session = SessionResources::prepare(next, redactor.clone())?;
+            let carry = input.attachment_ids();
+            old.store()
+                .attachments(&old.id())
+                .copy_assets_to(&session.attachments, &carry)?;
             session.handle.flush_transferred_input(old)?;
             old.input(Input {
                 history: input.history.clone(),
@@ -172,11 +180,22 @@ impl Agent {
             None
         };
         self.collaboration.stop_all();
+        self.tools.stop_processes();
+        self.install_fresh_session(client, redactor, system, next)
+    }
+
+    fn install_fresh_session(
+        &mut self,
+        client: Box<dyn crate::backend::Backend>,
+        redactor: crate::redact::Redactor,
+        system: Value,
+        next: Option<SessionResources>,
+    ) -> Result<(), String> {
         self.client = client;
         self.redactor = redactor;
         self.tools.include_credentials(self.redactor.clone());
-        self.tools.stop_processes();
         self.clear_with_system(system);
+        self.cancellation.reset();
         self.bind_conversation(next, None)
     }
 
@@ -224,6 +243,7 @@ impl Agent {
             effort,
             mode,
             summary,
+            carry_attachments,
         } = choose(
             &document,
             previous.map(|client| {
@@ -275,6 +295,13 @@ impl Agent {
         archive.messages = std::sync::Arc::new(std::sync::Mutex::new(document.messages));
         archive.events = std::sync::Arc::new(std::sync::Mutex::new(document.events));
         let session = SessionResources::prepare(handle.clone(), archive.redactor.clone())?;
+        if !carry_attachments.is_empty() {
+            current
+                .store()
+                .attachments(&current.id())
+                .copy_assets_to(&session.attachments, &carry_attachments)
+                .map_err(|error| format!("Could not carry draft attachments: {error}"))?;
+        }
         let restored = crate::collaboration::Observer::default();
         // Stage interrupted collaborator receipts with the other recovery data.
         restored.bind(archive.clone(), None)?;
@@ -388,18 +415,23 @@ impl Agent {
         let live_attachments = document.input.attachment_ids();
         let mut redactor = self.redactor.clone();
         redactor.include(client.redactor());
-        let next = Handle::new(store, document, redactor.clone())
+        let next = Handle::new(store.clone(), document, redactor.clone())
             .with_account_mask(self.account_mask.clone());
         let session = SessionResources::prepare(next, redactor.clone())?;
+        store
+            .attachments(&current.id())
+            .copy_assets_to(&session.attachments, &live_attachments)?;
         self.collaboration.stop_all();
         self.tools.stop_browsers();
-        let report = current.delete(&live_attachments, || self.tools.stop_processes())?;
-        self.client = client;
-        self.redactor = redactor;
-        self.tools.include_credentials(self.redactor.clone());
-        self.clear_with_system(self.initial_system_message(mode));
-        self.cancellation.reset();
-        self.bind_conversation(Some(session), None)?;
+        let report = current.delete(&std::collections::BTreeSet::new(), || {
+            self.tools.stop_processes()
+        })?;
+        self.install_fresh_session(
+            client,
+            redactor,
+            self.initial_system_message(mode),
+            Some(session),
+        )?;
         Ok((report, true))
     }
 }

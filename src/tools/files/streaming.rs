@@ -181,8 +181,11 @@ pub(super) fn edit(
         view.replace(position.unwrap(), old.len() as u64, new.as_bytes())?;
         changed = true;
     }
-    if !changed {
-        return Ok((edited(0, false), None));
+    if !changed
+        || (view.len() == metadata.len()
+            && matches_original(path, &mut original, &metadata, &view, cancellation)?)
+    {
+        return Ok((edit_receipt("unchanged", 0), None));
     }
     // All matching and sequential composition is complete before any staging
     // write. Materialize the final view once, independent of the edit count.
@@ -210,8 +213,40 @@ pub(super) fn edit(
             .map_err(|error| format!("Could not replace file: {error}"))
     })();
     match result {
-        Ok(()) => Ok((edited(view.len(), true), None)),
+        Ok(()) => Ok((edit_receipt("edited", edits.len()), None)),
         Err(error) => Ok((failed(error), None)),
+    }
+}
+
+fn matches_original(
+    path: &Path,
+    original: &mut fs::File,
+    metadata: &fs::Metadata,
+    view: &pieces::View,
+    cancellation: &Cancellation,
+) -> Result<bool, String> {
+    let mut baseline = fs::File::open(path).map_err(|error| error.to_string())?;
+    unchanged(path, &baseline, metadata)?;
+    let mut rendered = view.reader(original);
+    let mut left = [0u8; BLOCK];
+    let mut right = [0u8; BLOCK];
+    loop {
+        check_cancelled(cancellation)?;
+        let count = rendered
+            .read(&mut left)
+            .map_err(|error| error.to_string())?;
+        if count == 0 {
+            let extra = baseline
+                .read(&mut right[..1])
+                .map_err(|error| error.to_string())?;
+            return Ok(extra == 0);
+        }
+        baseline
+            .read_exact(&mut right[..count])
+            .map_err(|error| error.to_string())?;
+        if left[..count] != right[..count] {
+            return Ok(false);
+        }
     }
 }
 
@@ -288,5 +323,28 @@ mod tests {
             (Some(0), Some(2))
         );
         assert!(locate(b"one\xfftwo".as_slice(), b"one", &Cancellation::default()).is_err());
+    }
+
+    #[test]
+    fn self_cancelling_streaming_edit_reports_unchanged() {
+        let dir = crate::test_support::Directory::new();
+        let path = dir.path().join("big.txt");
+        let mut content = "x".repeat(crate::file_change::MAX_DIFF_BYTES + 128);
+        content.push_str("\nunique-alpha-token\n");
+        fs::write(&path, &content).unwrap();
+        let (result, change) = edit(
+            &path,
+            &[
+                ("unique-alpha-token", "unique-beta-token"),
+                ("unique-beta-token", "unique-alpha-token"),
+            ],
+            &Cancellation::default(),
+            &Redactor::empty(),
+        )
+        .unwrap();
+        assert!(change.is_none());
+        assert_eq!(result.get("status"), Some(&Value::string("unchanged")));
+        assert_eq!(result.get("applied"), Some(&Value::number(0)));
+        assert_eq!(fs::read_to_string(&path).unwrap(), content);
     }
 }

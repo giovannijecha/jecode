@@ -173,7 +173,7 @@ fn reading_owns_the_lower_rule_and_never_moves_the_input() {
 }
 
 #[test]
-fn agents_panel_during_readback_owns_both_rules_until_closed() {
+fn open_panel_during_readback_owns_both_rules_until_closed() {
     let mut state = State::default();
     state.message(
         Kind::Assistant,
@@ -182,7 +182,10 @@ fn agents_panel_during_readback_owns_both_rules_until_closed() {
             .collect::<String>(),
     );
     state.activity = Some(crate::tui::activity::Activity::new());
-    state.agents_panel = Some(crate::tui::agents::Panel::default());
+    state.selector = Some(crate::tui::selector::Selector::mode(
+        Default::default(),
+        Default::default(),
+    ));
     let mut display = Display::new((state.width, state.height));
     ready(&mut display, &state);
     display.scroll(Scroll::Page(true));
@@ -321,7 +324,7 @@ fn reading_does_not_replace_a_rule_in_the_draft_or_hide_recovery() {
     assert!(
         frame.live[row + 1]
             .plain()
-            .starts_with("─ my own separator")
+            .starts_with("  ─ my own separator")
     );
     assert!(frame.live[row + 3].plain().contains("16 below"));
     assert!(

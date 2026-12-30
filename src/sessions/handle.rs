@@ -353,7 +353,7 @@ impl Handle {
     }
 
     /// Capture composer state without copying the conversation or replacing
-    /// attachments staged by the line-based chat.
+    /// previously staged attachments.
     pub fn capture_input(&self, mut input: Input) {
         let mut live = self.0.live.lock().unwrap();
         if live.deleted || live.last_ui_input.as_ref() == Some(&input) {

@@ -100,14 +100,12 @@ fn unsupported_https_proxy_is_a_terminal_native_failure() {
         idle: None,
         output_limit: 0,
     });
-    let output = crate::process::run_observed(
+    let output = crate::process::run(
         &mut command,
         Some(input),
         Some(Duration::from_secs(2)),
         4096,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     // The adapter reports in frames, then ends with its stdin: 'E' is permanent.
@@ -528,4 +526,27 @@ fn trusted_https_uses_os_tls_policy() {
         "{}",
         String::from_utf8_lossy(&rejected.stderr)
     );
+}
+
+#[test]
+fn wire_request_clamps_large_timeout_and_decoder_caps_single_frame_headers() {
+    let request = wire_request(&Request {
+        url: "http://127.0.0.1/",
+        method: "GET",
+        headers: &[],
+        body: None,
+        timeout: Some(Duration::from_secs(u64::MAX / 2)),
+        idle: None,
+        output_limit: 1024,
+    });
+    let text = std::str::from_utf8(&request).unwrap();
+    let timeout_line = text.lines().nth(2).unwrap();
+    assert_eq!(timeout_line, i32::MAX.to_string());
+
+    let mut decoder = Decoder::default();
+    let mut oversized = b"HTTP/1.1 200 OK\r\nX-Pad: ".to_vec();
+    oversized.extend(std::iter::repeat_n(b'a', 64 * 1024));
+    oversized.extend_from_slice(b"\r\n\r\nbody");
+    let error = decoder.feed(&oversized, &mut |_| Ok(())).unwrap_err();
+    assert!(error.contains("too large"), "{error}");
 }

@@ -26,7 +26,7 @@ fn failed_compaction_checkpoint_cannot_be_saved_later() {
     agent.messages.lock().unwrap().extend([
         message(
             "assistant",
-            &"Earlier findings ".repeat(crate::tools::encoded_size() / 8),
+            &"Earlier findings ".repeat(crate::tools::encoded_size() / 6),
         ),
         message("user", "Check the dates next."),
     ]);

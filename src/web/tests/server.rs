@@ -1,33 +1,22 @@
+use crate::test_support::server::{Server as Loopback, accept};
 use std::io::{ErrorKind, Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
-};
+use std::net::TcpStream;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+
 pub(super) struct Server {
     pub(super) base: String,
-    stop: Arc<AtomicBool>,
     pub(super) requests: Arc<Mutex<Vec<String>>>,
-    thread: Option<thread::JoinHandle<()>>,
+    _loopback: Loopback<()>,
 }
 
 impl Server {
     pub(super) fn new() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let stop = Arc::new(AtomicBool::new(false));
-        let running = stop.clone();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let recorded = requests.clone();
-        let thread = thread::spawn(move || {
-            while !running.load(Ordering::Relaxed) {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    thread::sleep(Duration::from_millis(10));
-                    continue;
-                };
+        let loopback = Loopback::start(move |listener, stop| {
+            while let Ok(mut stream) = accept(&listener, &stop) {
                 let Some(request) = read_request(&mut stream) else {
                     continue;
                 };
@@ -50,10 +39,9 @@ impl Server {
             }
         });
         Self {
-            base,
-            stop,
+            base: loopback.endpoint.clone(),
             requests,
-            thread: Some(thread),
+            _loopback: loopback,
         }
     }
 }
@@ -120,13 +108,4 @@ fn read_more(stream: &mut TcpStream, bytes: &mut Vec<u8>, deadline: Instant) -> 
         }
     }
     false
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
-            thread.join().unwrap();
-        }
-    }
 }

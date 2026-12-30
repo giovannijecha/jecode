@@ -6,8 +6,6 @@ use super::*;
 use crate::tui::terminal::fixtures;
 use std::path::Path;
 
-mod native_unix_processes;
-
 fn pause(milliseconds: u64) {
     thread::sleep(Duration::from_millis(milliseconds));
 }
@@ -34,15 +32,6 @@ pub(super) fn fixture(case: &str, path: &Path, tty: &File, saved: &str) -> bool 
             fixtures::modes(path);
             assert_mode_restored(tty, saved);
             println!("NATIVE_MODES_RESTORED");
-        }
-        "process-recovery" => {
-            native_unix_processes::recover(path);
-            assert_mode_restored(tty, saved);
-            println!("NATIVE_RECOVERY_RESTORED");
-        }
-        "direct-input" => {
-            fixtures::direct_input(path);
-            assert_mode_restored(tty, saved);
         }
         "background-light" | "background-native" => {
             fixtures::background(path, case);
@@ -214,18 +203,9 @@ fn native_unix_modes() {
     t.send(b"\x1b");
     t.wait_screen("Write a message", "Mode");
     t.resize(80, 24);
-    command(&mut t, "/settings");
-    t.wait("Default mode");
-    let defaults = t.mark();
-    t.send(b"2");
-    t.wait_after("Edit and run commands as your user", defaults);
-    t.send(b"\x1b[B\r");
-    t.wait_screen("Settings · saved defaults", "Edit and run commands");
-    t.send(b"\x1b");
-    t.wait_screen("Write a message", "Settings");
     let menu = t.mark();
     command(&mut t, "/mode");
-    t.wait_after("new conversations use Full", menu);
+    t.wait_after("new conversations use Inspect", menu);
     let applied = t.mark();
     t.send(b"full\r");
     t.wait_after("Full ·", applied);
@@ -388,12 +368,6 @@ fn startup_warnings(t: &mut Pty, scenario: &str) {
         next,
     );
     t.ensure_no_text("has no configured account", next);
-    let settings = t.mark();
-    t.send(b"/settings");
-    t.wait_after("Change saved defaults", settings);
-    t.send(b"\r");
-    t.wait_after("Providers", settings);
-    t.send(b"\x1b");
     pause(200);
     t.send(b"\x11");
 }
@@ -411,18 +385,8 @@ fn native_unix_startup() {
     ] {
         let mut t = Pty::new(scenario);
         if matches!(scenario, "startup-fresh" | "startup-unconfigured-prompt") {
-            t.wait("1/5");
-            t.send(b"\r");
-            t.wait("2/5");
-            let back = t.mark();
-            t.send(b"\x1b");
-            t.wait_after("1/5", back);
-            t.send(b"\x1b");
-            t.wait("Setup incomplete");
-            let restart = t.mark();
-            t.send(b"\r");
-            t.wait_after("1/5", restart);
-            t.quit_with(b"\x11", "NATIVE_STARTUP_RESTORED");
+            t.wait("Jecode is not configured.");
+            t.finish("NATIVE_STARTUP_RESTORED");
             t.ensure_no_text("jecode resume ", 0);
             continue;
         }
@@ -463,7 +427,7 @@ fn native_unix_startup_minimal() {
     t.send(b"burst draft\x07");
     t.wait_after("/model", commands);
     t.send(b"mod");
-    t.wait_screen("/mode", "/settings");
+    t.wait_screen("/mode", "/copy");
     let returned = t.mark();
     t.send(b"\x1b");
     t.wait_after("burst draft", returned);

@@ -31,8 +31,8 @@ pub(super) static COMMANDS: [Command; 12] = [
         usage: &[
             "settings [show] [--json]",
             "settings get KEY [--json]",
-            "settings set KEY VALUE",
-            "settings set model ID [--provider ID]",
+            "settings set KEY VALUE [--json]",
+            "settings set model ID [--provider ID] [--json]",
             "settings path [--json]",
         ],
         options: JSON_ONLY,
@@ -55,8 +55,8 @@ pub(super) static COMMANDS: [Command; 12] = [
                 "set",
                 "Change one saved default for new conversations",
                 &[
-                    "settings set KEY VALUE",
-                    "settings set model ID [--provider ID]",
+                    "settings set KEY VALUE [--json]",
+                    "settings set model ID [--provider ID] [--json]",
                 ],
                 &[&SETTING_PROVIDER, &JSON],
                 (2, 2),
@@ -81,8 +81,8 @@ pub(super) static COMMANDS: [Command; 12] = [
             "providers [list] [--json]",
             "providers accounts openai|anthropic [--json]",
             "providers use openai|anthropic ACCOUNT_ID [--json]",
-            "providers login PROVIDER",
-            "providers logout PROVIDER [--account ACCOUNT_ID] [--yes]",
+            "providers login PROVIDER [--json]",
+            "providers logout PROVIDER [--account ACCOUNT_ID] [--yes] [--json]",
         ],
         options: JSON_ONLY,
         subcommands: &[
@@ -110,14 +110,14 @@ pub(super) static COMMANDS: [Command; 12] = [
             leaf(
                 "login",
                 "Save an API key, or sign in to a ChatGPT or Claude account",
-                &["providers login PROVIDER"],
+                &["providers login PROVIDER [--json]"],
                 JSON_ONLY,
                 (1, 1),
             ),
             leaf(
                 "logout",
                 "Remove a saved API key or account",
-                &["providers logout PROVIDER [--account ACCOUNT_ID] [--yes]"],
+                &["providers logout PROVIDER [--account ACCOUNT_ID] [--yes] [--json]"],
                 &[&YES, &ACCOUNT, &JSON],
                 (1, 1),
             ),
@@ -162,8 +162,8 @@ pub(super) static COMMANDS: [Command; 12] = [
         usage: &[
             "sessions [list] [--json]",
             "sessions show SESSION_ID [--json]",
-            "sessions export SESSION_ID [--output PATH]",
-            "sessions delete SESSION_ID [--yes]",
+            "sessions export SESSION_ID [--output PATH] [--json]",
+            "sessions delete SESSION_ID [--yes] [--json]",
         ],
         options: JSON_ONLY,
         subcommands: &[
@@ -184,14 +184,14 @@ pub(super) static COMMANDS: [Command; 12] = [
             leaf(
                 "export",
                 "Save a conversation as JSON, as /export does",
-                &["sessions export SESSION_ID [--output PATH]"],
+                &["sessions export SESSION_ID [--output PATH] [--json]"],
                 &[&OUTPUT, &JSON],
                 (1, 1),
             ),
             leaf(
                 "delete",
                 "Delete a conversation and its owned files",
-                &["sessions delete SESSION_ID [--yes]"],
+                &["sessions delete SESSION_ID [--yes] [--json]"],
                 &[&YES, &JSON],
                 (1, 1),
             ),

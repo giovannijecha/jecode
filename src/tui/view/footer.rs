@@ -9,10 +9,7 @@ use std::sync::OnceLock;
 static USER_HOME: OnceLock<Option<String>> = OnceLock::new();
 
 fn spread(left: Line, right: Line, width: usize) -> Line {
-    let mut left = left.shortened(width.saturating_sub(super::panel::cells(&right) + 2));
-    let gap = width.saturating_sub(super::panel::cells(&left) + super::panel::cells(&right));
-    left.push(&" ".repeat(gap), DIM);
-    left.append(right).shortened(width)
+    super::panel::spread(left, right, width, None)
 }
 
 pub(super) fn height(columns: usize) -> usize {

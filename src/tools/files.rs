@@ -5,21 +5,18 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-mod encoding;
 pub(super) mod excerpt;
 mod locking;
 #[cfg(test)]
 mod masking_tests;
 mod mismatch;
-#[cfg(test)]
-mod output_tests;
 mod page;
 #[cfg(test)]
 mod parent_tests;
 mod staging;
 mod streaming;
 pub(crate) use page::read_text_page;
-pub(super) use page::{read_output_page, read_page};
+pub(super) use page::{read_page, read_page_file};
 
 #[cfg(test)]
 pub(super) fn read(
@@ -47,6 +44,7 @@ pub(super) fn write_with_change(
     let _lock = locking::acquire(&path, cancellation)?;
     // A write may replace non-text data; inability to read it cannot reject
     // an operation that was previously allowed.
+    let existed = fs::metadata(&path).is_ok();
     let previous = previous_text(&path, content.len());
     let identical = if content.len() > MAX_DIFF_BYTES {
         matches_large_file(&path, content, cancellation)?
@@ -55,14 +53,15 @@ pub(super) fn write_with_change(
     };
     check_cancelled(cancellation)?;
     if identical && fs::metadata(&path).is_ok_and(|metadata| !metadata.permissions().readonly()) {
-        return Ok((edited(0, false), None));
+        return Ok((write_receipt("unchanged", content.len() as u64), None));
     }
     if let Err(error) = replace_file(&path, None, content, cancellation) {
         return Ok((failed(error), None));
     }
     let change =
         previous.and_then(|old| crate::file_change::Change::between(old.as_deref(), content));
-    Ok((written(content.len() as u64), change))
+    let status = if existed { "replaced" } else { "created" };
+    Ok((write_receipt(status, content.len() as u64), change))
 }
 
 #[cfg(test)]
@@ -139,13 +138,13 @@ pub(super) fn edit_with_diagnostics(
         updated.replace_range(position..position + old.len(), new);
     }
     if updated == content {
-        return Ok((edited(0, false), None));
+        return Ok((edit_receipt("unchanged", 0), None));
     }
     if let Err(error) = replace_file(&path, Some(&content), &updated, cancellation) {
         return Ok((failed(error), None));
     }
     let change = crate::file_change::Change::between(Some(&content), &updated);
-    Ok((edited(updated.len() as u64, true), change))
+    Ok((edit_receipt("edited", edits.len()), change))
 }
 
 fn edit_mismatch_error(index: usize, reason: &str, initial_advice: &str) -> String {
@@ -159,18 +158,18 @@ fn edit_mismatch_error(index: usize, reason: &str, initial_advice: &str) -> Stri
     }
 }
 
-fn written(bytes: u64) -> Value {
-    Value::object([("bytes_written", Value::number(bytes))])
+fn write_receipt(status: &str, bytes: u64) -> Value {
+    Value::object([
+        ("status", Value::string(status)),
+        ("bytes", Value::number(bytes)),
+    ])
 }
 
-/// Edit receipts say whether a replacement happened, even when it emptied
-/// the file and wrote zero bytes. Unchanged writes use the same receipt.
-fn edited(bytes: u64, changed: bool) -> Value {
-    let mut result = written(bytes);
-    if let Value::Object(fields) = &mut result {
-        fields.insert("changed".into(), Value::Bool(changed));
-    }
-    result
+fn edit_receipt(status: &str, applied: usize) -> Value {
+    Value::object([
+        ("status", Value::string(status)),
+        ("applied", Value::number(applied)),
+    ])
 }
 
 fn failed(error: String) -> Value {

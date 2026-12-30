@@ -1,7 +1,7 @@
 use super::{
     boolean,
     page::Page,
-    text::{Failure, Line, Lines, Matcher},
+    text::{Failure, Line, Lines, Needle},
     walk::Walk,
 };
 use crate::{cancel::Cancellation, json::Value, redact::Redactor, tools::optional_number};
@@ -18,10 +18,9 @@ pub(super) fn run<'a>(
         return Err("query must be nonempty single-line text without NUL bytes".into());
     }
     let sensitive = boolean(arguments, "case_sensitive", true)?;
-    let regex = boolean(arguments, "regex", false)?;
-    let matcher = Matcher::new(query, sensitive, regex)?;
-    let context = optional_number(arguments, "context", 2, 0, 10)?;
-    let mut walk = walk()?;
+    let matcher = Needle::new(query, sensitive);
+    let context = optional_number(arguments, "context", 0, 0, 10)?;
+    let mut walk = walk()?.with_exclusions(arguments)?;
     let patterns = redactor.byte_patterns();
     let mut page = Page::new(arguments, 100, 1000, &walk)?;
     let mut searched = 0usize;

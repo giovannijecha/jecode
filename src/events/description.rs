@@ -2,14 +2,6 @@ use crate::json::Value;
 
 /// The operational target of this invocation.
 pub fn target(name: &str, arguments: &Value) -> String {
-    if name == "todo_list" {
-        return arguments
-            .get("title")
-            .and_then(Value::as_str)
-            .or_else(|| arguments.get("action").and_then(Value::as_str))
-            .unwrap_or("")
-            .to_owned();
-    }
     if name == "agent" {
         let action = arguments
             .get("action")
@@ -94,41 +86,8 @@ pub fn target(name: &str, arguments: &Value) -> String {
             .trim_end()
             .into();
     }
-    if name == "bash" {
-        if arguments.get("executable").is_some() {
-            return crate::tools::exec::label(arguments);
-        }
-        return arguments
-            .get("command")
-            .and_then(Value::as_str)
-            .unwrap_or("invalid arguments")
-            .into();
-    }
-    if name == "exec" {
-        return crate::tools::exec::label(arguments);
-    }
-    if name == "read"
-        && let Some(paths) = arguments.get("paths").and_then(Value::as_array)
-    {
-        let paths: Vec<_> = paths.iter().filter_map(Value::as_str).collect();
-        return paths.join(", ");
-    }
-    if name == "edit" {
-        let paths = edited(arguments);
-        if !paths.is_empty() {
-            return paths.join(", ");
-        }
-    }
-    // Only a refused batch has its own receipt; otherwise each step has one.
-    if name == "steps" {
-        let tools: Vec<_> = arguments
-            .get("steps")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|step| step.get("tool")?.as_str())
-            .collect();
-        return tools.join(", ");
+    if name == "execute" {
+        return crate::tools::execute::label(arguments);
     }
     let path = arguments
         .get("path")
@@ -146,18 +105,4 @@ pub fn target(name: &str, arguments: &Value) -> String {
         return format!("{path} (from line {offset}, up to {limit} lines)");
     }
     path.into()
-}
-
-/// The paths of a multi-file edit in call order; empty for one `path`.
-pub fn edited(arguments: &Value) -> Vec<&str> {
-    if !crate::tools::edit::several(arguments) {
-        return Vec::new();
-    }
-    arguments
-        .get("files")
-        .and_then(Value::as_array)
-        .unwrap_or(&[])
-        .iter()
-        .filter_map(|file| file.get("path")?.as_str())
-        .collect()
 }

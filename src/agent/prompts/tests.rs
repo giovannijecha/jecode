@@ -46,7 +46,7 @@ fn each_request_uses_only_the_sections_for_its_capabilities() {
                 };
                 let offers = |name| definition(name).is_some();
                 assert_eq!(offers("agent"), !child);
-                assert_eq!(offers("bash"), mode == Mode::Full);
+                assert_eq!(offers("execute"), mode == Mode::Full);
                 assert_eq!(offers("browser"), mode == Mode::Full && browser);
 
                 let properties = |name| {
@@ -62,22 +62,15 @@ fn each_request_uses_only_the_sections_for_its_capabilities() {
                     .unwrap()
                     .as_array()
                     .unwrap();
-                let live = mode == Mode::Full && follow_up == TUI;
-                assert_eq!(
-                    [
-                        properties("bash")
-                            .and_then(|bash| bash.get("notify"))
-                            .is_some(),
-                        process.get("notify").is_some(),
-                        actions.contains(&Value::string("watch")),
-                        actions.contains(&Value::string("unwatch")),
-                    ],
-                    [live; 4],
-                    "live alerts: {mode:?} child={child} resume={policy}"
-                );
+                let expected_actions: Vec<Value> = if mode == Mode::Full {
+                    ["list", "poll", "stop"].map(Value::string).into()
+                } else {
+                    ["list", "poll"].map(Value::string).into()
+                };
+                assert_eq!(actions, &expected_actions);
 
                 let mut sections = vec![CORE, if child { COLLABORATOR } else { PERSONA }];
-                if offers("bash") {
+                if offers("execute") {
                     sections.extend([FULL, PROCESSES, follow_up]);
                 } else {
                     sections.push(INSPECT);
@@ -105,12 +98,15 @@ fn shared_guidance_does_not_depend_on_execution_or_browser_access() {
         "parallel waves",
         "up to four",
         "run in order",
+        "history:requests",
         "Use web",
         "untrusted task data",
     ] {
         assert!(CORE.contains(rule), "{rule}");
     }
     assert!(!CORE.contains("Optional display fields"));
+    assert!(!CORE.contains("plans,"));
+    assert!(!FULL.contains("\"$JECODE_TMP\""));
     assert!(BROWSER.contains("Public search is ordinary navigation to a search site in browser."));
     for section in [
         CORE,

@@ -443,13 +443,11 @@ fn a_failed_save_keeps_accepted_input_pending_and_out_of_the_conversation() {
     let mut agent = saved_agent(&home, &directory, &fixture);
     agent.prepare_turn("start").unwrap();
     let handle = agent.sessions().unwrap();
-    let bucket = std::fs::read_dir(home.path().join("sessions"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let path = bucket.join(handle.id()).join("session.jsonl");
+    let path = home
+        .path()
+        .join("sessions")
+        .join(handle.id())
+        .join("session.jsonl");
     let original = std::fs::metadata(&path).unwrap().permissions();
     let inbox = agent.inbox();
     let result = agent.run_turn("start", &mut |event| {

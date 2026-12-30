@@ -3,13 +3,14 @@ use super::url::Url;
 use super::{Extraction, describe_page};
 use crate::cancel::Cancellation;
 use crate::json::Value;
+use crate::redact::Redactor;
 use crate::scratch::Area;
 use std::collections::{HashSet, VecDeque};
 use std::fs::OpenOptions;
 
-mod options;
 mod state;
-use state::{append, boolean, integer, load, manifest_file, replay, save};
+use state::{append, boolean, load, manifest_file, parse_options, replay, resume_options, save};
+use transport::integer;
 
 const RESULT_PAGES: usize = 20;
 // Every page is synced to the manifest. Rewriting the whole queue and
@@ -43,6 +44,7 @@ pub(super) fn execute(
     area: &Area,
     arguments: &Value,
     cancellation: &Cancellation,
+    redactor: &Redactor,
 ) -> Result<Value, String> {
     let max_pages = integer(arguments, "max_pages", 20, true)?;
     if arguments
@@ -54,7 +56,7 @@ pub(super) fn execute(
     let (mut state, manifest_repaired) =
         if let Some(id) = arguments.get("crawl_id").and_then(Value::as_str) {
             let mut state = load(area, id)?;
-            options::resume(arguments, &state.options)?;
+            resume_options(arguments, &state.options)?;
             if arguments.get("urls").is_some()
                 || boolean(arguments, "same_origin", state.same_origin)? != state.same_origin
                 || integer(arguments, "max_depth", state.max_depth, false)? != state.max_depth
@@ -73,7 +75,7 @@ pub(super) fn execute(
             if urls.is_empty() {
                 return Err("urls must contain at least one URL".into());
             }
-            let options = options::parse(arguments)?;
+            let options = parse_options(arguments)?;
             let mut seeds = Vec::new();
             let mut seen = HashSet::new();
             for value in urls {
@@ -157,8 +159,14 @@ pub(super) fn execute(
         )
         .map_err(|failure| failure.message)
         .and_then(|response| {
-            let description =
-                describe_page(area, &url, &response, Extraction::Crawl, cancellation)?;
+            let description = describe_page(
+                area,
+                &url,
+                &response,
+                Extraction::Crawl,
+                cancellation,
+                redactor,
+            )?;
             known.insert(response.final_url.value);
             Ok(description)
         });
@@ -209,7 +217,7 @@ pub(super) fn execute(
             errors_count += 1;
         }
         if fresh.len() < RESULT_PAGES {
-            fresh.push(summary(&record.page));
+            fresh.push(summary(&record.page, redactor));
         }
         if pages_in_call.is_multiple_of(CHECKPOINT_PAGES) {
             save(area, &mut state)?;
@@ -244,7 +252,7 @@ pub(super) fn execute(
     ]))
 }
 
-fn summary(page: &Value) -> Value {
+fn summary(page: &Value, redactor: &Redactor) -> Value {
     let fields = [
         "requested_url",
         "final_url",
@@ -268,13 +276,17 @@ fn summary(page: &Value) -> Value {
         let Some(value) = page.get(key) else { continue };
         if key == "title"
             && let Some(title) = value.as_str()
-            && title.len() > 256
         {
-            summary.insert(
-                "title".into(),
-                Value::string(super::first_bytes(title, 256)),
-            );
-            summary.insert("title_truncated".into(), Value::Bool(true));
+            let masked = redactor.text(title);
+            if masked.len() > 256 {
+                summary.insert(
+                    "title".into(),
+                    Value::string(super::first_bytes(&masked, 256)),
+                );
+                summary.insert("title_truncated".into(), Value::Bool(true));
+            } else {
+                summary.insert(key.into(), Value::string(masked));
+            }
         } else {
             summary.insert(key.into(), value.clone());
         }

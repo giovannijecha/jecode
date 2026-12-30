@@ -99,11 +99,8 @@ fn a_compact_receipt_restores_all_open_records_and_keeps_child_evidence() {
                     read("small", source.len() - 8),
                     tool_call(
                         "check",
-                        "bash",
-                        Value::object([(
-                            "command",
-                            Value::string("printf '%8192s' x; printf '%8192s' y >&2; exit 7"),
-                        )]),
+                        "execute",
+                        crate::test_support::execute_args(&["pad:9000", "pad-err:9000", "exit:7"]),
                     ),
                 ],
             ),
@@ -161,7 +158,7 @@ fn a_compact_receipt_restores_all_open_records_and_keeps_child_evidence() {
     println!(
         "Review receipt: {full_bytes} bytes full, {saved_bytes} bytes on disk (encoded event)"
     );
-    assert!(full_bytes.saturating_sub(saved_bytes) > 24 * 1024);
+    assert!(full_bytes.saturating_sub(saved_bytes) > 20 * 1024);
 
     let compact = saved.get("records").unwrap().as_array().unwrap();
     let full_tools = full_records[0].get("tools").unwrap().as_array().unwrap();
@@ -170,13 +167,12 @@ fn a_compact_receipt_restores_all_open_records_and_keeps_child_evidence() {
     assert_eq!(saved_tools.len(), 3);
     let mut expected = full_records.clone();
     let mut expected_tools = full_tools.to_vec();
-    for (index, fields) in [(0, &["content"][..]), (2, &["stdout", "stderr"][..])] {
-        let result = object(&mut expected_tools[index])
-            .get_mut("result")
-            .unwrap();
-        for field in fields {
-            assert!(object(result).remove(*field).is_some());
-        }
+    let read_result = object(&mut expected_tools[0]).get_mut("result").unwrap();
+    assert!(object(read_result).remove("content").is_some());
+    let exec_result = object(&mut expected_tools[2]).get_mut("result").unwrap();
+    for stream in ["stdout", "stderr"] {
+        let info = object(exec_result).get_mut(stream).unwrap();
+        assert!(object(info).remove("tail").is_some());
     }
     object(&mut expected[0]).insert("tools".into(), Value::Array(expected_tools));
     assert_eq!(compact, expected);

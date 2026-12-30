@@ -42,7 +42,7 @@ fn new_conversation_mode_overrides_apply_after_session_binding() {
         let saved = agent.sessions().unwrap().snapshot();
         let content = saved.messages[0].get("content").unwrap().as_str().unwrap();
         assert_eq!(
-            content.contains("\"bash_access\":\"Full\""),
+            content.contains("\"execute_access\":\"Full\""),
             expected == Full
         );
         assert!(content.contains("\"background_resume\":\"automatic\""));
@@ -227,7 +227,7 @@ fn first_launch_needs_no_credentials_or_saved_configuration() {
     let settings = Settings::unconfigured();
     let (backend, notice) = client(&store, &settings, &Selection::default(), true).unwrap();
     let notice = notice.unwrap();
-    assert_eq!(notice.action.0, "/settings");
+    assert_eq!(notice.action.0, "jecode setup");
     assert_eq!(notice.text, "No configured provider");
     assert!(!store.path().exists());
     assert!(backend.services().catalog().is_err());

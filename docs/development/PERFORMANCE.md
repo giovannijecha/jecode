@@ -103,7 +103,7 @@ cargo test --locked --offline --release tui::measurement_tests::own_history_scro
 Remove-Item Env:JECODE_MEASURE_JOURNAL, Env:JECODE_MEASURE_DIRECTORY
 ```
 
-Journals are at `sessions/<project>/<session>/session.jsonl` in the Jecode
+Journals are at `sessions/<session>/session.jsonl` in the Jecode
 home (see [Files Jecode keeps](../reference/FILES.md)); the session folder's
 name identifies the conversation, and
 `JECODE_MEASURE_DIRECTORY` is the folder where it was started.

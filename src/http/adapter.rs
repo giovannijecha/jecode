@@ -101,9 +101,8 @@ impl Adapter {
         }
     }
 
-    pub(crate) fn stop(mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+    pub(crate) fn stop(self) {
+        drop(self);
     }
 
     #[cfg(test)]
@@ -121,6 +120,14 @@ impl Adapter {
     pub(crate) fn exit_for_test(&mut self) {
         self.child.kill().unwrap();
         self.child.wait().unwrap();
+    }
+}
+
+impl Drop for Adapter {
+    fn drop(&mut self) {
+        self.input = None;
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 

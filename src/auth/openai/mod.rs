@@ -8,8 +8,6 @@ mod storage;
 mod wire;
 
 pub(crate) use flow::open_browser;
-#[cfg(test)]
-pub(crate) use native::sha256;
 
 use crate::backend::Failure;
 use crate::cancel::Cancellation;
@@ -41,10 +39,7 @@ impl From<&Record> for Account {
     }
 }
 
-pub enum SignInUpdate {
-    Browser(String),
-    Waiting,
-}
+pub use crate::auth::SignInUpdate;
 
 #[derive(Clone)]
 pub struct Store {
@@ -56,6 +51,7 @@ impl Store {
         Self { home }
     }
 
+    #[cfg(test)]
     pub fn redactor(&self) -> Result<Redactor, String> {
         let redactor = Redactor::empty();
         self.register_secrets(&redactor)?;
