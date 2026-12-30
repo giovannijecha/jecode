@@ -19,7 +19,7 @@ fn local_stop_terminates_only_its_process_and_keeps_model_output_unread() {
     let tools = tools(&directory, Redactor::empty());
     let observer = observer(&tools);
     let (id, first) = start(&tools, HEARTBEAT);
-    let (other, other_first) = start(&tools, &format!("printf 'other\\n'; {}", gate("other_go")));
+    let (other, other_first) = start(&tools, &["out:other\n", "wait:other_go"]);
     wait_for(|| {
         observer.read(&id, 0, Window::Tail).unwrap().text == "ready\n"
             && observer.read(&other, 0, Window::Tail).unwrap().text == "other\n"
@@ -29,24 +29,23 @@ fn local_stop_terminates_only_its_process_and_keeps_model_output_unread() {
     let immediate = observer.request_stop(&id).unwrap();
     assert!(started.elapsed() < Duration::from_secs(2));
     assert_eq!(immediate.id, id);
-    assert!(matches!(immediate.status, "stopping" | "stopped"));
+    assert!(matches!(immediate.status, "stopping" | "cancelled"));
     assert!(listed(&observer, &other).active());
-    wait_for(|| listed(&observer, &id).status == "stopped");
+    wait_for(|| listed(&observer, &id).status == "cancelled");
     assert!(heartbeat_stopped(&directory));
-    assert_eq!(observer.request_stop(&id).unwrap().status, "stopped");
+    assert_eq!(observer.request_stop(&id).unwrap().status, "cancelled");
     let polled = process(&tools, "poll", &id, None);
-    assert_eq!(text(&first, "stdout") + &text(&polled, "stdout"), "ready\n");
     assert_eq!(
-        number(&polled, "stdout_offset"),
-        number(&first, "stdout_next_offset")
+        stream_head(&first, "stdout") + &stream_head(&polled, "stdout"),
+        "ready\n"
     );
     assert_eq!(observer.read(&id, 0, Window::Tail).unwrap().text, "ready\n");
     assert_eq!(listed(&observer, &other).status, "running");
     release(&directory, "other_go");
-    wait_for(|| listed(&observer, &other).status == "exited");
+    wait_for(|| listed(&observer, &other).status == "completed");
     let other_poll = process(&tools, "poll", &other, None);
     assert_eq!(
-        text(&other_first, "stdout") + &text(&other_poll, "stdout"),
+        stream_head(&other_first, "stdout") + &stream_head(&other_poll, "stdout"),
         "other\n"
     );
 }
@@ -56,9 +55,9 @@ fn local_stop_masks_bad_ids_and_rejects_stale_scope() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
     let observer = tools.observe_processes(Redactor::new("fixture-secret-value".into()));
-    let finished = bash(&tools, "true", &[("wait_ms", Value::number(10_000))]);
+    let finished = exec(&tools, &[], &[("wait_ms", Value::number(10_000))]);
     let id = text(&finished, "process_id");
-    assert_eq!(observer.request_stop(&id).unwrap().label(), "exited 0");
+    assert_eq!(observer.request_stop(&id).unwrap().label(), "exit 0");
     let unknown = observer.request_stop("fixture-secret-value").unwrap_err();
     assert!(unknown.contains("[redacted]"), "{unknown}");
     assert!(!unknown.contains("fixture-secret-value"));
@@ -75,13 +74,9 @@ fn viewing_output_leaves_the_models_next_poll_unchanged() {
     let observer = observer(&tools);
     let (id, first) = start(
         &tools,
-        &format!(
-            "{}; printf 'one\\n'; printf 'err\\n' >&2; {}; printf 'two\\n'",
-            gate("a"),
-            gate("b")
-        ),
+        &["wait:a", "out:one\n", "err:err\n", "wait:b", "out:two\n"],
     );
-    assert_eq!(text(&first, "stdout"), "");
+    assert_eq!(stream_head(&first, "stdout"), "");
     release(&directory, "a");
     wait_for(|| {
         observer.read(&id, 0, Window::Tail).unwrap().text == "one\n"
@@ -93,19 +88,19 @@ fn viewing_output_leaves_the_models_next_poll_unchanged() {
         assert_eq!((page.text.as_str(), page.start, page.end), ("one\n", 0, 4));
     }
     let poll = process(&tools, "poll", &id, None);
-    assert_eq!(text(&poll, "stdout"), "one\n");
-    assert_eq!(text(&poll, "stderr"), "err\n");
-    assert_eq!(number(&poll, "stdout_offset"), 0);
+    assert_eq!(stream_head(&poll, "stdout"), "one\n");
+    assert_eq!(stream_head(&poll, "stderr"), "err\n");
+    assert_eq!(stream_next(&poll, "stdout"), 4);
     release(&directory, "b");
-    wait_for(|| listed(&observer, &id).status == "exited");
+    wait_for(|| listed(&observer, &id).status == "completed");
     assert_eq!(
         observer.read(&id, 0, Window::Tail).unwrap().text,
         "one\ntwo\n"
     );
     let last = process(&tools, "poll", &id, None);
-    assert_eq!(text(&last, "stdout"), "two\n");
-    assert_eq!(number(&last, "stdout_offset"), 4);
-    assert_eq!(text(&last, "stderr"), "");
+    assert_eq!(stream_head(&last, "stdout"), "two\n");
+    assert_eq!(stream_next(&last, "stdout"), 8);
+    assert_eq!(stream_head(&last, "stderr"), "");
 }
 
 #[test]
@@ -113,15 +108,15 @@ fn processes_list_active_first_with_masked_commands_and_exit_codes() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::new("fixture-secret-value".into()));
     let observer = observer(&tools);
-    let (finished, _) = start(&tools, "printf 'fixture-secret-value\\n'; exit 3");
-    wait_for(|| listed(&observer, &finished).status == "exited");
-    let (running, _) = start(&tools, &gate("go"));
+    let (finished, _) = start(&tools, &["out:fixture-secret-value\n", "exit:3"]);
+    wait_for(|| listed(&observer, &finished).status == "completed");
+    let (running, _) = start(&tools, &["wait:go"]);
     let processes = observer.processes().unwrap();
     assert_eq!(processes[0].id, running);
     assert!(processes[0].active());
     assert_eq!(processes[0].label(), "running");
     assert_eq!(processes[1].id, finished);
-    assert_eq!(processes[1].label(), "exited 3");
+    assert_eq!(processes[1].label(), "exit 3");
     assert_eq!(processes[1].exit_code, Some(3));
     assert!(
         processes[1].command.contains("[redacted]")
@@ -165,11 +160,11 @@ fn windows_are_bounded_and_respect_utf8_boundaries() {
 fn newly_configured_key_stays_masked_across_saved_stream_windows() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
-    let finished = bash(&tools, "true", &[("wait_ms", Value::number(10_000))]);
+    let finished = exec(&tools, &[], &[("wait_ms", Value::number(10_000))]);
     let id = text(&finished, "process_id");
     let path = tools
         .outputs
-        .resolve(&text(&finished, "stdout_file"))
+        .resolve(&stream_ref(&finished, "stdout"))
         .unwrap();
     // This stream was created before the key was configured, so it contains
     // the original bytes. The viewer must mask even partial window overlap.
@@ -281,16 +276,16 @@ fn missing_streams_report_errors_without_hiding_the_process() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
     let observer = observer(&tools);
-    let finished = bash(&tools, "printf done", &[("wait_ms", Value::number(10_000))]);
+    let finished = exec(&tools, &["out:done"], &[("wait_ms", Value::number(10_000))]);
     let id = text(&finished, "process_id");
     let path = tools
         .outputs
-        .resolve(&text(&finished, "stdout_file"))
+        .resolve(&stream_ref(&finished, "stdout"))
         .unwrap();
     std::fs::remove_file(path).unwrap();
     let error = observer.read(&id, 0, Window::Tail).unwrap_err();
     assert!(error.contains("Could not read saved stdout"), "{error}");
-    assert_eq!(listed(&observer, &id).label(), "exited 0");
+    assert_eq!(listed(&observer, &id).label(), "exit 0");
     assert!(observer.read(&id, 1, Window::Tail).unwrap().text.is_empty());
     assert!(observer.read("process-1-2-3", 0, Window::Tail).is_err());
     assert!(observer.read(&id, 2, Window::Tail).is_err());
@@ -319,7 +314,7 @@ fn observers_never_keep_processes_or_their_conversation_alive() {
         let next = tools.observe_processes(Redactor::empty());
         assert!(!next.same(&observer));
         assert!(next.same(&tools.observe_processes(Redactor::empty())));
-        start(&tools, "true");
+        start(&tools, &[]);
         assert!(observer.processes().is_none());
         assert_eq!(next.processes().unwrap().len(), 1);
     }

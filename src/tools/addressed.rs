@@ -3,7 +3,7 @@
 //! never decides whether a call may run. A refused call can still name paths
 //! within the workspace, but never triggers a lookup on a foreign UNC share.
 
-use super::{Tools, edit};
+use super::Tools;
 use crate::json::{self, Value};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -13,7 +13,7 @@ impl Tools {
     /// command text and Jecode's own storage name nothing.
     pub fn addressed_paths(&self, name: &str, arguments: &str) -> Vec<PathBuf> {
         let mut found = Vec::new();
-        self.collect(name, arguments, true, &mut found);
+        self.collect(name, arguments, &mut found);
         found
     }
 
@@ -32,7 +32,7 @@ impl Tools {
             .then(|| relative.to_path_buf())
     }
 
-    fn collect(&self, name: &str, arguments: &str, steps: bool, found: &mut Vec<PathBuf>) {
+    fn collect(&self, name: &str, arguments: &str, found: &mut Vec<PathBuf>) {
         let Ok(mut arguments) = json::parse(arguments) else {
             return;
         };
@@ -42,38 +42,13 @@ impl Tools {
         match name {
             "read" | "list" | "search" | "write" | "edit" => {
                 path.into_iter().for_each(&mut note);
-                // Saved calls can still name several project instruction scopes.
-                let paths = arguments.get("paths").and_then(Value::as_array);
-                paths
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .for_each(&mut note);
-                if let Ok(Some(files)) = edit::files(&arguments) {
-                    files.into_iter().for_each(|(path, _)| note(path));
-                }
             }
-            "bash" | "exec" => {
+            "execute" => {
                 arguments
                     .get("cwd")
                     .and_then(Value::as_str)
                     .into_iter()
                     .for_each(&mut note);
-            }
-            "steps" if steps => {
-                let entries = arguments.get("steps").and_then(Value::as_array);
-                for step in entries.into_iter().flatten() {
-                    let Some(tool) = step.get("tool").and_then(Value::as_str) else {
-                        continue;
-                    };
-                    let arguments = match step.get("arguments") {
-                        Some(Value::String(text)) => text.clone(),
-                        Some(value @ Value::Object(_)) => value.encode(),
-                        _ => continue,
-                    };
-                    let tool = tool.strip_prefix("jecode.").unwrap_or(tool);
-                    self.collect(tool, &arguments, false, found);
-                }
             }
             _ => {}
         }

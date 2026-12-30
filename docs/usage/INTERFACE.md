@@ -9,18 +9,21 @@ working while you read, type or open menus. Every key is listed in
 
 From top to bottom:
 
-- **The conversation.** Your sent messages start at the left edge, in muted
-  italics on a full-width background. A `●` marks the first line of each
-  reply. The text starts two cells in, including on wrapped lines.
-  [Trace rows](TOOL_ACTIVITY.md) start with `↳`.
-- **The composer.** Your draft between two horizontal rules. Menus open here.
+- **The conversation.** Your sent messages are inset two cells with a `→`
+  marker on the first line, in muted italics on a full-width background. A `●`
+  marks the first line of each reply, with text inset two cells including on
+  wrapped lines. Consecutive [tool calls](TOOL_ACTIVITY.md) collapse into a
+  centered `─ tool use ─` (or `─ tool use · N ─`) rule.
+- **The composer.** Your draft, inset two cells with `→ ` on the first line
+  like sent messages, between two horizontal rules. Menus open here.
 - **The footer.** The active [mode](MODES.md) and working directory on the
   left; the model, effort and context on the right.
 
 ### Startup screen
 
-On first launch, follow [provider setup](PROVIDERS.md#connect-in-the-tui).
-After setup, a new conversation opens on the empty composer. Type a task,
+Before opening the TUI for the first time, run `jecode setup` in a terminal
+(see [Providers](PROVIDERS.md#connect-from-the-command-line)). Once configured,
+a new conversation opens directly on the empty composer. Type a task,
 use `/` or Ctrl+G for commands, or choose `/resume` to open a
 [saved conversation](SESSIONS.md).
 Check for updates from the command line with `jecode update --check`.
@@ -48,118 +51,35 @@ the list is open. Use `/` when the command takes arguments.
 
 ## Reference skills and files
 
-Type `$` to choose one of your [personal skills](SKILLS.md), or `@` to choose a
-file in the working directory. A sigil opens its selector only when you type it
-as a word of its own: at the start of the draft or after a space or line break,
-with nothing directly after it. Anywhere else, and in anything you paste, `$`
-and `@` stay ordinary characters, so `a@b.com`, `US$5`, `\$HOME` and pasted
-code are never touched, and a slash command's arguments never open a selector.
-
-Each selector has its own filter. While you filter, your draft stays hidden,
-including the sigil. Digits filter even a short list.
-
-| Key | Skills | Files |
-| --- | --- | --- |
-| Typing | Filter by name and description | Filter by name and path below the folder shown |
-| Up, Down | Move | Move |
-| Enter or Tab | Insert `$name` | Open a folder, or insert `@path` for a file |
-| Backspace with an empty filter | Nothing | Go to the parent folder, stopping at the working directory |
-| Esc | Cancel | Cancel |
-
-Choosing writes the reference where the sigil stood and returns to the draft.
-A trailing space is added when needed; replacing a reference preserves following
-punctuation and line breaks. The text around it and any
-attachments stay where they were, and nothing is sent. With no matching row,
-Enter and Tab do nothing. Esc returns the draft exactly as it was when the
-selector opened, sigil included; that is also how to type a literal `$` or `@`
-at the start of a word, as in `$HOME`: press Esc and keep typing. Text entered in
-the filter is discarded when you cancel.
-
-To change a reference, put the caret at either end and press Tab. Its selector opens
-with the reference as the filter, and your choice replaces it. Tab on a lone `$`
-or `@` reopens its selector. Elsewhere in a draft, Tab does nothing.
-
-References appear in the composer and sent messages as neutral chips on the same
-surface as image and file attachments, with their `$` or `@` prefix and no number.
-Each chip is one element: Left and Right cross it whole, Backspace just after it
-or Delete just before it removes the whole reference, and word and row movement
-never stop inside it. Chips stay on one row; long labels shorten with `…` only on
-screen. Saved messages and model requests keep the complete reference without
-visual padding or shortening.
-
-Typing or pasting beside a chip adds a space where needed to preserve its value.
-Deleting its only separator from neighboring text moves the caret across the
-separator instead. A reference typed by hand stays plain and editable until a
-space, movement or sending ends its word. Chosen, pasted and restored
-references become chips immediately. A lone `$` or `@` stays plain.
-
-### Browse files
-
-The file selector starts at the working directory and lists the folder's
-entries, folders first, each group by name. The title shows where you are, such
-as `Files · jecode/src/tui`. Listings follow the agent's `list` tool: hidden
-entries, Git-ignored entries and `.git` are left out, and links are listed, marked
-`link`, but never opened or searched. Returning to a folder you came from
-restores its filter and selection; otherwise the folder you left stays selected.
-
-A filter matches file and folder names, then paths, anywhere below the folder
-shown; it does not search file contents. Rows show the path from that folder, so
-files with the same name are told apart. The search runs in the background, so
-the selector stays responsive in large repositories: the count reads
-`searching` until it finishes, and one search covers at most 20,000 entries.
-Open a folder to narrow a larger tree. Changing folders, or the conversation,
-discards results that were still arriving; changing the filter only ranks what
-was found.
-
-You can type or paste a path with `/` or `\` separators, with or without quotes
-or a leading `./`. A path to an existing file or folder inside the working
-directory leads the list even when listings hide it, as an explicit path does for
-the file tools; nothing outside the working directory is offered. Absolute paths
-can reach the working directory through an external alias of its root. Linked
-folders inside it are never traversed. References use the stored spelling of each
-name, including a link's own alias. A file removed
-while you browse is reported and dropped from the list, a folder that cannot be
-read says so, and Backspace returns to its parent. Your draft is never affected.
-
-### What a reference means
-
-A reference is text in your message. Choosing one attaches, copies and reads
-nothing.
-
-- `$name` asks for that skill explicitly. The model reads it as `skill:name` and
-  applies it to your request; see [Personal skills](SKILLS.md#ask-for-a-skill).
-- `@path` names a file by its path from the working directory, with `/`
-  separators. A path with a space, a quote, a bracket or another character that
-  would end or blur the word, or one ending in `.`, is written in quotes:
-  `@"docs/my notes.md"`, with `\"` and `\\` escaped inside. The model reads the
-  file with its file tools when your request needs it, page by page and under
-  your current [mode](MODES.md).
-
-Unlike an [attachment](ATTACHMENTS.md), a reference takes no snapshot: the model
-sees the file as it is when it reads it. References stay as you wrote them in
-queued and paused messages, saved drafts and resumed conversations. You can
-also type them by hand in the TUI or a single prompt; a `$` or `@`
-word that names no skill or file reads as ordinary text.
+Type `$name` to ask for a [personal skill](SKILLS.md#ask-for-a-skill) or `@path`
+(or `@"path"` when a path contains spaces) to name a file in the working
+directory. A reference is plain text and takes no snapshot: unlike an
+[attachment](ATTACHMENTS.md), the model reads the skill or file as it is when
+your request needs it, under your current [mode](MODES.md).
 
 ## While the agent works
 
-Follow the current activity after the latest message. `Waiting for model`
-means the request is in progress; `Thinking` indicates a signal from the
-provider. A `↳` row shows a running tool. Elapsed time and the interrupt key
-appear on the right when space permits. You can keep editing the draft.
+Follow the current turn phase after the latest message (`Preparing request`,
+`Waiting for model`, `Thinking`, `Working`, `Writing the response` or a retry
+countdown). Elapsed time and the interrupt key appear on the right when space
+permits. You can keep editing the draft.
 
-- **Add a message.** Press Enter to queue it. The upper composer rule shows
-  `Queued`. The agent receives it before its next model request. Only
-  one message can wait at a time.
-- **Take it back.** Press Up in an empty composer to edit the pending message,
-  unless the agent has already accepted it.
+- **Add a message.** Press Enter to queue it for the next turn. The upper
+  composer rule shows `Queued`. Press **Ctrl+T** to steer the active turn
+  instead: the rule switches to `Steering`, and the agent receives the message
+  before its next model request. Only one message can wait at a time.
+- **Take it back.** Press Up in an empty composer to edit the pending message
+  (whether queued, steering or paused), unless the agent has already accepted it.
 - **Stop.** Press Esc or Ctrl+C in the composer. If a menu is open, close it
   first. Stopping a turn keeps your draft; send a new message to continue.
-- **Use menus.** `/settings`, `/model` and `/effort` open immediately; changes
-  for this conversation apply from the next turn. `/copy`, `/process`,
-  `/agents`, `/todo` and `/mode` also run immediately. `/new`, `/resume`,
+- **Use menus.** `/model` and `/effort` open immediately; changes
+  for this conversation apply from the next turn. `/copy` and `/mode` also run
+  immediately. `/new`, `/resume`,
   `/export` and `/exit` wait until the turn completes and any open menu
-  closes. If the turn stops or fails, they return as a draft and do not run.
+  closes. Queued messages, returning collaborators and finished processes
+  continue without waiting for an open panel to close (only `/resume` holds
+  dispatch). If the turn stops or fails, a waiting command returns as a draft
+  and does not run.
   With slash completion open, Enter accepts the selected full command before
   queueing it. Commands with arguments keep their typed text. Ctrl+G lists
   waiting commands too, in dim text marked `after this turn`; they
@@ -182,9 +102,7 @@ queued message that had not joined returns to the composer when the composer is
 free; otherwise it waits on the upper rule as a `Paused` draft, which is never
 sent automatically. Up in an empty composer takes it back.
 
-Open [`/agents`](COLLABORATION.md#watch-in-the-tui) to check open assignments.
-Questions from the agent open over the composer. See
-[Questions and plans](QUESTIONS_AND_PLANS.md).
+See [Collaborating agents](COLLABORATION.md) for parallel work.
 
 ## Notices
 
@@ -197,7 +115,7 @@ position on the lower one.
 - **Warnings** appear in amber and clear after ten seconds or when you edit
   the draft. Moving the cursor does not dismiss them.
 - **Errors** appear in red and stay until the next submission. They can include
-  a recovery action, such as opening `/settings` to replace a rejected API key.
+  a recovery hint, such as running `jecode providers` to replace a rejected API key.
 - **Retries** show a countdown such as `Retrying in 4s`; see
   [Long-running work](LONG_WORK.md#connection-problems).
 
@@ -216,13 +134,12 @@ reliable figure yet. See
 Menus and panels open in place of the composer. Type to filter even short
 lists. Use Up/Down to move and Enter to choose. The highlighted row shows
 focus, not necessarily the value marked `current`. Esc or Ctrl+C goes back one
-level, cancelling a pending confirmation first. Secret fields mask your input.
+level, cancelling a pending confirmation first.
 
-In `/model`, start with the current provider's models. Tab lets you choose a
-configured provider. Press Enter on a model to choose its effort. In
-`/settings`, digits 1–5 select from the unfiltered list. On **Model & effort**,
-Tab goes straight to the default effort. **Context** groups the
-compaction threshold and Claude cache retention. See
+In `/model`, start with the current provider's models. Tab lets you choose
+another configured provider. Press Enter on a model to choose its effort.
+Saved defaults and provider credentials are managed from the command line
+(`jecode setup`, `jecode providers`, `jecode settings`); see
 [Configuration](../reference/CONFIGURATION.md).
 
 From a sheet that Ctrl+G opened, a command that opens another sheet shows it
@@ -233,36 +150,11 @@ it.
 
 ## Processes
 
-`/process` lists running processes first, then recent ones. It opens even
-during a turn. Use Ctrl+G to reach it without disturbing a draft.
-
-- Type to filter the list. Press Enter to open the saved output directly
-  below the selected command, or use `/process ID` directly. Tab switches
-  between **Output** and **Errors**. Scroll with Up/Down, the page keys or
-  the mouse wheel. Home jumps to the start and End follows new output.
-  Reading a log never advances the model's output cursors.
-- Press Ctrl+D on a running process or enter `/process stop ID` to request a
-  stop. Enter confirms; Esc or Ctrl+C cancels. Esc then goes back from the
-  output to the list and from the list to your draft.
-
-Outside the panel, stopping the turn interrupts a command still in its default
-wait. Processes already in the background keep running. Check `/process` for
-live state, including a root that has exited while descendants keep running.
-See [Processes](TOOLS.md#processes) for completion and continuation rules and
-[live alerts](TOOLS.md#live-process-alerts) for watching output.
-
-### Legacy launches
-
-To stop an application launched with `persistent` by an older version, resume
-its original conversation. Open `/process` and look for the `Legacy ·` prefix.
-Only legacy launches with an active guardian appear. Save your work in the
-application, then enter `/process stop ID` with the ID from the list and confirm
-with Enter. Ctrl+D followed by Enter also works. If the entry disappears or its
-command changes, the confirmation no longer applies. These entries have no
-saved output. The model's `process` tool cannot list, poll or stop them.
-
-Switching conversations or quitting Jecode does not stop legacy launches.
-[Deleting the original conversation](SESSIONS.md#delete-a-conversation) does.
+Stopping a turn interrupts a command still in its default wait. Processes
+already in the background keep running until they finish, the model stops them
+with `process`, or you switch conversations or exit Jecode (which stops all
+supervised processes automatically). See [Processes](TOOLS.md#processes) for
+completion and continuation rules.
 
 ## Reading and scrolling
 
@@ -322,9 +214,10 @@ error instead of printing a resume command.
 - Colors are 24-bit, or the 256-color palette on a Linux terminal that does
   not declare 24-bit support; see [Theme](../development/TUI_THEME.md).
   `NO_COLOR` is ignored. Cells without a surface keep your terminal's own
-  background. The `appearance.theme` setting, or
-  `/settings` › **Theme**, chooses inks for dark or light terminals; `auto`
-  follows the terminal's reported background and assumes dark without a reply.
+  background. The `appearance.theme` setting (changed with
+  `jecode settings set theme <auto|dark|light>`) chooses inks for dark or light
+  terminals; `auto` follows the terminal's reported background and assumes dark
+  without a reply.
 - Bold, italics, underline, strikethrough, emoji and wide characters depend on
   your terminal and font.
 - Some shortcuts may be captured by your terminal or operating system first.

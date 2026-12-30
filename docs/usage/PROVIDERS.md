@@ -20,23 +20,12 @@ See [Security](../../SECURITY.md#data-sent-to-providers) for what each route
 sends to providers and [Credentials](../../SECURITY.md#credentials) for local
 storage and access permissions.
 
-## Connect in the TUI
-
-Run `jecode` in your project. On first launch, choose a provider, enter its
-API key or sign in, then choose a model, effort and default [mode](MODES.md).
-Use Esc to go back one step. If you leave the first step, press Enter to
-restart or Ctrl+Q to quit. The last choice saves the defaults and any API
-key in `~/.jecode/config.json`. Account sign-in records are saved as soon
-as sign-in succeeds.
-
-To change access later, open `/settings` → **Providers**.
-
 ## Connect from the command line
 
-`jecode setup` runs the same configuration as a guided prompt. It lists API-key
+Run `jecode setup` in a terminal to configure your first provider, default
+model, reasoning effort and default [mode](MODES.md). It lists API-key
 connections before subscription accounts, connects the one you pick, checks
-access without making a model request and lets you search for a model. Choose
-a default mode as part of initial setup:
+access without making a model request and lets you search for a model:
 
 ```text
 jecode setup
@@ -77,19 +66,19 @@ printed. To use a provider for one conversation only, pass `--provider ID`; see
 
 ## OpenRouter API key
 
-Create a key at <https://openrouter.ai/settings/keys>. In the TUI, choose
-**Providers** → **OpenRouter** and paste the key; it shows as dots while you
-type. In `jecode setup`, the key is entered hidden and checked with OpenRouter
-before you choose a model. Pressing Enter on an empty key keeps the saved one.
+Create a key at <https://openrouter.ai/settings/keys>. Run `jecode setup` or
+`jecode providers login openrouter` and paste the key; it is entered hidden
+(or read from piped stdin) and checked with OpenRouter before saving. Pressing
+Enter on an empty key during `jecode setup` keeps the saved one.
 
 OpenRouter selects the serving endpoint. For details and previous pins, see
 [Configuration](../reference/CONFIGURATION.md#openrouter-endpoint-routing).
 
 ## OpenAI API key
 
-Create a key at <https://platform.openai.com/api-keys>, then choose
-**Providers** → **OpenAI API**. Key entry, checking, model selection and saving
-follow the same steps as OpenRouter. Jecode sends requests directly to
+Create a key at <https://platform.openai.com/api-keys>, then run
+`jecode setup` or `jecode providers login openai-api`. Key entry, checking and
+saving follow the same steps as OpenRouter. Jecode sends requests directly to
 OpenAI's Responses API; usage is billed to the API project, separately from
 any ChatGPT subscription.
 
@@ -106,8 +95,8 @@ project does not support; see the [OpenAI adapter reference](../development/OPEN
 ## Anthropic API key
 
 Create a workspace-scoped key at <https://platform.claude.com/settings/keys>,
-then choose **Providers** → **Anthropic API**. Connect it through the same masked
-input and model selection flow. Requests go directly to
+then run `jecode setup` or `jecode providers login anthropic-api`. Connect it
+through the same hidden prompt or piped stdin flow. Requests go directly to
 the Claude Messages API using Jecode's identity; they do not use the Claude
 Code compatibility profile. Usage is billed to the API workspace, separately
 from a Claude subscription.
@@ -118,7 +107,7 @@ a switch to subscription credentials.
 
 ## ChatGPT account
 
-Choose **Providers** → **OpenAI** → **Add account**. Jecode opens your browser
+Run `jecode setup` or `jecode providers login openai`. Jecode opens your browser
 on OpenAI's sign-in page and waits for the redirect on a local `127.0.0.1` port.
 Complete the sign-in within five minutes. In `jecode setup`, press Enter while
 it waits to cancel and return to the provider list. When the tokens
@@ -131,8 +120,7 @@ This uses OpenAI's documented
 Requests consume your ChatGPT plan's usage. When the plan's limit is reached,
 Jecode stops and points to
 [ChatGPT Settings → Usage](https://chatgpt.com/settings/usage); it never falls
-back to paid API billing. Press Tab on a saved ChatGPT account to open the
-same page.
+back to paid API billing.
 
 The model list, context window and supported reasoning levels come from your
 account's catalog. Implementation details are in
@@ -140,7 +128,7 @@ account's catalog. Implementation details are in
 
 ## Claude account
 
-Choose **Providers** → **Anthropic** → **Add account**. Jecode opens your
+Run `jecode setup` or `jecode providers login anthropic`. Jecode opens your
 browser on claude.ai's authorization page and waits for the redirect on a local
 port. Complete the sign-in within five minutes. The browser
 ends on the same black `jecode authenticated` page once the tokens are saved, or
@@ -166,30 +154,27 @@ change spending limits or fall back to API billing. The full compatibility
 profile and verification limits are in
 [Anthropic backend](../development/ANTHROPIC.md).
 
-Press Tab on a saved Claude account to open
-<https://claude.ai/settings/usage> to view the account's limits and usage
-settings. It does not change those settings from Jecode.
+Visit <https://claude.ai/settings/usage> to view the account's limits and usage
+settings. Jecode does not change those settings.
 
 ## Manage accounts
 
-Open `/settings` → **Providers**. Choose **OpenAI** or **Anthropic** and
-highlight a saved account:
+Use `jecode providers` from a terminal to inspect and manage saved credentials
+and accounts:
 
-- Enter makes that account active or starts sign-in again if it is unavailable.
-  This does not switch the conversation model.
-- Tab opens the provider's usage page. It may show the account already signed
-  in to your browser.
-- Ctrl+D signs out immediately, without confirmation. Jecode deletes that
-  account's local tokens. For ChatGPT, Jecode also asks OpenAI to revoke them.
-  For Claude, the remote authorization is not revoked.
-  `jecode providers logout openai` signs out the active ChatGPT account;
-  add `--account ACCOUNT_ID` to sign out of a different saved account.
+- `jecode providers accounts openai` (or `anthropic`) lists saved accounts and
+  marks the active one.
+- `jecode providers use openai ACCOUNT_ID` makes a saved account active without
+  changing the default provider or model.
+- `jecode providers logout openai` deletes the active account's local tokens
+  (add `--account ACCOUNT_ID` for another account). For ChatGPT, Jecode also
+  asks OpenAI to revoke them; for Claude, the remote authorization is not
+  revoked.
+- `jecode providers login <openrouter|openai-api|anthropic-api>` saves or
+  replaces an API key after verifying it; a rejected replacement leaves the
+  previous key in place. `jecode providers logout <id>` removes the saved key
+  from `config.json`.
 - Tokens refresh automatically.
-
-On an API key row in **Providers**, press Enter to add or replace the key.
-A rejected replacement leaves the previous key in place. Ctrl+D removes a
-configured key from `config.json` immediately, without confirmation. The
-running conversation keeps its connection.
 
 For token storage and access permissions, see
 [Credentials](../../SECURITY.md#credentials); for masking, see
@@ -199,8 +184,8 @@ For token storage and access permissions, see
 
 `/model` opens the current provider's models. Press Tab to choose another
 configured provider, then choose the model and effort. The change applies to
-the current conversation only. Use `/settings` → **Model & effort** to set
-the default for new conversations. See
+the current conversation only. Use `jecode settings set model ID` (with optional
+`--provider ID`) to set the default for new conversations. See
 [Configuration](../reference/CONFIGURATION.md#models-and-effort).
 
 If the default provider loses its credentials, the TUI uses another configured
@@ -216,9 +201,9 @@ its saved provider unless you explicitly select another one.
 
 | Message or symptom | What to do |
 | --- | --- |
-| `No configured provider` | Connect one in `/settings` → **Providers**, or run `jecode setup`. |
+| `No configured provider` | Run `jecode setup` or `jecode providers login <id>`. |
 | `Signed in, but ChatGPT plan access was not granted` (or `Claude plan access`) | The account signed in, but the provider did not grant plan use. Check the account's plan, then sign in again. |
-| A rejected API key | Enter a valid key under **Providers** for the same provider; check its API project/workspace access and billing. |
+| A rejected API key | Run `jecode providers login <id>` with a valid key; check its API project/workspace access and billing. |
 | The ChatGPT plan's usage limit is reached | Inference stops; check [ChatGPT Settings → Usage](https://chatgpt.com/settings/usage). Jecode does not retry this error. |
 | `Default provider unavailable · … · Using X for this conversation` | The default provider has no usable credentials. Reconnect it, or keep working with the fallback. |
 | `Jecode is not configured. Run jecode setup in a terminal, then retry your task.` | A pipe or redirected run found no configuration. Run `jecode setup` interactively first. |

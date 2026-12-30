@@ -45,10 +45,7 @@ fn public_page(path: &Path) -> bool {
         .unwrap()
         .to_string_lossy()
         .to_ascii_uppercase();
-    !matches!(
-        name.as_str(),
-        "AGENTS.MD" | "CLAUDE.MD" | "CODEX_HARNESS_STUDY.MD"
-    ) && !name.starts_with("HARNESS")
+    !matches!(name.as_str(), "AGENTS.MD" | "CLAUDE.MD")
 }
 
 fn visible_lines(

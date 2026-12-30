@@ -18,6 +18,7 @@ public static partial class JecodeHttp {
     const uint Utf8Message = 2;
     const uint CloseMessage = 4;
     const uint SwitchingProtocols = 101;
+    const int SocketMessageLimit = 64 * 1024 * 1024;
 
     [DllImport("winhttp.dll", SetLastError = true)]
     static extern bool WinHttpSetOption(IntPtr handle, uint option, IntPtr value, uint size);
@@ -34,6 +35,7 @@ public static partial class JecodeHttp {
 
     // Environment.TickCount of the last message in either direction.
     static int activity;
+    static int sendsInFlight;
     // The idle check must not use an old timestamp after a sender starts.
     static readonly object activityLock = new object();
 
@@ -41,7 +43,12 @@ public static partial class JecodeHttp {
         using (var input = new BufferedStream(Console.OpenStandardInput()))
         using (var output = Console.OpenStandardOutput()) {
             try {
+                if (idleLimit <= 0) throw new InvalidDataException("Native HTTP request is invalid");
                 Uri uri = new Uri(DecodeText(Required(input)), UriKind.Absolute);
+                if ((uri.Scheme != "http" && uri.Scheme != "https")
+                    || string.IsNullOrEmpty(uri.Host)
+                    || !string.IsNullOrEmpty(uri.UserInfo))
+                    throw new InvalidDataException("Native HTTP URL is invalid");
                 int count = Number(Required(input));
                 if (count > 1000) throw new InvalidDataException("Native HTTP request is invalid");
                 var exchange = new Exchange();
@@ -110,7 +117,9 @@ public static partial class JecodeHttp {
     // a message already read counts as activity and one still unread is sent again.
     static void ExitWhenIdle(int idleLimit) {
         lock (activityLock) {
-            if (unchecked(Environment.TickCount - activity) >= idleLimit) Environment.Exit(0);
+            if (Interlocked.CompareExchange(ref sendsInFlight, 0, 0) == 0
+                && unchecked(Environment.TickCount - activity) >= idleLimit)
+                Environment.Exit(0);
         }
     }
 
@@ -121,17 +130,22 @@ public static partial class JecodeHttp {
                 string line = Line(input);
                 if (line == null) Environment.Exit(0);
                 Touch();
-                byte[] message = new byte[Number(line)];
+                int length = Number(line);
+                if (length > SocketMessageLimit) break;
+                byte[] message = new byte[length];
                 for (int filled = 0; filled < message.Length;) {
                     int read = input.Read(message, filled, message.Length - filled);
                     if (read <= 0) Environment.Exit(0);
                     filled += read;
                 }
+                Interlocked.Increment(ref sendsInFlight);
+                Touch();
                 uint error;
-                lock (activityLock) {
-                    activity = Environment.TickCount;
+                try {
                     error = WinHttpWebSocketSend(socket, Utf8Message, message, (uint)message.Length);
-                    activity = Environment.TickCount;
+                } finally {
+                    Touch();
+                    Interlocked.Decrement(ref sendsInFlight);
                 }
                 // Closing the handle fails the receive that reports to the parent.
                 if (error != 0) break;
@@ -151,6 +165,8 @@ public static partial class JecodeHttp {
             if (error != 0) throw new IOException("Native HTTP socket failed (" + error + ")");
             if (type == CloseMessage) throw new IOException("Native HTTP socket was closed");
             Touch();
+            if (message.Length + read > SocketMessageLimit)
+                throw new IOException("Native HTTP socket message exceeded limit");
             message.Write(buffer, 0, (int)read);
             if (type == Utf8Message || type == BinaryMessage) {
                 Frame(output, 'D', message.GetBuffer(), (int)message.Length);

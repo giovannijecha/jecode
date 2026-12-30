@@ -14,7 +14,7 @@ model cannot switch modes or obtain an exception.
 | --- | --- |
 | Current conversation | Use `/mode` in the TUI, or set it directly with `/mode inspect` or `/mode full`. |
 | Launch or resume | Pass `--mode inspect` or `--mode full`. This sets the conversation's mode, not the user default. |
-| New conversations | Use `/settings` → **Default mode**, or `jecode settings set mode inspect` or `jecode settings set mode full`. Check with `jecode settings get mode`. |
+| New conversations | Run `jecode settings set mode inspect` or `jecode settings set mode full`. Check with `jecode settings get mode`. |
 | Configuration file | Set the top-level `mode` string in [config.json](../reference/CONFIGURATION.md#the-configuration-file) to `inspect` or `full`. |
 
 Without an explicit override, a new conversation (including `/new`) uses your
@@ -42,9 +42,8 @@ Jecode limits the tools and actions offered to the model:
 | --- | --- |
 | `read`, `list`, `search` | Inspect files under the launch directory (the current directory or the one chosen with `-C`). A repository root above it or a sibling worktree does not extend that scope. |
 | `web` | `fetch` and `download` with GET or HEAD and no request body; `crawl` with GET only. Jecode saves responses in its temporary storage. |
-| `process` | `list` and `poll` only. The model cannot send input, resize, interrupt or stop a process. |
+| `process` | `list` and `poll` only. The model cannot stop a process. |
 | `agent` | The main agent can delegate analysis in the same project and review reports. It cannot stop or close an active collaborator. Closing, including through `review`, requires an idle collaborator with no active processes. |
-| `todo_list` | Each agent can manage its own plan. |
 
 [Supported Jecode references](../reference/TOOL_REFERENCE.md#read) remain
 available: `read` can open `history:`, `skill:`, `output:`, `tmp:` and authorized
@@ -52,7 +51,7 @@ available: `read` can open `history:`, `skill:`, `output:`, `tmp:` and authorize
 area. `search` also accepts a shared temporary file or a saved `output:` stream.
 Attaching an outside file shares the copy, not its containing directory.
 
-There is no `write` or `edit`, even for `tmp:`, and no `bash` or `browser`.
+There is no `write` or `edit`, even for `tmp:`, and no `execute` or `browser`.
 Inspect limits model calls, not your own actions or Jecode's storage of
 conversations, tool results and attachments. Requests still go to the provider.
 Even a GET can disclose data in a URL or trigger a change on a remote service.
@@ -73,11 +72,8 @@ See [Security](../../SECURITY.md#boundaries).
 
 A change applies to subsequent calls. It does not undo work, cancel a tool
 already running in Full or stop a process it started. The warning counts active
-processes of the main agent and live collaborators. You can still use
-[`/process`](INTERFACE.md#processes) yourself in Inspect to control the main
-agent's processes. It does not list collaborators' processes.
-The model cannot access [legacy launches](INTERFACE.md#legacy-launches)
-through the `process` tool in either mode.
+processes of the main agent and live collaborators; switching conversations or
+exiting stops them automatically.
 
 Earlier notes describe the mode at the time, not the current tool set. Data
 already read, including results from Full, stays in the conversation and can

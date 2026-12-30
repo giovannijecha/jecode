@@ -5,9 +5,7 @@ use super::{
 
 mod diff;
 mod literals;
-mod markdown;
 mod markup;
-mod perl;
 mod profiles;
 
 use literals::{char_literal, list_lead, number, raw_end, raw_prefix, yaml_key};
@@ -27,7 +25,6 @@ enum Mode {
     Quote { close: &'static str, escapes: bool },
     Comment(usize),
     Raw(usize),
-    Delimited(perl::Delimited),
 }
 
 // A display lexer, not a parser: one engine reads a language profile and keeps
@@ -82,7 +79,7 @@ impl Highlighter {
         let profile = match self.syntax {
             None => return Line::new(value, CODE_TEXT),
             Some(Syntax::Markup) => return self.markup.line(value),
-            Some(Syntax::Markdown) => return markdown::line(value),
+            Some(Syntax::Markdown) => return markdown_line(value),
             Some(Syntax::Diff(ref mut hunk)) => return hunk.line(value),
             Some(Syntax::Code(profile)) => profile,
         };
@@ -115,11 +112,6 @@ impl Highlighter {
                     }
                     (length, CODE_STRING)
                 }
-                Mode::Delimited(state) => {
-                    let (length, state) = perl::body(tail, state);
-                    self.mode = state.map_or(Mode::Plain, Mode::Delimited);
-                    (length, CODE_STRING)
-                }
                 Mode::Plain => self.token(profile, value, position),
             };
             line.push(&tail[..length], style);
@@ -145,15 +137,6 @@ impl Highlighter {
                 Mode::Comment(depth)
             };
             return (open.len() + length, MUTED);
-        }
-        if profile.perl {
-            if first == '#' && previous == Some('$') {
-                return (1, CODE_TEXT);
-            }
-            if let Some((length, state)) = perl::literal(tail, before) {
-                self.mode = state.map_or(Mode::Plain, Mode::Delimited);
-                return (length, CODE_STRING);
-            }
         }
         if matches!(before.trim_start(), "" | "@")
             && profile.line_start_comments.iter().any(|marker| {
@@ -343,6 +326,37 @@ fn comment_end(value: &str, profile: &Profile, mut depth: usize) -> (usize, usiz
         }
     }
     (position, depth)
+}
+
+/// Headings in bold, `inline code` as a string, the rest plain prose.
+fn markdown_line(value: &str) -> Line {
+    let mut line = Line::default();
+    let marks = value.trim_start_matches(' ');
+    let level = marks.bytes().take_while(|&byte| byte == b'#').count();
+    if value.len() - marks.len() <= 3
+        && (1..=6).contains(&level)
+        && marks[level..]
+            .chars()
+            .next()
+            .is_none_or(char::is_whitespace)
+    {
+        line.push(value, STRONG.bold());
+        return line;
+    }
+    let mut rest = value;
+    while let Some(open) = rest.find('`') {
+        let after = &rest[open + 1..];
+        if let Some(close) = after.find('`').filter(|&close| close > 0) {
+            line.push(&rest[..open], CODE_TEXT);
+            line.push(&rest[open..open + close + 2], CODE_STRING);
+            rest = &after[close + 1..];
+        } else {
+            line.push(&rest[..=open], CODE_TEXT);
+            rest = after;
+        }
+    }
+    line.push(rest, CODE_TEXT);
+    line
 }
 
 #[cfg(test)]

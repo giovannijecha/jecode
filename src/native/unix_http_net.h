@@ -171,7 +171,8 @@ static int parse_target(const char *url, struct target *target) {
     target->port = target->secure ? "443" : "80";
     if (target->host[0] == '[') {
         char *close_bracket = strchr(target->host, ']');
-        if (!close_bracket) return fail('E', "Native HTTP URL is invalid");
+        if (!close_bracket || (close_bracket[1] && close_bracket[1] != ':'))
+            return fail('E', "Native HTTP URL is invalid");
         *close_bracket = 0;
         target->host++;
         if (close_bracket[1] == ':') target->port = close_bracket + 2;
@@ -179,11 +180,16 @@ static int parse_target(const char *url, struct target *target) {
         char *colon = strrchr(target->host, ':');
         if (colon) { *colon = 0; target->port = colon + 1; }
     }
+    if (!target->host[0] || !target->port[0])
+        return fail('E', "Native HTTP URL is invalid");
     target->connect_host = target->host;
     target->connect_port = target->port;
     if (loopback_host(target->host)) return target_key(target);
     const char *proxy_url = getenv(target->secure ? "HTTPS_PROXY" : "HTTP_PROXY");
     if (!proxy_url) proxy_url = getenv(target->secure ? "https_proxy" : "http_proxy");
+    if (proxy_url) {
+        while (*proxy_url == ' ' || *proxy_url == '\t') proxy_url++;
+    }
     if (proxy_url && *proxy_url && !proxy_bypassed(target->host)) {
         const char *origin = proxy_url;
         if (strstr(proxy_url, "://")) {
@@ -191,8 +197,10 @@ static int parse_target(const char *url, struct target *target) {
                 return fail('E', "Native HTTP supports only http:// proxies; unset or change HTTP(S)_PROXY");
             origin += 7;
         }
-        target->proxy_hostport = strndup(origin, strcspn(origin, "/"));
-        if (!target->proxy_hostport || strchr(target->proxy_hostport, '@'))
+        size_t length = strcspn(origin, "/?#");
+        while (length > 0 && (origin[length - 1] == ' ' || origin[length - 1] == '\t')) length--;
+        target->proxy_hostport = strndup(origin, length);
+        if (!target->proxy_hostport || !target->proxy_hostport[0] || strchr(target->proxy_hostport, '@'))
             return fail('E', "Native HTTP proxy address is invalid");
         target->connect_host = target->proxy_hostport;
         target->connect_port = "80";
@@ -207,6 +215,8 @@ static int parse_target(const char *url, struct target *target) {
             separator = strrchr(separator, ':');
         }
         if (separator) { *separator = 0; target->connect_port = separator + 1; }
+        if (!target->connect_host[0] || !target->connect_port[0])
+            return fail('E', "Native HTTP proxy address is invalid");
         target->proxy = 1;
     }
     return target_key(target);

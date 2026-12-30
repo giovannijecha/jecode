@@ -24,10 +24,8 @@ pub(super) fn sheet(state: &State, columns: usize) -> Sheet<'_> {
         aside: Line::new(&aside(state), MUTED),
         field: None,
         draft_caret: true,
-        head: Vec::new(),
         body: Box::new(move |room| body(state, columns, room)),
-        total: None,
-        tail: Box::new(move |_| ending(state, width)),
+        tail: ending(state, width),
         confirming: false,
     }
 }
@@ -74,7 +72,7 @@ fn ending(state: &State, width: usize) -> Vec<Line> {
         ]);
     }
     keys.extend([key("Enter", action), key("Esc", "close")]);
-    panel::keys(&keys, width, true)
+    panel::keys(&keys, width)
 }
 
 fn body(state: &State, columns: usize, room: usize) -> Vec<(Line, Part)> {

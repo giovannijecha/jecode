@@ -1,16 +1,10 @@
-pub(in crate::tui) mod agents;
 mod commands;
 mod composer;
 mod footer;
-mod information;
 mod menus;
-pub(super) mod opening;
 mod panel;
-pub(super) mod processes;
 mod quit;
-mod references;
 mod status;
-pub(in crate::tui) mod todo;
 #[cfg(test)]
 use super::text;
 use super::{line::Line, state::State};
@@ -52,14 +46,11 @@ pub(super) fn chrome(state: &State, model: &str, directory: &str) -> Chrome {
     ) || panel_open(state)
         || !state.queue.is_empty()
         || !lines.first().is_some_and(is_rule);
-    opening::with_error(
-        state,
-        Chrome {
-            separate,
-            lines,
-            cursor,
-        },
-    )
+    Chrome {
+        separate,
+        lines,
+        cursor,
+    }
 }
 
 #[cfg(test)]
@@ -137,24 +128,12 @@ pub(super) enum Interaction {
     Compose,
     Completion,
     Selector,
-    Information,
-    Todo,
-    Agents,
-    Processes,
     Quit,
 }
 impl State {
     pub(super) fn interaction(&self) -> Interaction {
         if self.quitting.is_some() {
             Interaction::Quit
-        } else if self.processes.is_some() {
-            Interaction::Processes
-        } else if self.agents_panel.is_some() {
-            Interaction::Agents
-        } else if self.todo_panel.is_some() {
-            Interaction::Todo
-        } else if self.information.is_some() {
-            Interaction::Information
         } else if self.selector.is_some() {
             Interaction::Selector
         } else if self.suggestions.panel {
@@ -204,34 +183,13 @@ pub(super) fn capacity(state: &State, model: &str, directory: &str) -> usize {
     chrome(state, model, directory).capacity(state.height, false)
 }
 
-/// The draft's wrapping width in the composer.
+/// The draft's wrapping width in the composer, matching sent requests when `>= 7`.
 pub(super) fn input_width(width: usize) -> usize {
-    width.saturating_sub(1).max(1)
-}
-
-/// Log text width of the open process stream.
-pub(super) fn process_width(state: &State) -> usize {
-    processes::text_width(state.width.max(1))
-}
-
-/// Process list entries visible at once.
-pub(super) fn process_capacity(state: &State) -> usize {
-    composer::panel_room(state)
-}
-
-pub(super) fn agents_capacity(state: &State) -> usize {
-    composer::panel_room(state)
-}
-
-pub(super) fn todo_dimensions(state: &State) -> (usize, usize) {
-    composer::panel_dimensions(state)
-}
-
-/// Visible rows of the open process stream.
-pub(super) fn process_log_rows(state: &State) -> usize {
-    state.processes.as_ref().map_or(0, |panel| {
-        processes::capacity(panel, state.width.max(1), composer::panel_room(state))
-    })
+    if width < 7 {
+        width.saturating_sub(1).max(1)
+    } else {
+        width - 4
+    }
 }
 
 fn is_rule(line: &Line) -> bool {
@@ -279,20 +237,6 @@ pub(super) fn reading(frame: &mut Frame, state: &State, below: usize, fresh: boo
     frame.live[index] = composer::rule(columns, super::theme::HAIRLINE, &[line], &key);
 }
 
-pub(super) fn scroll_information(state: &mut State, code: u16) {
-    let room = composer::panel_room(state);
-    if let Some(info) = &mut state.information {
-        information::scroll(info, code, state.width.max(1), room);
-    }
-}
-
-pub(super) fn scroll_information_by(state: &mut State, delta: i16) {
-    let room = composer::panel_room(state);
-    if let Some(info) = &mut state.information {
-        information::scroll_by(info, delta, state.width.max(1), room);
-    }
-}
-
 /// Whether `line` is a panel's focused row.
 #[cfg(test)]
 pub(super) fn focused(line: &Line) -> bool {
@@ -307,8 +251,6 @@ mod composer_tests;
 mod delete_tests;
 #[cfg(test)]
 mod footer_tests;
-#[cfg(test)]
-mod information_tests;
 #[cfg(test)]
 mod navigation_tests;
 #[cfg(test)]

@@ -83,21 +83,12 @@ fn resumed_agent_edit_history_keeps_its_card_and_review_errors() {
         .items
         .iter()
         .filter_map(|item| match item {
-            Item::Tool {
-                arguments, result, ..
-            } => Some((
-                arguments
-                    .get("action")
-                    .and_then(Value::as_str)
-                    .unwrap()
-                    .to_owned(),
-                result.as_ref().unwrap().clone(),
-            )),
+            Item::Tool { id, result, .. } => Some((id.clone(), result.as_ref().unwrap().clone())),
             _ => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(cards.len(), 1);
-    assert_eq!(cards[0].0, "diff");
+    assert_eq!(cards[0].0, "diff-1");
     assert_eq!(
         cards[0].1.get("source").and_then(Value::as_str),
         Some("recorded_tool_changes")
@@ -176,9 +167,6 @@ fn resumed_agent_events_join_the_chapter_of_the_call_that_caused_them() {
     resumed.resume_session(&id);
     resumed.state.width = 100;
     let rows = text(&resumed.state.rows().concat());
-    assert!(
-        rows.contains("collaboration Agents created") && rows.contains("read src/search.rs"),
-        "{rows}"
-    );
-    assert_eq!(rows.matches('↳').count(), 1, "{rows}");
+    assert!(rows.contains("─ tool use · 2 ─"), "{rows}");
+    assert_eq!(rows.matches("tool use").count(), 1, "{rows}");
 }

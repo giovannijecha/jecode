@@ -10,11 +10,9 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 /// Names of the session storage tree, kept in one place:
 ///
 /// ```text
-/// <home>/sessions/<project-hash>/
-///   attachments/
-///   <session-id>/
-///     session.jsonl  session.lock  summary.json
-///     outputs/  tmp/  collaboration/
+/// <home>/sessions/<session-id>/
+///   session.jsonl  session.lock  summary.json
+///   attachments/  outputs/  tmp/  collaboration/
 /// ```
 ///
 /// A collaborator's own home, `collaboration/child-home`, repeats this tree.
@@ -28,11 +26,6 @@ pub(crate) mod layout {
     pub(crate) const TEMPORARY: &str = "tmp";
     pub(crate) const COLLABORATION: &str = "collaboration";
     pub(crate) const CHILD_HOME: &str = "child-home";
-
-    /// Whether `name` is a project bucket's name.
-    pub(crate) fn bucket_name(name: &str) -> bool {
-        name.len() == 32 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
-    }
 }
 
 pub(crate) fn now() -> u64 {

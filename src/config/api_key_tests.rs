@@ -99,7 +99,7 @@ fn missing_api_key_never_uses_a_saved_subscription_account() {
     for id in ["openai-api", "anthropic-api"] {
         let error = settings.service_status(directory.path(), id).err().unwrap();
         assert!(error.diagnostic.contains("no saved API key"));
-        assert_eq!(error.settings, Some("Settings > Providers"));
+        assert_eq!(error.settings, Some("jecode providers"));
     }
     assert!(settings.services(directory.path(), "openai").is_ok());
     assert!(settings.services(directory.path(), "anthropic").is_ok());

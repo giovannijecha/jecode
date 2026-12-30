@@ -105,7 +105,8 @@ fn checks(context: &Context) -> Vec<Check> {
         ),
         Err(error) => check("configuration", Status::Error, error.clone()),
     });
-    match super::providers::statuses(context) {
+    let loaded_settings = settings.as_ref().ok().and_then(Option::as_ref);
+    match super::providers::statuses_with(context, loaded_settings) {
         Ok(rows) => {
             let ready: Vec<String> = rows
                 .iter()
@@ -200,9 +201,8 @@ fn checks(context: &Context) -> Vec<Check> {
     checks
 }
 
-pub fn run(json: bool) -> Result<(), Failure> {
-    let context = Context::discover()?;
-    let checks = checks(&context);
+fn build_report(context: &Context) -> (Report, usize) {
+    let checks = checks(context);
     let errors = checks
         .iter()
         .filter(|check| check.status == Status::Error)
@@ -241,6 +241,18 @@ pub fn run(json: bool) -> Result<(), Failure> {
         ]),
         text,
     );
+    let redactor = crate::auth::account_redactor(&context.home, &mut std::io::sink())
+        .unwrap_or_else(|_| crate::redact::Redactor::empty());
+    if let Ok(Some(settings)) = context.store.load() {
+        settings.register_secrets(&redactor);
+    }
+    redactor.register_environment();
+    (report.redact(&redactor), errors)
+}
+
+pub fn run(json: bool) -> Result<(), Failure> {
+    let context = Context::discover()?;
+    let (report, errors) = build_report(&context);
     report.print(json, &mut std::io::stdout().lock())?;
     if errors > 0 {
         return Err(Failure::Error(format!(
@@ -249,4 +261,43 @@ pub fn run(json: bool) -> Result<(), Failure> {
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Settings;
+    use crate::test_support::Directory;
+    use std::fs;
+
+    #[test]
+    fn doctor_redacts_skill_warnings_and_reports_broken_config_once() {
+        let directory = Directory::new();
+        let context = Context::at(directory.path());
+        let key = "isolated-doctor-skill-secret";
+        context
+            .store
+            .save(&Settings::new(key.into(), "fixture/model".into()).unwrap())
+            .unwrap();
+        let package = directory.path().join("skills/check");
+        fs::create_dir_all(&package).unwrap();
+        fs::write(
+            package.join("SKILL.md"),
+            format!("---\nname: {key}\ndescription: Check\n---\n\nBody.\n"),
+        )
+        .unwrap();
+        let (report, errors) = build_report(&context);
+        assert_eq!(errors, 0);
+        assert!(!report.text.contains(key), "{}", report.text);
+        assert!(
+            !report.value.pretty().contains(key),
+            "{}",
+            report.value.pretty()
+        );
+        assert!(report.text.contains("[redacted]"));
+
+        fs::write(context.store.path(), "not json").unwrap();
+        let (broken, errors) = build_report(&context);
+        assert_eq!(errors, 1, "{}", broken.text);
+    }
 }

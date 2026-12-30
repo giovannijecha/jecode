@@ -41,16 +41,15 @@ Paths are relative to `src/`.
 | Settings, credentials and effort | `config/`, `auth/accounts.rs`, `auth/openai/`, `auth/anthropic/`, `auth/landing.rs`, `effort.rs`, `identity.rs` |
 | Agent loop, conversation and context | `agent.rs`, `agent/`, `conversation/`, `context.rs`, `context/`, `events.rs`, `events/` |
 | Input during a turn | `inbox.rs`, `inbox/`, `input.rs`, `agent/input.rs` |
-| Questions and plans | `ask.rs`, `ask/`, `todo.rs`, `todo/`, `agent/ask/`, `agent/todo/` |
 | Collaborators | `collaboration/`, `agent/collaboration.rs`, `agent/continuation.rs` |
 | Conversation mode | [Inspect and Full](../usage/MODES.md) limit each tool call, including delegated work. |
 | Tools and their output | `tools/`, `file_change.rs`, `file_change/`, `output.rs`, `output/` |
-| Command language and processes | `shell.rs`, `shell/`, `process.rs`, `process/`, `pty.rs`, `pty/` |
+| Execution and processes | `tools/execute.rs`, `tools/processes/`, `process.rs`, `process/` |
 | File discovery and path filtering | `tools/discovery/`, `path_filter.rs`, `path_filter/` |
 | Web and browser | `http.rs`, `http/`, `web/`, `browser/` |
 | Personal skills | `skills.rs`, `skills/`, `agent/skills.rs` |
 | Saved conversations | `sessions/`, `agent/persistence.rs` |
-| Temporary working files | `scratch/`, `agent/temporary.rs` |
+| Temporary working files | `scratch/` |
 | Attachments, clipboard, copy and export | `attachments/`, `tools/attachment.rs`, `clipboard.rs`, `clipboard/`, `copy.rs`, `copy/`, `export.rs`, `export/` |
 | Model backends | `backend/`, `backend/openrouter/`, `backend/openai/`, `backend/anthropic/` |
 | Native adapters | `native.rs`, `native/`, `disk.rs`, `disk/` |
@@ -92,7 +91,7 @@ One deterministic scheduler governs every tool call. Adjacent eligible
 read-only calls run together automatically in waves of up to four workers:
 `list`, `search`, `read` (except `history:` and `skill:` references),
 `process list` and `web fetch` or `download` using GET or HEAD without a body.
-All state-changing calls, commands, plans, delegation and `history:` or
+All state-changing calls, commands, delegation and `history:` or
 `skill:` reads run serially in call order.
 
 The scheduler decodes arguments once per call during dispatch. The current
@@ -140,10 +139,11 @@ unavailable diff never rejects a valid write or edit. Local `turn_start` events
 keep execution-turn grouping across queued follow-ups and resume.
 
 The transcript groups adjacent operations in call order. The first item owns
-the Trace row. Its bounded summary uses recorded targets and outcomes, with
-priority for a nonzero exit. Presentation does not require the model to supply
-labels or captions. The underlying calls remain separate for replay and export.
-See [Tool activity](../usage/TOOL_ACTIVITY.md) for the user-visible result.
+the quiet `─ tool use ─` / `─ tool use · N ─` divider row. Presentation does not
+require the model to supply labels or captions, and per-call targets or outcomes
+are omitted from the transcript and live status row. The underlying calls remain
+separate for replay and export. See
+[Tool activity](../usage/TOOL_ACTIVITY.md) for the user-visible result.
 
 ### Context and compaction
 
@@ -194,8 +194,8 @@ The executable embeds the static sections in `agent/prompts/`. The main agent
 gets the user-facing persona; collaborators get assignment and reporting rules
 instead. Inspect gets analysis guidance. Full adds file and process guidance,
 including the applicable continuation policy and, when available, browser
-instructions. Only the TUI receives live alert guidance. Selection uses the
-current mode and the conversation's original browser flag, not task text.
+instructions. Selection uses the current mode and the conversation's original
+browser flag, not task text.
 
 `agent/prompts.rs` assembles each prefix once. The request uses its UTF-8 byte
 length for the cache boundary, before the environment JSON. New conversations
@@ -210,9 +210,7 @@ Each snapshot replaces its own source in full. An empty source is silent until
 it needs to withdraw a previous one. Plans and process notices do not resend
 instructions. Continuations supersede none of these sources.
 
-Saved entries retain their original position and text. A joint instruction
-snapshot already in history covers both sources; it is replayed verbatim,
-not split on user content. The next request establishes separate snapshots.
+Saved entries retain their original position and text.
 Compaction keeps a record outside the window for each source no longer
 visible, so even a withdrawal can override stale summary text. This includes
 sources first seen by an accepted in-place summary: they still need a snapshot
@@ -231,42 +229,30 @@ The TUI and agent share a locked inbox. Accepting a follow-up into the active
 turn and removing it from the saved queue happen in one save. Local commands
 wait until the interface is idle.
 
-`process::start_logged_input` creates a command handle; `Started::supervise` owns
-its timeout, cancellation, output and cleanup. `Started::watch` carries the root
-process's own exit (`process/root.rs`) while the boundary stays open: Windows from
-the supervisor's root report, Unix when the root has exited but its output is still
-held open. Supervision and cleanup never depend on it; the registry copies it into
-the entry's state, where it ends a waiting call after a short settle and appears in
-status, final results and completion reports (`tools/processes/root.rs`).
+`process::start_logged` creates a command handle; `Started::supervise` owns
+its cancellation, output and cleanup. Root-process exits while the boundary
+stays open (`process/root.rs`) are delivered from the Windows supervisor's root
+report or Unix when the root exits while output stays held open. Supervision
+and cleanup never depend on it; the registry copies it into the entry's state,
+where it ends a waiting call after a short settle and appears in status, final
+results and completion reports (`tools/processes/root.rs`).
 After a 500 ms settling period, an unreported root exit also has its own sequenced
 notice. Tool results and accepted request state acknowledge it independently of the
 final completion. Root notices and final completions share one sequence. Interfaces,
 request snapshots and checkpoints read both in one atomic scan and retain that order;
 each interface's cursor stays independent of delivery to the model. Separate
 `process_root_exited` records keep both outcomes recoverable without replaying
-commands; idle continuation uses the existing process-resume policy. The Watch state
-and listener registration share one lock, and callbacks run after releasing it.
+commands; idle continuation uses the existing process-resume policy. Listener
+registration and root-exit state share one lock, and callbacks run after
+releasing it.
 
-Every `bash` launch, including interactive `bash` (`tty: true`), has an
-entry in the conversation's `tools/processes.rs` registry, with a monitor thread and
-a stop token; the launching call only waits for it. `/process` observes the registry
-through a weak handle with its own output cursors, so it cannot keep a process
-alive. Starting a new conversation, successfully switching conversations,
-deleting the live session or dropping the agent stops and joins registered
-processes. Turn completion, model or mode changes and compaction do not.
-
-Interactive non-TTY commands observe both saved streams after credential
-masking. An idle observer tracks line boundaries without retaining the text.
-The TUI consumes bounded batches independently of process notices and model
-output cursors. Adjacent batches share a receipt ID; the first snapshot, a
-checkpoint at most every 30 seconds and the end of the group go to the
-append-only journal. Replay updates the original row, not the model history.
-
-[Legacy launch records](../reference/FILES.md#locks) are separate from that
-registry. Only the user's `/process` controls expose active legacy guardians,
-not the model's `process` tool. Exit leaves those groups running. Session
-deletion validates the records, requests a stop through each guardian and
-checks the files again after the guardians release their locks.
+Every `execute` launch has an entry in the conversation's `tools/processes.rs`
+registry, with a monitor thread and a stop token; the launching call only waits
+for it. An observer reads the registry through a weak handle with its own output
+cursors, so it cannot keep a process alive. Starting a new conversation,
+successfully switching conversations, deleting the live session or dropping the
+agent stops and joins registered processes. Turn completion, model or mode
+changes and compaction do not.
 
 A terminal transition is reported exactly once under the entry's state lock. A
 process ending while a call waits belongs to that call's result, because the call
@@ -293,18 +279,6 @@ The model receives `background_resume: automatic` in the TUI and `none`
 in single prompts and collaborators.
 Failed or explicitly stopped turns hold continuation until another model prompt;
 local process inspection does not restart them.
-
-## Questions and plans
-
-Questions and answers are ordinary messages. For `todo_list`, `set` replaces
-the plan and `update` changes existing tasks by ID.
-Each successful write records the full plan at the next revision in its tool
-result. No replay of partial changes or second persisted copy is needed.
-`todo::latest` pairs results with their assistant batch so reused provider call
-IDs cannot select an unrelated result. The request environment projects the
-current plan from original history, including after compaction.
-
-User contract: [Questions and plans](../usage/QUESTIONS_AND_PLANS.md).
 
 ## Collaborating agents
 
@@ -339,48 +313,46 @@ history, which can be incomplete or out of date.
 The parent session's `collaboration/` folder holds retained `parent-N.json`
 records and `child-home`. Child sessions use the same session layout inside
 `child-home`, so the conversation picker cannot open them as main sessions;
-they share the parent project's attachment pool. Running work interrupted by
+they share the parent session's attachment directory. Running work interrupted by
 a crash restores as `unknown` and is never replayed.
 
 User contract: [Collaborating agents](../usage/COLLABORATION.md).
 
 ## Session storage
 
-`sessions/` stores conversations in buckets derived from the canonical project
-directory, and loading validates the directory recorded in the journal.
-`sessions/layout.rs` names the tree; `Store` builds every session-owned path:
+`sessions/` stores every conversation directly under `<home>/sessions/<session-id>/`,
+filtering listings and loads by the canonical working directory recorded in each
+journal. `storage.rs` (`layout`) names the tree; `Store` builds every
+session-owned path:
 
 ```text
-<home>/sessions/<project-hash>/
-  attachments/            shared by the project's sessions and their collaborators
-  <session-id>/
-    session.jsonl         journal; recovery copies sit beside it
-    session.lock          exclusive writer lease, never removed
-    summary.json          listing cache
-    outputs/              complete command output (output::Store)
-    tmp/                  temporary area (scratch::Area), bounded by the home
-    collaboration/        retained records and child-home
+<home>/sessions/<session-id>/
+  session.jsonl         journal; recovery copies sit beside it
+  session.lock          exclusive writer lease, never removed
+  summary.json          listing cache
+  attachments/          session-owned copies of attached files (shared with its collaborators)
+  outputs/              complete command output (output::Store)
+  tmp/                  temporary area (scratch::Area), bounded by the home
+  collaboration/        retained records and child-home
 ```
 
 A folder is a saved conversation only when it holds `session.jsonl`; folders
 created by a fresh session's temporary area or outputs, retained collaborator
-data and inert locks are not listed. Files of the earlier flat layout are
-reported as unsupported, refused by direct operations and left unchanged.
-Exclusive writer leases prevent two processes from updating the same session.
-Summary caches speed up listing without replacing journal validation. They hold
-preview text, creation and update timestamps and the prompt count. Short codes
-are computed from the current folder's journal IDs, not stored in the cache.
-Only full IDs address storage and provider sessions.
+data and inert locks are not listed. Exclusive writer leases prevent two
+processes from updating the same session. Summary caches speed up listing
+without replacing journal validation. They hold preview text, creation and
+update timestamps, the working directory and the prompt count. Short codes are
+computed from the current working directory's journal IDs, not stored in the
+cache. Only full IDs address storage and provider sessions.
 
 Deletion (`sessions/delete.rs`) inspects the folders from the home down to the
 session, every sidecar and the owned `outputs/` and `tmp/` trees before it
 removes anything. It saves and verifies a retained-collaboration record first,
-removes the journal last and keeps the lock, the `collaboration/` folder and any
-unrecognized entry, which the report names. Attachment collection reads every
-session journal, recovery file, retained record and child journal, including
-files of the earlier layout, before removing anything; `outputs/`, `tmp/` and
-private project copies left by older versions are not records. Jecode neither
-manages nor removes those copies.
+removes the journal last, removes unreferenced session `attachments/` as part of
+the unit and keeps the lock, the `collaboration/` folder and any unrecognized
+entry, which the report names. Attachment collection reads the session journal,
+recovery files, retained records and child journals before removing anything;
+`outputs/`, `tmp/` and `attachments/` are not records.
 
 Session files are `session.jsonl` journals in the `jecode.session.journal`
 format, version 4, carrying session state version 2. Other versions are
@@ -388,12 +360,11 @@ rejected and their files left unchanged. Each synced, newline-terminated transac
 and events with any changed metadata and input. Streaming text uses UTF-8-safe
 prefix and suffix updates. The journal calls these saves checkpoints.
 
-Parallel tool batches record call IDs in `pending.reads` or `pending.batch` and
-save each completed result, timing and optional diff in `pending.completed`
-before the interface shows it. When the batch ends, canonical results are
-inserted in source order in one save. Recovery keeps saved completions, marks
-started calls without a saved outcome as unknown, marks unstarted calls as not
-executed and never replays a call.
+Parallel read waves record call IDs in `pending.reads` and insert canonical
+results in source order in one checkpoint when the wave ends. Recovery also
+keeps any completions recorded in `pending.batch` / `pending.completed` from
+saved v2 checkpoints, marks started calls without a saved outcome as unknown,
+marks unstarted calls as not executed and never replays a call.
 
 | Condition | Recovery |
 | --- | --- |
@@ -419,7 +390,7 @@ They call OS APIs directly; the Rust code uses no `unsafe` and no FFI.
 | Boundary | Implementation |
 | --- | --- |
 | Windows processes | A C# supervisor creates commands inside Win32 Job Objects and reports completion through a private named pipe once the job is empty. When the root process exits first, the same pipe first carries its exit code and the job's remaining process IDs and image names, again whenever they change. Console hosts are left out of that count, so a job holding only them reports no root exit. A separate stop channel keeps cancellation independent of blocking reads. |
-| Unix processes | A C guardian owns a process group, watches a private owner pipe and cleans up descendants on cancellation, timeout or owner loss. Commands with supplied stdin use one extra relay process to forward the private FIFO into an anonymous pipe; reopening `/dev/stdin` then preserves data and EOF. The relay shares the command's process group and holds no owner-control or capture pipe. |
+| Unix processes | A C guardian owns a process group, watches a private owner pipe and cleans up descendants on cancellation or owner loss. `execute` closes stdin immediately, avoiding interactive PTY complexity. |
 | HTTPS and cryptography | Windows uses WinHTTP and .NET cryptography; Linux uses sockets with the system libssl and libcrypto. Request bodies and tokens travel to the adapter on stdin, never in arguments or files. On Windows, account cryptography and owner-only ACL changes share one helper per process, which exits after 10 idle seconds. Requests support cancellation and a 15-second I/O deadline; an interrupted request discards the helper before another can use it. The HTTP adapter stays alive between requests, one process per request in flight, so all HTTP traffic skips process startup and reuses open connections; it exits after 5 idle minutes or with Jecode, and cancellation discards it. WinHTTP manages its connections; Linux uses an owned HTTP parser and a cache of up to four connections, checked before reuse. Linux uses system OpenSSL for TLS, including certificate and hostname checks. Only GET and HEAD may be resent transparently after a reused connection fails before response headers; POST failures are returned to the caller because the server may already have applied them. OpenAI conversations use one more adapter in socket mode: WinHTTP on Windows and `native/linux_http_socket.h` on Linux. |
 | Terminal input | Windows reads `CONIN$` through a C# adapter; Unix uses `termios` and `/dev/tty` with a guardian that restores terminal modes. |
 | Clipboard and images | Bundled .NET helper on Windows, X11/Wayland and GdkPixbuf on Linux, and Windows PowerShell through interop before Linux fallback on WSL; see [Attachments](../usage/ATTACHMENTS.md#platform-requirements). |
@@ -434,26 +405,6 @@ Windows frames use `CONOUT$` to avoid the small writes made by standard output
 to a console. This reduces ConPTY frame delays; it does not bypass the host's
 own rendering or frame pacing. The terminal adapter selects UTF-8 output.
 Native fixtures and host checks are in [Development and testing](TESTING.md#native-terminal-fixtures).
-
-### Interactive terminal bridge
-
-`bash` with `executable` and `tty: true` starts an owned native bridge. On Windows it uses ConPTY
-and current-user named pipes, and checks the opened pipe against the launched
-bridge's process ID before sending input. On Linux it uses a POSIX PTY
-and private Unix-domain sockets. Input and control use separate connections, so
-input backpressure cannot block a resize or an interrupt. Terminal output
-combines stdout and stderr and is saved like other command output.
-
-On Unix, interrupts pass through the terminal line discipline. The `VINTR`
-character produces a signal only while `ISIG` is enabled; otherwise the
-application reads a literal ETX byte. `NOFLSH` preserves pending input; when
-flushing is on, older input still in transit is discarded while later input is
-kept. Without a foreground process group, an interrupt is a no-op.
-
-The bridges are built during the Cargo build: with the system .NET compiler on
-Windows and with `cc` on Linux (override with `CC`; cross builds need
-`CC_<target>` or `TARGET_CC`). Debug builds treat C compiler warnings as errors.
-Linux cleans up interactive job-control groups through `/proc`.
 
 ## Provider transport
 

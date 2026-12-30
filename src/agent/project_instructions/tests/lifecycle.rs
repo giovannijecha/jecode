@@ -117,6 +117,7 @@ fn live_requests_keep_the_rules_after_context_compaction() {
         (200, completion("Continue inspection", vec![])),
         (200, completion("Continue inspection", vec![])),
         (200, completion("Continue inspection", vec![])),
+        (200, completion("Continue inspection", vec![])),
         (200, completion("Finished", vec![])),
     ]);
     let mut agent = agent(&directory, &fixture);
@@ -152,13 +153,13 @@ fn live_requests_keep_the_rules_after_context_compaction() {
     assert!(!notices.is_empty());
     assert!(!agent.context.summary.is_empty());
     assert_eq!(agent.messages.lock().unwrap()[..original.len()], original);
-    assert_eq!(requests.len(), 5);
+    assert_eq!(requests.len(), 6);
     assert!(
-        requests[1..4]
+        requests[1..5]
             .iter()
             .all(|request| request.body.get("tools").is_none())
     );
-    for request in [&requests[0], &requests[4]] {
+    for request in [&requests[0], &requests[5]] {
         assert!(request.body.get("tools").is_some());
         assert!(current(request).contains("Compaction project rules"));
         assert!(!current(request).contains("Changed during compaction"));

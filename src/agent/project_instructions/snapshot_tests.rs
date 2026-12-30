@@ -48,23 +48,8 @@ fn containing<'a>(request: &'a Request, needle: &str) -> Vec<&'a Value> {
         .collect()
 }
 
-fn plan_call() -> Value {
-    tool_call(
-        "plan",
-        "todo_list",
-        Value::object([
-            ("action", Value::string("set")),
-            ("title", Value::string("Inspect")),
-            (
-                "tasks",
-                Value::Array(vec![Value::object([
-                    ("id", Value::string("t1")),
-                    ("title", Value::string("Inspect")),
-                    ("status", Value::string("in_progress")),
-                ])]),
-            ),
-        ]),
-    )
+fn list_call() -> Value {
+    tool_call("list-1", "list", Value::object([]))
 }
 
 #[test]
@@ -75,8 +60,8 @@ fn instruction_changes_keep_earlier_requests_as_exact_prefixes() {
         (200, completion("One", vec![])),
         (200, completion("Two", vec![])),
         (200, completion("Created", vec![])),
-        (200, completion("", vec![plan_call()])),
-        (200, completion("Planned", vec![])),
+        (200, completion("", vec![list_call()])),
+        (200, completion("Listed", vec![])),
         (200, completion("Edited", vec![])),
         (200, completion("Removed", vec![])),
     ]);
@@ -89,7 +74,9 @@ fn instruction_changes_keep_earlier_requests_as_exact_prefixes() {
     let path = directory.path().join("src").join(FILE_NAME);
     fs::write(&path, "Project rules v1").unwrap();
     agent.run_turn("Third request", &mut |_| Ok(())).unwrap();
-    agent.run_turn("Plan the work", &mut |_| Ok(())).unwrap();
+    agent
+        .run_turn("List the workspace", &mut |_| Ok(()))
+        .unwrap();
     fs::write(&path, "Project rules v2").unwrap();
     agent.run_turn("Fifth request", &mut |_| Ok(())).unwrap();
     fs::remove_file(&path).unwrap();
@@ -102,7 +89,7 @@ fn instruction_changes_keep_earlier_requests_as_exact_prefixes() {
     let system = text(&messages(last)[0]);
     assert!(!system.contains("Project rules"));
     // Each real change is one complete snapshot at the position first sent;
-    // the unchanged turn and its plan update added none.
+    // the unchanged turn and its tool call added none.
     assert_eq!(containing(last, "Project rules v1").len(), 1);
     assert_eq!(containing(last, "Project rules v2").len(), 1);
     let snapshots = containing(last, PROJECT_HEADER);
@@ -114,17 +101,12 @@ fn instruction_changes_keep_earlier_requests_as_exact_prefixes() {
     assert!(text(snapshots[0]).contains("Directory scope: src and its descendants"));
     assert!(text(snapshots[2]).contains(NO_INSTRUCTIONS));
     assert!(!text(snapshots[2]).contains("Project rules"));
-    assert_eq!(
-        containing(&requests[4], "Current conversation plan").len(),
-        1
-    );
-    // Snapshots do not make unchanged session state repeat either: only the
-    // first request's state and the plan update carry it.
+    // Snapshots do not make unchanged session state repeat either.
     let ordinary = messages(last)
         .iter()
         .filter(|message| text(message).starts_with("Jecode session state"))
         .count();
-    assert_eq!(ordinary, 2);
+    assert_eq!(ordinary, 1);
     // Original history keeps no request-only instruction text.
     let history = agent.messages.lock().unwrap();
     assert_eq!(history[0], original_system);
@@ -152,24 +134,26 @@ fn catalog_changes_are_snapshots_that_ordinary_state_neither_repeats_nor_withdra
     let fixture = HttpFixture::new(vec![
         (200, completion("No skills", vec![])),
         (200, completion("One skill", vec![])),
-        (200, completion("", vec![plan_call()])),
-        (200, completion("Planned", vec![])),
+        (200, completion("Inspected", vec![])),
         (200, completion("Described", vec![])),
         (200, completion("Removed", vec![])),
     ]);
     let mut agent = agent(&directory, &fixture);
-    agent.enable_sessions(home.path()).unwrap();
+    agent.skills.configure(home.path());
     agent.run_turn("First", &mut |_| Ok(())).unwrap();
     write_skill(&home, "Audit a change.");
     agent.run_turn("Second", &mut |_| Ok(())).unwrap();
-    agent.run_turn("Plan the work", &mut |_| Ok(())).unwrap();
+    agent.enable_sessions(home.path()).unwrap();
+    agent
+        .run_turn("Enable session state", &mut |_| Ok(()))
+        .unwrap();
     write_skill(&home, "Review a project.");
     agent.run_turn("Fourth", &mut |_| Ok(())).unwrap();
     fs::remove_dir_all(home.path().join("skills/audit")).unwrap();
     agent.run_turn("Fifth", &mut |_| Ok(())).unwrap();
 
     let requests = fixture.finish();
-    assert_eq!(requests.len(), 6);
+    assert_eq!(requests.len(), 5);
     assert_prefix_chain(&requests);
     assert_eq!(latest_snapshot(&requests[0].body), None);
     let created = latest_snapshot(&requests[1].body).unwrap();
@@ -178,23 +162,21 @@ fn catalog_changes_are_snapshots_that_ordinary_state_neither_repeats_nor_withdra
     assert!(!created.contains(NO_INSTRUCTIONS));
     // Metadata only: skill bodies stay behind on-demand reads.
     assert!(!created.contains("Skill body text"));
-    // The plan update is new ordinary state; the catalog stays current.
-    for request in &requests[2..4] {
-        assert_eq!(snapshot_count(&request.body), 1);
-        assert_eq!(latest_snapshot(&request.body).unwrap(), created);
-    }
+    // Enabling the session temporary area adds new ordinary state; the catalog stays current.
+    assert_eq!(snapshot_count(&requests[2].body), 1);
+    assert_eq!(latest_snapshot(&requests[2].body).unwrap(), created);
     assert!(
-        crate::test_support::latest_state(&requests[3].body).contains("Current conversation plan")
+        crate::test_support::latest_state(&requests[2].body).contains("Session temporary area")
     );
     assert!(
-        latest_snapshot(&requests[4].body)
+        latest_snapshot(&requests[3].body)
             .unwrap()
             .contains("Review a project.")
     );
-    let removed = latest_snapshot(&requests[5].body).unwrap();
+    let removed = latest_snapshot(&requests[4].body).unwrap();
     assert!(removed.contains("Personal skills: none are available now"));
     assert!(!removed.contains("skill:audit"));
-    assert_eq!(snapshot_count(&requests[5].body), 3);
+    assert_eq!(snapshot_count(&requests[4].body), 3);
 }
 
 pub(super) fn failure(code: usize, message: &str) -> Value {

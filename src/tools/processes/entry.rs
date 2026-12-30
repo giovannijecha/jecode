@@ -1,17 +1,17 @@
-//! One process's waits, and the reports that end them.
+//! One process's waits and unified observations.
 
-use super::paging::{OutputMode, read_output};
-use super::{Entry, Outcome, State, WaitEnd};
+use super::{Entry, Outcome, PREVIEW_LIMIT, State, WaitEnd, complete_prefix};
 use crate::cancel::Cancellation;
 use crate::json::Value;
 use crate::process::RunError;
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// How long a tree may keep running after its root exits before a waiting
-/// call reports that instead. Ordinary commands finish within it. Windows
-/// console hosts do not count as remaining processes, so a console host that
-/// briefly outlives its command never turns that command into a root exit.
+/// call reports that instead. Ordinary commands finish within it.
 pub(super) const ROOT_SETTLE: Duration = Duration::from_millis(500);
 
 impl Entry {
@@ -27,24 +27,18 @@ impl Entry {
         self.wait_held(wait, cancellation, ignore_root || root_known)
     }
 
-    /// Register the waiter and report whether a root exit was already seen.
     pub(super) fn begin_wait(&self) -> bool {
         let mut state = self.state.lock().unwrap();
         state.waiters += 1;
         state.root.is_some()
     }
 
-    /// Waits as a call already counted in `waiters`, which stays counted until
-    /// it reports, so a process ending in between still belongs to that report.
-    /// Unless `root_known`, the wait also ends once the root process has been
-    /// seen to exit and the tree is still running after `ROOT_SETTLE`.
     pub(super) fn wait_held(
         &self,
         wait: Duration,
         cancellation: &Cancellation,
         root_known: bool,
     ) -> WaitEnd {
-        // An unrepresentable deadline waits until completion or cancellation.
         let deadline = Instant::now().checked_add(wait);
         let mut state = self.state.lock().unwrap();
         while state.outcome.is_none() {
@@ -71,9 +65,7 @@ impl Entry {
         WaitEnd::Elapsed
     }
 
-    /// Copies the latest root report into the state and wakes waiters. A
-    /// finished process keeps the facts its outcome recorded.
-    /// Returns true only for the first root report, to schedule one settle check.
+    /// Copies the latest root report into the state and wakes waiters.
     pub(super) fn observe_root(&self) -> bool {
         let root = self.watch.root();
         let mut first = false;
@@ -97,7 +89,6 @@ impl Entry {
         };
         let _entries = scope.entries.lock().unwrap();
         let mut state = self.state.lock().unwrap();
-        // Within the grace, the scheduled settle check owns the notice.
         if state.outcome.is_some()
             || state
                 .root_seen
@@ -121,8 +112,7 @@ impl Entry {
         self.notify();
     }
 
-    /// Asks a running process to stop. One that already ended keeps its
-    /// outcome, and remains a process that ended by itself.
+    /// Asks a running process to stop. One that already ended keeps its outcome.
     pub(super) fn request_stop(&self) {
         let state = self.state.lock().unwrap();
         if state.outcome.is_none() {
@@ -130,20 +120,20 @@ impl Entry {
         }
     }
 
-    /// The final state for a foreground call, which reports it itself.
-    pub(super) fn final_outcome(&self) -> Option<Outcome> {
-        let mut state = self.state.lock().unwrap();
-        let outcome = state.outcome.clone()?;
-        state.waiters -= 1;
-        state.reported = true;
-        Some(outcome)
-    }
-
     pub(super) fn status_name(&self, state: &State) -> &'static str {
         match &state.outcome {
             Some(outcome) => outcome.status,
             None if self.stop.requested() => "stopping",
             None => "running",
+        }
+    }
+
+    pub(super) fn root_exit_code(&self, state: &State) -> Option<i32> {
+        match &state.outcome {
+            Some(outcome) => outcome
+                .exit_code
+                .or_else(|| outcome.root.as_ref().and_then(|root| root.exit_code)),
+            None => state.root.as_ref().and_then(|root| root.exit_code),
         }
     }
 
@@ -157,65 +147,42 @@ impl Entry {
         let mut fields = BTreeMap::new();
         fields.insert("process_id".into(), Value::string(&self.id));
         fields.insert("status".into(), Value::string(self.status_name(state)));
-        if state.alerts() {
-            fields.insert("alerts".into(), Value::Bool(true));
-        }
-        if let Some(terminal) = &self.terminal {
-            let (cols, rows) = terminal.size();
-            fields.insert("tty".into(), Value::Bool(true));
-            fields.insert("cols".into(), Value::number(cols));
-            fields.insert("rows".into(), Value::number(rows));
-        }
-        if let Some(outcome) = &state.outcome {
-            if outcome.exit_code.is_some() || outcome.status == "exited" {
-                fields.insert(
-                    "exit_code".into(),
-                    outcome.exit_code.map_or(Value::Null, Value::number),
-                );
-            }
-            if let Some(error) = &outcome.error {
-                fields.insert("error".into(), Value::string(error));
-                fields.insert("outcome".into(), Value::string("unknown"));
-            }
-            // An exited process's code is its root's; otherwise the earlier
-            // root exit explains what the timeout or stop ended.
-            if outcome.status != "exited"
-                && let Some(root) = &outcome.root
-            {
-                fields.extend(super::root::fields(root, false));
-            }
+        if let Some(code) = self.root_exit_code(state) {
+            fields.insert("root_exit_code".into(), Value::number(code));
         } else if let Some(root) = &state.root {
-            fields.extend(super::root::fields(root, true));
+            // A signal ends the root without a code. Do not silently consume
+            // its notice while reporting only that the tree is still running.
+            fields.extend(super::root::fields(root, state.outcome.is_none()));
+        }
+        if let Some(outcome) = &state.outcome
+            && let Some(error) = &outcome.error
+        {
+            fields.insert("error".into(), Value::string(error));
         }
         fields
     }
 
-    /// Ends one call's wait with state, then output after each stream cursor.
-    /// State is read first: a final state guarantees that the saved streams
-    /// are complete. A final state reported here needs no later announcement.
-    pub(super) fn report(
-        &self,
-        end: WaitEnd,
-        output_limit: usize,
-        output_mode: OutputMode,
-    ) -> Result<Value, String> {
+    /// Ends one call's wait with unified state and bounded 8 KiB stream previews.
+    pub(super) fn observe(&self, end: WaitEnd) -> Result<Value, String> {
         let mut state = self.state.lock().unwrap();
         state.waiters -= 1;
         let mut fields = self.status(&state);
         let finished = state.outcome.is_some();
+        // Supervision can fail while capture is still draining. Report the
+        // terminal outcome, but do not claim EOF or consume incomplete UTF-8.
+        let finalized = state
+            .outcome
+            .as_ref()
+            .is_some_and(|outcome| outcome.status != "unknown");
         let mut cursors = state.cursors;
         for (index, name) in ["stdout", "stderr"].into_iter().enumerate() {
             let stream = &self.streams[index];
             let from = state.cursors[index];
-            let chunk = match read_output(&stream.path, from, finished, output_limit, output_mode) {
-                Ok(chunk) => chunk,
+            let preview = match preview_stream(&stream.path, &stream.reference, from, finalized) {
+                Ok(preview) => preview,
                 Err(error) => {
-                    // This call cannot carry the outcome, so it is still owed.
                     drop(state);
                     self.transition(|_| {});
-                    // A failed output read cannot carry an earlier root exit
-                    // either. The settle timer may have found this waiter
-                    // still active, so publish the now unreported root.
                     self.settle_root();
                     return Err(format!(
                         "Could not read saved {name} for {}: {error}",
@@ -223,59 +190,111 @@ impl Entry {
                     ));
                 }
             };
-            if chunk.encoding_hint {
-                fields.insert(
-                    "encoding_hint".into(),
-                    Value::string(crate::tools::shell::ENCODING_HINT),
-                );
-            }
-            cursors[index] = chunk.next;
-            fields.insert(name.into(), Value::string(chunk.text));
-            fields.insert(format!("{name}_offset"), Value::number(chunk.offset));
-            fields.insert(format!("{name}_next_offset"), Value::number(chunk.next));
-            fields.insert(
-                format!("{name}_remaining_bytes"),
-                Value::number(chunk.length - chunk.next),
-            );
-            fields.insert(
-                format!("{name}_skipped_bytes"),
-                Value::number(chunk.offset - from),
-            );
-            fields.insert(format!("{name}_file"), Value::string(&stream.reference));
+            cursors[index] = preview.next;
+            fields.insert(name.into(), preview.value);
         }
         state.cursors = cursors;
         state.reported |= finished;
-        state.root_reported |= finished || fields.contains_key("root_process");
-        fields.insert("output_limit_bytes".into(), Value::number(output_limit));
-        fields.insert("output_mode".into(), Value::string(output_mode.name()));
-        match end {
-            WaitEnd::Elapsed | WaitEnd::RootExited => {}
-            WaitEnd::Cancelled => {
-                fields.insert("wait_cancelled".into(), Value::Bool(true));
-            }
+        state.root_reported |= finished || state.root.is_some();
+        if end == WaitEnd::Cancelled {
+            fields.insert("wait_cancelled".into(), Value::Bool(true));
         }
         Ok(Value::Object(fields))
     }
 }
 
+struct StreamPreview {
+    next: u64,
+    value: Value,
+}
+
+/// Reads unread bytes after `from`, fitting within `PREVIEW_LIMIT` (8 KiB):
+/// all new bytes when they fit, or ~25% head + ~75% tail aligned to UTF-8.
+fn preview_stream(
+    path: &Path,
+    reference: &str,
+    from: u64,
+    finished: bool,
+) -> std::io::Result<StreamPreview> {
+    let mut file = File::open(path)?;
+    let length = file.metadata()?.len();
+    let from = from.min(length);
+    let available = length - from;
+    let head_budget = PREVIEW_LIMIT / 4;
+    let tail_budget = PREVIEW_LIMIT - head_budget;
+    let mut bytes = vec![0; available.min(PREVIEW_LIMIT as u64) as usize];
+    file.seek(SeekFrom::Start(from))?;
+    let (prefix, suffix) = if available > PREVIEW_LIMIT as u64 {
+        let (head, tail) = bytes.split_at_mut(head_budget);
+        file.read_exact(head)?;
+        file.seek(SeekFrom::Start(length - tail_budget as u64))?;
+        file.read_exact(tail)?;
+        let skip = tail
+            .iter()
+            .take(3)
+            .take_while(|byte| **byte & 0xC0 == 0x80)
+            .count();
+        (Some(&head[..complete_prefix(head)]), &tail[skip..])
+    } else {
+        file.read_exact(&mut bytes)?;
+        (None, bytes.as_slice())
+    };
+    let keep = if finished {
+        suffix.len()
+    } else {
+        complete_prefix(suffix)
+    };
+    let next = length - (suffix.len() - keep) as u64;
+    let suffix = &suffix[..keep];
+    let text = String::from_utf8_lossy(suffix);
+    let mut fields = BTreeMap::from([
+        ("reference".into(), Value::string(reference)),
+        ("stored_bytes".into(), Value::number(length)),
+        ("final".into(), Value::Bool(finished)),
+        ("next".into(), Value::number(next)),
+    ]);
+    if prefix.is_none() && text.len() <= PREVIEW_LIMIT {
+        fields.insert("head".into(), Value::string(text));
+    } else {
+        // Replacement characters can take more bytes than their source. Bound
+        // the rendered text, but count the gap in the original saved stream.
+        let prefix = prefix.unwrap_or(suffix);
+        let head = String::from_utf8_lossy(prefix);
+        let end = head.floor_char_boundary(head_budget);
+        let start = text.ceil_char_boundary(text.len().saturating_sub(tail_budget));
+        let shown = source_offset(prefix, end) + suffix.len() - source_offset(suffix, start);
+        fields.insert("head".into(), Value::string(&head[..end]));
+        fields.insert("tail".into(), Value::string(&text[start..]));
+        fields.insert(
+            "omitted_bytes".into(),
+            Value::number(next - from - shown as u64),
+        );
+    }
+    Ok(StreamPreview {
+        next,
+        value: Value::Object(fields),
+    })
+}
+
+/// Maps a character boundary in `from_utf8_lossy` back to the saved bytes.
+fn source_offset(bytes: &[u8], mut offset: usize) -> usize {
+    let mut consumed = 0;
+    for chunk in bytes.utf8_chunks() {
+        if offset <= chunk.valid().len() {
+            return consumed + offset;
+        }
+        offset -= chunk.valid().len() + char::REPLACEMENT_CHARACTER.len_utf8();
+        consumed += chunk.valid().len() + chunk.invalid().len();
+    }
+    consumed
+}
+
 impl From<Result<crate::process::Output, RunError>> for Outcome {
     fn from(result: Result<crate::process::Output, RunError>) -> Self {
-        let (stdout_bytes, stderr_bytes) = result
-            .as_ref()
-            .map_or((0, 0), |output| (output.stdout_bytes, output.stderr_bytes));
-        let supervised = result.is_ok();
         let (status, exit_code, error) = match result {
-            Ok(output) if output.cancelled => ("stopped", None, None),
-            Ok(output) if output.timed_out => ("timed_out", None, None),
-            Ok(output) if output.input_error.is_some() => (
-                "unknown",
-                output.exit_code,
-                Some(format!(
-                    "The command started but input delivery failed: {}. Execution may already have changed the workspace; inspect it before repeating the command.",
-                    output.input_error.unwrap()
-                )),
-            ),
-            Ok(output) => ("exited", output.exit_code, None),
+            Ok(output) if output.cancelled => ("cancelled", None, None),
+            Ok(output) if output.timed_out => ("cancelled", None, None),
+            Ok(output) => ("completed", output.exit_code, None),
             Err(error) => (
                 "unknown",
                 None,
@@ -289,40 +308,55 @@ impl From<Result<crate::process::Output, RunError>> for Outcome {
             status,
             exit_code,
             error,
-            stdout_bytes,
-            stderr_bytes,
-            supervised,
             root: None,
         }
     }
 }
 
-impl State {
-    pub(super) fn alerts(&self) -> bool {
-        self.outcome.is_none()
-            && self
-                .updates
-                .as_ref()
-                .is_some_and(super::monitor::Updates::enabled)
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::Directory;
 
-impl Entry {
-    pub(super) fn change_alerts<T>(
-        &self,
-        change: impl FnOnce(&super::monitor::Updates) -> Result<T, String>,
-    ) -> Result<T, String> {
-        let state = self.state.lock().unwrap();
-        if state.outcome.is_some() || self.stop.requested() {
-            return Err("The process has ended or is stopping".into());
+    #[test]
+    fn live_preview_does_not_count_deferred_utf8_as_omitted() {
+        let directory = Directory::new();
+        let path = directory.path().join("stdout");
+        let mut bytes = vec![b'x'; PREVIEW_LIMIT + 10];
+        bytes.push(0xc3);
+        std::fs::write(&path, &bytes).unwrap();
+        let first = preview_stream(&path, "stdout", 3, false).unwrap();
+        assert_eq!(first.next, (bytes.len() - 1) as u64);
+        let shown = first.value.get("head").unwrap().as_str().unwrap().len()
+            + first.value.get("tail").unwrap().as_str().unwrap().len();
+        let gap = first.next - 3 - shown as u64;
+        assert_eq!(first.value.get("omitted_bytes"), Some(&Value::number(gap)));
+        bytes.push(0xa9);
+        std::fs::write(&path, &bytes).unwrap();
+        let last = preview_stream(&path, "stdout", first.next, true).unwrap();
+        assert_eq!(last.value.get("head"), Some(&Value::string("é")));
+    }
+
+    #[test]
+    fn lossy_preview_stays_bounded_and_counts_saved_bytes() {
+        let directory = Directory::new();
+        let path = directory.path().join("stdout");
+        for size in [PREVIEW_LIMIT / 2, PREVIEW_LIMIT * 2] {
+            std::fs::write(&path, vec![0xff; size]).unwrap();
+            let preview = preview_stream(&path, "stdout", 0, true).unwrap();
+            let head = preview.value.get("head").unwrap().as_str().unwrap();
+            let tail = preview
+                .value
+                .get("tail")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            assert!(head.len() + tail.len() <= PREVIEW_LIMIT);
+            let omitted = size - head.chars().count() - tail.chars().count();
+            assert_eq!(
+                preview.value.get("omitted_bytes"),
+                Some(&Value::number(omitted))
+            );
+            assert_eq!(preview.next, size as u64);
         }
-        let updates = state
-            .updates
-            .as_ref()
-            .ok_or("Alerts require a non-TTY process in the interactive Jecode terminal UI")?;
-        let result = change(updates)?;
-        drop(state);
-        self.notify();
-        Ok(result)
     }
 }

@@ -88,16 +88,8 @@ fn run(
     cancellation: &Cancellation,
 ) -> Result<Vec<u8>, String> {
     let program = command.get_program().to_string_lossy().into_owned();
-    let output = process::run_observed(
-        command,
-        input,
-        timeout,
-        OUTPUT_LIMIT,
-        cancellation,
-        None,
-        &mut |_| Ok(()),
-    )
-    .map_err(|error| format!("{program} could not run: {error}"))?;
+    let output = process::run(command, input, timeout, OUTPUT_LIMIT, cancellation)
+        .map_err(|error| format!("{program} could not run: {error}"))?;
     if output.cancelled {
         return Err("Operation cancelled".into());
     }

@@ -34,24 +34,6 @@ fn only_the_top_level_mode_selects_access_and_loading_never_rewrites_the_file() 
 }
 
 #[test]
-fn first_run_preserves_defaults_saved_elsewhere_during_setup_or_activation() {
-    let directory = Directory::new();
-    let store = Store::new(directory.path().to_path_buf());
-    let first = settings("fixture/first");
-    let result = store.initialize(&first, || {
-        store.save(&settings("fixture/other")).unwrap();
-        Err("Activation failed".into())
-    });
-    assert!(result.unwrap_err().contains("Activation failed"));
-    assert!(
-        store
-            .initialize(&first, || panic!("already configured"))
-            .is_err()
-    );
-    assert_eq!(store.load().unwrap().unwrap().model, "fixture/other");
-}
-
-#[test]
 fn stores_user_configuration_and_preserves_future_fields() {
     let directory = Directory::new();
     let store = Store::new(directory.path().join(".jecode"));
@@ -161,11 +143,17 @@ fn config_paths_are_user_scoped_and_environment_pairs_are_explicit() {
     let directory_fixture = Directory::new();
     let user_home = directory_fixture.path().to_path_buf();
     assert_eq!(
-        directory(None, Some(user_home.clone())).unwrap(),
+        crate::storage::resolve_home_dir(None, Some(user_home.clone())).unwrap(),
         user_home.join(".jecode")
     );
-    assert!(directory(Some(PathBuf::from("relative")), Some(user_home)).is_err());
-    assert!(directory(None, None).is_err());
+    assert!(
+        crate::storage::resolve_home_dir(
+            Some(std::path::PathBuf::from("relative")),
+            Some(user_home)
+        )
+        .is_err()
+    );
+    assert!(crate::storage::resolve_home_dir(None, None).is_err());
     assert!(environment_settings(None, None).unwrap().is_none());
     assert!(environment_settings(Some("isolated-fixture-key".into()), None).is_err());
     assert!(
@@ -436,4 +424,23 @@ fn theme_defaults_to_auto_persists_and_rejects_unknown_values() {
     let text = r#"{"selection":{"backend":"openrouter","model":"fixture/model"},"backends":{"openrouter":{"api_key":"isolated-fixture-key"}},"appearance":[]}"#;
     fs::write(store.path(), text).unwrap();
     assert!(store.load().err().unwrap().contains("appearance"));
+}
+
+#[test]
+fn save_validates_all_provider_api_keys() {
+    let directory = Directory::new();
+    let store = Store::new(directory.path().to_path_buf());
+    let mut settings = Settings::new("isolated-fixture-key".into(), "gpt-5".into()).unwrap();
+    settings.backend_id = "openai-api".into();
+    settings.api_key = "bad\nkey".into();
+    assert!(store.save(&settings).is_err());
+    assert!(!store.path().exists());
+
+    let mut secondary =
+        Settings::new("isolated-fixture-key".into(), "fixture/model".into()).unwrap();
+    secondary
+        .credentials
+        .insert("anthropic-api".into(), "bad key".into());
+    assert!(store.save(&secondary).is_err());
+    assert!(!store.path().exists());
 }

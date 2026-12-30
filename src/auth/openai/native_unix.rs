@@ -15,14 +15,12 @@ fn operation(op: u8, fields: &[&[u8]], cancel: &Cancellation) -> Result<Vec<u8>,
     }
     let mut command = Command::new(crate::native::helper("openai_crypto")?);
     crate::redact::isolate_environment(&mut command);
-    let output = crate::process::run_observed(
+    let output = crate::process::run(
         &mut command,
         Some(input),
         Some(Duration::from_secs(15)),
         4096,
         cancel,
-        None,
-        &mut |_| Ok(()),
     )?;
     checked_output(output, cancel)
 }
@@ -59,13 +57,6 @@ pub fn random(count: usize, cancel: &Cancellation) -> Result<Vec<u8>, String> {
         .and_then(|mut file| file.read_exact(&mut data))
         .map_err(|_| "Native random generator failed".to_string())?;
     Ok(data)
-}
-
-pub fn sha256(data: &[u8], cancel: &Cancellation) -> Result<Vec<u8>, String> {
-    if cancel.requested() {
-        return Err("Operation cancelled".into());
-    }
-    Ok(crate::identity::sha256_bytes(data)?.to_vec())
 }
 
 pub fn verify_rs256(
@@ -137,7 +128,7 @@ mod tests {
         let cancellation = Cancellation::default();
         cancellation.cancel();
         assert_eq!(
-            sha256(b"abc", &cancellation).unwrap_err(),
+            super::super::sha256(b"abc", &cancellation).unwrap_err(),
             "Operation cancelled"
         );
     }

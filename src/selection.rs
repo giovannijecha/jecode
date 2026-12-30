@@ -120,10 +120,33 @@ pub fn resume(
     settings: &Settings,
     store: &Store,
 ) -> Result<String, String> {
+    resume_with_attachments(
+        agent,
+        id,
+        selection,
+        settings,
+        store,
+        &std::collections::BTreeSet::new(),
+    )
+}
+
+/// Restore a saved conversation, carrying any draft attachment assets into the
+/// target session before switching so a transfer error leaves the current
+/// conversation intact.
+pub fn resume_with_attachments(
+    agent: &mut Agent,
+    id: &str,
+    selection: &Selection,
+    settings: &Settings,
+    store: &Store,
+    carry_attachments: &std::collections::BTreeSet<String>,
+) -> Result<String, String> {
     let current = agent.sessions().ok_or("Session storage is unavailable")?;
     let id = current.store().resolve(id)?;
     let (status, summary) = agent.resume_with_options(&id, |saved, current| {
-        prepare_resume_options(saved, current, selection, settings, store)
+        let mut options = prepare_resume_options(saved, current, selection, settings, store)?;
+        options.carry_attachments = carry_attachments.clone();
+        Ok(options)
     })?;
     Ok(match summary {
         Some(summary) => {

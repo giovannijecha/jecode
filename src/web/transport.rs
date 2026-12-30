@@ -22,13 +22,16 @@ pub(super) struct Options {
 
 impl Options {
     pub fn from(arguments: &Value) -> Result<Self, String> {
-        let method = arguments.get("method").and_then(Value::as_str).unwrap_or(
-            if arguments.get("body").is_some() {
-                "POST"
-            } else {
-                "GET"
-            },
-        );
+        let method = match arguments.get("method") {
+            None => {
+                if arguments.get("body").is_some() {
+                    "POST"
+                } else {
+                    "GET"
+                }
+            }
+            Some(value) => value.as_str().ok_or("method must be an HTTP token")?,
+        };
         if !is_token(method) {
             return Err("method must be an HTTP token".into());
         }
@@ -53,10 +56,10 @@ impl Options {
             .map(|value| value.as_str().ok_or("body must be a string"))
             .transpose()?
             .map(str::to_string);
-        let timeout_seconds = positive(arguments, "timeout_seconds", 30)?;
+        let timeout_seconds = integer(arguments, "timeout_seconds", 30, true)?;
         let max_bytes = arguments
             .get("max_bytes")
-            .map(|_| positive(arguments, "max_bytes", 0))
+            .map(|_| integer(arguments, "max_bytes", 0, true))
             .transpose()?;
         let path_prefix = arguments
             .get("path_prefix")
@@ -107,13 +110,27 @@ fn is_token(value: &str) -> bool {
         })
 }
 
-fn positive(arguments: &Value, key: &str, default: usize) -> Result<usize, String> {
+pub(super) fn integer(
+    arguments: &Value,
+    key: &str,
+    default: usize,
+    positive: bool,
+) -> Result<usize, String> {
     match arguments.get(key) {
         None => Ok(default),
         Some(value) => value
             .as_usize()
-            .filter(|number| *number > 0)
-            .ok_or_else(|| format!("{key} must be a positive integer")),
+            .filter(|number| !positive || *number > 0)
+            .ok_or_else(|| {
+                format!(
+                    "{key} must be {} integer",
+                    if positive {
+                        "a positive"
+                    } else {
+                        "a nonnegative"
+                    }
+                )
+            }),
     }
 }
 
@@ -122,7 +139,6 @@ pub(super) struct Response {
     pub status: u16,
     pub mime: Option<String>,
     pub bytes: u64,
-    pub fetched_at: u64,
     pub alias: String,
     pub path: PathBuf,
 }
@@ -235,7 +251,6 @@ pub(super) fn fetch(
                 status,
                 mime,
                 bytes,
-                fetched_at: now(),
                 alias,
                 path,
             })
@@ -268,7 +283,7 @@ fn run(
             started,
             cancellation,
         )?;
-        let Some(next) = redirect.filter(|_| matches!(status, 301 | 302 | 303 | 307 | 308)) else {
+        let Some(next) = redirect else {
             return Ok((status, final_url, mime));
         };
         if redirects == 50 {
@@ -359,14 +374,18 @@ fn run_once(
     }
     let status = decoder.status.ok_or("Could not read HTTP status")?;
     let mime = decoder.header("content-type").map(str::to_string);
-    let redirect = decoder
-        .header("location")
-        .map(|value| {
-            url.resolve(value)
-                .map(|target| target.value)
-                .ok_or("Invalid HTTP redirect location".to_string())
-        })
-        .transpose()?;
+    let redirect = if matches!(status, 301 | 302 | 303 | 307 | 308) {
+        decoder
+            .header("location")
+            .map(|value| {
+                url.resolve(value)
+                    .map(|target| target.value)
+                    .ok_or("Invalid HTTP redirect location".to_string())
+            })
+            .transpose()?
+    } else {
+        None
+    };
     Ok((status, url.clone(), mime, redirect))
 }
 

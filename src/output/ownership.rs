@@ -101,7 +101,7 @@ pub(super) fn owned_directory(
 }
 
 /// A collaborator's directory in the home where this conversation's
-/// collaborators keep their sessions: `sessions/<folder>/<session>/outputs`.
+/// collaborators keep their sessions: `sessions/<session>/outputs`.
 /// That home belongs to this conversation alone; the record names the
 /// collaborator's session and the folder it worked in.
 pub(super) fn collaborator_directory(
@@ -109,33 +109,11 @@ pub(super) fn collaborator_directory(
     session: &str,
 ) -> Result<Option<PathBuf>, String> {
     let sessions = home.join(layout::SESSIONS);
-    checked_ancestors(&sessions)?;
-    if !inspect_optional(&sessions)?.is_some_and(|metadata| metadata.is_dir()) {
+    let Some(path) = directory(&sessions, session)? else {
         return Ok(None);
-    }
-    let entries = fs::read_dir(&sessions)
-        .map_err(|error| format!("Could not inspect saved output: {error}"))?;
-    for entry in entries {
-        let folder = entry
-            .map_err(|error| format!("Could not inspect saved output: {error}"))?
-            .path();
-        let present = crate::disk::metadata_if_present(&folder)
-            .ok()
-            .flatten()
-            .is_some_and(|metadata| crate::disk::ordinary_directory(&metadata))
-            && crate::disk::metadata_if_present(&outputs(&folder, session))
-                .ok()
-                .flatten()
-                .is_some();
-        if !present {
-            continue;
-        }
-        if let Some(path) = directory(&folder, session)? {
-            verify(&path, &recorded_project(&path)?, session)?;
-            return Ok(Some(path));
-        }
-    }
-    Ok(None)
+    };
+    verify(&path, &recorded_project(&path)?, session)?;
+    Ok(Some(path))
 }
 
 /// The saved stream file, when it still exists.

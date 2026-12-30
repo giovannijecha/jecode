@@ -199,6 +199,30 @@ fn complete_preview_at_the_boundary_excludes_line_breaks_from_truncation() {
 }
 
 #[test]
+fn full_preview_sized_match_after_one_prefix_byte_is_not_truncated() {
+    let project = Directory::new();
+    let root = fs::canonicalize(project.path()).unwrap();
+    let query = format!("{}Z", "a".repeat(1023));
+    assert_eq!(query.len(), 1024);
+    fs::write(project.path().join("line.txt"), format!("x{query}\n")).unwrap();
+    let result = execute(
+        &root,
+        "search",
+        &Value::object([("query", Value::string(&query))]),
+        &Cancellation::default(),
+    )
+    .unwrap();
+    let row = crate::test_support::search_hits(&result)[0];
+    assert_eq!(row.get("match_byte_offset"), Some(&Value::number(1)));
+    assert_eq!(row.get("byte_offset"), Some(&Value::number(1)));
+    assert_eq!(
+        row.get("text").and_then(Value::as_str),
+        Some(query.as_str())
+    );
+    assert_eq!(row.get("text_truncated"), Some(&Value::Bool(true)));
+}
+
+#[test]
 fn a_match_too_large_for_one_page_is_returned_clipped_not_refused() {
     // Escaped control characters make each context line encode about six
     // times its length, so one match with context exceeds a page.
@@ -235,16 +259,23 @@ fn a_match_too_large_for_one_page_is_returned_clipped_not_refused() {
     let found = crate::test_support::search_hits(&result)[0];
     assert_eq!(found.get("line"), Some(&Value::number(11)));
     assert_eq!(blocks[0].get("clipped"), Some(&Value::Bool(true)));
-    assert_eq!(found.get("text_truncated"), Some(&Value::Bool(true)));
-    // Context gives way first, so the clipped row still shows the match.
+    // Context gives way first, so the clipped block still shows the match.
     let shown = found.get("text").and_then(Value::as_str).unwrap();
     assert!(shown.contains("needle"), "{shown:?}");
     for line in lines {
-        assert_eq!(line.get("text_truncated"), Some(&Value::Bool(true)));
+        if line.get("match_byte_offset").is_none() {
+            assert_eq!(line.get("text_truncated"), Some(&Value::Bool(true)));
+        }
     }
     let read = crate::tools::files::read_page(
         &root.join("minified.txt"),
-        &Value::object([("byte_offset", found.get("byte_offset").unwrap().clone())]),
+        &Value::object([
+            ("offset", found.get("line").unwrap().clone()),
+            (
+                "byte_offset",
+                found.get("match_byte_offset").unwrap().clone(),
+            ),
+        ]),
         &Cancellation::default(),
         &crate::redact::Redactor::empty(),
     )
@@ -253,7 +284,7 @@ fn a_match_too_large_for_one_page_is_returned_clipped_not_refused() {
         read.get("content")
             .and_then(Value::as_str)
             .unwrap()
-            .starts_with("needle")
+            .starts_with("11: needle")
     );
     assert!(result.encode().len() <= super::super::OUTPUT_LIMIT);
 }

@@ -1,4 +1,4 @@
-use super::completion::parse_completion;
+use super::stream::parse_completion;
 use super::*;
 use crate::json;
 use crate::test_support::HttpFixture;

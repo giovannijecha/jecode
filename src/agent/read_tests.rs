@@ -54,7 +54,8 @@ fn independent_reads_keep_their_windows_failures_and_order_through_resume() {
                 "read",
                 Value::object([
                     ("path", Value::string("file")),
-                    ("byte_offset", Value::number(9)),
+                    ("offset", Value::number(2)),
+                    ("byte_offset", Value::number(2)),
                     ("limit", Value::number(1)),
                 ]),
             ),
@@ -98,7 +99,7 @@ fn independent_reads_keep_their_windows_failures_and_order_through_resume() {
         }
         assert_eq!(
             replies[3].1.get("content").and_then(Value::as_str),
-            Some("second\r\n")
+            Some("2: second\r\n")
         );
         let id = agent.sessions().unwrap().id();
         drop(agent);

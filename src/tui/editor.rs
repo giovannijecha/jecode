@@ -1,17 +1,12 @@
 mod cache;
-mod chips;
 mod layout;
 mod paste;
-#[cfg(test)]
-mod reference_tests;
 use super::terminal::Key;
 use super::text;
 use crate::attachments::{self, Attachment, MARKER, Prompt};
-use chips::outside;
 pub use layout::Layout;
 use std::{
     cell::{Cell, RefCell},
-    ops::Range,
     rc::Rc,
 };
 
@@ -25,9 +20,6 @@ pub struct Editor {
     pub attachments: Vec<Attachment>,
     pastes: Vec<paste::Paste>,
     goal: Option<usize>,
-    /// In the chat composer, the start of the reference being typed at the caret. It
-    /// stays plain, editable text until a space or any other action ends it.
-    typing: Option<usize>,
     layout: RefCell<cache::Cache>,
     /// Transient first visible visual row in the composer viewport.
     scroll: Cell<usize>,
@@ -41,7 +33,6 @@ impl Clone for Editor {
             attachments: self.attachments.clone(),
             pastes: self.pastes.clone(),
             goal: self.goal,
-            typing: self.typing,
             layout: RefCell::default(),
             scroll: Cell::new(0),
         }
@@ -55,7 +46,6 @@ impl PartialEq for Editor {
             && self.attachments == other.attachments
             && self.pastes == other.pastes
             && self.goal == other.goal
-            && self.typing == other.typing
     }
 }
 
@@ -63,8 +53,21 @@ impl Eq for Editor {}
 
 impl Editor {
     pub fn insert(&mut self, text: &str) -> bool {
-        self.typing = None;
         self.put(&input(text))
+    }
+
+    /// Text typed (`typed`) or pasted into the chat composer. Large pastes fold
+    /// into a single marker, except potential slash commands.
+    pub fn compose(&mut self, text: &str, typed: bool) -> bool {
+        let text = input(text);
+        if !typed
+            && paste::fold(&text)
+            && (!self.text.trim_start().starts_with('/') || self.text.trim().contains('\n'))
+            && (!text.trim_start().starts_with('/') || text.trim().contains('\n'))
+        {
+            return self.paste(text);
+        }
+        self.put(&text)
     }
 
     fn put(&mut self, text: &str) -> bool {
@@ -84,21 +87,6 @@ impl Editor {
         self.attachments.insert(marker - pastes, attachment);
     }
 
-    /// Replaces the byte range `start..end` with `text`, together with any attachments
-    /// inside the range, leaving the caret after the new text.
-    pub fn splice(&mut self, start: usize, end: usize, text: &str) -> bool {
-        let text = attachments::strip(text);
-        if text.len() > LIMIT.saturating_sub(self.expanded_len() - self.removed_len(start, end)) {
-            return false;
-        }
-        self.remove(start, end);
-        self.text.insert_str(start, &text);
-        self.cursor = start + text.len();
-        self.goal = None;
-        self.typing = None;
-        true
-    }
-
     pub fn replace(&mut self, text: String) {
         self.set(Prompt::plain(text));
     }
@@ -110,7 +98,6 @@ impl Editor {
         self.attachments = prompt.attachments;
         self.pastes.clear();
         self.goal = None;
-        self.typing = None;
         self.scroll.set(0);
     }
 
@@ -134,7 +121,6 @@ impl Editor {
         }
         self.cursor = 0;
         self.goal = None;
-        self.typing = None;
         Prompt::new(
             std::mem::take(&mut self.text),
             std::mem::take(&mut self.attachments),
@@ -161,32 +147,19 @@ impl Editor {
         self.text.drain(start..end);
     }
 
-    /// Rows for `columns` cells. The composer passes `references` to draw `$skill`
-    /// and `@path` as chips, like attachments; other editors keep them as plain text.
-    pub fn layout(&self, columns: usize, references: bool) -> Rc<Layout> {
+    /// Rows for `columns` cells, showing attachment and folded-paste labels as chips.
+    pub fn layout(&self, columns: usize) -> Rc<Layout> {
         let labels = self.labels(true);
-        self.layout.borrow_mut().get(
-            &self.text,
-            self.cursor,
-            columns,
-            labels,
-            references.then_some(self.typing),
-        )
+        self.layout
+            .borrow_mut()
+            .get(&self.text, self.cursor, columns, labels)
     }
 
-    pub fn viewport(&self, columns: usize, secret: bool) -> (String, usize) {
+    pub fn viewport(&self, columns: usize) -> (String, usize) {
         let columns = columns.max(1);
-        let display = if secret {
-            "•".repeat(self.text.chars().count())
-        } else {
-            text::clean(&self.display()).replace('\n', " ")
-        };
-        let before = if secret {
-            self.text[..self.cursor].chars().count()
-        } else {
-            let prefix = self.preview(self.cursor);
-            text::cells(&text::clean(&prefix).replace('\n', " "))
-        };
+        let display = text::clean(&self.display()).replace('\n', " ");
+        let prefix = self.preview(self.cursor);
+        let before = text::cells(&text::clean(&prefix).replace('\n', " "));
         let wanted = before.saturating_sub(columns - 1);
         let mut skipped = 0;
         let mut start = 0;
@@ -206,13 +179,8 @@ impl Editor {
         )
     }
 
-    pub fn vertical(&mut self, up: bool, columns: usize, references: bool) -> bool {
-        if references {
-            // Leaving the row ends a typed reference, which becomes a chip.
-            self.typing = None;
-            self.cursor = outside(&self.chips(), self.cursor, false);
-        }
-        let layout = self.layout(columns, references);
+    pub fn vertical(&mut self, up: bool, columns: usize) -> bool {
+        let layout = self.layout(columns);
         let (row, column) = layout.cursor;
         let target = if up {
             row.checked_sub(1)
@@ -227,15 +195,7 @@ impl Editor {
         true
     }
 
-    /// Ordinary editing, where every character is its own element.
     pub fn key(&mut self, key: Key) -> bool {
-        self.typing = None;
-        self.edit(key, &[])
-    }
-
-    /// Edits with `chips` as single elements: the caret moves across each whole and
-    /// deleting any part of one removes all of it.
-    fn edit(&mut self, key: Key, chips: &[Range<usize>]) -> bool {
         self.goal = None;
         let ctrl = key.ctrl();
         match key.code {
@@ -247,23 +207,22 @@ impl Editor {
                 } else {
                     self.previous()
                 };
-                self.erase(chips, start, self.cursor, true);
+                self.remove(start, self.cursor);
+                self.cursor = start;
             }
             46 => {
                 let end = if ctrl { self.word_right() } else { self.next() };
-                self.erase(chips, self.cursor, end, false);
+                self.remove(self.cursor, end);
             }
             37 => {
-                let target = if ctrl {
+                self.cursor = if ctrl {
                     self.word_left()
                 } else {
                     self.previous()
                 };
-                self.cursor = outside(chips, target, false);
             }
             39 => {
-                let target = if ctrl { self.word_right() } else { self.next() };
-                self.cursor = outside(chips, target, true);
+                self.cursor = if ctrl { self.word_right() } else { self.next() };
             }
             36 => self.cursor = if ctrl { 0 } else { self.line_start() },
             35 => {
@@ -275,7 +234,11 @@ impl Editor {
             }
             65 if ctrl => self.cursor = self.line_start(),
             69 if ctrl => self.cursor = self.line_end(),
-            85 if ctrl => self.erase(chips, self.line_start(), self.cursor, true),
+            85 if ctrl => {
+                let start = self.line_start();
+                self.remove(start, self.cursor);
+                self.cursor = start;
+            }
             _ => {}
         }
         true
@@ -359,42 +322,65 @@ impl Editor {
     }
 
     fn word_left(&self) -> usize {
-        let mut chars = self.text[..self.cursor].char_indices().rev().peekable();
+        let mut at = 0;
+        let items: Vec<(usize, &str)> = glyphs(&self.text[..self.cursor])
+            .map(|glyph| {
+                let start = at;
+                at += glyph.text.len();
+                (start, glyph.text)
+            })
+            .collect();
+        let mut iter = items.into_iter().rev().peekable();
         let mut start = self.cursor;
-        while chars.peek().is_some_and(|(_, ch)| ch.is_whitespace()) {
-            start = chars.next().unwrap().0;
+        while iter
+            .peek()
+            .is_some_and(|(_, g)| glyph_base(g).is_whitespace())
+        {
+            start = iter.next().unwrap().0;
         }
-        let Some(&(_, first)) = chars.peek() else {
+        let Some(&(_, first)) = iter.peek() else {
             return start;
         };
+        let first = glyph_base(first);
         if first == MARKER {
             return start - MARKER.len_utf8();
         }
-        while chars.peek().is_some_and(|(_, ch)| same_word(first, *ch)) {
-            start = chars.next().unwrap().0;
+        while iter
+            .peek()
+            .is_some_and(|(_, g)| same_word(first, glyph_base(g)))
+        {
+            start = iter.next().unwrap().0;
         }
         start
     }
 
     fn word_right(&self) -> usize {
-        let mut chars = self.text[self.cursor..].char_indices().peekable();
+        let mut iter = glyphs(&self.text[self.cursor..]).peekable();
         let mut end = self.cursor;
-        while chars.peek().is_some_and(|(_, ch)| ch.is_whitespace()) {
-            let (offset, ch) = chars.next().unwrap();
-            end = self.cursor + offset + ch.len_utf8();
+        while iter
+            .peek()
+            .is_some_and(|g| glyph_base(g.text).is_whitespace())
+        {
+            end += iter.next().unwrap().text.len();
         }
-        let Some(&(_, first)) = chars.peek() else {
+        let Some(first) = iter.peek().map(|g| glyph_base(g.text)) else {
             return end;
         };
         if first == MARKER {
             return end + MARKER.len_utf8();
         }
-        while chars.peek().is_some_and(|(_, ch)| same_word(first, *ch)) {
-            let (offset, ch) = chars.next().unwrap();
-            end = self.cursor + offset + ch.len_utf8();
+        while iter
+            .peek()
+            .is_some_and(|g| same_word(first, glyph_base(g.text)))
+        {
+            end += iter.next().unwrap().text.len();
         }
         end
     }
+}
+
+fn glyph_base(glyph: &str) -> char {
+    glyph.chars().next().unwrap()
 }
 
 /// Typed or pasted text with line breaks normalized. It never carries attachment

@@ -76,8 +76,13 @@ impl Pool {
         }
         let input = Arc::new(input);
         // Sending again is safe: an adapter that never accepted sent nothing.
-        for _ in 0..2 {
-            let mut adapter = self.acquire()?;
+        // Start a fresh adapter on retry so stale idle handles cannot exhaust both tries.
+        for attempt in 0..2 {
+            let mut adapter = if attempt == 0 {
+                self.acquire()?
+            } else {
+                Adapter::start(&[])?
+            };
             match exchange(&mut adapter, &input, &limits, cancellation, observer) {
                 Outcome::Unstarted => adapter.stop(),
                 Outcome::Reusable(output) => {
@@ -136,16 +141,6 @@ impl Pool {
             .iter_mut()
         {
             adapter.exit_for_test();
-        }
-    }
-}
-
-#[cfg(test)]
-impl Drop for Pool {
-    fn drop(&mut self) {
-        let idle = self.idle.get_mut().unwrap_or_else(PoisonError::into_inner);
-        for adapter in idle.drain(..) {
-            adapter.stop();
         }
     }
 }
@@ -209,7 +204,8 @@ fn exchange(
                     _ => unreachable!(),
                 };
                 let output = report.finish(Some(code), message);
-                return if healthy {
+                // Permanent parse/protocol failures (`code == 1`) may leave the adapter exiting.
+                return if healthy && code != 1 {
                     Outcome::Reusable(output)
                 } else {
                     Outcome::Discard(Ok(output))
@@ -286,6 +282,7 @@ impl Report {
             exit_code,
             input_error: None,
             timed_out: self.timed_out,
+            #[cfg(test)]
             stdout_bytes: self.total,
             stdout_truncated: self.truncated,
             cancelled: self.cancelled,

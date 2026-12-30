@@ -77,8 +77,13 @@ fn fullscreen_hides_and_restores_the_shell_and_keeps_the_composer_at_the_bottom(
     state.editor.insert("next");
     let edit = update(&mut renderer, &mut screen, &mut state);
     assert!(!edit.contains("readable"));
-    assert!(screen.visible().lines().any(|row| row.starts_with("next")));
-    assert_eq!((screen.x, screen.y), (4, state.height - 3));
+    assert!(
+        screen
+            .visible()
+            .lines()
+            .any(|row| row.starts_with("→ next"))
+    );
+    assert_eq!((screen.x, screen.y), (6, state.height - 3));
     screen.feed(crate::tui::terminal::LEAVE);
     assert_eq!(screen.visible(), shell);
     assert_eq!((screen.x, screen.y), position);
@@ -117,14 +122,13 @@ fn out_of_order_tool_results_remain_in_source_order_and_share_one_trace() {
     start(&mut state, "second");
     finish(&mut state, "second", "second output");
     finish(&mut state, "first", "first output");
-    state.close_tools();
     state.finish_tool_turn();
     let mut screen = Screen::new(state.width, state.height);
     let mut renderer = Renderer::new();
     update(&mut renderer, &mut screen, &mut state);
     let visible = screen.visible();
-    assert!(visible.find("bash first").unwrap() < visible.find("bash second").unwrap());
-    assert_eq!(visible.matches('↳').count(), 1);
+    assert!(visible.contains("─ tool use · 2 ─"), "{visible}");
+    assert_eq!(visible.matches("tool use").count(), 1);
     assert!(!visible.contains("first output"));
     assert!(screen.history.is_empty());
 }
@@ -202,6 +206,5 @@ mod feedback_tests;
 mod flow_tests;
 mod input_tests;
 mod markdown_tests;
-mod reference_tests;
 mod resize_tests;
 mod spacing_tests;

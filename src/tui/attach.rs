@@ -79,7 +79,7 @@ impl App {
     fn attachment_pool(&self) -> Option<Pool> {
         self.persistence
             .as_ref()
-            .map(|handle| handle.store().attachments())
+            .map(|handle| handle.store().attachments(&handle.id()))
     }
 
     pub(super) fn attach(&mut self, source: Source) {
@@ -106,7 +106,7 @@ impl App {
             let results = import.finish();
             dirty = true;
             if self.imports.is_empty() {
-                self.state.clear_progress();
+                self.state.progress = None;
             }
             if session != self.persistence.as_ref().map(|handle| handle.id()) {
                 self.warn("An attachment finished after the session changed; attach it again.");
@@ -143,20 +143,21 @@ impl App {
         dirty
     }
 
-    /// Removes pooled assets that no saved session refers to any more, once
-    /// the grace period protects other running instances' fresh imports.
+    /// Removes pooled assets that the current session no longer refers to,
+    /// once the grace period protects fresh imports.
     pub(super) fn collect_attachments(&self) {
         self.capture_input();
         if let Some(handle) = &self.persistence {
             let store = handle.store();
+            let id = handle.id();
             let mut live = handle.input_snapshot().attachment_ids();
             for message in self.archive.messages.lock().unwrap().iter() {
                 live.extend(crate::attachments::references(message.encode().as_bytes()));
             }
             let none = std::collections::BTreeSet::new();
             let _ = store
-                .attachments()
-                .collect(store.attachment_bucket(), &live, &none);
+                .attachments(&id)
+                .collect(&store.session_directory(&id), &live, &none);
         }
     }
 

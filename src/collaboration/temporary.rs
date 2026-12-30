@@ -43,7 +43,7 @@ impl Observer {
             if agent.is_some_and(|agent| agent != id) {
                 continue;
             }
-            match crate::scratch::find(store.bucket(), &home, &session, alias) {
+            match crate::scratch::find(store.sessions_dir(), &home, &session, alias) {
                 Ok(Some((root, path))) => found.push((id, root, path)),
                 Ok(None) => {}
                 Err(error) => failure = failure.or(Some(error)),

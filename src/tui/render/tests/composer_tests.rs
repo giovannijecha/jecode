@@ -56,21 +56,17 @@ fn command_and_menu_panels_are_erased_on_close_and_never_enter_native_history() 
             "{command}"
         );
         assert!(screen.visible().contains("─ Commands"));
-        state.selector = Some(Selector::settings(
-            "fixture/model",
-            crate::effort::Effort::High,
-            80,
-            Default::default(),
-            Default::default(),
-            Default::default(),
+        state.selector = Some(Selector::mode(
+            crate::mode::Mode::Inspect,
+            crate::mode::Mode::Inspect,
         ));
         update(&mut renderer, &mut screen, &mut state);
-        assert!(screen.visible().contains("Settings · saved defaults"));
+        assert!(screen.visible().contains("Mode · this conversation"));
         assert!(!screen.visible().contains("Commands"));
         state.selector = None;
         state.suggestions.dismiss();
         update(&mut renderer, &mut screen, &mut state);
-        assert!(!screen.visible().contains("Settings · saved defaults"));
+        assert!(!screen.visible().contains("Mode · this conversation"));
         assert!(!screen.visible().contains("Tab complete"));
         assert!(!screen.visible().contains("─ Commands"));
         assert!(screen.visible().contains(command));
@@ -92,7 +88,7 @@ fn command_and_menu_panels_are_erased_on_close_and_never_enter_native_history() 
     );
     assert!(screen.history.iter().all(|line| {
         !line.contains("Commands")
-            && !line.contains("saved defaults")
+            && !line.contains("this conversation")
             && !line.contains("/tmp clean")
     }));
 }
@@ -132,16 +128,12 @@ fn streamed_growth_animations_queued_rows_and_selectors_never_pollute_native_his
     state
         .editor
         .insert("one\ntwo\nthree\nfour\nfive\nsix\nseven");
-    state.selector = Some(Selector::settings(
-        "fixture/model",
-        crate::effort::Effort::Default,
-        80,
-        Default::default(),
-        Default::default(),
-        Default::default(),
+    state.selector = Some(Selector::mode(
+        crate::mode::Mode::Inspect,
+        crate::mode::Mode::Inspect,
     ));
     update(&mut renderer, &mut screen, &mut state);
-    assert!(screen.visible().contains("Settings · saved defaults"));
+    assert!(screen.visible().contains("Mode · this conversation"));
     assert!(screen.history.is_empty());
     state.selector = None;
     update(&mut renderer, &mut screen, &mut state);
@@ -169,7 +161,7 @@ fn streamed_growth_animations_queued_rows_and_selectors_never_pollute_native_his
         screen
             .history
             .iter()
-            .all(|line| !line.contains("saved defaults")
+            .all(|line| !line.contains("this conversation")
                 && !line.contains("more lines")
                 && !line.contains("queued pending"))
     );

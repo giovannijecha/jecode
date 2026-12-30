@@ -15,6 +15,7 @@ use std::{
 pub struct Terminal {
     pub input: Receiver<Input>,
     wake: SyncSender<Input>,
+    wake_pending: Arc<AtomicBool>,
     pub size: (usize, usize),
     stopped: Arc<AtomicBool>,
     reader: Option<JoinHandle<()>>,
@@ -63,6 +64,7 @@ impl Terminal {
         Ok(Self {
             input,
             wake,
+            wake_pending: Arc::new(AtomicBool::new(false)),
             size,
             stopped,
             reader: Some(reader),
@@ -70,15 +72,20 @@ impl Terminal {
         })
     }
 
-    /// Posts `Input::Wake` unless input is already waiting to be read.
+    /// Posts at most one coalesced `Input::Wake` into the input channel.
     pub fn waker(&self) -> super::Waker {
         let wake = self.wake.clone();
+        let pending = Arc::clone(&self.wake_pending);
         super::Waker::new(move || {
-            let _ = wake.try_send(Input::Wake);
+            if !pending.swap(true, Ordering::AcqRel) && wake.try_send(Input::Wake).is_err() {
+                pending.store(false, Ordering::Release);
+            }
         })
     }
 
-    pub fn acknowledge_wake(&self) {}
+    pub fn acknowledge_wake(&self) {
+        self.wake_pending.store(false, Ordering::Release);
+    }
 
     pub fn check(&mut self) -> Result<(), String> {
         self.mode.check()

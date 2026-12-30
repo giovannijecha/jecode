@@ -3,29 +3,10 @@ use super::*;
 #[test]
 #[ignore = "requires Windows ConPTY for native title lifetime checks"]
 fn native_windows_terminal_titles() {
-    let directory = Directory::new();
-    let executable = std::env::current_exe().unwrap();
-    let result = native_script::pty(
-        native_pty_source(),
-        "Run",
-        &[
-            &executable.to_string_lossy(),
-            &directory.path().to_string_lossy(),
-            "title-variants",
-        ],
-        &directory,
-        Duration::from_secs(60),
-        false,
+    println!(
+        "{}",
+        run_scenario("title-variants", Duration::from_secs(60))
     );
-    assert_eq!(
-        result.exit_code,
-        Some(0),
-        "{}\n{}",
-        String::from_utf8_lossy(&result.stderr),
-        String::from_utf8_lossy(&result.stdout)
-    );
-    assert!(!result.timed_out);
-    println!("{}", String::from_utf8_lossy(&result.stdout));
 }
 
 pub(super) fn console() {

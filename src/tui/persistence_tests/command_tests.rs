@@ -44,11 +44,9 @@ fn resume_keeps_traces_separate_across_context_compaction() {
     let traces: Vec<_> = rows
         .iter()
         .map(line::Line::plain)
-        .filter(|s| s.starts_with('↳'))
+        .filter(|s| s.contains("─ tool use"))
         .collect();
     assert_eq!(traces.len(), 2, "{traces:?}");
-    assert!(traces[0].contains("first.rs"));
-    assert!(traces[1].contains("second.rs"));
 }
 
 #[test]
@@ -87,8 +85,7 @@ fn loaded_skill_trace_replays_from_tool_history_after_resume() {
         .map(|line| line.plain())
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(rendered.contains("review"), "{rendered}");
-    assert!(rendered.contains("↳"), "{rendered}");
+    assert!(rendered.contains("─ tool use ─"), "{rendered}");
     let id = first.persistence.as_ref().unwrap().id();
     drop(first);
     assert_eq!(fixture.finish().len(), 2);
@@ -101,11 +98,10 @@ fn loaded_skill_trace_replays_from_tool_history_after_resume() {
         .into_iter()
         .flatten()
         .collect::<Vec<_>>();
-    assert!(rows.iter().any(|row| row.plain().contains("review")));
-    assert!(rows.iter().any(|row| row.plain().contains("↳")));
+    assert!(rows.iter().any(|row| row.plain().contains("─ tool use ─")));
     assert!(
         rows.iter()
-            .filter(|row| row.plain().starts_with('↳'))
+            .filter(|row| row.plain().contains("─ tool use"))
             .all(|row| row.background.is_none())
     );
 }

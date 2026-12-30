@@ -2,7 +2,7 @@
 
 Collaborators work in parallel in the **same project** as the main agent.
 Git is not required. You keep talking to the main agent, which assigns the
-work, reviews the results and closes assignments. Use `/agents` to follow along.
+work, reviews the results and closes assignments.
 
 The main agent can delegate when you ask or when the work splits into
 independent parts. In **Full**, edits take effect immediately. Jecode does not
@@ -56,9 +56,9 @@ as part of a review.
    an explicit assessment against the latest `report_version`. Recording a
    review neither runs checks nor changes the project.
 5. **Close.** The main agent can set `close: true` on `review` to close the
-   assignment after recording the review, or close it separately. Closing
-   removes the collaborator from `/agents`. A closed collaborator cannot take
-   more work; the main agent creates a new assignment instead.
+   assignment after recording the review, or close it separately. A closed
+   collaborator cannot take more work; the main agent creates a new assignment
+   instead.
 
 ### What the report tells the main agent
 
@@ -109,17 +109,12 @@ Collaborator IDs are never reused within a conversation. The displayed number is
 the lowest one not held by an open collaborator, so `AGENT 1` can appear again
 after the first one is closed.
 
-## Watch in the TUI
+## In the TUI
 
-Use `/agents` to see open assignments and their states while work continues.
-Type to filter the list and move with Up/Down. Press Enter to show the result
-or reason for waiting directly below the selected assignment. While it is
-open, Up/Down and the mouse wheel scroll the report. The list doesn't show
-a collaborator's conversation or [tool trace](TOOL_ACTIVITY.md#collaborators).
-
-Press Enter or Esc to fold the report. Esc from the list closes the panel
-without stopping the main turn.
-Opening a result does not mark it reviewed. Only the main agent reviews it.
+Collaborator creation, returns and failures join the quiet `tool use` dividers
+in the conversation. When a collaborator returns while the main agent is idle, Jecode
+wakes the main agent automatically to review the result unless you have a
+message queued or stopped the turn.
 
 In a single prompt, the main agent should wait for and review delegated work
 before it finishes.
@@ -142,7 +137,7 @@ private project copies in your session storage, Jecode neither manages nor
 removes them.
 
 Collaborator data lives with the conversation, under
-`~/.jecode/sessions/<project>/<session>/collaboration/`. Each collaborator's own
+`~/.jecode/sessions/<session>/collaboration/`. Each collaborator's own
 history, command output and temporary files are kept in its session folder
-there, in the same layout as a main conversation. Collaborator histories cannot
-be opened from `/resume`.
+there, in the same flat layout as a main conversation. Collaborator histories
+cannot be opened from `/resume`.

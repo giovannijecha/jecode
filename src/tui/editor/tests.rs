@@ -29,13 +29,13 @@ fn unicode_edits_and_word_controls_preserve_character_boundaries() {
 fn visual_movement_uses_cells_and_remembers_the_column_on_short_lines() {
     let mut editor = Editor::default();
     editor.insert("abcdef\n界x\nabcdef");
-    assert!(editor.vertical(true, 8, false));
-    assert!(editor.vertical(true, 8, false));
+    assert!(editor.vertical(true, 8));
+    assert!(editor.vertical(true, 8));
     assert_eq!(&editor.text[editor.cursor..], "\n界x\nabcdef");
-    assert!(editor.vertical(false, 8, false));
-    assert!(editor.vertical(false, 8, false));
+    assert!(editor.vertical(false, 8));
+    assert!(editor.vertical(false, 8));
     assert_eq!(editor.cursor, editor.text.len());
-    let layout = Layout::new("abcd界z", 4, 4, &[], &[]);
+    let layout = Layout::new("abcd界z", 4, 4, &[]);
     assert_eq!(layout.cursor, (1, 0));
     assert_eq!(layout.rows[1].text, "界z");
 }
@@ -44,9 +44,9 @@ fn visual_movement_uses_cells_and_remembers_the_column_on_short_lines() {
 fn vertical_movement_reaches_short_word_wrapped_rows() {
     let mut editor = Editor::default();
     editor.insert("hello worldwide");
-    assert!(editor.vertical(true, 10, true));
-    assert_eq!(editor.layout(10, true).cursor, (0, 5));
-    assert!(editor.vertical(false, 10, true));
+    assert!(editor.vertical(true, 10));
+    assert_eq!(editor.layout(10).cursor, (0, 5));
+    assert!(editor.vertical(false, 10));
     assert_eq!(editor.cursor, editor.text.len());
 }
 
@@ -68,16 +68,13 @@ fn oversized_paste_is_rejected_and_recovery_never_truncates() {
 fn search_viewport_keeps_the_insertion_cell_visible_with_wide_characters() {
     let mut editor = Editor::default();
     editor.insert("abc界界z");
-    let (visible, cursor) = editor.viewport(5, false);
+    let (visible, cursor) = editor.viewport(5);
     assert_eq!(visible, "界z");
     assert_eq!(cursor, 3);
     editor.cursor = "abc界".len();
-    let (visible, cursor) = editor.viewport(5, false);
+    let (visible, cursor) = editor.viewport(5);
     assert_eq!(visible, "bc界");
     assert_eq!(cursor, 4);
-    let (masked, cursor) = editor.viewport(4, true);
-    assert_eq!(masked, "••••");
-    assert_eq!(cursor, 3);
 }
 
 #[test]
@@ -86,7 +83,7 @@ fn joined_emoji_uses_one_layout_position_and_edits_as_a_whole_glyph() {
     let source = format!("A{joined}B");
     let mut editor = Editor::default();
     editor.insert(&source);
-    let layout = editor.layout(4, false);
+    let layout = editor.layout(4);
     assert_eq!(layout.rows[0].text, source);
     assert_eq!(layout.rows[0].positions.len(), 4);
     assert_eq!(layout.byte_at(0, 2), 1);
@@ -95,7 +92,7 @@ fn joined_emoji_uses_one_layout_position_and_edits_as_a_whole_glyph() {
     editor.key(key(8, 0));
     assert_eq!(editor.text, "AB");
     assert_eq!(editor.cursor, 1);
-    assert_eq!(editor.viewport(4, false), ("AB".into(), 1));
+    assert_eq!(editor.viewport(4), ("AB".into(), 1));
 }
 
 #[test]
@@ -141,8 +138,8 @@ fn assert_fresh_layout(editor: &Editor, width: usize) {
         .iter()
         .map(|attachment| attachment.chip())
         .collect::<Vec<_>>();
-    let expected = Layout::new(&editor.text, editor.cursor, width, &labels, &editor.chips());
-    let actual = editor.layout(width, true);
+    let expected = Layout::new(&editor.text, editor.cursor, width, &labels);
+    let actual = editor.layout(width);
     assert_eq!(actual.cursor, expected.cursor);
     assert_eq!(actual.rows.len(), expected.rows.len());
     for (actual, expected) in actual.rows.iter().zip(&expected.rows) {
@@ -226,7 +223,7 @@ fn cached_layout_tracks_attachment_labels_public_text_changes_and_cursor_moves()
 fn composer_word_wraps_and_pulls_shortened_words_back_across_incremental_edits() {
     let mut editor = Editor::default();
     editor.insert("hello worldwide");
-    let layout = editor.layout(10, true);
+    let layout = editor.layout(10);
     assert_eq!(
         layout
             .rows
@@ -239,15 +236,31 @@ fn composer_word_wraps_and_pulls_shortened_words_back_across_incremental_edits()
     // Deleting "wide" pulls "world" back up onto the first row when width allows.
     let mut editor = Editor::default();
     editor.insert("hello worldwide");
-    assert_eq!(editor.layout(11, true).rows.len(), 2);
+    assert_eq!(editor.layout(11).rows.len(), 2);
     for _ in 0..4 {
         editor.key(key(8, 0));
         assert_fresh_layout(&editor, 11);
     }
-    let layout = editor.layout(11, true);
+    let layout = editor.layout(11);
     assert_eq!(layout.rows[0].text, "hello world");
     // An unbroken word longer than the width falls back cleanly without empty leading rows.
-    let long = Layout::new("abcdefghij", 10, 6, &[], &[]);
+    let long = Layout::new("abcdefghij", 10, 6, &[]);
     assert_eq!(long.rows[0].text, "abcdef");
     assert_eq!(long.rows[1].text, "ghij");
+}
+
+#[test]
+fn word_motions_keep_multi_codepoint_glyphs_atomic() {
+    let mut editor = Editor::default();
+    editor.insert("cafe\u{301} 葛\u{e0100}");
+    editor.key(key(37, 4)); // Ctrl+Left
+    assert_eq!(editor.cursor, "cafe\u{301} ".len());
+    editor.key(key(37, 4)); // Ctrl+Left
+    assert_eq!(editor.cursor, 0);
+    editor.key(key(39, 4)); // Ctrl+Right
+    assert_eq!(editor.cursor, "cafe\u{301}".len());
+    editor.key(key(39, 4)); // Ctrl+Right
+    assert_eq!(editor.cursor, editor.text.len());
+    editor.key(key(8, 4)); // Ctrl+Backspace
+    assert_eq!(editor.text, "cafe\u{301} ");
 }

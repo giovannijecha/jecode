@@ -134,14 +134,18 @@ fn local_media_tool_receipts_feed_provider_and_survive_resume_without_sources() 
     drop(agent);
 
     let store = crate::sessions::Store::new(home.path().to_path_buf(), project.path()).unwrap();
-    let pool = store.attachments();
+    let pool = store.attachments(&session_id);
     let ids = references
         .iter()
         .map(|reference| reference.strip_prefix("attachment:").unwrap().to_owned())
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(
-        pool.collect(store.bucket(), &std::collections::BTreeSet::new(), &ids)
-            .unwrap(),
+        pool.collect(
+            &store.session_directory(&session_id),
+            &std::collections::BTreeSet::new(),
+            &ids
+        )
+        .unwrap(),
         0,
         "the saved tool receipts must keep both assets reachable",
     );

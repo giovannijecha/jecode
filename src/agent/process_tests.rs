@@ -2,7 +2,7 @@ use super::*;
 use crate::test_support::{Directory, HttpFixture, completion, tool_call};
 use std::time::{Duration, Instant};
 
-const HEARTBEAT: &str = "(while :; do printf x >> heartbeat; sleep 0.05; done) & printf 'ready\\n'";
+const HEARTBEAT: &[&str] = &["heartbeat", "out:ready\n"];
 
 fn agent(home: &Directory, directory: &Directory, endpoint: &str) -> Agent {
     let mut agent = Agent::new(
@@ -46,15 +46,16 @@ fn poll(agent: &Agent, id: &str) -> Value {
     )
 }
 
+fn heartbeat_args() -> Value {
+    let mut args = crate::test_support::execute_args(HEARTBEAT);
+    if let Value::Object(fields) = &mut args {
+        fields.insert("wait_ms".into(), Value::number(0));
+    }
+    args
+}
+
 fn start(agent: &Agent) -> String {
-    let result = agent.tools.execute(
-        "bash",
-        &Value::object([
-            ("command", Value::string(HEARTBEAT)),
-            ("wait_ms", Value::number(0)),
-        ])
-        .encode(),
-    );
+    let result = agent.tools.execute("execute", &heartbeat_args().encode());
     result
         .get("process_id")
         .and_then(Value::as_str)
@@ -83,14 +84,7 @@ fn background_shell_processes_span_turns_and_end_only_with_their_conversation() 
             200,
             completion(
                 "Starting",
-                vec![tool_call(
-                    "start",
-                    "bash",
-                    Value::object([
-                        ("command", Value::string(HEARTBEAT)),
-                        ("wait_ms", Value::number(0)),
-                    ]),
-                )],
+                vec![tool_call("start", "execute", heartbeat_args())],
             ),
         ),
         (200, completion("Started", vec![])),
@@ -230,7 +224,7 @@ fn background_exec_tree_survives_turns_and_mode_changes_but_not_runtime_drop() {
     let fixture = HttpFixture::new(vec![
         (
             200,
-            completion("", vec![tool_call("start", "bash", launch)]),
+            completion("", vec![tool_call("start", "execute", launch)]),
         ),
         (200, completion("Started", vec![])),
         (200, completion("No changes", vec![])),
@@ -247,6 +241,7 @@ fn background_exec_tree_survives_turns_and_mode_changes_but_not_runtime_drop() {
     let id = result.get("process_id").and_then(Value::as_str).unwrap();
     let mut stdout = result
         .get("stdout")
+        .and_then(|s| s.get("head"))
         .and_then(Value::as_str)
         .unwrap()
         .to_owned();
@@ -263,7 +258,12 @@ fn background_exec_tree_survives_turns_and_mode_changes_but_not_runtime_drop() {
             Some(&Value::string("running")),
             "{page:?}"
         );
-        stdout.push_str(page.get("stdout").and_then(Value::as_str).unwrap());
+        stdout.push_str(
+            page.get("stdout")
+                .and_then(|s| s.get("head"))
+                .and_then(Value::as_str)
+                .unwrap(),
+        );
     }
 
     let held = |role: &str| {
@@ -294,7 +294,16 @@ fn background_exec_tree_survives_turns_and_mode_changes_but_not_runtime_drop() {
     assert!(poll(&resumed, id).get("error").is_some());
     let output = resumed.tools.execute(
         "read",
-        &Value::object([("path", result.get("stdout_file").unwrap().clone())]).encode(),
+        &Value::object([(
+            "path",
+            result
+                .get("stdout")
+                .unwrap()
+                .get("reference")
+                .unwrap()
+                .clone(),
+        )])
+        .encode(),
     );
     assert!(
         output

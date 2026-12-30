@@ -28,7 +28,7 @@ fn document(directory: &Directory) -> Document {
             (
                 "tool_calls",
                 Value::Array(vec![
-                    stored_tool_call("slow", "bash", Value::object([])),
+                    stored_tool_call("slow", "execute", Value::object([])),
                     stored_tool_call("fast", "write", Value::object([])),
                     stored_tool_call("later", "read", Value::object([])),
                 ]),
@@ -200,7 +200,10 @@ fn recovery_classifies_a_completed_command_without_rewriting_existing_messages()
     doc.pending.batch = vec!["slow".into(), "later".into()];
     doc.pending.completed = vec![receipt(
         "slow",
-        Value::object([("exit_code", Value::number(7))]),
+        Value::object([
+            ("status", Value::string("completed")),
+            ("root_exit_code", Value::number(7)),
+        ]),
         Value::Null,
     )];
     let mut recovered = Document::parse(&doc.value()).unwrap();
@@ -226,25 +229,28 @@ fn recovered_command_keeps_its_error_flag_when_the_exit_code_key_is_masked() {
             Value::Array(vec![
                 stored_tool_call(
                     "bad",
-                    "bash",
-                    Value::object([("command", Value::string("test -f absent"))]),
+                    "execute",
+                    Value::object([("executable", Value::string("test"))]),
                 ),
                 stored_tool_call(
                     "ok",
-                    "bash",
-                    Value::object([("command", Value::string("printf ok"))]),
+                    "execute",
+                    Value::object([("executable", Value::string("printf"))]),
                 ),
             ]),
         ),
     ]);
-    let redactor = Redactor::new("exit_code".into());
+    let redactor = Redactor::new("root_exit_code".into());
     doc.pending.batch = vec!["bad".into(), "ok".into()];
     doc.pending.completed = [("bad", 1), ("ok", 0)]
         .into_iter()
         .map(|(id, code)| {
             let mut receipt = receipt(
                 id,
-                Value::object([("exit_code", Value::number(code))]),
+                Value::object([
+                    ("status", Value::string("completed")),
+                    ("root_exit_code", Value::number(code)),
+                ]),
                 Value::Null,
             );
             if let Value::Object(fields) = &mut receipt {
@@ -258,7 +264,7 @@ fn recovered_command_keeps_its_error_flag_when_the_exit_code_key_is_masked() {
     drop(lease);
     let mut interrupted = store.fixture_load(&doc.id).unwrap();
     assert_eq!(interrupted.pending.completed.len(), 2);
-    assert!(!interrupted.value().encode().contains("exit_code"));
+    assert!(!interrupted.value().encode().contains("root_exit_code"));
     assert!(interrupted.recover());
     for (id, expected_error) in [("bad", true), ("ok", false)] {
         let recovered = interrupted

@@ -37,18 +37,10 @@ pub(super) fn start(
     if !visible {
         command.arg("--headless=new");
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        if !visible {
-            command.creation_flags(crate::process::CREATE_NO_WINDOW);
-        }
-    }
     let lifetime = Cancellation::default();
     let monitor = lifetime.clone();
-    let supervisor = std::thread::spawn(move || {
-        crate::process::run_observed(&mut command, None, None, 0, &monitor, None, &mut |_| Ok(()))
-    });
+    let supervisor =
+        std::thread::spawn(move || crate::process::run(&mut command, None, None, 0, &monitor));
     let mut browser = Browser {
         supervisor: Some(supervisor),
         lifetime,
@@ -132,8 +124,6 @@ fn profile(
             || !name
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-            || name == "."
-            || name == ".."
         {
             return Err("Invalid browser profile name".into());
         }

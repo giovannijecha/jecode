@@ -124,7 +124,8 @@ impl Document {
     /// Display only, never a selector. Keep old titles separate from the first request.
     pub fn preview(&self) -> String {
         self.first_request_preview()
-            .unwrap_or_else(|| Self::preview_text(&self.input.draft.prompt().display()))
+            .or_else(|| Self::preview_text(&self.input.draft.prompt().display()))
+            .unwrap_or_default()
     }
 
     pub(super) fn first_request_preview(&self) -> Option<String> {
@@ -133,10 +134,10 @@ impl Document {
             .find(|m| m.get("role").and_then(Value::as_str) == Some("user"))
             .and_then(|m| m.get("content"))
             .and_then(Value::as_str)
-            .map(Self::preview_text)
+            .and_then(Self::preview_text)
     }
 
-    fn preview_text(text: &str) -> String {
+    fn preview_text(text: &str) -> Option<String> {
         // Stop even in the middle of a very long word: this runs on each save.
         let mut space = true;
         let mut preview: String = text
@@ -156,11 +157,7 @@ impl Document {
             .take(super::summary::PREVIEW_CHARS)
             .collect();
         preview.truncate(preview.trim_end().len());
-        if preview.is_empty() {
-            "No text preview".into()
-        } else {
-            preview
-        }
+        (!preview.is_empty()).then_some(preview)
     }
 
     #[cfg(test)]
@@ -257,10 +254,7 @@ impl Document {
             return Err("Session directory must be absolute".into());
         }
         let model = parse_model(value)?;
-        let backend = match required(value, "backend")? {
-            Value::String(id) if !id.is_empty() && !id.chars().any(char::is_control) => id.clone(),
-            _ => return Err("Invalid saved backend identifier".into()),
-        };
+        let backend = string(value, "backend")?.to_string();
         crate::backend::validate_id(&backend)?;
         let pending = required(value, "pending")?;
         let active = match required(pending, "active")? {

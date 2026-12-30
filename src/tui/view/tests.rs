@@ -24,7 +24,7 @@ fn the_steady_caret_follows_a_multiline_draft_when_a_tool_finishes() {
     let end = frame(&state, "fixture", "folder");
     let (row, column) = end.cursor.unwrap();
     assert_eq!(row, end.composer + 2);
-    assert_eq!(column, 7);
+    assert_eq!(column, 9);
     assert_eq!(end.live[row].spans.last().unwrap().style, CURSOR);
     state.editor.cursor = "first\nci".len();
     state.event(Event::ToolFinished {
@@ -36,7 +36,7 @@ fn the_steady_caret_follows_a_multiline_draft_when_a_tool_finishes() {
     let middle = frame(&state, "fixture", "folder");
     let (row, column) = middle.cursor.unwrap();
     assert_eq!(row, middle.composer + 2);
-    assert_eq!(column, 2);
+    assert_eq!(column, 4);
     assert_eq!(
         middle.live[row]
             .spans
@@ -63,8 +63,8 @@ fn the_composer_stays_at_the_bottom_below_a_short_transcript() {
     assert_eq!(frame.live.len(), state.height);
     assert!(frame.live[0].plain().contains("request"));
     let (row, column) = frame.cursor.unwrap();
-    assert!(frame.live[row].plain().contains("next draft"));
-    assert_eq!(column, 10);
+    assert!(frame.live[row].plain().contains("→ next draft"));
+    assert_eq!(column, 12);
     assert!(!text(&frame).lines().any(|row| row.trim() == "You"));
 }
 
@@ -85,7 +85,7 @@ fn pending_tools_and_following_notices_remain_live_until_the_result_arrives() {
             .rows()
             .concat()
             .iter()
-            .all(|line| !line.plain().starts_with('↳'))
+            .all(|line| !line.plain().contains("tool use"))
     );
     assert!(
         pending
@@ -105,13 +105,7 @@ fn pending_tools_and_following_notices_remain_live_until_the_result_arrives() {
         completed
             .live
             .iter()
-            .any(|line| line.plain().starts_with("↳ bash fixture-command"))
-    );
-    assert!(
-        completed
-            .live
-            .iter()
-            .any(|line| line.plain().contains(" · exit 0"))
+            .any(|line| line.plain().contains("─ tool use ─"))
     );
     assert!(
         matches!(&state.items[1], crate::tui::state::Item::Tool { result: Some(result), .. }
@@ -147,7 +141,7 @@ fn the_live_area_and_caret_fit_small_windows_without_truncating_the_draft() {
 }
 
 #[test]
-fn a_finished_tool_stays_live_until_bookkeeping_is_settled() {
+fn a_finished_tool_settles_immediately_into_history() {
     let mut state = State::default();
     state.event(Event::ToolStarted {
         id: "fixture".into(),
@@ -161,38 +155,24 @@ fn a_finished_tool_stays_live_until_bookkeeping_is_settled() {
         result: Value::object([("exit_code", Value::number(0))]),
     });
     let provisional = frame(&state, "fixture", "folder");
-    assert!(provisional.history.is_empty());
-    assert!(
-        provisional
-            .live
-            .iter()
-            .any(|line| line.plain().starts_with("↳ bash fixture-command"))
-    );
+    assert_eq!(provisional.history.len(), 1);
+    assert!(provisional.history[0][0].plain().contains("─ tool use ─"));
     state.event(Event::Waiting {
         model: "fixture".into(),
     });
     let waiting = frame(&state, "fixture", "folder");
-    assert!(waiting.history.is_empty());
-    assert!(
-        waiting
-            .live
-            .iter()
-            .any(|line| line.plain().starts_with("↳ bash fixture-command"))
-    );
+    assert_eq!(waiting.history.len(), 1);
+    assert!(waiting.history[0][0].plain().contains("─ tool use ─"));
     state.message(Kind::Assistant, "Finished.");
     let settled = frame(&state, "fixture", "folder");
     assert_eq!(settled.history.len(), 2);
-    assert!(
-        settled.history[0][0]
-            .plain()
-            .starts_with("↳ bash fixture-command")
-    );
+    assert!(settled.history[0][0].plain().contains("─ tool use ─"));
     assert_eq!(
         settled.history[0],
         provisional.live[provisional
             .live
             .iter()
-            .position(|line| line.plain().starts_with("↳ bash fixture-command"))
+            .position(|line| line.plain().contains("─ tool use ─"))
             .unwrap()..]
             .iter()
             .take(1)

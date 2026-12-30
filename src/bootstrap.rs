@@ -199,36 +199,56 @@ pub fn run(run: Run) -> Result<(), Failure> {
         eprintln!("Could not create personal skills library: {error}");
     }
     startup::bind(&mut agent, config_home, &settings, &new_selection)?;
-    let attachments = agent.import_attachments(
-        &run.attachments
-            .iter()
-            .map(|path| crate::attachments::paths::argument(path, &directory))
-            .collect::<Vec<_>>(),
-    )?;
+    let attach_paths: Vec<_> = run
+        .attachments
+        .iter()
+        .map(|path| crate::attachments::paths::argument(path, &directory))
+        .collect();
     if single {
         if let Some(Some(id)) = &resume {
             crate::selection::resume(&mut agent, id, &run.selection, &settings, &store)?;
         }
+        let attachments = agent.import_attachments(&attach_paths)?;
+        let imported_ids: Vec<String> = attachments.iter().map(|item| item.id.clone()).collect();
         let prompt = Prompt::new(message, attachments);
-        return Ok(single::run(
+        let result = single::run(
             &mut agent,
             prompt,
             terminals.single_format(run.json),
             &mut output,
             &mut status,
-        )?);
+        );
+        if result.is_err() {
+            agent.discard_unreferenced_attachments(&imported_ids);
+        }
+        return Ok(result?);
     }
+    let attachments = agent.import_attachments(&attach_paths)?;
+    let rollback = (!attachments.is_empty()).then(|| {
+        let ids: Vec<String> = attachments.iter().map(|item| item.id.clone()).collect();
+        let session = agent
+            .sessions()
+            .map(|handle| handle.store().session_directory(&handle.id()));
+        let pool = agent.attachments_pool();
+        (pool, session, ids)
+    });
     drop(input);
     drop(output);
     drop(status);
-    Ok(crate::tui::launch(
+    let result = crate::tui::launch(
         agent,
         SessionConfig { store, settings },
         resume,
         Prompt::new(String::new(), attachments),
         notice,
         run.selection,
-    )?)
+    );
+    if result.is_err()
+        && let Some((Some(pool), session, ids)) = rollback
+    {
+        crate::agent::cleanup_unreferenced_attachments(&pool, session.as_deref(), &ids);
+    }
+    Ok(result?)
 }
 
 fn require_terminal() -> Result<(), String> {

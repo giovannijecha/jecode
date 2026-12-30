@@ -100,13 +100,13 @@ fn turn_summary_survives_local_commands_and_copy_feedback() {
     let done = status(&app);
     assert_eq!(done, "  12.0s");
 
-    app.input(Decoded::Text("/settings".into())).unwrap();
+    app.input(Decoded::Text("/mode".into())).unwrap();
     key(&mut app, 13, 0);
     assert!(matches!(
         app.state.selector.as_ref().unwrap().purpose,
-        selector::Purpose::Settings
+        selector::Purpose::Mode { .. }
     ));
-    assert_eq!(status(&app), done, "while Settings owns the dock");
+    assert_eq!(status(&app), done, "while Mode owns the dock");
     key(&mut app, 27, 0);
     assert_eq!(status(&app), done, "back at the composer");
 

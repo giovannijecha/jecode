@@ -92,7 +92,7 @@ fn temporary_media_reads_accept_alias_and_native_path() {
     let area = store.temporary_area("123-1-0").unwrap();
     let temp = area.ensure().unwrap();
     tools.configure_temporary(area);
-    let pool = store.attachments();
+    let pool = store.attachments("123-1-0");
     tools.configure_attachments(pool.clone());
 
     let image = crate::attachments::tests::png(4, 2);

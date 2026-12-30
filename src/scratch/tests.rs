@@ -128,28 +128,30 @@ fn all_four_tools_share_the_session_area_without_changing_the_project_cwd() {
             .unwrap()
             .contains("after")
     );
-    let output = call(
-        &tools,
-        "bash",
-        &[(
-            "command",
-            concat!(
-                "set -e; cat project.txt; bash \"$JECODE_TMP/probes/check.sh\"; ",
-                "test -n \"$TMPDIR\"; test -n \"$TEMP\"; test -n \"$TMP\"; ",
-                "created=$(mktemp \"$TMPDIR/check.XXXXXXXXXX\"); printf 'temp' > \"$created\"; ",
-                "printf '%s\\n' \"$created\""
-            ),
-        )],
+    let output = tools.execute(
+        "execute",
+        &crate::test_support::execute_args(&[
+            "cat:project.txt",
+            "cat-next",
+            "tmp:probes/check.sh",
+            "check-tmp",
+        ])
+        .encode(),
     );
     assert_eq!(
-        output.get("exit_code"),
+        output.get("root_exit_code"),
         Some(&Value::number(0)),
         "{output:?}"
     );
-    let stdout = output.get("stdout").unwrap().as_str().unwrap();
+    let stdout = output
+        .get("stdout")
+        .and_then(|s| s.get("head"))
+        .unwrap()
+        .as_str()
+        .unwrap();
     let mut lines = stdout.lines();
     assert_eq!(lines.next(), Some("project"));
-    assert_eq!(lines.next(), Some("after"));
+    assert!(lines.next().unwrap().contains("after"));
     let generated = fs::canonicalize(lines.next().unwrap()).unwrap();
     assert!(
         generated.starts_with(&root),
@@ -192,20 +194,37 @@ fn native_windows_children_use_the_same_temporary_area() {
         crate::redact::Redactor::empty(),
     );
     tools.configure_temporary(temporary);
-    let output = call(
-        &tools,
-        "bash",
-        &[(
-            "command",
-            "powershell.exe -NoProfile -NonInteractive -Command '[System.IO.Path]::GetTempFileName()'",
-        )],
+    let output = tools.execute(
+        "execute",
+        &Value::object([
+            ("executable", Value::string("powershell.exe")),
+            (
+                "args",
+                Value::Array(vec![
+                    Value::string("-NoProfile"),
+                    Value::string("-NonInteractive"),
+                    Value::string("-Command"),
+                    Value::string("[System.IO.Path]::GetTempFileName()"),
+                ]),
+            ),
+        ])
+        .encode(),
     );
     assert_eq!(
-        output.get("exit_code"),
+        output.get("root_exit_code"),
         Some(&Value::number(0)),
         "{output:?}"
     );
-    let file = fs::canonicalize(output.get("stdout").unwrap().as_str().unwrap().trim()).unwrap();
+    let file = fs::canonicalize(
+        output
+            .get("stdout")
+            .and_then(|s| s.get("head"))
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .trim(),
+    )
+    .unwrap();
     assert!(file.starts_with(root));
     assert_eq!(fs::read_dir(project.path()).unwrap().count(), 0);
 }

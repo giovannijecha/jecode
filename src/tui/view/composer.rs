@@ -1,11 +1,10 @@
 //! A single dock, shared by draft, completion, filters, questions and guards.
 use super::{
-    Interaction, agents, footer, information, menus,
+    Interaction, footer, menus,
     panel::{self, Part, Sheet},
-    processes, status, todo,
+    status,
 };
 mod editor;
-mod field;
 use crate::tui::{
     line::Line,
     state::State,
@@ -54,10 +53,6 @@ pub(super) fn render(
 fn sheet(state: &State, columns: usize) -> Option<Sheet<'_>> {
     match state.interaction() {
         Interaction::Quit => Some(super::quit::sheet(state, state.quitting.as_ref()?, columns)),
-        Interaction::Processes => Some(processes::sheet(state.processes.as_ref()?, columns)),
-        Interaction::Agents => Some(agents::sheet(state, state.agents_panel.as_ref()?, columns)),
-        Interaction::Todo => Some(todo::sheet(state, state.todo_panel.as_ref()?, columns)),
-        Interaction::Information => Some(information::sheet(state.information.as_ref()?, columns)),
         Interaction::Selector => Some(menus::sheet(state.selector.as_ref()?, columns)),
         Interaction::Completion => Some(super::commands::sheet(state, columns)),
         Interaction::Compose => None,
@@ -71,7 +66,7 @@ struct Rows {
 
 /// The same measurement drives navigation and display. The menu never borrows
 /// the draft, except for slash completion where the draft *is* the filter.
-fn measured(state: &State, sheet: &Sheet, columns: usize, height: usize) -> (Rows, usize) {
+fn measured(state: &State, sheet: &Sheet, columns: usize, height: usize) -> Rows {
     let limit = window(state).min(height.saturating_sub(6).max(1));
     let mut field = Vec::new();
     let mut cursor = None;
@@ -80,19 +75,18 @@ fn measured(state: &State, sheet: &Sheet, columns: usize, height: usize) -> (Row
         cursor = Some(input.cursor);
         field = input.lines;
     } else if let Some(filter) = &sheet.field {
-        let (lines, at) = field::rows(filter, columns, limit);
+        let (lines, at) = editor::field_rows(filter, columns, limit);
         field = lines;
         cursor = Some(at);
     }
     let field_height = field.len() + usize::from(!field.is_empty());
-    let fixed = 1 + sheet.head.len() + field_height + (sheet.tail)(true).len();
+    let fixed = 1 + field_height + sheet.tail.len();
     let mut capacity = panel::room(state.height, height, fixed);
     loop {
         let mut parts = vec![(
             rule(columns, HAIRLINE, &sheet.title, &sheet.aside),
             Part::Keep,
         )];
-        parts.extend(sheet.head.iter().cloned().map(|line| (line, Part::Header)));
         let first = parts.len();
         parts.extend((sheet.body)(capacity));
         let body = first..parts.len();
@@ -101,7 +95,7 @@ fn measured(state: &State, sheet: &Sheet, columns: usize, height: usize) -> (Row
         }
         let caret = cursor.map(|(row, col)| (parts.len() + row, col));
         parts.extend(field.iter().cloned().map(|line| (line, Part::Draft)));
-        let keys = (sheet.tail)(sheet.total.is_none_or(|total| total > capacity));
+        let keys = &sheet.tail;
         // On two rows a read-only sheet can keep its content and controls, not also its title.
         if height == 2
             && caret.is_none()
@@ -112,7 +106,7 @@ fn measured(state: &State, sheet: &Sheet, columns: usize, height: usize) -> (Row
             parts[0].1 = Part::Chrome;
         }
         let last = keys.len().saturating_sub(1);
-        for (i, key) in keys.into_iter().enumerate() {
+        for (i, key) in keys.iter().enumerate() {
             let part = if sheet.confirming {
                 Part::Focus
             } else if i == last {
@@ -120,10 +114,10 @@ fn measured(state: &State, sheet: &Sheet, columns: usize, height: usize) -> (Row
             } else {
                 Part::Row(0)
             };
-            let line = if i == last && panel::cells(&key) + 5 <= columns {
-                rule(columns, HAIRLINE, &[], &key)
+            let line = if i == last && panel::cells(key) + 5 <= columns {
+                rule(columns, HAIRLINE, &[], key)
             } else {
-                key.shortened(columns)
+                key.clone().shortened(columns)
             };
             parts.push((line, part));
         }
@@ -133,7 +127,7 @@ fn measured(state: &State, sheet: &Sheet, columns: usize, height: usize) -> (Row
             .count()
             .min(capacity);
         if visible == 0 || visible >= capacity {
-            return (Rows { parts, caret }, visible);
+            return Rows { parts, caret };
         }
         capacity = visible;
     }
@@ -153,41 +147,9 @@ fn panel_alert(state: &State, height: usize) -> bool {
         })
 }
 
-/// Navigation uses the same footer and alert budget as paint.
-pub(super) fn panel_height(state: &State, height: usize) -> usize {
-    let footer = footer::height(state.width);
-    let room = if height >= 6 + footer {
-        height - footer
-    } else {
-        height
-    };
-    room.saturating_sub(usize::from(panel_alert(state, height)))
-}
-
-pub(super) fn panel_room(state: &State) -> usize {
-    panel_dimensions(state).1
-}
-pub(super) fn panel_dimensions(state: &State) -> (usize, usize) {
-    let columns = state.width.max(1);
-    sheet(state, columns).map_or((0, 0), |sheet| {
-        let height = super::chrome_height(state).min(state.height);
-        let room = panel_height(state, height);
-        let visible = measured(state, &sheet, columns, room).1;
-        (sheet.total.unwrap_or(visible), visible)
-    })
-}
 fn docked(state: &State, sheet: &Sheet, columns: usize, height: usize) -> Dock {
-    let (rows, _) = measured(state, sheet, columns, height);
+    let rows = measured(state, sheet, columns, height);
     panel::fitted(rows.parts, rows.caret, height)
-}
-#[cfg(test)]
-pub(super) fn panel_rows(sheet: &Sheet, columns: usize, height: usize) -> Vec<Line> {
-    let state = State {
-        width: columns,
-        height,
-        ..State::default()
-    };
-    docked(&state, sheet, columns, height).0
 }
 
 fn window(state: &State) -> usize {
@@ -201,10 +163,25 @@ fn draft(state: &State, columns: usize, height: usize) -> Dock {
     let mut lower = Vec::new();
     let mut hint = Line::default();
     if let Some((message, paused)) = state.queue.pending() {
-        let name = if paused { "Paused" } else { "Queued" };
-        if state.editor.text.is_empty() {
-            hint = Line::new("↑ edit", MUTED);
-        }
+        let steering = !paused && state.queue.steering();
+        let name = if paused {
+            "Paused"
+        } else if steering {
+            "Steering"
+        } else {
+            "Queued"
+        };
+        let can_steer = state
+            .activity
+            .as_ref()
+            .is_some_and(|activity| !activity.stopping)
+            && state.queue.can_steer();
+        hint = match (state.editor.text.is_empty(), can_steer) {
+            (true, true) => Line::new("↑ edit · Ctrl+T steer", MUTED),
+            (true, false) => Line::new("↑ edit", MUTED),
+            (false, true) => Line::new("Ctrl+T steer", MUTED),
+            (false, false) => Line::default(),
+        };
         let room = columns.saturating_sub(panel::cells(&hint) + 8);
         let first = text::clean(message.lines().next().unwrap_or(""));
         upper.push(Line::new(

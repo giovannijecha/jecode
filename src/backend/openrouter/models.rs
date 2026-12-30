@@ -1,13 +1,78 @@
-use super::{Api, validate_model};
+use super::{Api, Failure, Limits, OpenRouter, validate_model};
 use crate::backend::Model;
 use crate::effort::Effort;
 use crate::json::Value;
+
+impl OpenRouter {
+    pub fn limits(&mut self) -> Result<Option<Limits>, Failure> {
+        if let Some(limits) = self.limits {
+            return Ok(limits);
+        }
+        let value = self.api.send(
+            "GET",
+            &format!(
+                "/models?supported_parameters=tools&q={}&limit=10",
+                crate::auth::oauth::encode_component(&self.model)
+            ),
+            None,
+        )?;
+        let data = value
+            .get("data")
+            .and_then(Value::as_array)
+            .ok_or("OpenRouter returned an invalid model catalog")?;
+        let model = data
+            .iter()
+            .find(|model| model.get("id").and_then(Value::as_str) == Some(&self.model));
+        self.efforts = model.map(efforts);
+        self.inputs = model
+            .and_then(|model| model.get("architecture"))
+            .and_then(|architecture| architecture.get("input_modalities"))
+            .and_then(Value::as_array)
+            .map(|inputs| {
+                inputs
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            });
+        let limits = model.and_then(|model| {
+            let context = model
+                .get("context_length")
+                .and_then(Value::as_usize)
+                .filter(|tokens| *tokens > 0)?;
+            let output = model
+                .get("top_provider")
+                .and_then(|provider| provider.get("max_completion_tokens"))
+                .and_then(Value::as_usize)
+                .filter(|tokens| *tokens > 0);
+            Some(Limits::new(context, output))
+        });
+        self.limits = Some(limits);
+        Ok(limits)
+    }
+
+    /// Limits already read for this model, without contacting the catalog.
+    pub fn known_limits(&self) -> Option<Limits> {
+        self.limits.flatten()
+    }
+
+    #[cfg(test)]
+    pub fn fixture_limits(&mut self, context: usize, output: Option<usize>) {
+        self.limits = Some(Some(Limits::new(context, output)));
+    }
+
+    /// A catalog entry without a context length.
+    #[cfg(test)]
+    pub fn fixture_unknown_limits(&mut self) {
+        self.limits = Some(None);
+    }
+}
 
 impl Api {
     pub fn models(&self, query: &str) -> Result<Vec<Model>, String> {
         let path = format!(
             "/models?supported_parameters=tools&q={}&limit=10",
-            percent_encode(query)
+            crate::auth::oauth::encode_component(query)
         );
         let value = self.request("GET", &path, None)?;
         parse_models(value, 10)
@@ -93,18 +158,7 @@ fn price(value: Option<&Value>) -> Option<f64> {
     (value.is_finite() && value >= 0.0).then_some(value)
 }
 
-pub(super) fn percent_encode(text: &str) -> String {
-    use std::fmt::Write;
-    let mut encoded = String::new();
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            encoded.push(char::from(byte));
-        } else {
-            write!(encoded, "%{byte:02X}").expect("writing to a string");
-        }
-    }
-    encoded
-}
-
+#[cfg(test)]
+mod capacity_tests;
 #[cfg(test)]
 mod tests;

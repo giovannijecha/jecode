@@ -4,8 +4,8 @@ use super::{
     App, Feedback, Kind, activity,
     feedback::{DRAFT_PAUSED, Ending},
     keys::Decoder,
+    selector::Purpose,
     terminal::Input,
-    view::Interaction,
 };
 use crate::{attachments::Prompt, backend::FailureReason, events::Event};
 use std::time::Instant;
@@ -69,27 +69,27 @@ impl App {
         Ok(false)
     }
 
-    /// Do not replace the conversation under a panel. Slash completion still
-    /// belongs to the composer and does not hold up pending work.
+    /// Pending work keeps moving under read-only panels and pickers;
+    /// only quitting or switching/deleting a conversation holds it.
     pub(super) fn can_dispatch(&self) -> bool {
-        self.setup.is_none()
-            && self.idle()
-            && matches!(
-                self.state.interaction(),
-                Interaction::Compose | Interaction::Completion
+        self.idle()
+            && self.state.quitting.is_none()
+            && !matches!(
+                self.state.selector.as_ref().map(|menu| &menu.purpose),
+                Some(Purpose::Sessions { .. })
             )
     }
 
     pub(super) fn queue_ready(&self) -> bool {
-        self.can_dispatch() && self.state.queue.has_queued()
+        self.can_dispatch()
+            && self.state.queue.has_queued()
+            && (!self.state.queue.has_queued_command() || !self.state.has_panel())
     }
 
     pub(super) fn poll(&mut self) -> Result<bool, String> {
         let mut dirty = self.state.expire_feedback(Instant::now());
-        dirty |= self.poll_auth_updates();
         dirty |= self.poll_job()?;
         dirty |= self.poll_imports();
-        dirty |= self.poll_references();
         dirty |= self.finish_delete(false)?;
         for _ in 0..32 {
             let Some(event) = self.next_event() else {
@@ -106,7 +106,6 @@ impl App {
             self.reconcile_accepted();
             self.state.settle_tools(&agent.archive());
             self.state.finish_stream();
-            self.state.close_tools();
             let activity = self.state.activity.take();
             let cancelled = activity.as_ref().is_some_and(|activity| activity.stopping);
             let (usage, served) = agent.take_turn_summary();
@@ -122,8 +121,9 @@ impl App {
                     }
                 }
                 result => {
-                    // A process ending later must not undo this stop or failure.
+                    // A process or collaborator ending later must not undo this stop or failure.
                     self.process_auto_resume = false;
+                    self.collaboration_auto_resume = false;
                     let error = result.err().unwrap_or_else(|| "Turn interrupted".into());
                     self.pause_draft();
                     self.state.clear_progress();
@@ -166,7 +166,7 @@ impl App {
                         joined(facts),
                     );
                     if key {
-                        notice = notice.action("/settings", "update key");
+                        notice = notice.action("jecode providers", "update credentials");
                     }
                     self.state.notify(notice);
                     self.edited();
@@ -191,10 +191,8 @@ impl App {
             }
         }
         dirty |= self.poll_processes();
-        dirty |= self.refresh_processes(false);
         dirty |= self.refresh_agents();
         dirty |= self.refresh_mode();
-        dirty |= self.refresh_todo();
         if !self.exit_requested {
             dirty |= self.start_collaboration_continuation();
             dirty |= self.start_process_continuation();
@@ -282,7 +280,6 @@ impl App {
             return;
         }
         self.state.finish_stream();
-        self.state.close_tools();
         for prompt in &prompts {
             if let Some(submission) = &mut self.submission {
                 submission.accepted(prompt.clone(), self.state.items.len());

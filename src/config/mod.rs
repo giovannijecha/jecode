@@ -1,8 +1,6 @@
 mod storage;
-mod theme;
 
 pub use storage::Store;
-pub use theme::Theme;
 
 use crate::backend::CacheRetention;
 pub use crate::backend::{validate_id as validate_backend_id, validate_model};
@@ -11,8 +9,36 @@ use crate::json::Value;
 use crate::mode::Mode;
 use std::collections::BTreeMap;
 use std::path::Path;
-#[cfg(test)]
-use std::path::PathBuf;
+
+/// Which inks the interface draws with. It never paints a background, so a choice that
+/// does not match the terminal reads badly rather than drawing a rectangle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Theme {
+    /// Follows the terminal's reported background, dark when it does not answer.
+    #[default]
+    Auto,
+    Dark,
+    Light,
+}
+
+impl Theme {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Dark, Self::Light];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+
+    pub fn parse(value: &str) -> Result<Self, String> {
+        Self::ALL
+            .into_iter()
+            .find(|theme| theme.id() == value)
+            .ok_or_else(|| "Theme must be \"auto\", \"dark\" or \"light\"".into())
+    }
+}
 
 // Deliberately no Debug implementation: settings contain a plaintext credential.
 #[derive(Clone)]
@@ -51,7 +77,7 @@ impl std::fmt::Display for ServiceError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.diagnostic)?;
         if let Some(settings) = self.settings {
-            write!(formatter, "; open {settings}")?;
+            write!(formatter, "; run `{settings}`")?;
         }
         Ok(())
     }
@@ -96,7 +122,7 @@ impl Settings {
                         _ => unreachable!(),
                     }
                     .into(),
-                    settings: Some("Settings > Providers"),
+                    settings: Some("jecode providers"),
                 })?;
             crate::backend::Services::for_credential(&session.credential()).map_err(Into::into)
         } else {
@@ -110,7 +136,7 @@ impl Settings {
                         .map_or(id, |info| info.name);
                     ServiceError {
                         diagnostic: format!("{name} has no saved API key"),
-                        settings: Some("Settings > Providers"),
+                        settings: Some("jecode providers"),
                     }
                 })?;
             crate::backend::Services::for_backend(id, key.to_owned()).map_err(Into::into)
@@ -251,11 +277,6 @@ impl Settings {
             theme: Theme::default(),
             default_mode: Mode::default(),
         };
-        if !api_key.is_empty() {
-            settings
-                .credentials
-                .insert(backend_id.into(), api_key.into());
-        }
         if let Some(value) = selection.get("effort") {
             settings.effort = Effort::parse(value.as_str().ok_or("Invalid selected effort")?)?;
         }
@@ -301,23 +322,11 @@ impl Settings {
     }
 }
 
-pub fn validate_key(key: &str) -> Result<(), String> {
-    crate::backend::validate_credential("openrouter", key)
-}
-
 fn validate_saved_key(backend_id: &str, key: &str) -> Result<(), String> {
     if !key.is_empty() && crate::backend::info(backend_id).is_some_and(|info| info.uses_api_key()) {
         crate::backend::validate_credential(backend_id, key)?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-pub fn directory(
-    override_path: Option<PathBuf>,
-    user_home: Option<PathBuf>,
-) -> Result<PathBuf, String> {
-    crate::storage::resolve_home_dir(override_path, user_home)
 }
 
 pub fn environment_settings(

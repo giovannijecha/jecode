@@ -64,132 +64,42 @@ fn editing_dismisses_visible_warnings_but_keeps_errors() {
 }
 
 #[test]
-fn tool_labels_ignore_presentation_metadata_and_use_a_verb_and_a_short_target() {
-    let arguments = |pairs: &[(&str, &str)]| {
-        Value::Object(
-            pairs
-                .iter()
-                .map(|(key, value)| ((*key).into(), Value::string(*value)))
-                .collect(),
-        )
-    };
-    for (name, pairs, label) in [
-        (
-            "bash",
-            vec![("command", "cargo test auth")],
-            "Running cargo test auth",
-        ),
-        (
-            "bash",
-            vec![("command", "cargo test auth\necho done")],
-            "Running cargo test auth",
-        ),
-        (
-            "read",
-            vec![("path", "src/tui/view/status.rs")],
-            "Reading status.rs",
-        ),
-        (
-            "read",
-            vec![("path", "skill:review/SKILL.md")],
-            "Loading skill review",
-        ),
-        (
-            "edit",
-            vec![("path", r"C:\repo\main.rs")],
-            "Editing main.rs",
-        ),
-        ("write", vec![("path", "NOTES.md")], "Writing NOTES.md"),
-        ("list", vec![], "Listing ."),
-        ("list", vec![("path", "src/tools")], "Listing tools"),
-        (
-            "search",
-            vec![("query", "Cancellation")],
-            "Searching Cancellation",
-        ),
-        ("search", vec![("query", "needle")], "Searching needle"),
-        (
-            "web",
-            vec![("action", "fetch"), ("url", "https://docs.rs/serde?x=1")],
-            "Fetching docs.rs",
-        ),
-        (
-            "browser",
-            vec![
-                ("action", "open"),
-                (
-                    "url",
-                    "http://user:fixture@localhost:3000/private?token=hidden",
-                ),
-            ],
-            "Browsing localhost:3000",
-        ),
-        (
-            "process",
-            vec![("action", "poll"), ("process_id", "p3")],
-            "Polling p3",
-        ),
-        (
-            "web",
-            vec![("url", "https://user:fixture@docs.example/#private")],
-            "Fetching docs.example",
-        ),
-        (
-            "browser",
-            vec![("url", "data:text/plain,private")],
-            "Browsing",
-        ),
-        ("process", vec![("action", "list")], "Listing processes"),
-        ("custom", vec![], "Running custom"),
-    ] {
-        assert_eq!(tool_label(name, &arguments(&pairs)), label);
-    }
-    let long = "x".repeat(60);
-    assert_eq!(
-        text::cells(&tool_label("bash", &arguments(&[("command", &long)]))),
-        8 + TARGET
-    );
-    // A multi-file edit counts its files; one entry names its file.
-    let files = |paths: &[&str]| {
-        let files = paths
-            .iter()
-            .map(|path| Value::object([("path", Value::string(*path))]))
-            .collect();
-        Value::object([("files", Value::Array(files))])
-    };
-    assert_eq!(
-        tool_label("edit", &files(&["src/a.rs", "src/b.rs", "c.rs"])),
-        "Editing 3 files"
-    );
-    assert_eq!(tool_label("edit", &files(&["src/a.rs"])), "Editing a.rs");
-    assert_eq!(
-        tool_label(
-            "read",
-            &Value::object([("path", Value::string("src/a.rs"))])
-        ),
-        "Reading a.rs"
-    );
-}
-
-#[test]
-fn multiple_live_tools_show_a_count_until_only_one_remains() {
-    use crate::events::Event;
+fn running_tools_keep_the_turn_phase_without_per_tool_labels() {
+    use crate::{events::Event, json::Value};
     let mut state = State {
         activity: Some(Activity::new()),
         ..State::default()
     };
-    for (id, path) in [("a", "src/first.rs"), ("b", "src/second.rs")] {
+    for (id, name, args) in [
+        (
+            "a",
+            "process",
+            Value::object([
+                ("action", Value::string("poll")),
+                ("process_id", Value::string("process-123")),
+            ]),
+        ),
+        (
+            "b",
+            "read",
+            Value::object([("path", Value::string("a.rs"))]),
+        ),
+    ] {
         state.event(Event::ToolStarted {
             id: id.into(),
-            name: "read".into(),
-            arguments: Value::object([("path", Value::string(path))]),
+            name: name.into(),
+            arguments: args,
         });
     }
-    assert_eq!(verb(&state), "2 tools running");
+    assert_eq!(verb(&state), "Working");
     for columns in [40, 80] {
         let line = shown(&state, columns);
-        assert!(line.plain().contains("2 tools running"), "{}", line.plain());
-        assert!(text::cells(&line.plain()) <= columns);
+        let plain = line.plain();
+        assert!(plain.starts_with("Working"), "{plain}");
+        assert!(
+            !plain.contains('↳') && !plain.contains("Polling") && !plain.contains("process-123")
+        );
+        assert!(text::cells(&plain) <= columns);
     }
     state.event(Event::ToolFinished {
         id: "b".into(),
@@ -197,7 +107,7 @@ fn multiple_live_tools_show_a_count_until_only_one_remains() {
         summary: "done".into(),
         result: Value::object([]),
     });
-    assert_eq!(verb(&state), "Reading first.rs");
+    assert_eq!(verb(&state), "Working");
 }
 
 #[test]

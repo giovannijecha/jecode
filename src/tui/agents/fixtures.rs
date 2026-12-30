@@ -1,5 +1,9 @@
-use super::{list, number, set, value};
+use super::{number, set, value};
 use crate::json::Value;
+
+fn list<'a>(record: &'a Value, key: &str) -> &'a [Value] {
+    record.get(key).and_then(Value::as_array).unwrap_or(&[])
+}
 
 pub(super) fn record(number: usize, state: &str) -> Value {
     let mut record = Value::object([

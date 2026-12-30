@@ -145,7 +145,7 @@ fn resizing_during_streaming_then_tools_and_finalization_never_saves_provisional
     let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
     assert_eq!(normalized.matches("retained paragraph").count(), 30);
     assert_eq!(text.matches("A completed answer.").count(), 1);
-    assert_eq!(text.matches("inspect-command").count(), 1);
+    assert_eq!(text.matches("─ tool use ─").count(), 1);
     assert!(!text.contains("captured output"));
     assert_eq!(text.matches("All done.").count(), 1);
     assert_clean_history(&screen);
@@ -239,14 +239,7 @@ fn selectors_preserve_query_selection_and_the_separate_draft_in_very_short_windo
     let mut state = State::default();
     state.editor.insert("separate draft🙂");
     let draft = state.editor.clone();
-    state.selector = Some(Selector::settings(
-        "fixture/model",
-        crate::effort::Effort::Default,
-        80,
-        Default::default(),
-        Default::default(),
-        Default::default(),
-    ));
+    state.selector = Some(Selector::commands(|_| false));
     state.selector.as_mut().unwrap().selected = 4;
     let mut screen = Screen::new(state.width, state.height);
     let mut display = Display::new((state.width, state.height));
@@ -261,7 +254,7 @@ fn selectors_preserve_query_selection_and_the_separate_draft_in_very_short_windo
         );
         if height >= 3 {
             assert!(
-                screen.visible().contains("Providers"),
+                screen.visible().contains("/mode"),
                 "{height}: {}",
                 screen.visible()
             );
@@ -278,7 +271,7 @@ fn selectors_preserve_query_selection_and_the_separate_draft_in_very_short_windo
             efforts: vec![crate::effort::Effort::Default],
         })
         .collect();
-    let mut menu = Selector::models(&models, false, "fixture/model");
+    let mut menu = Selector::models(&models, "fixture/model");
     menu.editor.insert("model");
     menu.refresh();
     menu.selected = 9;

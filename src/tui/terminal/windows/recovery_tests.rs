@@ -46,22 +46,7 @@ pub(super) fn fixture(path: &Path) {
     app.renderer
         .draw(&app.state, "fixture/model", "fixture directory")
         .unwrap();
-    let script = format!(
-        "Add-Type -TypeDefinition @'\n{}\n'@\n[JecodeConsoleProbe]::Snapshot()",
-        include_str!("native_probe.cs")
-    );
-    let output = std::process::Command::new("powershell.exe")
-        .args([
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &script,
-        ])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    let screen = String::from_utf8(output.stdout).unwrap();
+    let screen = super::native_tests::probe();
     let cells = screen.lines().nth(1).unwrap();
     assert_eq!(
         cells.matches("NATIVE_RECOVERED_REQUEST").count(),

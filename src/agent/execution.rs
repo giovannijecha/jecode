@@ -152,6 +152,7 @@ impl Agent {
     fn started_event(&self, prepared: &Prepared<'_>) -> Event {
         let call = prepared.call;
         let mut arguments = self.redactor.value(&prepared.arguments);
+        crate::conversation::sanitize_tool_arguments(&call.name, &mut arguments);
         if call.name == "agent"
             && let Value::Object(fields) = &mut arguments
         {

@@ -45,6 +45,20 @@ fn ordinary_messages_join_in_order_and_commands_wait_without_blocking_them() {
 }
 
 #[test]
+fn steering_distinguishes_multiline_paths_from_local_commands() {
+    let inbox = Inbox::default();
+    let path = "/tmp/example\nInspect this path";
+    inbox.with(|entries| {
+        entries.push_queued(" /new\n".into()).unwrap();
+        entries.push_queued(path.into()).unwrap();
+        entries.record();
+        assert!(entries.steer());
+    });
+    assert_eq!(accept_all(&inbox), [path]);
+    inbox.with(|entries| assert_eq!(entries.pop_front().unwrap(), " /new\n"));
+}
+
+#[test]
 fn messages_wait_until_the_interface_records_them() {
     let inbox = Inbox::default();
     inbox.with(|entries| entries.push("draft".into()).unwrap());

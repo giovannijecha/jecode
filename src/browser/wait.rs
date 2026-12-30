@@ -26,8 +26,8 @@ pub(super) fn run(
 ) -> Result<Value, String> {
     let condition = Condition {
         tab: id,
-        selector: arguments.get("selector").and_then(Value::as_str),
-        text: arguments.get("text").and_then(Value::as_str),
+        selector: super::optional_str(arguments, "selector")?,
+        text: super::optional_str(arguments, "text")?,
         timeout,
         started: Instant::now(),
     };

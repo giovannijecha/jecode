@@ -2,7 +2,6 @@ use super::*;
 use crate::{
     backend::{Model, openrouter::OpenRouter},
     effort::Effort,
-    json::Value,
     test_support::{Directory, HttpFixture},
     tools::Tools,
 };
@@ -49,31 +48,6 @@ fn held_model_and_effort_preview_the_choices_applied_after_the_turn() {
 }
 
 #[test]
-fn validated_key_is_used_by_later_menus_while_the_agent_is_held() {
-    let directory = Directory::new();
-    let fixture = HttpFixture::new(vec![(200, Value::object([("data", Value::Array(vec![]))]))]);
-    let mut app = app(&directory, &fixture);
-    let _agent = app.hold();
-    let services = app
-        .facts()
-        .services
-        .with_credential("replacement-fixture-key".into())
-        .unwrap();
-    app.finish_key("replacement-fixture-key".into(), Ok(services))
-        .unwrap();
-    app.open_model_providers(false);
-    super::tests::wait_until(&mut app, |app| app.job.is_none());
-    let requests = fixture.finish();
-    assert_eq!(requests.len(), 1);
-    assert!(
-        requests[0]
-            .headers
-            .iter()
-            .any(|header| header == "Authorization: Bearer replacement-fixture-key")
-    );
-}
-
-#[test]
 fn model_menu_marks_the_held_choice_as_current() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![]);
@@ -94,7 +68,7 @@ fn model_menu_marks_the_held_choice_as_current() {
             efforts: vec![Effort::Default],
         })
         .collect();
-    let menu = app.models_menu(false);
+    let menu = app.models_menu();
     assert!(matches!(
         menu.options[1].badge,
         Some(selector::Badge::Current)

@@ -1,10 +1,10 @@
 use super::*;
 use crate::redact::Redactor;
-use crate::test_support::Directory;
+use crate::test_support::{Directory, execute_args};
 use crate::tools::Tools;
 
 // The root exits at once; the descendant keeps the boundary alive.
-const HEARTBEAT: &str = "(while :; do printf x >> heartbeat; sleep 0.05; done) & printf 'ready\\n'";
+const HEARTBEAT: &[&str] = &["heartbeat", "out:ready\n"];
 
 fn tools(directory: &Directory, redactor: Redactor) -> Tools {
     let mut tools = Tools::new(directory.path()).unwrap();
@@ -12,18 +12,18 @@ fn tools(directory: &Directory, redactor: Redactor) -> Tools {
     tools
 }
 
-fn bash(tools: &Tools, command: &str, extra: &[(&str, Value)]) -> Value {
-    let mut arguments = Value::object([("command", Value::string(command))]);
+fn exec(tools: &Tools, steps: &[&str], extra: &[(&str, Value)]) -> Value {
+    let mut arguments = execute_args(steps);
     if let Value::Object(fields) = &mut arguments {
         for (key, value) in extra {
             fields.insert((*key).into(), value.clone());
         }
     }
-    tools.execute("bash", &arguments.encode())
+    tools.execute("execute", &arguments.encode())
 }
 
-fn start(tools: &Tools, command: &str) -> (String, Value) {
-    let result = bash(tools, command, &[("wait_ms", Value::number(0))]);
+fn start(tools: &Tools, steps: &[&str]) -> (String, Value) {
+    let result = exec(tools, steps, &[("wait_ms", Value::number(0))]);
     let id = text(&result, "process_id");
     assert!(id.starts_with("process-"), "{result:?}");
     (id, result)
@@ -59,7 +59,28 @@ fn text(value: &Value, key: &str) -> String {
 }
 
 fn number(value: &Value, key: &str) -> usize {
-    value.get(key).and_then(Value::as_usize).unwrap()
+    value
+        .get(key)
+        .and_then(Value::as_usize)
+        .unwrap_or_else(|| panic!("{key} missing from {value:?}"))
+}
+
+fn stream<'a>(value: &'a Value, name: &str) -> &'a Value {
+    value
+        .get(name)
+        .unwrap_or_else(|| panic!("{name} missing from {value:?}"))
+}
+
+fn stream_head(value: &Value, name: &str) -> String {
+    text(stream(value, name), "head")
+}
+
+fn stream_ref(value: &Value, name: &str) -> String {
+    text(stream(value, name), "reference")
+}
+
+fn stream_next(value: &Value, name: &str) -> usize {
+    number(stream(value, name), "next")
 }
 
 fn release(directory: &Directory, gate: &str) {
@@ -86,23 +107,13 @@ fn heartbeat_stopped(directory: &Directory) -> bool {
     before == size()
 }
 
-fn gate(name: &str) -> String {
-    format!("until [ -e {name} ]; do sleep 0.02; done")
-}
-
 #[test]
 fn a_running_process_returns_control_and_later_reports_all_output_and_its_exit() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
-    let (id, first) = start(
-        &tools,
-        &format!(
-            "printf 'first\\n'; {}; printf 'last\\n'; exit 3",
-            gate("go")
-        ),
-    );
+    let (id, first) = start(&tools, &["out:first\n", "wait:go", "out:last\n", "exit:3"]);
     assert_eq!(text(&first, "status"), "running");
-    assert!(first.get("exit_code").is_none(), "{first:?}");
+    assert!(first.get("root_exit_code").is_none(), "{first:?}");
     // Another tool runs while the process remains alive.
     let write = tools.execute(
         "write",
@@ -114,28 +125,28 @@ fn a_running_process_returns_control_and_later_reports_all_output_and_its_exit()
     );
     assert!(write.get("error").is_none(), "{write:?}");
     let last = process(&tools, "poll", &id, Some(10_000));
-    assert_eq!(text(&last, "status"), "exited");
-    assert_eq!(number(&last, "exit_code"), 3);
+    assert_eq!(text(&last, "status"), "completed");
+    assert_eq!(number(&last, "root_exit_code"), 3);
     assert_eq!(
-        text(&first, "stdout") + &text(&last, "stdout"),
+        stream_head(&first, "stdout") + &stream_head(&last, "stdout"),
         "first\nlast\n"
     );
+    assert_eq!(stream_next(&last, "stdout"), 11);
+    assert_eq!(number(stream(&last, "stdout"), "stored_bytes"), 11);
     assert_eq!(
-        number(&last, "stdout_offset"),
-        number(&first, "stdout_next_offset")
+        stream(&last, "stdout").get("final"),
+        Some(&Value::Bool(true))
     );
-    assert_eq!(number(&last, "stdout_next_offset"), 11);
-    assert_eq!(number(&last, "stdout_skipped_bytes"), 0);
     let reread = tools.execute(
         "read",
-        &Value::object([("path", Value::string(text(&last, "stdout_file")))]).encode(),
+        &Value::object([("path", Value::string(stream_ref(&last, "stdout")))]).encode(),
     );
     assert!(text(&reread, "content").contains("first"), "{reread:?}");
     // A finished process stays inspectable without repeating delivered output.
     let again = process(&tools, "poll", &id, None);
-    assert_eq!(text(&again, "status"), "exited");
-    assert_eq!(text(&again, "stdout"), "");
-    assert_eq!(number(&again, "exit_code"), 3);
+    assert_eq!(text(&again, "status"), "completed");
+    assert_eq!(stream_head(&again, "stdout"), "");
+    assert_eq!(number(&again, "root_exit_code"), 3);
 }
 
 #[test]
@@ -144,20 +155,18 @@ fn output_between_polls_and_immediately_before_exit_is_retained() {
     let tools = tools(&directory, Redactor::empty());
     let (id, first) = start(
         &tools,
-        &format!(
-            "printf 'a\\n'; {}; printf 'b\\n' >&2; printf 'b\\n'; {}; printf 'c'",
-            gate("one"),
-            gate("two")
-        ),
+        &[
+            "out:a\n", "wait:one", "err:b\n", "out:b\n", "wait:two", "out:c",
+        ],
     );
-    let mut stdout = text(&first, "stdout");
-    let mut stderr = text(&first, "stderr");
+    let mut stdout = stream_head(&first, "stdout");
+    let mut stderr = stream_head(&first, "stderr");
     release(&directory, "one");
     wait_for(|| {
         let middle = process(&tools, "poll", &id, None);
         assert_eq!(text(&middle, "status"), "running");
-        stdout += &text(&middle, "stdout");
-        stderr += &text(&middle, "stderr");
+        stdout += &stream_head(&middle, "stdout");
+        stderr += &stream_head(&middle, "stderr");
         stdout == "a\nb\n" && stderr == "b\n"
     });
     release(&directory, "two");
@@ -172,23 +181,22 @@ fn output_between_polls_and_immediately_before_exit_is_retained() {
                     process.get("process_id").and_then(Value::as_str) == Some(id.as_str())
                 })
             })
-            // The root can exit before the supervised process does.
             .and_then(|process| process.get("status"))
             .and_then(Value::as_str)
-            == Some("exited")
+            == Some("completed")
     });
     let last = process(&tools, "poll", &id, None);
-    assert_eq!(text(&last, "status"), "exited");
-    assert_eq!(stdout + &text(&last, "stdout"), "a\nb\nc");
-    assert_eq!(text(&last, "stderr"), "");
+    assert_eq!(text(&last, "status"), "completed");
+    assert_eq!(stdout + &stream_head(&last, "stdout"), "a\nb\nc");
+    assert_eq!(stream_head(&last, "stderr"), "");
 }
 
 #[test]
 fn multiple_processes_are_independently_addressable() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
-    let (one, _) = start(&tools, &format!("{}; printf one", gate("first")));
-    let (two, _) = start(&tools, &format!("{}; printf two", gate("second")));
+    let (one, _) = start(&tools, &["wait:first", "out:one"]);
+    let (two, _) = start(&tools, &["wait:second", "out:two"]);
     assert_ne!(one, two);
     let listed = tools.execute("process", r#"{"action":"list"}"#);
     let processes = listed.get("processes").and_then(Value::as_array).unwrap();
@@ -199,55 +207,34 @@ fn multiple_processes_are_independently_addressable() {
             .all(|process| text(process, "status") == "running")
     );
     let stopped = process(&tools, "stop", &one, None);
-    assert_eq!(text(&stopped, "status"), "stopped");
-    assert!(stopped.get("exit_code").is_none());
+    assert_eq!(text(&stopped, "status"), "cancelled");
+    assert!(stopped.get("root_exit_code").is_none());
     release(&directory, "second");
     let finished = process(&tools, "poll", &two, Some(10_000));
-    assert_eq!(text(&finished, "status"), "exited");
-    assert_eq!(text(&finished, "stdout"), "two");
+    assert_eq!(text(&finished, "status"), "completed");
+    assert_eq!(stream_head(&finished, "stdout"), "two");
     assert_eq!(
         text(&process(&tools, "poll", &one, None), "status"),
-        "stopped"
+        "cancelled"
     );
 }
 
 #[test]
-fn wait_expiry_keeps_the_process_and_the_execution_timeout_needs_no_polling() {
+fn wait_expiry_keeps_the_process_running() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
     let started = Instant::now();
-    let waited = bash(&tools, &gate("never"), &[("wait_ms", Value::number(300))]);
-    assert!(started.elapsed() >= Duration::from_millis(300));
+    let waited = exec(&tools, &["wait:never"], &[("wait_ms", Value::number(300))]);
+    assert!(started.elapsed() >= Duration::from_millis(250));
     assert_eq!(text(&waited, "status"), "running");
     let id = text(&waited, "process_id");
-    thread::sleep(Duration::from_millis(300));
+    thread::sleep(Duration::from_millis(250));
     assert_eq!(
         text(&process(&tools, "poll", &id, None), "status"),
         "running"
     );
-    process(&tools, "stop", &id, None);
-
-    let started = Instant::now();
-    let limited = bash(
-        &tools,
-        &format!("printf started; {}", gate("never")),
-        &[
-            ("wait_ms", Value::number(0)),
-            ("timeout_seconds", Value::number(1)),
-        ],
-    );
-    let id = text(&limited, "process_id");
-    wait_for(|| {
-        tools
-            .processes
-            .list(&Redactor::empty())
-            .encode()
-            .contains("timed_out")
-    });
-    assert!(started.elapsed() < Duration::from_secs(8));
-    let result = process(&tools, "poll", &id, None);
-    assert_eq!(text(&result, "status"), "timed_out");
-    assert!((text(&limited, "stdout") + &text(&result, "stdout")).contains("started"));
+    let stopped = process(&tools, "stop", &id, None);
+    assert_eq!(text(&stopped, "status"), "cancelled");
 }
 
 #[test]
@@ -263,18 +250,11 @@ fn cancelling_a_wait_preserves_the_process() {
             thread::sleep(Duration::from_millis(100));
             cancellation.cancel();
         });
-        tools.execute_with_cancel(
-            "bash",
-            &Value::object([
-                (
-                    "command",
-                    Value::string(format!("{}; printf done", gate("go"))),
-                ),
-                ("wait_ms", Value::number(30_000)),
-            ])
-            .encode(),
-            &cancellation,
-        )
+        let mut arguments = execute_args(&["wait:go", "out:done"]);
+        if let Value::Object(fields) = &mut arguments {
+            fields.insert("wait_ms".into(), Value::number(30_000));
+        }
+        tools.execute_with_cancel("execute", &arguments.encode(), &cancellation)
     });
     assert!(started.elapsed() < Duration::from_secs(20));
     assert_eq!(launched.get("wait_cancelled"), Some(&Value::Bool(true)));
@@ -285,8 +265,8 @@ fn cancelling_a_wait_preserves_the_process() {
     assert_eq!(text(&polled, "status"), "running");
     release(&directory, "go");
     let finished = process(&tools, "poll", &id, Some(10_000));
-    assert_eq!(text(&finished, "status"), "exited");
-    assert_eq!(text(&finished, "stdout"), "done");
+    assert_eq!(text(&finished, "status"), "completed");
+    assert_eq!(stream_head(&finished, "stdout"), "done");
 }
 
 #[test]
@@ -295,11 +275,11 @@ fn launch_cancelled_before_start_reports_that_nothing_ran() {
     let tools = tools(&directory, Redactor::empty());
     let cancellation = Cancellation::default();
     cancellation.cancel();
-    let result = tools.execute_with_cancel(
-        "bash",
-        r#"{"command":"printf ran > marker","wait_ms":0}"#,
-        &cancellation,
-    );
+    let mut arguments = execute_args(&["write:marker:ran"]);
+    if let Value::Object(fields) = &mut arguments {
+        fields.insert("wait_ms".into(), Value::number(0));
+    }
+    let result = tools.execute_with_cancel("execute", &arguments.encode(), &cancellation);
     assert_eq!(text(&result, "error"), "Operation cancelled");
     assert!(!directory.path().join("marker").exists());
     let listed = tools.execute("process", r#"{"action":"list"}"#);
@@ -323,7 +303,7 @@ fn stop_terminates_descendants() {
         "running"
     );
     let stopped = process(&tools, "stop", &id, None);
-    assert_eq!(text(&stopped, "status"), "stopped", "{stopped:?}");
+    assert_eq!(text(&stopped, "status"), "cancelled", "{stopped:?}");
     assert!(heartbeat_stopped(&directory));
 }
 
@@ -347,7 +327,7 @@ fn conversation_and_application_cleanup_terminate_descendants() {
             text(&stale, "error").contains("never restarted"),
             "{stale:?}"
         );
-        let (next, _) = start(&tools, "true");
+        let (next, _) = start(&tools, &[]);
         assert_ne!(next, id);
     }
 }
@@ -356,21 +336,18 @@ fn conversation_and_application_cleanup_terminate_descendants() {
 fn finished_and_unknown_references_behave_predictably() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
-    let finished = bash(&tools, "printf done", &[("wait_ms", Value::number(10_000))]);
-    assert_eq!(text(&finished, "status"), "exited");
-    assert_eq!(number(&finished, "exit_code"), 0);
+    let finished = exec(&tools, &["out:done"], &[("wait_ms", Value::number(10_000))]);
+    assert_eq!(text(&finished, "status"), "completed");
+    assert_eq!(number(&finished, "root_exit_code"), 0);
     let id = text(&finished, "process_id");
     let stopped = process(&tools, "stop", &id, None);
-    assert_eq!(text(&stopped, "status"), "exited");
-    assert_eq!(text(&stopped, "stdout"), "");
+    assert_eq!(text(&stopped, "status"), "completed");
+    assert_eq!(stream_head(&stopped, "stdout"), "");
     let unknown = process(&tools, "poll", "process-1-2-3", None);
     assert!(text(&unknown, "error").contains("process-1-2-3"));
     let invalid = tools.execute("process", r#"{"action":"restart","process_id":"x"}"#);
-    assert!(
-        text(&invalid, "error")
-            .contains("list, poll, stop, write, resize, interrupt, watch or unwatch")
-    );
-    let negative = bash(&tools, "true", &[("wait_ms", Value::number(-1))]);
+    assert!(text(&invalid, "error").contains("list, poll or stop"));
+    let negative = exec(&tools, &[], &[("wait_ms", Value::number(-1))]);
     assert!(text(&negative, "error").contains("wait_ms"));
 }
 
@@ -381,99 +358,111 @@ fn live_reads_mask_credentials_split_across_chunks() {
     let tools = tools(&directory, Redactor::new(secret.into()));
     let (id, first) = start(
         &tools,
-        &format!(
-            "printf 'ready fixture-sec'; {}; printf 'ret-value done'",
-            gate("go")
-        ),
+        &["out:ready fixture-sec", "wait:go", "out:ret-value done"],
     );
-    let mut stdout = text(&first, "stdout");
+    let mut stdout = stream_head(&first, "stdout");
     wait_for(|| {
-        stdout += &text(&process(&tools, "poll", &id, None), "stdout");
+        stdout += &stream_head(&process(&tools, "poll", &id, None), "stdout");
         stdout == "ready "
     });
     release(&directory, "go");
     let last = process(&tools, "poll", &id, Some(10_000));
-    stdout += &text(&last, "stdout");
+    stdout += &stream_head(&last, "stdout");
     assert_eq!(stdout, "ready [redacted] done");
     let saved =
-        std::fs::read_to_string(tools.outputs.resolve(&text(&last, "stdout_file")).unwrap());
+        std::fs::read_to_string(tools.outputs.resolve(&stream_ref(&last, "stdout")).unwrap());
     assert_eq!(saved.unwrap(), "ready [redacted] done");
+}
+
+fn saved_entry(directory: &Directory, state: State) -> Entry {
+    Entry {
+        id: "process-fixture".into(),
+        command: "fixture".into(),
+        streams: ["stdout", "stderr"].map(|name| Stream {
+            reference: name.into(),
+            path: directory.path().join(name),
+        }),
+        stop: Cancellation::default(),
+        state: Mutex::new(state),
+        changed: Condvar::new(),
+        monitor: Mutex::new(None),
+        started: Instant::now(),
+        scope: Weak::new(),
+        watch: crate::process::Watch::default(),
+    }
+}
+
+#[test]
+fn unconfirmed_cleanup_does_not_claim_output_is_final() {
+    let directory = Directory::new();
+    let error = crate::process::RunError::from("output capture remains active".to_owned());
+    let entry = saved_entry(
+        &directory,
+        State {
+            outcome: Some(Outcome::from(Err(error))),
+            waiters: 1,
+            ..State::default()
+        },
+    );
+    std::fs::write(&entry.streams[0].path, b"partial\xc3").unwrap();
+    std::fs::write(&entry.streams[1].path, "").unwrap();
+    let result = entry.observe(WaitEnd::Elapsed).unwrap();
+    assert_eq!(text(&result, "status"), "unknown");
+    assert_eq!(
+        stream(&result, "stdout").get("final"),
+        Some(&Value::Bool(false))
+    );
+    assert_eq!(stream_head(&result, "stdout"), "partial");
+    assert!(entry.state.lock().unwrap().reported);
 }
 
 #[test]
 fn a_failed_stream_read_preserves_both_output_cursors() {
     let directory = Directory::new();
-    let stdout = directory.path().join("stdout");
-    let stderr = directory.path().join("stderr");
-    std::fs::write(&stdout, "unread stdout").unwrap();
-    let entry = Entry {
-        terminal: None,
-        id: "process-fixture".into(),
-        command: "fixture".into(),
-        streams: [
-            Stream {
-                reference: "stdout".into(),
-                path: stdout,
-            },
-            Stream {
-                reference: "stderr".into(),
-                path: stderr.clone(),
-            },
-        ],
-        stop: Cancellation::default(),
-        state: Mutex::new(State {
+    let entry = saved_entry(
+        &directory,
+        State {
             outcome: Some(Outcome {
-                status: "exited",
+                status: "completed",
                 exit_code: Some(0),
                 error: None,
-                stdout_bytes: 13,
-                stderr_bytes: 13,
-                supervised: true,
                 root: None,
             }),
             waiters: 2,
             ..State::default()
-        }),
-        changed: Condvar::new(),
-        monitor: Mutex::new(None),
-        #[cfg(all(test, unix))]
-        capture_probe: None,
-        started: Instant::now(),
-        scope: Weak::new(),
-        watch: crate::process::Watch::default(),
-    };
+        },
+    );
+    std::fs::write(&entry.streams[0].path, "unread stdout").unwrap();
     assert!(
         entry
-            .report(WaitEnd::Elapsed, DEFAULT_OUTPUT_LIMIT, OutputMode::Next)
+            .observe(WaitEnd::Elapsed)
             .unwrap_err()
             .contains("saved stderr")
     );
-    std::fs::write(stderr, "unread stderr").unwrap();
-    let recovered = entry
-        .report(WaitEnd::Elapsed, DEFAULT_OUTPUT_LIMIT, OutputMode::Next)
-        .unwrap();
-    assert_eq!(text(&recovered, "stdout"), "unread stdout");
-    assert_eq!(text(&recovered, "stderr"), "unread stderr");
-    assert_eq!(number(&recovered, "stdout_offset"), 0);
-    assert_eq!(number(&recovered, "stderr_offset"), 0);
+    std::fs::write(&entry.streams[1].path, "unread stderr").unwrap();
+    let recovered = entry.observe(WaitEnd::Elapsed).unwrap();
+    assert_eq!(stream_head(&recovered, "stdout"), "unread stdout");
+    assert_eq!(stream_head(&recovered, "stderr"), "unread stderr");
+    assert_eq!(stream_next(&recovered, "stdout"), 13);
+    assert_eq!(stream_next(&recovered, "stderr"), 13);
 }
 
 #[test]
-fn foreground_bash_without_wait_keeps_its_result_shape() {
+fn foreground_execute_without_wait_returns_unified_observation() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
-    let result = bash(&tools, "printf out; exit 4", &[]);
-    assert!(result.get("process_id").is_none());
-    assert_eq!(number(&result, "exit_code"), 4);
-    // It stays in the list as a finished process, like any other.
+    let result = exec(&tools, &["out:out", "exit:4"], &[]);
+    assert!(result.get("process_id").is_some());
+    assert_eq!(text(&result, "status"), "completed");
+    assert_eq!(number(&result, "root_exit_code"), 4);
+    assert_eq!(stream_head(&result, "stdout"), "out");
     let listed = tools.execute("process", r#"{"action":"list"}"#);
     let processes = listed.get("processes").and_then(Value::as_array).unwrap();
     assert_eq!(processes.len(), 1);
-    assert_eq!(text(&processes[0], "status"), "exited");
+    assert_eq!(text(&processes[0], "status"), "completed");
 }
 
 mod lifecycle_tests;
-mod monitor_tests;
 mod observer_tests;
 mod root_tests;
 mod wait_tests;

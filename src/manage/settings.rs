@@ -10,9 +10,6 @@ use crate::effort::Effort;
 use crate::json::Value;
 use crate::mode::Mode;
 
-#[cfg(test)]
-mod tests;
-
 pub fn run(context: &Context, command: &Manage) -> Result<Report, Failure> {
     match command.action {
         "show" => show(context),
@@ -131,14 +128,17 @@ fn show(context: &Context) -> Result<Report, Failure> {
     Ok(Report::new(value, text))
 }
 
+fn lookup(settings: &Settings, configured: bool, key: &str) -> (&'static str, String, Value) {
+    values(settings, configured)
+        .into_iter()
+        .find(|(name, _, _)| *name == key)
+        .expect("every supported setting has a value")
+}
+
 fn get(context: &Context, key: &str) -> Result<Report, Failure> {
     crate::cli::grammar::check_setting("get", key).map_err(usage)?;
     let (settings, configured) = current(context)?;
-    let rows = values(&settings, configured);
-    let (key, shown, value) = rows
-        .into_iter()
-        .find(|(name, _, _)| *name == key)
-        .expect("every supported setting has a value");
+    let (key, shown, value) = lookup(&settings, configured, key);
     Ok(Report::new(
         Value::object([("key", Value::string(key)), ("value", value)]),
         shown,
@@ -161,11 +161,7 @@ fn set(
                 .into(),
         )
     })?;
-    let before = values(&settings, true)
-        .into_iter()
-        .find(|(name, _, _)| *name == key)
-        .map(|(_, shown, _)| shown)
-        .unwrap_or_default();
+    let (_, before, _) = lookup(&settings, true, key);
     let services = |settings: &Settings, id: &str| {
         crate::selection::services(settings, &context.home, id).map_err(Failure::Error)
     };
@@ -209,22 +205,18 @@ fn set(
         _ => unreachable!(),
     }
     context.store.save(&settings)?;
-    let saved = context
-        .store
-        .load()?
-        .ok_or("Saved configuration could not be reopened")?;
-    let rows = values(&saved, true);
-    let (_, after, value) = rows
-        .iter()
-        .find(|(name, _, _)| *name == key)
-        .cloned()
-        .unwrap();
-    let mut text = format!("{key}: {before} → {after} · saved for new conversations");
+    let (_, after, value) = lookup(&settings, true, key);
+    let scope = if matches!(key, "theme" | "auto-compact" | "prompt-cache") {
+        "saved for new and running conversations"
+    } else {
+        "saved for new conversations"
+    };
+    let mut text = format!("{key}: {before} → {after} · {scope}");
     if key == "model" {
         text.push_str(&format!(
             " · provider {} · effort {}",
-            saved.backend_id,
-            saved.effort.name()
+            settings.backend_id,
+            settings.effort.name()
         ));
     }
     Ok(Report::new(
@@ -232,8 +224,31 @@ fn set(
             ("key", Value::string(key)),
             ("previous", Value::string(before)),
             ("value", value),
-            ("provider", Value::string(&saved.backend_id)),
+            ("provider", Value::string(&settings.backend_id)),
         ]),
         text,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::Directory;
+    use std::fs;
+
+    #[test]
+    fn unsupported_keys_fail_before_loading_settings() {
+        let directory = Directory::new();
+        let context = Context::at(directory.path());
+        fs::write(context.store.path(), "invalid JSON").unwrap();
+        assert!(matches!(get(&context, "routing"), Err(Failure::Usage(_))));
+        assert!(matches!(
+            set(&context, "routing", "auto", None),
+            Err(Failure::Usage(_))
+        ));
+        assert_eq!(
+            fs::read_to_string(context.store.path()).unwrap(),
+            "invalid JSON"
+        );
+    }
 }

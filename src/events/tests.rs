@@ -65,67 +65,57 @@ fn a_restored_root_notice_keeps_the_root_code() {
 }
 
 #[test]
-fn recorded_read_paths_are_named_together() {
-    let arguments = Value::object([(
-        "paths",
-        Value::Array(vec![Value::string("src/a.rs"), Value::string("README.md")]),
-    )]);
-    assert_eq!(target("read", &arguments), "src/a.rs, README.md");
-}
-
-#[test]
-fn multi_file_edits_name_their_files_and_count_outcomes() {
-    let file = |path: &str| Value::object([("path", Value::string(path))]);
-    let arguments = Value::object([(
-        "files",
-        Value::Array(vec![file("src/a.rs"), file("src/b.rs"), file("README.md")]),
-    )]);
-    assert_eq!(target("edit", &arguments), "src/a.rs, src/b.rs, README.md");
-    let entry = |path: &str, outcome: (&str, Value)| {
-        Value::object([("path", Value::string(path)), outcome])
-    };
-    let written = |path| entry(path, ("bytes_written", Value::number(12)));
-    let failed = |path| {
-        entry(
-            path,
-            ("error", Value::string("edit 1: old text was not found")),
-        )
-    };
-    for (entries, expected) in [
-        (vec![written("a"), written("b")], "changed 2 files"),
-        (vec![written("a"), failed("b")], "changed 1 file; 1 failed"),
-        (vec![failed("a"), failed("b")], "no files changed; 2 failed"),
-    ] {
-        let result = Value::object([("files", Value::Array(entries))]);
-        assert_eq!(tool_summary("edit", &result), expected);
-    }
-}
-
-fn member(path: &str, field: (&str, Value)) -> Value {
-    Value::object([("path", Value::string(path)), field])
-}
-
-fn batch(members: Vec<Value>) -> Value {
-    Value::object([("files", Value::Array(members))])
-}
-
-#[test]
-fn recorded_multi_path_reads_count_the_files_they_could_not_read() {
-    let read = |path| member(path, ("content", Value::string("1: a\n")));
-    let missed = |path| member(path, ("error", Value::string("not found")));
-    for (members, expected) in [
-        (vec![read("a.rs"), read("b.rs")], "read 2 files"),
-        (
-            vec![read("a.rs"), missed("b.rs")],
-            "read 1 file; 1 not read",
+fn write_and_edit_summaries_reflect_unified_status_fields() {
+    assert_eq!(
+        tool_summary(
+            "write",
+            &Value::object([
+                ("status", Value::string("created")),
+                ("bytes", Value::number(12)),
+            ])
         ),
-        (
-            vec![missed("a.rs"), missed("b.rs")],
-            "no files read; 2 not read",
+        "created 12 bytes"
+    );
+    assert_eq!(
+        tool_summary(
+            "write",
+            &Value::object([
+                ("status", Value::string("replaced")),
+                ("bytes", Value::number(8)),
+            ])
         ),
-    ] {
-        assert_eq!(tool_summary("read", &batch(members)), expected);
-    }
+        "replaced 8 bytes"
+    );
+    assert_eq!(
+        tool_summary(
+            "write",
+            &Value::object([
+                ("status", Value::string("unchanged")),
+                ("bytes", Value::number(8)),
+            ])
+        ),
+        "unchanged"
+    );
+    assert_eq!(
+        tool_summary(
+            "edit",
+            &Value::object([
+                ("status", Value::string("edited")),
+                ("applied", Value::number(2)),
+            ])
+        ),
+        "edited · 2 replacements"
+    );
+    assert_eq!(
+        tool_summary(
+            "edit",
+            &Value::object([
+                ("status", Value::string("unchanged")),
+                ("applied", Value::number(0)),
+            ])
+        ),
+        "unchanged"
+    );
 }
 
 #[test]
@@ -138,7 +128,7 @@ fn a_call_that_never_ran_says_why_instead_of_how_it_finished() {
             ("outcome", Value::string(outcome)),
             ("reason", Value::string("Nothing ran")),
         ]);
-        for name in ["edit", "read", "write", "bash", "exec", "list", "web"] {
+        for name in ["edit", "read", "write", "execute", "list", "web"] {
             assert_eq!(tool_summary(name, &result), says, "{name}");
         }
     }
@@ -154,14 +144,14 @@ fn a_call_that_never_ran_says_why_instead_of_how_it_finished() {
 }
 
 #[test]
-fn an_emptied_file_counts_as_changed_and_a_no_op_does_not() {
+fn an_emptied_file_reports_edited_and_a_no_op_reports_unchanged() {
     use crate::{cancel::Cancellation, mode::Mode};
     let root = crate::test_support::Directory::new();
     std::fs::write(root.path().join("emptied.rs"), "all\n").unwrap();
     std::fs::write(root.path().join("same.rs"), "same\n").unwrap();
     let tools = crate::tools::Tools::new(root.path()).unwrap();
-    let file = |path: &str, old: &str, new: &str| {
-        Value::object([
+    let run = |path: &str, old: &str, new: &str| {
+        let arguments = Value::object([
             ("path", Value::string(path)),
             (
                 "edits",
@@ -171,74 +161,27 @@ fn an_emptied_file_counts_as_changed_and_a_no_op_does_not() {
                 ])]),
             ),
         ])
-    };
-    let run = |files: Vec<Value>| {
-        let arguments = Value::object([("files", Value::Array(files))]).encode();
+        .encode();
         tools
             .execute_in(Mode::Full, "edit", &arguments, &Cancellation::default())
             .result
     };
-    let result = run(vec![
-        file("emptied.rs", "all\n", ""),
-        file("same.rs", "same", "same"),
-    ]);
+    let result = run("emptied.rs", "all\n", "");
     assert_eq!(
         std::fs::read_to_string(root.path().join("emptied.rs")).unwrap(),
         ""
     );
+    assert_eq!(result.get("status"), Some(&Value::string("edited")));
+    assert_eq!(result.get("applied"), Some(&Value::number(1)));
     assert_eq!(
         tool_summary("edit", &result),
-        "changed 1 file",
+        "edited · 1 replacement",
         "{result:?}"
     );
-    let result = run(vec![file("same.rs", "same", "same")]);
-    assert_eq!(tool_summary("edit", &result), "no files changed");
-}
-
-#[test]
-fn an_emptied_file_without_a_retained_diff_counts_as_changed() {
-    use crate::{cancel::Cancellation, mode::Mode};
-    let root = crate::test_support::Directory::new();
-    let source = "line\n".repeat(20_001);
-    std::fs::write(root.path().join("emptied.rs"), &source).unwrap();
-    std::fs::write(root.path().join("same.rs"), "same\n").unwrap();
-    let tools = crate::tools::Tools::new(root.path()).unwrap();
-    let file = |path: &str, old: &str, new: &str| {
-        Value::object([
-            ("path", Value::string(path)),
-            (
-                "edits",
-                Value::Array(vec![Value::object([
-                    ("old_text", Value::string(old)),
-                    ("new_text", Value::string(new)),
-                ])]),
-            ),
-        ])
-    };
-    let arguments = Value::object([(
-        "files",
-        Value::Array(vec![
-            file("emptied.rs", &source, ""),
-            file("same.rs", "same", "same"),
-        ]),
-    )]);
-    let outcome = tools.execute_in(
-        Mode::Full,
-        "edit",
-        &arguments.encode(),
-        &Cancellation::default(),
-    );
-    assert!(outcome.change.is_none(), "diff unexpectedly retained");
-    let files = outcome
-        .result
-        .get("files")
-        .and_then(Value::as_array)
-        .unwrap();
-    assert_eq!(files[0].get("bytes_written"), Some(&Value::number(0)));
-    assert_eq!(files[0].get("changed"), Some(&Value::Bool(true)));
-    assert_eq!(files[1].get("changed"), Some(&Value::Bool(false)));
-    assert_eq!(tool_summary("edit", &outcome.result), "changed 1 file");
-    assert_eq!(std::fs::read(root.path().join("emptied.rs")).unwrap(), b"");
+    let result = run("same.rs", "same", "same");
+    assert_eq!(result.get("status"), Some(&Value::string("unchanged")));
+    assert_eq!(result.get("applied"), Some(&Value::number(0)));
+    assert_eq!(tool_summary("edit", &result), "unchanged");
 }
 
 #[test]
@@ -250,8 +193,7 @@ fn routine_targets_ignore_unrelated_arguments() {
             "src/lib.rs",
             "src/lib.rs (from line 1, up to 200 lines)",
         ),
-        ("bash", "command", "cargo test", "cargo test"),
-        ("exec", "executable", "cargo", "cargo"),
+        ("execute", "executable", "cargo", "cargo"),
         ("process", "action", "list", "list"),
         ("web", "action", "fetch", "fetch"),
         ("browser", "action", "tabs", "tabs"),
@@ -280,19 +222,26 @@ fn agent_target_uses_shown_number_and_keeps_unknown_ids_honest() {
 }
 
 #[test]
-fn exec_summary_uses_command_exit_and_background_contract() {
+fn execute_summary_uses_unified_observation_contract() {
     let done = Value::object([
-        ("exit_code", Value::number(3)),
-        ("truncated", Value::Bool(true)),
-        ("stdout_file", Value::string("output:fixture:stdout")),
+        ("process_id", Value::string("process-fixture")),
+        ("status", Value::string("completed")),
+        ("root_exit_code", Value::number(3)),
+        (
+            "stdout",
+            Value::object([
+                ("reference", Value::string("output:fixture:stdout")),
+                ("omitted_bytes", Value::number(128)),
+            ]),
+        ),
     ]);
-    assert_eq!(tool_summary("exec", &done), "exit 3; full output saved");
+    assert_eq!(tool_summary("execute", &done), "exit 3; full output saved");
     let background = Value::object([
         ("process_id", Value::string("process-fixture")),
         ("status", Value::string("running")),
     ]);
     assert_eq!(
-        tool_summary("exec", &background),
+        tool_summary("execute", &background),
         "started in background · process-fixture"
     );
     let arguments = Value::object([
@@ -302,13 +251,5 @@ fn exec_summary_uses_command_exit_and_background_contract() {
             Value::Array(vec![Value::string("test"), Value::string("a b")]),
         ),
     ]);
-    assert_eq!(target("exec", &arguments), "cargo [\"test\",\"a b\"]");
-    let chain = Value::object([(
-        "steps",
-        Value::Array(vec![
-            Value::object([("tool", Value::string("edit"))]),
-            Value::object([("tool", Value::string("ask_user"))]),
-        ]),
-    )]);
-    assert_eq!(target("steps", &chain), "edit, ask_user");
+    assert_eq!(target("execute", &arguments), "cargo [\"test\",\"a b\"]");
 }

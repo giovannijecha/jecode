@@ -10,43 +10,29 @@ local layout and [Security](../../SECURITY.md#credentials) for credential storag
 
 Most settings have two scopes:
 
-- **This conversation.** After setup, `/model`, `/effort` and `/mode`
+- **This conversation.** `/model`, `/effort` and `/mode`
   change the current conversation. The choice is saved with it and restored on
   resume, but new conversations do not inherit it. The run options `--provider`,
   `--model`, `--effort` and `--mode` choose the same things when a
   conversation starts or resumes; see
   [Command line](../usage/CLI.md#provider-model-effort-and-mode).
-- **Defaults.** `/settings` and `jecode settings` save defaults for new
-  conversations, launches, single prompts and pipes. Saving a default does not
-  change the current conversation, except where noted below.
-
-| `/settings` item | What it sets |
-| --- | --- |
-| **Model & effort** | Enter chooses the default model, then effort. Tab on this row changes only the default effort. |
-| **Default mode** | The [mode](../usage/MODES.md) for new conversations: Inspect or Full. |
-| **Context** | **Auto-compact at** and **Cache retention**; both apply immediately, including to the current conversation. |
-| **Theme** | Which inks the interface uses: **Auto**, **Dark** or **Light**. Applies at once, to the current conversation and to new ones; see [Theme](#theme). |
-| **Providers** | API keys and account sign-in; see [Providers](../usage/PROVIDERS.md). |
-
-If no model is configured yet, choosing the first one in the TUI (even via
-`/model ID`) also asks for a default mode. Confirming saves the model, effort
-and mode as defaults.
+- **Defaults.** `jecode setup` and `jecode settings` save defaults for new
+  conversations, launches, single prompts and pipes.
 
 ### From the command line
 
 `jecode settings` shows every saved default and `jecode settings path` the
 file and the Jecode home. `jecode settings get KEY` prints one value and
-`jecode settings set KEY VALUE` changes it through the same validation and
-save as `/settings`:
+`jecode settings set KEY VALUE` validates and saves a change:
 
-| Key | Values | `/settings` item |
+| Key | Values | What it sets |
 | --- | --- | --- |
-| `model` | A model ID; add `--provider ID` to change provider too. The provider needs a saved key or active account. A different model resets the default effort to `default`. | **Model & effort** |
-| `effort` | `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`; checked against the model's catalog on OpenRouter and Anthropic. | **Model & effort** → Tab |
-| `mode` | `inspect` or `full`. | **Default mode** |
-| `auto-compact` | A whole percentage from 1 to 99, with or without `%`. | **Context** → **Auto-compact at** |
-| `prompt-cache` | `5m` or `1h`. | **Context** → **Cache retention** |
-| `theme` | `auto`, `dark`, `light`. | **Theme** |
+| `model` | A model ID; add `--provider ID` to change provider too. The provider needs a saved key or active account. A different model resets the default effort to `default`. | Default model for new conversations |
+| `effort` | `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`; checked against the model's catalog on OpenRouter and Anthropic. | Default reasoning effort |
+| `mode` | `inspect` or `full`. | Default [mode](../usage/MODES.md) for new conversations |
+| `auto-compact` | A whole percentage from 1 to 99, with or without `%`. | Compaction threshold |
+| `prompt-cache` | `5m` or `1h`. | Claude prompt cache retention |
+| `theme` | `auto`, `dark`, `light`. | TUI ink palette; see [Theme](#theme) |
 
 `provider` is shown with the model and is read only. Changing a value needs an
 existing configuration: run `jecode setup` first. API keys and accounts are
@@ -89,9 +75,8 @@ At that point the model summarizes earlier work and keeps the recent messages
 verbatim. The original history stays saved and readable. See
 [Long-running work](../usage/LONG_WORK.md#context-and-compaction) for what is kept.
 
-Set the threshold in `/settings` → **Context** → **Auto-compact at** as a whole
-number from 1 to 99, with or without `%`. A saved change applies from the next model request,
-including in the current conversation and its collaborators. A higher value
+Set the threshold with `jecode settings set auto-compact <1-99>` (or edit
+`context.auto_compact_percent` in `config.json`). A higher value
 uses more of the budget before compacting. The provider determines the window;
 there is no separate window setting. See [OpenAI context limits](../usage/LONG_WORK.md#openai-context-limits).
 
@@ -101,10 +86,8 @@ choose a model with a larger context window, then continue.
 
 ## Prompt cache
 
-`/settings` → **Context** → **Cache retention** chooses **5 minutes**, the default,
-or **1 hour** for the unchanged start of Claude requests. The choice applies
-from the next request, in the current conversation and its collaborators, for
-Claude on Anthropic, the Claude plan and OpenRouter. Jecode always requests
+`jecode settings set prompt-cache 5m` (the default) or `1h` chooses the lifetime
+for the unchanged start of Claude requests. Jecode always requests
 one-hour retention for its own shared instructions and tools on Anthropic and
 the Claude plan. Other models keep their provider's automatic caching.
 
@@ -113,8 +96,8 @@ prefix is cached or reused.
 
 ## Theme
 
-Unstyled cells keep the terminal background. `/settings` → **Theme**
-chooses the inks the text and surfaces use:
+Unstyled cells keep the terminal background. `jecode settings set theme <auto|dark|light>`
+(or `appearance.theme` in `config.json`) chooses the inks the text and surfaces use:
 
 | Choice | Inks |
 | --- | --- |
@@ -123,9 +106,8 @@ chooses the inks the text and surfaces use:
 | **Light** | Inks for a light terminal, whatever the terminal says. |
 
 A choice that does not match the terminal reads badly, because no background is
-drawn to make up for it. The change applies at once, to the current conversation
-and to new ones. See [TUI theme](../development/TUI_THEME.md) for how the terminal is
-queried.
+drawn to make up for it. New TUI sessions read the saved theme at startup. See
+[TUI theme](../development/TUI_THEME.md) for how the terminal is queried.
 
 ## OpenRouter endpoint routing
 
@@ -145,7 +127,8 @@ when saving other settings.
 ## The configuration file
 
 Settings live in `~/.jecode/config.json` (`%USERPROFILE%\.jecode\config.json` on
-Windows). Jecode writes it from setup and `/settings`; you can also edit it.
+Windows). Jecode writes it from `jecode setup`, `jecode settings` and
+`jecode providers`; you can also edit it.
 Files containing the retired root-level `openrouter` block are unsupported and
 left unchanged. Keep provider settings under `backends` and remove the retired
 block manually before launching; Jecode does not migrate it.
@@ -189,7 +172,7 @@ Rules for the file:
 - If the file is invalid or unreadable, setup and launch stop with an error and
   leave the file unchanged so you can fix it.
 - Saves replace the file atomically. On Unix a new file gets mode `0600` and a
-  new directory `0700`; on Windows the file inherits your profile's permissions.
+  new directory `0700`; on Windows the file is restricted to the current user.
 - Jecode never reads `.env` files.
 
 ## Environment variables

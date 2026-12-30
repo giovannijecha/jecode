@@ -69,6 +69,39 @@ pub(super) fn read(path: &Path, id: &str, directory: &Path) -> Result<Read, Stri
     read_matching(path, id, |saved| same_directory(saved, directory))
 }
 
+/// Reads only the first journal line to identify the session's working
+/// directory without replaying its history. Returns `Ok(None)` when the header
+/// is missing or incomplete so callers can surface the full load diagnostic.
+pub(super) fn working_directory(path: &Path) -> Result<Option<std::path::PathBuf>, String> {
+    reject_special(path)?;
+    let file =
+        File::open(path).map_err(|error| format!("Could not read session journal: {error}"))?;
+    let mut reader = BufReader::new(file);
+    let mut line = Vec::new();
+    let length = reader
+        .read_until(b'\n', &mut line)
+        .map_err(|error| error.to_string())?;
+    if length == 0 || line.last() != Some(&b'\n') {
+        return Ok(None);
+    }
+    let Ok(text) = std::str::from_utf8(&line) else {
+        return Ok(None);
+    };
+    let Ok(value) = json::parse(text) else {
+        return Ok(None);
+    };
+    if value.get("format").and_then(Value::as_str) != Some("jecode.session.journal")
+        || value.get("format_version").and_then(Value::as_usize) != Some(4)
+    {
+        return Ok(None);
+    }
+    Ok(value
+        .get("state")
+        .and_then(|state| state.get("working_directory"))
+        .and_then(Value::as_str)
+        .map(std::path::PathBuf::from))
+}
+
 pub(super) fn read_matching(
     path: &Path,
     id: &str,

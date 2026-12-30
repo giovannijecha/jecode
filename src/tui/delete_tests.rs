@@ -218,22 +218,10 @@ fn delete_other_session_and_busy_errors_leave_current_context_intact() {
             .is_none()
     );
     assert_eq!(*current.archive.messages.lock().unwrap(), before);
-    key(&mut current, 9, 0);
-    let details = &current
-        .state
-        .information
-        .as_ref()
-        .unwrap()
-        .current()
-        .details;
-    assert_eq!(details[0].1, old_id);
-    assert_eq!(details[1].1, current.state.notice.as_ref().unwrap().text);
-    key(&mut current, 27, 0);
-    // A pending confirmation owns its keys.
-    key(&mut current, 68, 4);
-    key(&mut current, 9, 0);
-    assert!(current.state.information.is_none());
-    key(&mut current, 27, 0);
+    let error = &current.state.notice.as_ref().unwrap().text;
+    assert!(
+        matches!(current.state.items.last(), Some(state::Item::Text { kind: Kind::Error, text }) if text == error)
+    );
     drop(first);
     confirm(&mut current, &old_id);
     current.finish_delete(true).unwrap();

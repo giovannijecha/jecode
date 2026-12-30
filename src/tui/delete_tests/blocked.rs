@@ -63,33 +63,15 @@ fn blocked_temporary_file_keeps_current_or_saved_session_until_retry() {
             assert!(matches!(notice.kind, Kind::Error));
             assert!(notice.text.contains("after removing 0 entries"));
             assert!(!notice.text.contains(&*home.path().to_string_lossy()));
-            let picker = rendered(&current);
-            assert!(picker.contains("Tab details"), "{picker}");
-            assert!(!picker.contains("Enter delete"));
-            key(&mut current, 9, 0);
-            let mut rows = rendered(&current);
-            assert!(rows.contains("Deletion details"), "{rows}");
-            current.input(Decoded::Scroll(1)).unwrap();
-            assert!(current.state.information.as_ref().unwrap().offset > 0);
-            key(&mut current, 36, 0); // Home
-            loop {
-                let offset = current.state.information.as_ref().unwrap().offset;
-                key(&mut current, 40, 0);
-                if current.state.information.as_ref().unwrap().offset == offset {
-                    break;
-                }
-                rows.push_str(&rendered(&current));
-            }
             for detail in [
-                &*id,
                 "Temporary file removal",
                 "tmp/nested/locked.txt",
                 "os error 32",
             ] {
-                assert!(rows.contains(detail), "{detail}: {rows}");
+                assert!(notice.text.contains(detail), "{detail}: {}", notice.text);
             }
-            key(&mut current, 27, 0);
-            assert_eq!(rendered(&current), picker);
+            let picker = rendered(&current);
+            assert!(!picker.contains("Enter delete"));
         }
         drop(lock);
         confirm(&mut current, &id);
@@ -98,7 +80,6 @@ fn blocked_temporary_file_keeps_current_or_saved_session_until_retry() {
             current.state.notice.as_ref().unwrap().kind,
             Kind::Notice
         ));
-        assert!(!rendered(&current).contains("Tab details"));
         assert!(!root.exists() && !saved_output.exists());
         assert!(!store.fixture_journal(&id).exists());
         assert!(current.saved_sessions.iter().all(|entry| entry.id != id));

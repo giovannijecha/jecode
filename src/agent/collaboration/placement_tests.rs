@@ -9,102 +9,75 @@ use crate::{
 #[test]
 fn a_wait_receipt_delivers_a_report_once_in_the_projected_window() {
     const REPORT: &str = "The fixture search found the expected file.";
-    for batched in [false, true] {
-        let project = Directory::new();
-        let home = Directory::new();
-        let fixture = HttpFixture::new(vec![(200, completion(REPORT, vec![]))]);
-        let mut parent = Agent::new(
-            OpenRouter::fixture(fixture.endpoint.clone()),
-            Tools::new(project.path()).unwrap(),
-        );
-        parent.enable_sessions(home.path()).unwrap();
-        parent.agent_tool(&super::tests::create()).unwrap();
-        let wait = Value::object([
-            ("action", Value::string("wait")),
-            ("id", Value::string("a1")),
-            ("timeout_ms", Value::number(5000)),
-        ]);
-        let receipt = parent.agent_tool(&wait).unwrap();
-        assert!(receipt.encode().contains(REPORT));
-        let (name, arguments, result) = if batched {
-            (
-                "steps",
-                Value::object([(
-                    "steps",
-                    Value::Array(vec![Value::object([
-                        ("tool", Value::string("agent")),
-                        ("arguments", wait),
-                    ])]),
-                )]),
-                Value::object([(
-                    "steps",
-                    Value::Array(vec![Value::object([
-                        ("tool", Value::string("agent")),
-                        ("result", receipt),
-                    ])]),
-                )]),
-            )
-        } else {
-            ("agent", wait, receipt)
-        };
-        let call = ToolCall {
-            id: "wait-1".into(),
-            name: name.into(),
-            arguments: arguments.encode(),
-        };
-        let user = |text| {
-            Value::object([
-                ("role", Value::string("user")),
-                ("content", Value::string(text)),
-            ])
-        };
-        parent.messages.lock().unwrap().extend([
-            user("Review the search work"),
-            Value::object([
-                ("role", Value::string("assistant")),
-                ("content", Value::string("")),
-                ("tool_calls", Value::Array(vec![call.value()])),
-            ]),
-        ]);
-        parent.tool_result(&call, &result);
+    let project = Directory::new();
+    let home = Directory::new();
+    let fixture = HttpFixture::new(vec![(200, completion(REPORT, vec![]))]);
+    let mut parent = Agent::new(
+        OpenRouter::fixture(fixture.endpoint.clone()),
+        Tools::new(project.path()).unwrap(),
+    );
+    parent.enable_sessions(home.path()).unwrap();
+    parent.agent_tool(&super::tests::create()).unwrap();
+    let wait = Value::object([
+        ("action", Value::string("wait")),
+        ("id", Value::string("a1")),
+        ("timeout_ms", Value::number(5000)),
+    ]);
+    let receipt = parent.agent_tool(&wait).unwrap();
+    assert!(receipt.encode().contains(REPORT));
+    let call = ToolCall {
+        id: "wait-1".into(),
+        name: "agent".into(),
+        arguments: wait.encode(),
+    };
+    let user = |text| {
+        Value::object([
+            ("role", Value::string("user")),
+            ("content", Value::string(text)),
+        ])
+    };
+    parent.messages.lock().unwrap().extend([
+        user("Review the search work"),
+        Value::object([
+            ("role", Value::string("assistant")),
+            ("content", Value::string("")),
+            ("tool_calls", Value::Array(vec![call.value()])),
+        ]),
+    ]);
+    parent.tool_result(&call, &receipt);
 
-        let report_count = |messages: &[Value]| {
-            messages
-                .iter()
-                .filter_map(|message| message.get("content").and_then(Value::as_str))
-                .map(|content| content.matches(REPORT).count())
-                .sum::<usize>()
-        };
-        let first = parent.transport_request();
-        assert_eq!(report_count(&first.messages), 1, "batched: {batched}");
-        for state in first.states {
-            parent.context.anchor_state(state.before, state.text);
-        }
-        let retained_start = {
-            let mut messages = parent.messages.lock().unwrap();
-            let start = messages.len();
-            messages.push(user("Continue with the review"));
-            start
-        };
-        let next = parent.transport_request();
-        assert!(next.messages.starts_with(&first.messages));
-        assert_eq!(report_count(&next.messages), 1);
-        let reviewed = append_review(&mut parent);
-        assert_eq!(
-            reviewed.get("kind").and_then(Value::as_str),
-            Some("reviewed")
-        );
-        let after_review = parent.transport_request();
-        assert!(after_review.messages.starts_with(&next.messages));
-        assert_eq!(
-            report_count(&after_review.messages),
-            1,
-            "batched: {batched}"
-        );
-        parent.context.from = retained_start;
-        assert_eq!(report_count(&parent.transport_request().messages), 1);
-        assert_eq!(fixture.finish().len(), 1);
+    let report_count = |messages: &[Value]| {
+        messages
+            .iter()
+            .filter_map(|message| message.get("content").and_then(Value::as_str))
+            .map(|content| content.matches(REPORT).count())
+            .sum::<usize>()
+    };
+    let first = parent.transport_request();
+    assert_eq!(report_count(&first.messages), 1);
+    for state in first.states {
+        parent.context.anchor_state(state.before, state.text);
     }
+    let retained_start = {
+        let mut messages = parent.messages.lock().unwrap();
+        let start = messages.len();
+        messages.push(user("Continue with the review"));
+        start
+    };
+    let next = parent.transport_request();
+    assert!(next.messages.starts_with(&first.messages));
+    assert_eq!(report_count(&next.messages), 1);
+    let reviewed = append_review(&mut parent);
+    assert_eq!(
+        reviewed.get("kind").and_then(Value::as_str),
+        Some("reviewed")
+    );
+    let after_review = parent.transport_request();
+    assert!(after_review.messages.starts_with(&next.messages));
+    assert_eq!(report_count(&after_review.messages), 1);
+    parent.context.from = retained_start;
+    assert_eq!(report_count(&parent.transport_request().messages), 1);
+    assert_eq!(fixture.finish().len(), 1);
 }
 
 fn append_review(parent: &mut Agent) -> Value {

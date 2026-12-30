@@ -7,7 +7,7 @@ use crate::{
 };
 use std::{fs, time::Duration};
 
-const DISCOVERY_SUFFIX: &[&str] = &["list", "search", "agent", "todo_list"];
+const DISCOVERY_SUFFIX: &[&str] = &["list", "search", "agent"];
 
 fn receipt(messages: &[Value], id: &str) -> Value {
     let message = messages

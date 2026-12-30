@@ -146,6 +146,8 @@ public static class JecodeConsole {
         static bool Text(Record key) {
             int modifiers = Modifiers(key) & 5;
             return key.Character != 0 &&
+                (key.Character >= 32 || key.Character == 9 || key.Character == 10 ||
+                    key.Character == 13 || key.Character == 27) &&
                 (modifiers == 0 || (modifiers == 5 && key.Character >= 32));
         }
         static bool SurrogatePair(Record high, Record low) {
@@ -170,10 +172,12 @@ public static class JecodeConsole {
                 writer.WriteLine("I|overflow");
                 overflow = true;
             } else if (bulk || (pending.Count > 1 && printable > 0)) {
+                // A short continuation in the next console read is still paste,
+                // even if it looks like one typed character followed by Enter.
+                bulk = true;
                 var units = new List<string>(pending.Count);
                 foreach (Record key in pending) units.Add(key.Character.ToString());
                 writer.WriteLine("P|" + string.Join(",", units));
-                bulk = true;
             } else {
                 foreach (Record key in pending) WriteKey(key, writer);
             }
@@ -189,12 +193,15 @@ public static class JecodeConsole {
                 printable = 0;
                 return;
             }
-            // One typed character (including a surrogate pair) and Enter are
-            // still separate keys when they share a console read.
+            // One typed character (including a surrogate pair) followed by Enter,
+            // Tab or Esc is still two separate keys when they share a console read.
             bool oneCharacter = pending.Count == 2 && pending[0].Character >= 32 ||
                 pending.Count == 3 && pair;
             Record last = pending[pending.Count - 1];
-            if (!bulk && !overflow && oneCharacter && last.Key == 13 && last.Character == 13) {
+            bool trailingKey = (last.Key == 13 && last.Character == 13) ||
+                (last.Key == 9 && last.Character == 9) ||
+                (last.Key == 27 && last.Character == 27);
+            if (!bulk && !overflow && oneCharacter && trailingKey) {
                 foreach (Record key in pending) WriteKey(key, writer);
                 pending.Clear();
                 printable = 0;
@@ -258,6 +265,7 @@ public static class JecodeConsole {
             if (!bulk) Flush(writer);
         }
     }
+    const string Leave = "\x1b[0m\x1b[?2026l\x1b[?1006l\x1b[?1000l\x1b[?2004l\x1b[?1049l\x1b[?25h";
     public static void Restore(uint inputMode, uint outputMode, uint codePage, string title) {
         RestoreTitle(title);
         using (var input = CreateFileW("CONIN$", 0xc0000000u, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
@@ -265,12 +273,15 @@ public static class JecodeConsole {
             IntPtr outputHandle = output.DangerousGetHandle();
             SetConsoleMode(outputHandle, outputMode | 5u);
             try {
-                Console.Out.Write("\x1b[0m\x1b[?2026l\x1b[?1006l\x1b[?1000l\x1b[?2004l\x1b[?1049l\x1b[?25h");
+                Console.Out.Write(Leave);
                 Console.Out.Flush();
             } finally {
-                Check(SetConsoleMode(input.DangerousGetHandle(), inputMode), "restore input mode");
-                Check(SetConsoleMode(outputHandle, outputMode), "restore output mode");
-                Check(SetConsoleOutputCP(codePage), "restore output encoding");
+                bool inputOk = SetConsoleMode(input.DangerousGetHandle(), inputMode);
+                bool outputOk = SetConsoleMode(outputHandle, outputMode);
+                bool cpOk = SetConsoleOutputCP(codePage);
+                Check(inputOk, "restore input mode");
+                Check(outputOk, "restore output mode");
+                Check(cpOk, "restore output encoding");
             }
         }
     }
@@ -338,7 +349,7 @@ public static class JecodeConsole {
                 burst.Flush(writer);
             } finally {
                 try {
-                    Console.Out.Write("\x1b[0m\x1b[?2026l\x1b[?1006l\x1b[?1000l\x1b[?2004l\x1b[?1049l\x1b[?25h");
+                    Console.Out.Write(Leave);
                     Console.Out.Flush();
                 } finally {
                     SetConsoleMode(input, inputMode);

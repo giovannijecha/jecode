@@ -163,28 +163,64 @@ fn oversized_images_keep_original_bytes_without_a_smaller_view() {
 }
 
 #[test]
+fn failed_attachment_transfer_reverts_only_directories_it_created() {
+    let root = Directory::new();
+    let source = Pool::new(root.path().join("source"));
+    let target = Pool::new(root.path().join("target"));
+    let ids = ["a", "b"]
+        .map(|name| source.import_bytes(name, b"draft").unwrap().id)
+        .into_iter()
+        .collect::<BTreeSet<_>>();
+    let collision = target.directory().join(ids.last().unwrap());
+    fs::create_dir_all(&collision).unwrap();
+    fs::write(collision.join("keep"), b"existing").unwrap();
+    assert!(source.copy_assets_to(&target, &ids).is_err());
+    assert_eq!(fs::read(collision.join("keep")).unwrap(), b"existing");
+    assert_eq!(fs::read_dir(target.directory()).unwrap().count(), 1);
+    for id in ids {
+        assert_eq!(source.read_bytes(&id).unwrap(), b"draft");
+    }
+}
+
+#[test]
+fn attachment_transfer_rejects_changed_payloads_even_with_matching_metadata() {
+    let root = Directory::new();
+    let source = Pool::new(root.path().join("source"));
+    let target = Pool::new(root.path().join("target"));
+    let asset = source.import_bytes("draft.txt", b"abc").unwrap();
+    let ids = BTreeSet::from([asset.id.clone()]);
+    source.copy_assets_to(&target, &ids).unwrap();
+    fs::write(target.load(&asset.id).unwrap().path, b"xyz").unwrap();
+    assert!(source.copy_assets_to(&target, &ids).is_err());
+    assert_eq!(target.read_bytes(&asset.id).unwrap(), b"xyz");
+    let fresh = Pool::new(root.path().join("fresh"));
+    fs::write(source.load(&asset.id).unwrap().path, b"a").unwrap();
+    assert!(source.copy_assets_to(&fresh, &ids).is_err());
+    assert!(!fresh.directory().exists());
+}
+
+#[test]
 fn collection_removes_only_unreferenced_owned_assets() {
     let root = Directory::new();
-    let sessions = root.path().join("sessions");
-    fs::create_dir(&sessions).unwrap();
-    let pool = Pool::new(root.path().join("attachments"));
+    let session = root.path().join("sessions").join("1-2-3");
+    fs::create_dir_all(&session).unwrap();
+    let pool = Pool::new(session.join("attachments"));
     let kept = pool.import_bytes("kept.txt", b"a").unwrap();
     let live = pool.import_bytes("live.txt", b"b").unwrap();
     let released = pool.import_bytes("released.txt", b"c").unwrap();
     let recent = pool.import_bytes("recent.txt", b"d").unwrap();
-    fs::create_dir(sessions.join("1-2-3")).unwrap();
     fs::write(
-        sessions.join("1-2-3").join("session.jsonl"),
+        session.join("session.jsonl"),
         format!("{{\"id\":\"{}\"}}", kept.id),
     )
     .unwrap();
     fs::write(pool.directory().join("notes.txt"), b"not owned").unwrap();
     // An open session holds a byte-range lock on its lease file.
-    let lease = fs::File::create(sessions.join("1-2-3").join("session.lock")).unwrap();
+    let lease = fs::File::create(session.join("session.lock")).unwrap();
     lease.lock().unwrap();
     let removed = pool
         .collect(
-            &sessions,
+            &session,
             &BTreeSet::from([live.id.clone()]),
             &BTreeSet::from([released.id.clone(), kept.id.clone()]),
         )

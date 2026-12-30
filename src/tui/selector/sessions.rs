@@ -74,7 +74,6 @@ impl Selector {
                 current: sessions.iter().position(|session| session.id == current),
                 delete: None,
                 working: false,
-                failure: None,
             },
             options,
         );

@@ -26,10 +26,7 @@ impl From<&Record> for Account {
     }
 }
 
-pub enum SignInUpdate {
-    Browser(String),
-    Waiting,
-}
+pub use crate::auth::SignInUpdate;
 
 #[derive(Clone)]
 pub struct Store {
@@ -45,6 +42,7 @@ impl Store {
         Files::new(&self.home)
     }
 
+    #[cfg(test)]
     pub fn redactor(&self) -> Result<Redactor, String> {
         let redactor = Redactor::empty();
         self.register_secrets(&redactor)?;

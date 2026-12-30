@@ -24,12 +24,7 @@ pub(super) fn limit(tools: &mut Vec<Value>) {
         let properties = object(field(field(tool, "parameters"), "properties"));
         properties.insert("action".into(), choices(actions));
         let description = match name.as_str() {
-            "process" => {
-                for key in ["text", "key", "cols", "rows", "notify"] {
-                    properties.remove(key);
-                }
-                "Observe existing processes. list returns IDs, status and output refs; poll reads unread output for process_id, optionally waiting up to wait_ms. output_mode:tail skips to the newest unread bytes. Read saved refs for earlier bytes. Empty output does not prove readiness."
-            }
+            "process" => "Observe existing processes. list returns IDs, status, root_exit_code and output references; poll waits up to wait_ms (default 0) and returns new unread output (bounded 8 KiB per stream). Use read/search on output: references for omitted bytes. Empty output does not prove readiness.",
             "web" => {
                 properties.remove("body");
                 properties.insert("method".into(), choices(&["GET", "HEAD"]));

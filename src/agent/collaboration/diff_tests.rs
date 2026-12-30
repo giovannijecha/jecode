@@ -198,22 +198,26 @@ fn a_reused_call_id_on_one_file_keeps_each_edit() {
 }
 
 #[test]
-fn native_writes_and_multi_file_edits_page_by_the_paths_they_named() {
+fn native_writes_and_edits_page_by_the_paths_they_named() {
     let project = Directory::new();
     let home = Directory::new();
     fs::write(project.path().join("b.txt"), "old b\n").unwrap();
     fs::write(project.path().join("c.txt"), "old c\n").unwrap();
-    let replacement = |path: &str, old: &str, new: &str| {
-        Value::object([
-            ("path", Value::string(path)),
-            (
-                "edits",
-                Value::Array(vec![Value::object([
-                    ("old_text", Value::string(old)),
-                    ("new_text", Value::string(new)),
-                ])]),
-            ),
-        ])
+    let edit_call = |id: &str, path: &str, old: &str, new: &str| {
+        tool_call(
+            id,
+            "edit",
+            Value::object([
+                ("path", Value::string(path)),
+                (
+                    "edits",
+                    Value::Array(vec![Value::object([
+                        ("old_text", Value::string(old)),
+                        ("new_text", Value::string(new)),
+                    ])]),
+                ),
+            ]),
+        )
     };
     let write = tool_call(
         "create",
@@ -223,18 +227,9 @@ fn native_writes_and_multi_file_edits_page_by_the_paths_they_named() {
             ("content", Value::string("new a\n")),
         ]),
     );
-    let edit = tool_call(
-        "change",
-        "edit",
-        Value::object([(
-            "files",
-            Value::Array(vec![
-                replacement("b.txt", "old b", "new b"),
-                replacement("c.txt", "old c", "new c"),
-            ]),
-        )]),
-    );
-    let (parent, fixture) = returned_groups(&project, &home, vec![vec![write, edit]]);
+    let edit_b = edit_call("change-b", "b.txt", "old b", "new b");
+    let edit_c = edit_call("change-c", "c.txt", "old c", "new c");
+    let (parent, fixture) = returned_groups(&project, &home, vec![vec![write, edit_b, edit_c]]);
     let summary = parent.agent_tool(&action("diff")).unwrap();
     assert_eq!(
         summary.get("files").and_then(Value::as_array).unwrap(),

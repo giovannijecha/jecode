@@ -66,8 +66,8 @@ fn menu_frames() {
                 ("open", key(71, 4)),
                 ("down", key(40, 0)),
                 ("wheel", Decoded::Scroll(3)),
-                ("filter", Decoded::Text("settings".into())),
-                ("settings", key(13, 0)),
+                ("filter", Decoded::Text("mode".into())),
+                ("mode", key(13, 0)),
                 ("back", key(27, 0)),
                 ("close", key(27, 0)),
                 ("slash", Decoded::Text("/".into())),
@@ -92,9 +92,9 @@ fn menu_frames() {
                         app.state.selector.as_ref().unwrap().purpose,
                         Purpose::Commands { .. }
                     )),
-                    "settings" => assert!(matches!(
+                    "mode" => assert!(matches!(
                         app.state.selector.as_ref().unwrap().purpose,
-                        Purpose::Settings
+                        Purpose::Mode { .. }
                     )),
                     "close" => assert!(app.state.selector.is_none()),
                     "slash" => assert!(app.state.suggestions.panel),

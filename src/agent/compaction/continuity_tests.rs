@@ -143,7 +143,7 @@ fn compaction_keeps_the_recent_request_and_complete_tool_pair_after_resume() {
     // native catalog grows; the recent exchange must still fit verbatim.
     let original = history(
         &mut agent,
-        &"Earlier findings ".repeat(crate::tools::encoded_size() / 8),
+        &"Earlier findings ".repeat(crate::tools::encoded_size() / 6),
     );
     // Reserve room for the retained exchange and summary independently of
     // native prompt/catalog wording. This test checks continuity, not a 24K limit.

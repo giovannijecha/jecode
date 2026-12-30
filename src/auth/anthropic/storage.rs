@@ -3,9 +3,8 @@ pub(super) use crate::auth::storage_io::now;
 use crate::auth::storage_io::{self, ReadError, hex};
 use crate::cancel::Cancellation;
 use crate::json::Value;
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 const LIMIT: usize = 32 * 1024;
 const LABEL: &str = "Claude account";
@@ -90,47 +89,11 @@ impl Files {
     }
 
     fn ensure(&self) -> Result<(), String> {
-        if let Some(parent) = self.directory.parent().filter(|path| path.exists()) {
-            check_path(parent, true)?;
-        }
-        fs::create_dir_all(&self.directory)
-            .map_err(|_| "Could not create Claude account directory")?;
-        check_path(&self.directory, true)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&self.directory, fs::Permissions::from_mode(0o700))
-                .map_err(|_| "Could not protect Claude account directory")?;
-        }
-        #[cfg(windows)]
-        native::protect(&self.directory, true)?;
-        Ok(())
+        storage_io::ensure_dir(&self.directory, LABEL)
     }
 
     pub fn lock(&self, cancel: &Cancellation) -> Result<File, String> {
-        self.ensure()?;
-        let path = self.directory.join(".lock");
-        if path.exists() {
-            check_path(&path, false)?;
-        }
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)
-            .map_err(|_| "Could not open Claude account lock")?;
-        protect_file(&path)?;
-        loop {
-            if cancel.requested() {
-                return Err("Operation cancelled".into());
-            }
-            match file.try_lock() {
-                Ok(()) => return Ok(file),
-                Err(TryLockError::WouldBlock) => cancel.wait(Duration::from_millis(50))?,
-                Err(TryLockError::Error(_)) => return Err("Could not lock Claude accounts".into()),
-            }
-        }
+        storage_io::lock_dir(&self.directory, LABEL, cancel)
     }
 
     fn record_path(&self, id: &str) -> Result<PathBuf, String> {
@@ -146,7 +109,8 @@ impl Files {
 
     pub fn record(&self, id: &str) -> Result<Record, String> {
         let path = self.record_path(id)?;
-        let value = read_json(&path)?.ok_or("Claude account is not saved")?;
+        let value =
+            storage_io::read_json(&path, LIMIT, LABEL)?.ok_or("Claude account is not saved")?;
         let record = Record::parse(&value)?;
         if record.id != id {
             return Err("Claude account identity mismatch".into());
@@ -176,7 +140,7 @@ impl Files {
             if !storage_io::is_account_record(&entry.file_name()) {
                 continue;
             }
-            let value = match read_json(&entry.path()) {
+            let value = match storage_io::read_json(&entry.path(), LIMIT, LABEL) {
                 Ok(Some(value)) => value,
                 Ok(None) | Err(ReadError::Invalid(_)) => {
                     invalid += 1;
@@ -203,7 +167,8 @@ impl Files {
     }
 
     pub fn active(&self) -> Result<Option<String>, String> {
-        let Some(value) = read_json(&self.directory.join("active.json"))? else {
+        let Some(value) = storage_io::read_json(&self.directory.join("active.json"), LIMIT, LABEL)?
+        else {
             return Ok(None);
         };
         let id = value
@@ -224,16 +189,4 @@ impl Files {
         self.ensure()?;
         storage_io::atomic_write(&self.directory, path, value, LIMIT, LABEL)
     }
-}
-
-fn read_json(path: &Path) -> Result<Option<Value>, ReadError> {
-    storage_io::read_json(path, LIMIT, LABEL)
-}
-
-fn check_path(path: &Path, directory: bool) -> Result<(), String> {
-    storage_io::check_path(path, directory, LABEL)
-}
-
-fn protect_file(path: &Path) -> Result<(), String> {
-    storage_io::protect_file(path, LABEL)
 }

@@ -28,9 +28,6 @@ pub struct Change {
     pub hunks: Vec<Vec<Entry>>,
     pub ending_change: Option<String>,
     pub final_newline: Option<bool>,
-    /// A multi-file edit: each changed file's own change by the path the call
-    /// named, in call order. The counts above are their sums; `hunks` is empty.
-    pub files: Vec<(String, Change)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -159,33 +156,7 @@ impl Change {
         for entry in change.hunks.iter_mut().flatten() {
             entry.text = redactor.text(&entry.text);
         }
-        for (path, file) in &mut change.files {
-            *path = redactor.text(path);
-            *file = file.redacted(redactor);
-        }
         change
-    }
-
-    /// One change for a call that changed several files, or `None` when no
-    /// file has a diff to show.
-    pub fn several(files: Vec<(String, Change)>) -> Option<Self> {
-        (!files.is_empty()).then(|| Self {
-            added: files.iter().map(|(_, change)| change.added).sum(),
-            removed: files.iter().map(|(_, change)| change.removed).sum(),
-            created: false,
-            hunks: Vec::new(),
-            ending_change: None,
-            final_newline: None,
-            files,
-        })
-    }
-
-    /// The change to one file of a multi-file edit.
-    pub fn file(&self, path: &str) -> Option<&Self> {
-        self.files
-            .iter()
-            .find(|(candidate, _)| candidate == path)
-            .map(|(_, change)| change)
     }
 
     pub fn between(before: Option<&str>, after: &str) -> Option<Self> {
@@ -316,7 +287,6 @@ impl Change {
             hunks,
             ending_change,
             final_newline,
-            files: Vec::new(),
         })
     }
 }

@@ -24,10 +24,16 @@ fn taking_the_draft_back_returns_it_until_the_agent_accepts_it() {
     assert!(queue.take().is_none());
 
     queue.push("accepted").unwrap();
+    assert!(!queue.steering());
+    assert!(queue.can_steer());
     queue.capture(|queued, paused| {
         assert_eq!(queued, ["accepted"]);
         assert!(paused.is_none());
     });
+    // Without steering, the queued draft waits for the next turn.
+    assert!(queue.inbox().accept(|_, _| Ok(())).unwrap().is_empty());
+    assert!(queue.steer());
+    assert!(queue.steering());
     assert_eq!(queue.inbox().accept(|_, _| Ok(())).unwrap(), ["accepted"]);
     assert!(queue.take().is_none());
     assert!(queue.is_empty());
@@ -70,6 +76,7 @@ fn parking_joins_text_into_the_one_paused_draft() {
 fn only_captured_messages_are_deliverable() {
     let mut queue = Queue::default();
     queue.push("uncaptured").unwrap();
+    assert!(queue.steer());
     assert!(queue.inbox().accept(|_, _| Ok(())).unwrap().is_empty());
     queue.capture(|_, _| ());
     assert_eq!(queue.inbox().accept(|_, _| Ok(())).unwrap(), ["uncaptured"]);

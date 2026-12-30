@@ -613,3 +613,42 @@ fn a_saved_tail_appends_like_the_whole_history_and_a_gap_is_refused() {
     assert_eq!(restored.messages, doc.messages);
     assert_eq!(restored.events, doc.events);
 }
+
+#[test]
+fn journal_delta_clears_provider_usage_account_after_switching_to_api_key() {
+    let (_directory, _home, store, doc) = fixture();
+    let account =
+        crate::conversation::Origin::with_account("openai", "gpt-5", Some("acct-1".into()));
+    let api_key = crate::conversation::Origin::new("openrouter", "fixture/model");
+    let usage = |tokens| crate::backend::Usage {
+        total_tokens: Some(tokens),
+        ..crate::backend::Usage::default()
+    };
+    doc.context.reported.observe(account, &usage(1200));
+    let lease = store.create(&doc.id).unwrap();
+    lease.save(&doc).unwrap();
+    doc.context.reported.observe(api_key.clone(), &usage(4200));
+    lease.save(&doc).unwrap();
+    drop(lease);
+    let (handle, _) = Handle::open(store, &doc.id, Redactor::empty()).unwrap();
+    assert_eq!(
+        handle.snapshot().context.reported.tokens_for(&api_key),
+        Some(4200)
+    );
+}
+
+#[test]
+fn preview_falls_back_from_blank_request_to_draft_and_empty() {
+    let (_directory, _home, _store, mut doc) = fixture();
+    doc.messages.truncate(1);
+    assert_eq!(doc.preview(), "");
+    doc.messages.push(message("user", "  \n\t "));
+    doc.input.draft = crate::sessions::Draft {
+        text: "Draft request".into(),
+        cursor: 13,
+        attachments: Vec::new(),
+    };
+    assert_eq!(doc.preview(), "Draft request");
+    doc.input.draft = crate::sessions::Draft::default();
+    assert_eq!(doc.preview(), "");
+}

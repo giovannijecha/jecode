@@ -12,7 +12,7 @@ fn assert_directory_links_do_not_name_their_targets(root: &Path) {
             assert!(sources::chain(root, &address).is_empty(), "{path}");
         }
         let arguments = Value::object([("cwd", Value::string(link))]).encode();
-        let paths = tools.addressed_paths("exec", &arguments);
+        let paths = tools.addressed_paths("execute", &arguments);
         assert_eq!(paths.len(), 1);
         assert!(sources::chain(root, &paths[0]).is_empty());
     }

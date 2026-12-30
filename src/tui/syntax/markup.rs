@@ -15,7 +15,8 @@ impl Markup {
         while at < value.len() {
             let tail = &value[at..];
             let (length, style) = if self.comment || tail.starts_with("<!--") {
-                let end = tail.find("-->").map(|end| end + 3);
+                let start = if self.comment { 0 } else { 4 };
+                let end = tail[start..].find("-->").map(|end| start + end + 3);
                 self.comment = end.is_none();
                 (end.unwrap_or(tail.len()), MUTED)
             } else if let Some(quote) = self.quote {

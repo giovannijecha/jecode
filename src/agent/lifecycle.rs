@@ -14,17 +14,41 @@ pub(crate) struct ResumeOptions {
     pub effort: Option<Effort>,
     pub mode: Option<Mode>,
     pub summary: Option<String>,
+    pub carry_attachments: std::collections::BTreeSet<String>,
 }
 
 /// Resolve both tool stores against the same session before releasing the
 /// previous conversation's workers. No fallible path lookup during binding.
 pub(super) struct SessionResources {
     handle: Handle,
+    attachments: crate::attachments::Pool,
     temporary: crate::scratch::Area,
     outputs: crate::output::Store,
 }
 
 impl SessionResources {
+    /// A failed checkpoint must not strand provisional copies or discard assets
+    /// that already belonged to the target (including retained collaborators).
+    fn with_draft_assets<T>(
+        &self,
+        source: &Handle,
+        ids: &std::collections::BTreeSet<String>,
+        commit: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        if ids.is_empty() {
+            return commit();
+        }
+        let copied = source
+            .store()
+            .attachments(&source.id())
+            .copy_assets_to(&self.attachments, ids)
+            .map_err(|error| format!("Could not carry draft attachments: {error}"))?;
+        commit().inspect_err(|_| {
+            let directory = self.handle.store().session_directory(&self.handle.id());
+            let _ = self.attachments.discard_unreferenced(&directory, &copied);
+        })
+    }
+
     pub(super) fn prepare(
         handle: Handle,
         redactor: crate::redact::Redactor,
@@ -32,9 +56,10 @@ impl SessionResources {
         let store = handle.store();
         let id = handle.id();
         Ok(Self {
-            handle,
+            attachments: store.attachments(&id).with_redactor(redactor.clone()),
             temporary: store.temporary_area(&id)?,
             outputs: store.outputs(&id, redactor)?,
+            handle,
         })
     }
 }
@@ -88,6 +113,7 @@ impl Agent {
         restored: Option<crate::collaboration::Observer>,
     ) -> Result<(), String> {
         self.persistence = session.map(|session| {
+            self.tools.configure_attachments(session.attachments);
             self.tools.configure_output_store(session.outputs);
             self.tools.configure_temporary(session.temporary);
             session.handle
@@ -153,12 +179,17 @@ impl Agent {
             let mut document = Document::new(self.tools.root().to_path_buf(), model, effort)?;
             document.mode = Some(mode);
             document.backend = backend.into();
-            document.input = input.clone();
+            document.input = Input {
+                history: Vec::new(),
+                ..input.clone()
+            };
+            let carry = document.input.attachment_ids();
             document.messages = vec![system.clone()];
             let next = Handle::new(old.store(), document, redactor.clone())
                 .with_account_mask(self.account_mask.clone());
             let session = SessionResources::prepare(next, redactor.clone())?;
-            session.handle.flush_transferred_input(old)?;
+            session
+                .with_draft_assets(old, &carry, || session.handle.flush_transferred_input(old))?;
             old.input(Input {
                 history: input.history.clone(),
                 ..Input::default()
@@ -172,11 +203,22 @@ impl Agent {
             None
         };
         self.collaboration.stop_all();
+        self.tools.stop_processes();
+        self.install_fresh_session(client, redactor, system, next)
+    }
+
+    fn install_fresh_session(
+        &mut self,
+        client: Box<dyn crate::backend::Backend>,
+        redactor: crate::redact::Redactor,
+        system: Value,
+        next: Option<SessionResources>,
+    ) -> Result<(), String> {
         self.client = client;
         self.redactor = redactor;
         self.tools.include_credentials(self.redactor.clone());
-        self.tools.stop_processes();
         self.clear_with_system(system);
+        self.cancellation.reset();
         self.bind_conversation(next, None)
     }
 
@@ -224,6 +266,7 @@ impl Agent {
             effort,
             mode,
             summary,
+            carry_attachments,
         } = choose(
             &document,
             previous.map(|client| {
@@ -313,13 +356,15 @@ impl Agent {
         }
         // Publish the recovery and its overrides together, before replacing
         // any of the active conversation's state. Discard the handle on error.
-        handle.checkpoint(
-            &archive,
-            compatible_from,
-            &context,
-            selected.has_model(),
-            Stage::Preserve,
-        )?;
+        session.with_draft_assets(current, &carry_attachments, || {
+            handle.checkpoint(
+                &archive,
+                compatible_from,
+                &context,
+                selected.has_model(),
+                Stage::Preserve,
+            )
+        })?;
 
         let client = client.or(saved);
         self.collaboration.stop_all();
@@ -388,18 +433,31 @@ impl Agent {
         let live_attachments = document.input.attachment_ids();
         let mut redactor = self.redactor.clone();
         redactor.include(client.redactor());
-        let next = Handle::new(store, document, redactor.clone())
+        let next = Handle::new(store.clone(), document, redactor.clone())
             .with_account_mask(self.account_mask.clone());
         let session = SessionResources::prepare(next, redactor.clone())?;
-        self.collaboration.stop_all();
-        self.tools.stop_browsers();
-        let report = current.delete(&live_attachments, || self.tools.stop_processes())?;
-        self.client = client;
-        self.redactor = redactor;
-        self.tools.include_credentials(self.redactor.clone());
-        self.clear_with_system(self.initial_system_message(mode));
-        self.cancellation.reset();
-        self.bind_conversation(Some(session), None)?;
+        let mut report = session.with_draft_assets(&current, &live_attachments, || {
+            self.collaboration.stop_all();
+            self.tools.stop_browsers();
+            current.delete(&live_attachments, || self.tools.stop_processes())
+        })?;
+        // Until deletion commits, the old composer must still have its originals.
+        if !live_attachments.is_empty() && !store.is_shared_attachments() {
+            let pool = store.attachments(id);
+            let released: Vec<_> = live_attachments.into_iter().collect();
+            if pool
+                .discard_unreferenced(&store.session_directory(id), &released)
+                .is_err()
+            {
+                report.kept.push(pool.directory().to_owned());
+            }
+        }
+        self.install_fresh_session(
+            client,
+            redactor,
+            self.initial_system_message(mode),
+            Some(session),
+        )?;
         Ok((report, true))
     }
 }

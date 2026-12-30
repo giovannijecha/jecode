@@ -45,12 +45,6 @@ pub(super) fn recorded(
     let tools = record.get("tools").and_then(Value::as_array).unwrap_or(&[]);
     let mut text = String::new();
     for (call, change) in observer.changes(id) {
-        if !change.files.is_empty() {
-            if let Some(change) = change.file(path) {
-                append(&mut text, &call, path, change);
-            }
-            continue;
-        }
         let named = named_paths(tools, &call);
         if !named.contains(&path) {
             continue;

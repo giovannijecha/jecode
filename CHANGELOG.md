@@ -5,7 +5,7 @@
 Changes since 0.15.2. Before upgrading, review the tool contract changes below.
 
 - **Breaking change: unified `bash` tool and retired `ask_user` / `exec` / `execution`.**
-  `exec` is merged into [`bash`](docs/reference/TOOL_REFERENCE.md#bash): pass
+  `exec` is merged into `bash` (later replaced by [`execute`](docs/reference/TOOL_REFERENCE.md#execute)): pass
   either `command` (portable built-in command language, now with `cwd` and
   `env`) or `executable` (direct invocation with `args`, `stdin`, `tty`,
   `cols` and `rows`). `process` remains separate for managing running
@@ -102,7 +102,7 @@ particularly the new execution modes, process lifetime and platform support.
   launch or on an existing non-TTY process. Ask Jecode to remove the filter
   to stop alerts without stopping the command. Consecutive alerts share a
   receipt and never start a model turn. Replace the old `notify_prefix: "TAG"`
-  with `notify: {"prefix":"TAG"}`. See [process alerts](docs/usage/TOOLS.md#live-process-alerts).
+  with `notify: {"prefix":"TAG"}` (later retired).
 
 - **Breaking change: OpenRouter chooses the endpoint.** Remove `--routing` from
   scripts. The `/routing` menu, `routing` setting and `models endpoints` command
@@ -113,9 +113,8 @@ particularly the new execution modes, process lifetime and platform support.
 - **Breaking change: commands belong to the conversation.** Remove `persistent`
   from `exec` calls, even when set to `false`. Use `wait_ms: 0` to start a GUI,
   server or watcher, then check readiness. Switching conversations or quitting
-  Jecode stops these processes and their supervised descendants. To stop a
-  [legacy launch](docs/usage/INTERFACE.md#legacy-launches), use `/process stop ID`
-  yourself in the original conversation.
+  Jecode stops these processes and their supervised descendants. Legacy launches
+  from earlier versions required `/process stop ID` in the original conversation.
 - **Breaking change: Goals removed.** The `goal` tool, `/goal`, `--goal`,
   `--resume-goal` and the JSON field `result.goal` are gone. Send a prompt or use
   `jecode resume --last "PROMPT"` to continue. Jecode no longer starts turns to
@@ -123,7 +122,7 @@ particularly the new execution modes, process lifetime and platform support.
   still prompt a follow-up in the TUI.
 - **Plans.** `todo_list` can now update several tasks by ID in one revision.
   A `blocked` task needs a reason in `note`. Plans track progress without
-  starting work. See [Questions and plans](docs/usage/QUESTIONS_AND_PLANS.md#plans).
+  starting work (later removed).
 - **Breaking change: collaborators work in the same project.** Git is not
   required. In Full, edits take effect immediately. Assign distinct scopes
   and check the current files before accepting work. Jecode does not manage
@@ -161,7 +160,7 @@ Changes since 0.11.1.
 - **Shell.** The native shell keeps `PWD` in sync with its working directory
   and passes it to child processes. `test` and `[` now support signed integer
   comparisons (`-eq`, `-ne`, `-lt`, `-le`, `-gt`, and `-ge`).
-  See [Shell reference](docs/reference/SHELL.md).
+  See the retired Shell reference.
 - **Batched tools.** A command that is still running after the default wait
   stops the rest of `steps` without being reported as a failure. Set `wait_ms`
   explicitly to let later independent steps run while the command is pending.
@@ -216,7 +215,7 @@ Changes since 0.10.1.
   `cp -n` preserves existing destination files, and `ls -lah` shows metadata.
   `set -e` ignores failures inside a group or loop
   that a later `&&` or `||` handles. See
-  [Command language](docs/reference/SHELL.md).
+  the retired Command language reference.
 - **OpenAI.** If the Responses WebSocket goes inactive during a request,
   Jecode can retry through HTTP on the same provider route. See
   [Network proxies](docs/reference/CONFIGURATION.md#network-proxies).
@@ -242,12 +241,12 @@ Changes since 0.10.0.
 - **Persistent applications.** With Full permission, the model can explicitly
   launch an application that outlives the conversation and Jecode. These
   applications leave Jecode's process management; see
-  [Persistent launches](docs/reference/TOOL_REFERENCE.md#persistent-launches).
+  the retired Persistent launches section.
 - **Saved output.** The model can search complete command stdout or stderr
   through its `output:` reference, with the same access checks and paging as
   file search. See [Search](docs/reference/TOOL_REFERENCE.md#list-and-search).
 - **Command language.** `break` or `break N` leaves enclosing loops in Jecode's
-  shell. The [shell reference](docs/reference/SHELL.md) also explains how to
+  shell. The retired shell reference also explains how to
   quote Windows and UNC paths.
 - **Tool activity.** WORK previews fit within eight terminal rows and keep
   recent call outcomes visible. Ctrl+O opens the complete latest finished turn
@@ -304,8 +303,7 @@ Changes since 0.6.5.
   of the files; remembering approval covers each outside file separately.
 - **Tool cards and questions.** Tool badges share an eight-cell width across
   states and themes. Ask choices use the same empty and selected marks at every
-  terminal width. See [Tool activity](docs/usage/TOOL_ACTIVITY.md) and
-  [Questions and plans](docs/usage/QUESTIONS_AND_PLANS.md).
+  terminal width. See [Tool activity](docs/usage/TOOL_ACTIVITY.md).
 - **Long commands.** The model receives clearer guidance on choosing a wait
   duration and retrieving complete command output. See
   [Command line](docs/usage/CLI.md).
@@ -537,7 +535,7 @@ Changes since 0.2.5.
 ### Tools and commands
 
 - The `bash` tool adds here-documents, here-strings, path patterns and the `grep`,
-  `head` and `tail` built-ins; see [Command language](docs/reference/SHELL.md).
+  `head` and `tail` built-ins (later retired).
 - `write` creates a new file's missing parent directories.
 - In Workspace, commands can read Node.js runtimes installed through Volta, nvm,
   nvm-windows or fnm, and macOS locates the SDK first so Rust builds keep their

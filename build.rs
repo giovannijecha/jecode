@@ -1,6 +1,4 @@
 //! Compile owned platform adapters during the build, never at runtime.
-#[path = "src/identity/sha256.rs"]
-mod sha256;
 
 use std::env;
 use std::fs;
@@ -25,7 +23,6 @@ fn main() {
     } else {
         linux(&out, &mut assets);
     }
-    shell(&out, &mut assets, &target);
     let mut table =
         String::from("fn asset(name: &str) -> Option<&'static [u8]> {\n    match name {\n");
     for (name, path) in assets {
@@ -36,64 +33,6 @@ fn main() {
     }
     table.push_str("        _ => None,\n    }\n}\n");
     fs::write(out.join("native_assets.rs"), table).expect("Write embedded native assets");
-}
-
-fn shell(out: &Path, assets: &mut Vec<(String, PathBuf)>, target: &str) {
-    println!("cargo:rerun-if-changed=src/regex.rs");
-    println!("cargo:rerun-if-changed=src/regex");
-    println!("cargo:rerun-if-changed=src/shell.rs");
-    println!("cargo:rerun-if-changed=src/shell");
-    let binary = out.join(if target == "windows" {
-        "jecode-shell.exe"
-    } else {
-        "jecode-shell"
-    });
-    let mut command = rust_command("jecode_shell", target);
-    if target == "linux" {
-        // The shell and its matching process adapter share the native cache.
-        println!("cargo:rerun-if-changed=src/identity/sha256.rs");
-        let bytes = fs::read(out.join("jecode-process_unix")).expect("Read process adapter");
-        let digest = sha256::sha256_hex(&bytes).expect("Hash process adapter");
-        command.env("JECODE_PROCESS_ASSET", format!("process_unix-{digest}"));
-    }
-    command.arg("src/shell/entry.rs").arg("-o").arg(&binary);
-    checked(&mut command, "shell");
-    assets.push(("shell".into(), binary));
-}
-
-fn rust_command(name: &str, target: &str) -> Command {
-    let compiler = env::var_os("RUSTC").expect("Cargo RUSTC");
-    let triple = env::var("TARGET").expect("Cargo TARGET");
-    let mut command = Command::new(&compiler);
-    command.args([
-        "--edition=2024",
-        "--crate-name",
-        name,
-        "-Dunsafe_code",
-        "-Copt-level=2",
-    ]);
-    command.arg("--target").arg(&triple);
-    if let Some(linker) = env::var_os("RUSTC_LINKER") {
-        command
-            .arg("-C")
-            .arg(format!("linker={}", linker.to_string_lossy()));
-    } else if triple.ends_with("windows-gnullvm") {
-        let output = Command::new(&compiler)
-            .args(["--print", "sysroot"])
-            .output()
-            .expect("Rust sysroot");
-        assert!(output.status.success(), "Could not locate the Rust linker");
-        let sysroot = String::from_utf8(output.stdout).expect("UTF-8 sysroot");
-        let linker =
-            PathBuf::from(sysroot.trim()).join(format!("lib/rustlib/{triple}/bin/rust-lld.exe"));
-        command
-            .arg("-C")
-            .arg(format!("linker={}", linker.display()));
-    }
-    if target == "windows" {
-        command.arg("-Ctarget-feature=+crt-static");
-    }
-    command
 }
 
 fn windows(out: &Path, assets: &mut Vec<(String, PathBuf)>) {
@@ -122,11 +61,6 @@ fn windows(out: &Path, assets: &mut Vec<(String, PathBuf)>) {
         &["src/process/windows.cs", "src/process/windows_command.cs"],
     );
     compile(
-        "pty",
-        &[],
-        &["src/pty/windows.cs", "src/process/windows_command.cs"],
-    );
-    compile(
         "terminal",
         &[],
         &["src/tui/terminal.cs", "src/native/terminal_entry.cs"],
@@ -146,9 +80,7 @@ fn windows(out: &Path, assets: &mut Vec<(String, PathBuf)>) {
 }
 
 fn linux(out: &Path, assets: &mut Vec<(String, PathBuf)>) {
-    println!("cargo:rerun-if-changed=src/pty/unix_session.h");
     for (name, source, link_dl) in [
-        ("pty_unix", "src/pty/unix.c", false),
         ("process_unix", "src/native/process.c", false),
         ("terminal_unix", "src/native/terminal.c", false),
         ("openai_crypto", "src/native/linux_crypto.c", true),

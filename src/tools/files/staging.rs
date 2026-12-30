@@ -34,15 +34,21 @@ mod portable {
     impl StagedFile {
         pub(in crate::tools::files) fn create(
             path: &Path,
-            _existing: bool,
+            existing: bool,
             _len: u64,
         ) -> io::Result<Self> {
             let target = path.to_path_buf();
             let path = crate::disk::temporary_beside(path);
-            let file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)?;
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            if existing {
+                use std::os::unix::fs::OpenOptionsExt;
+                // Keep staged edits of existing files private until final
+                // permissions are applied.
+                options.mode(0o600);
+            }
+            let file = options.open(&path)?;
             Ok(Self {
                 file,
                 path: Temporary(Some(path)),

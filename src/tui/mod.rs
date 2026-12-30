@@ -14,10 +14,8 @@ mod drafts;
 mod editor;
 mod feedback;
 mod held;
-mod information;
 mod input;
 mod jobs;
-mod key_settings;
 mod keys;
 mod line;
 mod markdown;
@@ -28,26 +26,19 @@ mod poll;
 mod processes;
 mod prose;
 mod providers;
-mod quit;
 mod recovery;
-mod references;
 mod render;
-mod resize;
 mod selector;
 mod settings;
-mod startup;
 mod state;
-mod suggestions;
 mod syntax;
 #[cfg(test)]
 mod temporary_tests;
 mod terminal;
-mod terminal_output;
 #[cfg(test)]
 pub(crate) mod test_screen;
 mod text;
 mod theme;
-mod todo;
 mod transcript;
 mod view;
 mod viewport;
@@ -58,7 +49,7 @@ use feedback::Feedback;
 use jobs::Job;
 use keys::{Decoded, Decoder};
 use state::{Kind, State};
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 use std::time::Instant;
@@ -70,17 +61,7 @@ pub(crate) struct StartupNotice {
     pub action: (&'static str, &'static str),
 }
 
-/// The latest uncommitted revision of one consecutive run of local alerts.
-struct PendingAlert {
-    due: Instant,
-    retrying: bool,
-    at: usize,
-    event: crate::json::Value,
-    in_turn: bool,
-}
-
 struct App {
-    started: Instant,
     agent: Option<Agent>,
     worker: Option<Worker>,
     submission: Option<recovery::Submission>,
@@ -90,22 +71,13 @@ struct App {
     state: State,
     renderer: display::Display,
     job: Option<Job>,
-    setup: Option<startup::Setup>,
     catalog: Vec<Model>,
     catalog_services: Option<crate::backend::Services>,
-    settings_filters: Vec<editor::Editor>,
     /// What the terminal last reported, which only the Auto theme follows.
     light_terminal: bool,
     /// The open panel came from the commands sheet, so Esc goes back to it.
     from_commands: bool,
     command_filter: Option<(editor::Editor, usize)>,
-    auth_accounts: Vec<crate::auth::Account>,
-    auth_provider: &'static str,
-    provider_delete_held: bool,
-    auth_updates: Option<std::sync::mpsc::Receiver<crate::auth::SignInUpdate>>,
-    auth_browser_url: Option<String>,
-    auth_model_switch: bool,
-    auth_signing_out: bool,
     pending_command: Option<String>,
     exit_requested: bool,
     persistence: Option<crate::sessions::Handle>,
@@ -116,21 +88,16 @@ struct App {
     copy_job: Option<(String, crate::clipboard::Job)>,
     deletion_job: Option<delete::Job>,
     imports: Vec<attach::Import>,
-    settings_parent: Option<selector::Setting>,
     /// Reads the current conversation's processes, including while a worker owns the agent.
     process_observer: crate::tools::processes::Observer,
     /// The completions this interface has shown.
     process_cursor: usize,
-    process_update_due: Option<Instant>,
-    // Normally only the open group. A failed write keeps earlier groups in order.
-    pending_alerts: VecDeque<PendingAlert>,
     /// A process that ends by itself may continue the conversation. False
     /// after a stopped or failed turn, until the user sends something.
     process_auto_resume: bool,
     collaboration_observer: crate::collaboration::Observer,
     /// The conversation's mode, shared with the agent and its collaborators.
     modes: crate::sessions::Modes,
-    todo_message_len: usize,
     collaboration_cursor: usize,
     /// The record revisions `state.collaboration` shows.
     collaboration_records: Vec<crate::collaboration::Seen>,
@@ -160,16 +127,12 @@ impl App {
         };
         let persistence = agent.sessions();
         let mut app = Self {
-            started: Instant::now(),
             archive: agent.archive(),
             process_observer: agent.processes(),
             process_cursor: 0,
-            process_update_due: None,
-            pending_alerts: VecDeque::new(),
             process_auto_resume: true,
             collaboration_observer: agent.collaboration(),
             modes: agent.modes(),
-            todo_message_len: usize::MAX,
             collaboration_cursor: 0,
             collaboration_records: Vec::new(),
             collaboration_seen: HashSet::new(),
@@ -186,20 +149,11 @@ impl App {
             terminal,
             state,
             job: None,
-            setup: None,
             catalog: vec![],
             catalog_services: None,
-            settings_filters: Vec::new(),
             light_terminal: false,
             from_commands: false,
             command_filter: None,
-            auth_accounts: vec![],
-            auth_provider: "openai",
-            provider_delete_held: false,
-            auth_updates: None,
-            auth_browser_url: None,
-            auth_model_switch: false,
-            auth_signing_out: false,
             pending_command: None,
             exit_requested: false,
             persistence,
@@ -210,7 +164,6 @@ impl App {
             copy_job: None,
             deletion_job: None,
             imports: Vec::new(),
-            settings_parent: None,
             #[cfg(test)]
             copied_text: None,
             #[cfg(test)]
@@ -221,7 +174,6 @@ impl App {
         app.watch_collaboration();
         app.refresh_agents();
         app.refresh_mode();
-        app.refresh_todo();
         app.refresh_context();
         app
     }
@@ -268,6 +220,12 @@ pub(crate) fn launch(
     notice: Option<StartupNotice>,
     selection: crate::cli::Selection,
 ) -> Result<(), String> {
+    if resume.is_none() && selection.provider.is_none() && !config.settings.has_model() {
+        return Err(
+            "Jecode is not configured. Run `jecode setup` in a terminal, then start jecode again."
+                .into(),
+        );
+    }
     agent.enable_sessions(
         config
             .store
@@ -282,13 +240,9 @@ pub(crate) fn launch(
     if !draft.is_empty() {
         app.state.editor.set(draft);
     }
-    let first_run =
-        resume.is_none() && selection.provider.is_none() && !app.config.settings.has_model();
     app.prepare_resume(resume, &selection)?;
     app.restore_staged();
-    if first_run {
-        app.start_setup(selection);
-    } else if let Some(notice) = notice {
+    if let Some(notice) = notice {
         let mut feedback = Feedback::result(Kind::Warning, app.archive.redactor.text(&notice.text));
         feedback.action = Some(notice.action);
         app.state.notify(feedback);
@@ -315,11 +269,7 @@ pub(crate) fn launch(
                 }
             })
             .collect();
-        dirty |= if app.setup.is_some() {
-            app.poll_setup()
-        } else {
-            app.poll()?
-        };
+        dirty |= app.poll()?;
         if app.exit_requested {
             return Ok(());
         }
@@ -336,7 +286,7 @@ pub(crate) fn launch(
         }
         // Resolve an expired Escape before later queued keys, even if worker
         // or resize events kept the input queue busy.
-        if let Some(decoded) = decoder.idle() {
+        while let Some(decoded) = decoder.idle() {
             if app.input(decoded)? {
                 return Ok(());
             }
@@ -398,22 +348,18 @@ pub(crate) fn launch(
             } else {
                 None
             };
-            let delay = [app.process_update_due, autosave_due]
-                .into_iter()
-                .flatten()
+            let delay = autosave_due
                 .map(|due| due.saturating_duration_since(now))
-                .fold(delay, Duration::min);
+                .map_or(delay, |wait| delay.min(wait));
             let delay = delay.min(background.wait().unwrap_or(Duration::MAX));
             let delay = delay.min(decoder.wait().unwrap_or(Duration::MAX));
             // Input (such as Esc out of a panel) can unblock work after the poll above.
-            if app.queue_ready() || app.collaboration_ready() {
+            if app.queue_ready() || app.collaboration_ready() || app.process_ready() {
                 Duration::ZERO
             } else if app.job.is_some()
                 || app.deletion_job.is_some()
                 || app.copy_job.is_some()
-                || app.auth_updates.is_some()
                 || !app.imports.is_empty()
-                || app.references_pending()
             {
                 delay.min(Duration::from_millis(20))
             } else if app.state.activity.is_some()
@@ -421,8 +367,6 @@ pub(crate) fn launch(
                 || app.state.write_hint.moving()
             {
                 delay.min(motion::FRAME)
-            } else if app.state.processes.is_some() {
-                delay.min(processes::REFRESH)
             } else {
                 delay
             }
@@ -448,12 +392,22 @@ impl Drop for App {
         // Finish process cleanup before returning control to the caller's shell.
         drop(self.copy_job.take());
         self.imports.clear();
-        drop(self.worker.take());
+        let worker_error = if let Some(worker) = self.worker.take() {
+            worker.cancel();
+            match worker.finish() {
+                Ok((agent, _)) => {
+                    self.agent = Some(agent);
+                    None
+                }
+                Err(error) => Some(error),
+            }
+        } else {
+            None
+        };
         // The worker may have accepted input whose event was never polled.
         self.reconcile_accepted();
         drop(self.job.take());
         let deletion_error = self.finish_delete(true).err();
-        let alert_error = self.flush_alerts().err();
         let checkpoint_error = self
             .agent
             .as_ref()
@@ -465,8 +419,8 @@ impl Drop for App {
         drop(self.terminal.take());
         if fullscreen {
             let error = deletion_error
-                .or(alert_error)
                 .or(checkpoint_error)
+                .or(worker_error)
                 .or_else(|| self.save_error.take());
             self.print_exit(error.as_deref());
         }
@@ -475,8 +429,6 @@ impl Drop for App {
 
 mod exit;
 
-#[cfg(test)]
-mod auto_compact_tests;
 #[cfg(test)]
 mod conversation_tests;
 #[cfg(test)]
@@ -504,8 +456,6 @@ mod persistence_smoke;
 #[cfg(test)]
 mod persistence_tests;
 #[cfg(test)]
-mod prompt_cache_tests;
-#[cfg(test)]
 mod recent_tests;
 #[cfg(test)]
 mod session_menu_tests;
@@ -517,9 +467,5 @@ mod shortcut_tests;
 mod spacing_tests;
 #[cfg(test)]
 mod specimen;
-#[cfg(test)]
-mod startup_session_tests;
-#[cfg(test)]
-mod startup_tests;
 #[cfg(test)]
 mod tests;

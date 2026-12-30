@@ -4,7 +4,7 @@ Each conversation gives the model a working area for one-off scripts, probes,
 logs, reports, screenshots and browser data outside the project tree.
 
 ```text
-~/.jecode/sessions/<project>/<session>/tmp/
+~/.jecode/sessions/<session>/tmp/
 ```
 
 The area belongs to the conversation, not to the running Jecode process. It is
@@ -27,8 +27,9 @@ use `write`, `edit` or commands, even inside this area.
   `tmp:probes/check.sh` is in the session's working area, while
   `tmp/probes/check.sh` is relative to the project directory.
 - Commands start in the project directory with `JECODE_TMP` and `TMPDIR`
-  pointing to the area. In a command, the same session file is
-  `"$JECODE_TMP/probes/check.sh"`.
+  pointing to the area. In `execute`, pass standalone `tmp:probes/check.sh`
+  words in `executable`, `args` or `cwd` (they resolve directly to the session
+  area), or read `JECODE_TMP` from the environment inside the child program.
   `TEMP` and `TMP` point there too, except on Windows when the area's path is
   260 characters or longer, as can happen for a collaborator's area under a long
   home path; then they keep their inherited values. On Linux, a long session

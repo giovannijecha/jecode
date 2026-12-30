@@ -216,9 +216,8 @@ fn assert_completed(agent: &Agent, project: &Directory, events: &[String]) -> St
             "invalid_parallel"
         ]
     );
-    for (_, result) in &results[..2] {
-        assert!(result.get("bytes_written").is_some(), "{result:?}");
-    }
+    assert_eq!(results[0].1.get("status"), Some(&Value::string("created")));
+    assert_eq!(results[1].1.get("status"), Some(&Value::string("edited")));
     assert!(results[2].1.encode().contains("created content"));
     assert!(results[3].1.encode().contains("after"));
     assert!(

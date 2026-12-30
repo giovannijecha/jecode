@@ -5,9 +5,7 @@ use crate::{
     attachments::MARKER,
     tui::{
         line::Line,
-        prose,
-        references::syntax,
-        text,
+        prose, text,
         theme::{BAD, BADGE_IDLE, BODY, LIT, MUTED, STRONG, USER_SURFACE},
     },
 };
@@ -72,13 +70,11 @@ fn request(value: &str, columns: usize) -> Vec<Line> {
         .collect()
 }
 
-/// `[1# Image]` and `[2# File: wake.log]` become ` Image ` and ` wake.log `, and
-/// the references the composer draws become ` $review ` and ` @AGENTS.md `, in LIT
-/// on the quiet badge surface. Inner spaces never break; a reference wider than
+/// `[1# Image]` and `[2# File: wake.log]` become ` Image ` and ` wake.log `, in LIT
+/// on the quiet badge surface. Inner spaces never break; a label wider than
 /// `columns` is shortened on screen only, and chips that touch keep one plain cell
 /// between them so wrapping can separate them.
 fn chips(value: &str, columns: usize) -> Chips {
-    // Each label stands for its attachment marker, a reference boundary as in the composer.
     let mut source = String::with_capacity(value.len());
     let mut positions = Positions::default();
     let mut labels = Vec::new();
@@ -118,25 +114,12 @@ fn chips(value: &str, columns: usize) -> Chips {
         ..Chips::default()
     };
     let mut labels = labels.into_iter();
-    let mut text = |chips: &mut Chips, value: &str| {
-        for (index, part) in value.split(MARKER).enumerate() {
-            if index > 0 {
-                chips.chip(&labels.next().unwrap_or_default(), 1);
-            }
-            chips.text(part);
+    for (index, part) in source.split(MARKER).enumerate() {
+        if index > 0 {
+            chips.chip(&labels.next().unwrap_or_default(), 1);
         }
-    };
-    let mut at = 0;
-    for reference in syntax::chips(&source) {
-        text(&mut chips, &source[at..reference.start]);
-        let name = text::ellipsize(&source[reference.clone()], columns.saturating_sub(2).max(1));
-        chips.chip(
-            &format!(" {name} "),
-            source[reference.clone()].chars().count(),
-        );
-        at = reference.end;
+        chips.text(part);
     }
-    text(&mut chips, &source[at..]);
     chips
 }
 
@@ -198,10 +181,6 @@ impl Positions {
 }
 
 impl Rows {
-    #[cfg(test)]
-    pub fn render(&mut self, item: &Item, columns: usize) -> Vec<Line> {
-        self.render_at(std::slice::from_ref(item), 0, columns)
-    }
     pub fn render_at(&mut self, items: &[Item], index: usize, columns: usize) -> Vec<Line> {
         let item = &items[index];
         if !item.is_visible() {
@@ -233,7 +212,7 @@ impl Rows {
                 return vec![crate::tui::activity::summary(*elapsed, *usage, columns)];
             }
             Item::Text { .. } => Vec::new(),
-            Item::Tool { presentation, .. } => presentation.trace.rows(items, columns),
+            Item::Tool { presentation, .. } => presentation.trace.rows(columns),
         };
         let mut lines = lines;
         self.finish(&mut lines);

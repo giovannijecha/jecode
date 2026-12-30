@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 fn shell(directory: &Directory, script: &str) {
-    let output = crate::process::run_observed(
+    let output = crate::process::run(
         Command::new("powershell.exe")
             .args([
                 "-NoLogo",
@@ -19,8 +19,6 @@ fn shell(directory: &Directory, script: &str) {
         Some(Duration::from_secs(15)),
         64 * 1024,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert_eq!(
@@ -51,6 +49,12 @@ $path = Join-Path $env:JECODE_ACL_FIXTURE 'cached'
     let account = directory.path().join("cached");
     protect(&account, true).unwrap();
     protect(&account.join("account.json"), false).unwrap();
+    // A replacement config must retain the private ACL set on the staging file.
+    let store = crate::config::Store::new(directory.path().to_path_buf());
+    let settings =
+        crate::config::Settings::new("fixture-key".into(), "fixture/model".into()).unwrap();
+    store.save(&settings).unwrap();
+    assert!(store.remove_credential("openrouter").unwrap());
     shell(
         &directory,
         r#"
@@ -71,21 +75,14 @@ foreach ($item in (Get-ChildItem -LiteralPath $env:JECODE_ACL_FIXTURE -Recurse))
 
 #[test]
 fn operations_share_one_helper_and_recover_after_it_exits() {
-    let hex = |bytes: Vec<u8>| {
-        bytes
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    };
-    let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     let cancel = Cancellation::default();
-    assert_eq!(hex(sha256(b"abc", &cancel).unwrap()), digest);
-    let helper = server::process_id();
     assert_eq!(random(32, &cancel).unwrap().len(), 32);
+    let helper = server::process_id();
+    assert_eq!(random(16, &cancel).unwrap().len(), 16);
     assert!(helper.is_some());
     assert_eq!(server::process_id(), helper);
     server::exit_for_test();
-    assert_eq!(hex(sha256(b"abc", &cancel).unwrap()), digest);
+    assert_eq!(random(32, &cancel).unwrap().len(), 32);
     assert_ne!(server::process_id(), helper);
 }
 
@@ -103,11 +100,11 @@ fn helper_stays_alive_while_a_request_is_in_progress() {
     crate::auth::isolate_environment(&mut command);
     let mut child = command.spawn().unwrap();
     let mut input = child.stdin.take().unwrap();
-    input.write_all(b"sha256\n").unwrap();
+    input.write_all(b"random\n").unwrap();
     input.flush().unwrap();
     std::thread::sleep(Duration::from_secs(11));
     assert!(child.try_wait().unwrap().is_none());
-    input.write_all(b"YWJj\n").unwrap();
+    input.write_all(b"16\n").unwrap();
     input.flush().unwrap();
     child.kill().unwrap();
     child.wait().unwrap();

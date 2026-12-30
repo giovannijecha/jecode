@@ -91,7 +91,6 @@ fn waiting(width: usize, height: usize) -> State {
         summary: "exit 0".into(),
         result: Value::object([("exit_code", Value::number(0))]),
     });
-    state.close_tools();
     state.event(Event::Waiting {
         model: "example/model".into(),
     });
@@ -109,17 +108,9 @@ fn gallery() {
             cases.push(("conversation", conversation(width, height)));
             cases.push(("waiting", waiting(width, height)));
             cases.extend(super::composer::states(width));
-            cases.push(("plan", super::alignment::long_plan(width)));
             let mut commands = conversation(width, height);
             commands.selector = Some(crate::tui::selector::Selector::commands(|_| false));
             cases.push(("commands", commands));
-            let mut setup = State {
-                width,
-                height,
-                ..State::default()
-            };
-            setup.selector = Some(view::opening::providers());
-            cases.push(("setup", setup));
             for (name, mut state) in cases {
                 state.height = height;
                 let frame = view::frame(&state, "example/model", "~/Projects/example");

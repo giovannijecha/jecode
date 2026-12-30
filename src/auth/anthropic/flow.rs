@@ -3,18 +3,13 @@ use super::{
     storage::{self, Record},
 };
 use crate::auth::{
-    landing::{self, Landing},
-    oauth::{identity_code, identity_rejection},
-    openai,
-    openai::native,
+    landing::Landing,
+    oauth::{self, CallbackConfig, IdentityRequest, base64url, form},
+    openai::{self, native},
 };
 use crate::backend::Failure;
 use crate::cancel::Cancellation;
-use crate::json::{self, Value};
-use std::collections::BTreeMap;
-use std::io::Read;
-use std::net::{TcpListener, TcpStream};
-use std::time::{Duration, Instant};
+use crate::json::Value;
 
 const CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 const AUTHORIZE: &str = "https://claude.ai/oauth/authorize";
@@ -22,19 +17,20 @@ const TOKEN: &str = "https://platform.claude.com/v1/oauth/token";
 const PROFILE: &str = "https://api.anthropic.com/api/oauth/profile";
 const SCOPES: &str = "user:profile user:inference";
 
+const CALLBACK: CallbackConfig<'static> = CallbackConfig {
+    provider: "Claude",
+    host: "localhost",
+    path_prefix: "/callback?",
+    wrong_path_status: "400 Bad Request",
+    include_error_detail: false,
+    max_code_len: Some(4096),
+};
+
 pub(super) fn sign_in(
     cancel: &Cancellation,
     emit: &mut dyn FnMut(SignInUpdate) -> Result<(), String>,
 ) -> Result<(Record, Landing), String> {
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .map_err(|_| "Could not start Claude sign-in callback listener")?;
-    listener
-        .set_nonblocking(true)
-        .map_err(|_| "Could not configure Claude sign-in callback listener")?;
-    let port = listener
-        .local_addr()
-        .map_err(|_| "Could not read callback address")?
-        .port();
+    let (listener, port) = oauth::bind_callback("Claude")?;
     let redirect = format!("http://localhost:{port}/callback");
     let state = base64url(&native::random(32, cancel)?);
     let verifier = base64url(&native::random(32, cancel)?);
@@ -53,11 +49,14 @@ pub(super) fn sign_in(
     emit(SignInUpdate::Browser(url.clone()))?;
     let _ = openai::open_browser(&url);
     emit(SignInUpdate::Waiting)?;
-    let (code, landing) = await_callback(&listener, port, &state, cancel)?;
+    let (values, landing) = oauth::await_callback(&listener, &CALLBACK, &state, cancel)?;
+    let code = values
+        .get("code")
+        .ok_or("Missing Claude authorization code")?;
     let body = Value::object([
         ("grant_type", Value::string("authorization_code")),
         ("client_id", Value::string(CLIENT_ID)),
-        ("code", Value::string(&code)),
+        ("code", Value::string(code)),
         ("state", Value::string(&state)),
         ("redirect_uri", Value::string(&redirect)),
         ("code_verifier", Value::string(&verifier)),
@@ -196,202 +195,47 @@ fn request(
         headers.push(("anthropic-beta", "oauth-2025-04-20"));
     }
     let encoded = body.map(Value::encode);
-    let mut decoder = crate::http::Decoder::default();
-    let mut bytes = Vec::new();
-    let output = crate::http::run(
-        crate::http::Request {
+    oauth::identity_request(
+        IdentityRequest {
+            provider: "Claude",
             url,
-            method: if body.is_some() { "POST" } else { "GET" },
             headers: &headers,
             body: encoded.as_deref().map(str::as_bytes),
-            timeout: Some(Duration::from_secs(30)),
-            idle: None,
-            output_limit: 0,
+            code_fields: ["type", "code"],
+            safe_codes: &["invalid_grant", "invalid_refresh_token"],
+            allow_empty: false,
         },
         cancel,
-        &mut |chunk| {
-            decoder.feed(chunk, &mut |part| {
-                if bytes.len().saturating_add(part.len()) > 1024 * 1024 {
-                    return Err("Claude identity response was too large".into());
-                }
-                bytes.extend_from_slice(part);
-                Ok(())
-            })
-        },
-    )?;
-    if output.cancelled || cancel.requested() {
-        return Err("Operation cancelled".into());
-    }
-    if output.timed_out || output.exit_code != Some(0) {
-        return Err("Could not complete Claude identity request".into());
-    }
-    let status = decoder
-        .status
-        .ok_or("Claude identity response had no status")?;
-    let text = String::from_utf8(bytes).map_err(|_| "Claude identity response was not UTF-8")?;
-    if !(200..300).contains(&status) {
-        let value = json::parse(&text).ok();
-        let code = value
-            .as_ref()
-            .and_then(|v| v.get("error"))
-            .and_then(|error| identity_code(error, ["type", "code"]));
-        let safe = code.filter(|code| matches!(*code, "invalid_grant" | "invalid_refresh_token"));
-        return Err(identity_rejection(
-            "Claude",
-            status,
-            code,
-            safe,
-            decoder.header("retry-after"),
-        ));
-    }
-    json::parse(&text).map_err(|_| "Claude identity response was invalid JSON".into())
-}
-
-fn await_callback(
-    listener: &TcpListener,
-    port: u16,
-    state: &str,
-    cancel: &Cancellation,
-) -> Result<(String, Landing), String> {
-    let deadline = Instant::now() + Duration::from_secs(300);
-    while Instant::now() < deadline {
-        if cancel.requested() {
-            return Err("Operation cancelled".into());
-        }
-        match listener.accept() {
-            Ok((stream, peer)) if peer.ip().is_loopback() => {
-                if let Some(callback) = handle_callback(stream, port, state, cancel)? {
-                    return Ok(callback);
-                }
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                cancel.wait(Duration::from_millis(50))?;
-            }
-            Err(_) => return Err("Claude callback listener failed".into()),
-        }
-    }
-    Err("Claude sign-in timed out".into())
-}
-
-fn handle_callback(
-    mut stream: TcpStream,
-    port: u16,
-    state: &str,
-    cancel: &Cancellation,
-) -> Result<Option<(String, Landing)>, String> {
-    stream
-        .set_read_timeout(Some(Duration::from_millis(200)))
-        .map_err(|_| "Could not configure callback connection")?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(2)))
-        .map_err(|_| "Could not configure callback connection")?;
-    let mut bytes = Vec::with_capacity(1024);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while !bytes.windows(4).any(|part| part == b"\r\n\r\n") {
-        if cancel.requested() {
-            return Err("Operation cancelled".into());
-        }
-        if Instant::now() >= deadline || bytes.len() >= 8192 {
-            landing::answer(&mut stream, "400 Bad Request", false);
-            return Ok(None);
-        }
-        let mut part = [0u8; 1024];
-        match stream.read(&mut part) {
-            Ok(0) => {
-                landing::answer(&mut stream, "400 Bad Request", false);
-                return Ok(None);
-            }
-            Ok(size) => bytes.extend_from_slice(&part[..size]),
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-                ) => {}
-            Err(_) => {
-                landing::answer(&mut stream, "400 Bad Request", false);
-                return Ok(None);
-            }
-        }
-    }
-    let Ok(request) = std::str::from_utf8(&bytes) else {
-        landing::answer(&mut stream, "400 Bad Request", false);
-        return Ok(None);
-    };
-    let Some((head, _)) = request.split_once("\r\n") else {
-        landing::answer(&mut stream, "400 Bad Request", false);
-        return Ok(None);
-    };
-    let Some(target) = head
-        .strip_prefix("GET ")
-        .and_then(|s| s.strip_suffix(" HTTP/1.1"))
-    else {
-        landing::answer(&mut stream, "405 Method Not Allowed", false);
-        return Ok(None);
-    };
-    if !request
-        .split("\r\n")
-        .any(|line| line.eq_ignore_ascii_case(&format!("Host: localhost:{port}")))
-    {
-        landing::answer(&mut stream, "400 Bad Request", false);
-        return Ok(None);
-    }
-    match callback(target, state) {
-        Ok(code) => Ok(Some((code, Landing::new(stream)))),
-        Err(error) if error == "Claude authorization was declined" => {
-            landing::answer(&mut stream, "200 OK", false);
-            Err(error)
-        }
-        Err(_) => {
-            landing::answer(&mut stream, "400 Bad Request", false);
-            Ok(None)
-        }
-    }
-}
-
-fn callback(target: &str, expected: &str) -> Result<String, String> {
-    let query = target
-        .strip_prefix("/callback?")
-        .ok_or("Unknown callback path")?;
-    let values = query_map(query)?;
-    if values.get("state").map(String::as_str) != Some(expected) {
-        return Err("Claude sign-in state mismatch".into());
-    }
-    if values.contains_key("error") {
-        return Err("Claude authorization was declined".into());
-    }
-    values
-        .get("code")
-        .filter(|code| !code.is_empty() && code.len() <= 4096)
-        .cloned()
-        .ok_or("Missing Claude authorization code".into())
-}
-
-fn query_map(text: &str) -> Result<BTreeMap<String, String>, String> {
-    crate::auth::oauth::query_map(text)
-}
-
-fn form(fields: &[(&str, &str)]) -> String {
-    crate::auth::oauth::form(fields)
-}
-
-fn base64url(bytes: &[u8]) -> String {
-    crate::auth::oauth::base64url(bytes)
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
+    use std::net::TcpStream;
 
     #[test]
     fn callback_checks_state_and_single_code() {
-        assert_eq!(
-            callback("/callback?code=a%2Bb&state=expected", "expected").unwrap(),
-            "a+b"
-        );
-        assert!(callback("/callback?code=abc&state=wrong", "expected").is_err());
-        assert!(callback("/callback?code=a&code=b&state=expected", "expected").is_err());
-        assert!(callback("/callback?error=denied&state=expected", "expected").is_err());
+        let (listener, port) = oauth::bind_callback("Claude").unwrap();
+        let send = |target: &str| {
+            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let req = format!("GET {target} HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n");
+            client.write_all(req.as_bytes()).unwrap();
+            client
+        };
+        let _bad_state = send("/callback?code=abc&state=wrong");
+        let _dup = send("/callback?code=a&code=b&state=expected");
+        let _good = send("/callback?code=a%2Bb&state=expected");
+        let (values, _landing) =
+            oauth::await_callback(&listener, &CALLBACK, "expected", &Cancellation::default())
+                .unwrap();
+        assert_eq!(values.get("code").map(String::as_str), Some("a+b"));
+        let _declined = send("/callback?error=denied&state=expected");
+        let err = oauth::await_callback(&listener, &CALLBACK, "expected", &Cancellation::default())
+            .err()
+            .unwrap();
+        assert_eq!(err, "Claude authorization was declined");
     }
 
     #[test]

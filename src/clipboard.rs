@@ -143,14 +143,12 @@ fn native_copy(
     text: &str,
     cancellation: &Cancellation,
 ) -> Result<Delivery, String> {
-    let output = process::run_observed(
+    let output = process::run(
         &mut command,
         Some(text.as_bytes().to_vec()),
         Duration::from_secs(8),
         1024,
         cancellation,
-        None,
-        &mut |_| Ok(()),
     )?;
     if output.cancelled {
         return Err("Operation cancelled".into());

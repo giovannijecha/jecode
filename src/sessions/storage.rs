@@ -8,8 +8,8 @@ use std::sync::Mutex;
 pub struct Store {
     home: PathBuf,
     pub(super) directory: PathBuf,
-    pub(super) bucket: PathBuf,
-    attachment_bucket: PathBuf,
+    pub(super) sessions: PathBuf,
+    shared_attachments: Option<crate::attachments::Pool>,
 }
 
 pub struct Summary {
@@ -71,6 +71,13 @@ pub struct Listing {
     pub warnings: Vec<String>,
 }
 
+#[derive(Default)]
+struct Inventory {
+    ids: BTreeSet<String>,
+    cached: std::collections::BTreeMap<String, Summary>,
+    warnings: Vec<String>,
+}
+
 pub(super) struct Lease {
     // The lock covers the append journal.
     _lock: SessionLock,
@@ -108,10 +115,10 @@ impl Drop for SessionLock {
 }
 
 impl Store {
-    /// The folder session `id` owns: its journal, lock, summary, saved
-    /// outputs, temporary area and collaborator storage.
+    /// The folder session `id` owns: its journal, lock, summary, attachments,
+    /// saved outputs, temporary area and collaborator storage.
     pub(crate) fn session_directory(&self, id: &str) -> PathBuf {
-        self.bucket.join(id)
+        self.sessions.join(id)
     }
 
     /// Saved tool outputs of session `id`, which also resolve the outputs of
@@ -122,7 +129,7 @@ impl Store {
         redactor: crate::redact::Redactor,
     ) -> Result<crate::output::Store, String> {
         Ok(crate::output::Store::for_session(
-            self.bucket.clone(),
+            self.sessions.clone(),
             self.directory.clone(),
             id,
             redactor,
@@ -140,23 +147,27 @@ impl Store {
         self.collaboration(id).join(layout::CHILD_HOME)
     }
 
-    /// Session-owned copies of attached files, shared by this project's sessions.
-    pub fn attachments(&self) -> crate::attachments::Pool {
-        crate::attachments::Pool::new(self.attachment_bucket.join(layout::ATTACHMENTS))
+    /// Shared pools retain the parent's ownership boundary, not the child's home.
+    pub fn attachments(&self, id: &str) -> crate::attachments::Pool {
+        self.shared_attachments.clone().unwrap_or_else(|| {
+            crate::attachments::Pool::for_session(
+                self.home(),
+                self.session_directory(id).join(layout::ATTACHMENTS),
+            )
+        })
     }
 
-    /// The session tree that owns this store's shared attachment pool.
-    pub(crate) fn attachment_bucket(&self) -> &Path {
-        &self.attachment_bucket
+    pub(crate) fn is_shared_attachments(&self) -> bool {
+        self.shared_attachments.is_some()
     }
 
-    pub(crate) fn share_attachments(&mut self, parent: &Store) {
-        self.attachment_bucket = parent.attachment_bucket.clone();
+    pub(crate) fn share_attachments(&mut self, parent: &Store, parent_id: &str) {
+        self.shared_attachments = Some(parent.attachments(parent_id));
     }
 
-    /// Where this project's session folders live.
-    pub fn bucket(&self) -> &Path {
-        &self.bucket
+    /// Where saved session folders live (`<home>/sessions`).
+    pub fn sessions_dir(&self) -> &Path {
+        &self.sessions
     }
 
     /// The Jecode home, or a collaborator's own home, holding these sessions.
@@ -199,19 +210,18 @@ impl Store {
             return Err("Session configuration directory must be absolute".into());
         }
         let directory = canonical(directory)?;
-        let bucket = layout::bucket(&home, &directory);
+        let sessions = home.join(layout::SESSIONS);
         Ok(Self {
             home,
             directory,
-            attachment_bucket: bucket.clone(),
-            bucket,
+            sessions,
+            shared_attachments: None,
         })
     }
 
-    /// Saved conversations. A folder without a journal, such as a fresh
-    /// session's temporary area or a deleted one's retained collaborator
-    /// files, is not a conversation. Sessions of the earlier flat layout are
-    /// reported and left unchanged.
+    /// Saved conversations for this working directory. A folder without a
+    /// journal, such as a fresh session's temporary area or a deleted one's
+    /// retained collaborator files, is not a conversation.
     pub fn list(&self) -> Result<Listing, String> {
         self.list_inner(true, None)
     }
@@ -224,16 +234,20 @@ impl Store {
     /// Use the same journal inventory for code lookup and listing, including
     /// damaged journals, without opening histories just to resolve a code.
     pub(super) fn inventory(&self) -> Result<(BTreeSet<String>, Vec<String>), String> {
-        let entries = match fs::read_dir(&self.bucket) {
+        let found = self.inventory_with_summaries()?;
+        Ok((found.ids, found.warnings))
+    }
+
+    fn inventory_with_summaries(&self) -> Result<Inventory, String> {
+        crate::disk::inspect_owned(&self.home, &self.sessions)?;
+        let entries = match fs::read_dir(&self.sessions) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Default::default());
+                return Ok(Inventory::default());
             }
             Err(error) => return Err(format!("Could not list sessions: {error}")),
         };
-        let mut ids = BTreeSet::new();
-        let mut legacy = BTreeSet::new();
-        let mut warnings = Vec::new();
+        let mut found = Inventory::default();
         for entry in entries {
             let entry = entry.map_err(|error| format!("Could not list sessions: {error}"))?;
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -243,28 +257,42 @@ impl Store {
                     Ok(Some(metadata)) if crate::disk::ordinary_directory(&metadata) => {
                         match crate::disk::metadata_if_present(&path.join(layout::JOURNAL)) {
                             Ok(Some(_)) => {
-                                ids.insert(name);
+                                // In the flat root the journal, not a mutable cache,
+                                // determines which project owns a conversation.
+                                let header =
+                                    super::journal::working_directory(&self.journal_path(&name));
+                                if let Ok(Some(dir)) = &header
+                                    && !same_directory(dir, &self.directory)
+                                {
+                                    continue;
+                                }
+                                if let Some(stamp) = super::summary::stamp(self, &name)
+                                    && let Some((dir, summary)) =
+                                        super::summary::load_any(self, &name, &stamp)
+                                {
+                                    if same_directory(&dir, &self.directory) {
+                                        found.cached.insert(name.clone(), summary);
+                                    } else if !matches!(header, Ok(Some(_))) {
+                                        continue;
+                                    }
+                                }
+                                found.ids.insert(name);
                             }
                             Ok(None) => {}
-                            Err(error) => warnings.push(format!(
+                            Err(error) => found.warnings.push(format!(
                                 "Session {name}: Could not inspect session journal: {error}"
                             )),
                         }
                     }
-                    Ok(Some(metadata)) if crate::disk::linked(&metadata) => warnings.push(format!(
-                        "Session {name}: session folder is a link; it was left unchanged"
-                    )),
+                    Ok(Some(metadata)) if crate::disk::linked(&metadata) => found.warnings.push(
+                        format!("Session {name}: session folder is a link; it was left unchanged"),
+                    ),
                     Ok(_) => {}
-                    Err(error) => warnings.push(format!("Session {name}: {error}")),
+                    Err(error) => found.warnings.push(format!("Session {name}: {error}")),
                 }
-            } else if let Some(id) = legacy_id(&name) {
-                legacy.insert(id.to_string());
             }
         }
-        for id in legacy.difference(&ids) {
-            warnings.push(format!("Session {id}: {}", super::LEGACY));
-        }
-        Ok((ids, warnings))
+        Ok(found)
     }
 
     pub(super) fn list_inner(
@@ -272,20 +300,17 @@ impl Store {
         cache: bool,
         current: Option<&super::Handle>,
     ) -> Result<Listing, String> {
-        let (mut ids, warnings) = self.inventory()?;
+        let mut found = self.inventory_with_summaries()?;
         let mut listing = Listing {
             sessions: vec![],
-            warnings,
+            warnings: found.warnings,
         };
-        for id in &ids {
-            let stamp = super::summary::stamp(self, id);
-            if let Some(summary) = stamp
-                .as_ref()
-                .and_then(|stamp| super::summary::load(self, id, stamp))
-            {
+        for id in &found.ids {
+            if let Some(summary) = found.cached.remove(id) {
                 listing.sessions.push(summary);
                 continue;
             }
+            let stamp = super::summary::stamp(self, id);
             match self.load(id) {
                 Ok((document, _)) => {
                     let summary = Summary::from_document(&document);
@@ -309,38 +334,20 @@ impl Store {
             .sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| b.id.cmp(&a.id)));
         // Keep unreadable journals in the namespace even when adding a live row.
         if let Some(id) = current.and_then(|live| live.include_current(&mut listing.sessions)) {
-            ids.insert(id);
+            found.ids.insert(id);
         }
-        super::codes::assign(&ids, &mut listing.sessions);
+        super::codes::assign(&found.ids, &mut listing.sessions);
         Ok(listing)
-    }
-
-    /// Refuses an identifier that only the earlier flat layout saved: its
-    /// files stay as they are, and no folder is created beside them.
-    fn reject_legacy(&self, id: &str) -> Result<(), String> {
-        let present = |path: &Path| {
-            crate::disk::metadata_if_present(path)
-                .ok()
-                .flatten()
-                .is_some()
-        };
-        let legacy = [format!("{id}.jsonl"), format!("{id}.json")]
-            .iter()
-            .any(|name| present(&self.bucket.join(name)));
-        if legacy && !present(&self.journal_path(id)) {
-            return Err(super::LEGACY.into());
-        }
-        Ok(())
     }
 
     pub(super) fn acquire(&self, id: &str) -> Result<Lease, String> {
         if !valid_id(id) {
             return Err("Invalid session identifier".into());
         }
-        self.reject_legacy(id)?;
+        crate::disk::inspect_owned(&self.home, &self.sessions)?;
         let directory = self.session_directory(id);
-        crate::disk::private_directory(&self.bucket)
-            .and_then(|()| crate::disk::ensure_private_directory(&directory))
+        crate::disk::ensure_private_directory(&self.sessions)
+            .and_then(|_| crate::disk::ensure_private_directory(&directory))
             .map_err(|error| format!("Could not create session directory: {error}"))?;
         Ok(Lease {
             _lock: SessionLock::acquire(&directory, true)?,
@@ -368,7 +375,7 @@ impl Store {
         if !valid_id(id) {
             return Err("Invalid session identifier".into());
         }
-        self.reject_legacy(id)?;
+        crate::disk::inspect_owned(&self.home, &self.sessions)?;
         if let Some(metadata) = crate::disk::metadata_if_present(&self.session_directory(id))
             .map_err(|error| format!("Could not inspect session directory: {error}"))?
             && !crate::disk::ordinary_directory(&metadata)
@@ -396,13 +403,6 @@ impl Store {
     pub(super) fn summary_path(&self, id: &str) -> PathBuf {
         self.session_directory(id).join(layout::SUMMARY)
     }
-}
-
-/// The session a file of the earlier flat layout belongs to.
-fn legacy_id(name: &str) -> Option<&str> {
-    name.strip_suffix(".jsonl")
-        .or_else(|| name.strip_suffix(".json"))
-        .filter(|id| valid_id(id))
 }
 
 impl Lease {

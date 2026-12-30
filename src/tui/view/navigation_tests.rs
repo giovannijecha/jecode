@@ -31,12 +31,12 @@ fn composer_position_tracks_the_caret_and_wrapping_without_changing_the_draft() 
     let original = state.editor.text.clone();
     // Edge-anchored scroll: stays stable inside the visible window, scrolls only past an edge.
     for (cursor, range, first) in [
-        (0, "1–5 / 7", "one"),
-        ("one\ntwo\nthree\nfo".len(), "1–5 / 7", "one"),
-        ("one\ntwo\nthree\nfour\nfive\nsi".len(), "2–6 / 7", "two"),
-        (original.len(), "3–7 / 7", "three"),
-        ("one\ntwo\nthree\nfo".len(), "3–7 / 7", "three"),
-        ("one\ntw".len(), "2–6 / 7", "two"),
+        (0, "1–5 / 7", "→ one"),
+        ("one\ntwo\nthree\nfo".len(), "1–5 / 7", "→ one"),
+        ("one\ntwo\nthree\nfour\nfive\nsi".len(), "2–6 / 7", "  two"),
+        (original.len(), "3–7 / 7", "  three"),
+        ("one\ntwo\nthree\nfo".len(), "3–7 / 7", "  three"),
+        ("one\ntw".len(), "2–6 / 7", "  two"),
     ] {
         state.editor.cursor = cursor;
         let frame = composer_frame(&state, "model", "directory");
@@ -52,14 +52,14 @@ fn composer_position_tracks_the_caret_and_wrapping_without_changing_the_draft() 
         );
         assert_eq!(state.editor.text, original);
     }
-    state.editor.replace("x".repeat(14));
+    state.editor.replace("x".repeat(10));
     state.width = 10;
-    // Two rules, two wrapped rows and two footer rows.
+    // Two rules, two wrapped rows (6 + 4 cells) and two footer rows.
     assert_eq!(composer_frame(&state, "model", "dir").live.len(), 6);
     state.width = 80;
     let wide = composer_frame(&state, "model", "dir");
     assert_eq!(wide.live[0].plain(), "─".repeat(80));
-    assert_eq!(state.editor.text, "x".repeat(14));
+    assert_eq!(state.editor.text, "x".repeat(10));
 }
 
 #[test]
@@ -69,9 +69,9 @@ fn short_composers_keep_a_continuous_window_and_an_accurate_range() {
     let frame = composer_frame(&state, "model", "directory");
     assert_eq!(frame.live.len(), 6);
     assert!(frame.live[0].plain().contains("5–7 / 7"));
-    assert_eq!(frame.live[1].plain(), "five");
-    assert_eq!(frame.live[2].plain(), "six");
-    assert_eq!(frame.live[3].plain(), "seven ");
+    assert_eq!(frame.live[1].plain(), "  five");
+    assert_eq!(frame.live[2].plain(), "  six");
+    assert_eq!(frame.live[3].plain(), "  seven ");
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn selector_counts_and_focus_follow_navigation_filtering_and_empty_results() {
         })
         .collect();
     let mut state = State {
-        selector: Some(Selector::models(&models, false, "")),
+        selector: Some(Selector::models(&models, "")),
         ..State::default()
     };
     for selected in [0, 9, 11] {
@@ -149,8 +149,8 @@ fn completion_uses_one_continuous_list_above_the_actual_draft() {
     s.suggestions.refresh("/");
     let f = composer_frame(&s, "model", "directory");
     let (r, c) = f.cursor.unwrap();
-    assert_eq!(c, 1);
-    assert!(f.live[r].plain().starts_with('/'));
+    assert_eq!(c, 3);
+    assert!(f.live[r].plain().starts_with("→ /"));
     assert!(sheet_title(&f).contains("Commands"));
     assert!(
         f.live[..r]
@@ -169,7 +169,7 @@ fn single_counts_read_singular_and_narrow_rows_keep_the_model_before_a_chip() {
         efforts: vec![Effort::Default],
     }];
     let mut state = State {
-        selector: Some(Selector::models(&models, false, "fixture/only")),
+        selector: Some(Selector::models(&models, "fixture/only")),
         ..State::default()
     };
     let frame = composer_frame(&state, "model", "directory");
@@ -203,7 +203,7 @@ fn the_placeholder_shortens_with_an_ellipsis_inside_the_input_width() {
     };
     let frame = composer_frame(&state, "model", "directory");
     let (row, _) = frame.cursor.unwrap();
-    assert_eq!(frame.live[row].plain(), "Write a me…");
+    assert_eq!(frame.live[row].plain(), "→ Write a…");
     assert!(
         frame
             .live

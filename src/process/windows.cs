@@ -369,6 +369,11 @@ public static class JecodeProcess {
             SendStage(2); // Command protocol and channels are available.
             string program = ReadString(protocol);
             string executable = JecodeWindowsCommand.ResolveProgram(program);
+            // CreateProcess silently runs batch files through cmd.exe, which reparses argv.
+            string target = executable.TrimEnd(' ', '.');
+            if (target.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) ||
+                target.EndsWith(".bat", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Batch files are not native executables");
             int count = protocol.ReadInt32();
             if (count < 0 || count > 100000) throw new InvalidDataException("Invalid argument count");
             var commandLine = new StringBuilder(JecodeWindowsCommand.Quote(program));
@@ -390,6 +395,11 @@ public static class JecodeProcess {
             if (!SetHandleInformation(inputWrite, HandleFlagInherit, 0)) throw Failure("SetHandleInformation");
             output = InheritedStdHandle(-11);
             error = InheritedStdHandle(-12);
+            foreach (int std in new[] { -10, -11, -12 }) {
+                IntPtr handle = GetStdHandle(std);
+                if (handle != IntPtr.Zero && handle != new IntPtr(-1))
+                    SetHandleInformation(handle, HandleFlagInherit, 0);
+            }
             IntPtr attributeSize = IntPtr.Zero;
             const int attributeCount = 1; // Job list.
             InitializeProcThreadAttributeList(IntPtr.Zero, attributeCount, 0, ref attributeSize);
@@ -426,9 +436,13 @@ public static class JecodeProcess {
             completion.EndWaitForConnection(pendingConnection);
             stopPipe.EndWaitForConnection(pendingStop);
             if (ResumeThread(process.Thread) == Infinite) throw Failure("ResumeThread");
+            int stopRequested = 0;
             var stopWatcher = new Thread(() => {
                 try {
-                    if (stopPipe.ReadByte() == 1) TerminateJobObject(job, 1);
+                    if (stopPipe.ReadByte() == 1) {
+                        Interlocked.Exchange(ref stopRequested, 1);
+                        TerminateJobObject(job, 1);
+                    }
                 } catch (IOException) { }
                 catch (ObjectDisposedException) { }
             });
@@ -460,7 +474,8 @@ public static class JecodeProcess {
                     byte[] processes = DescribeJob(job, out hosts);
                     uint active = accounting.ActiveProcesses - Math.Min(hosts, accounting.ActiveProcesses);
                     string current = active + "|" + Convert.ToBase64String(processes);
-                    if (active > 0 && current != reported) {
+                    if (Interlocked.CompareExchange(ref stopRequested, 0, 0) == 0
+                        && active > 0 && current != reported) {
                         SendRootExit(completion, exitCode, active, processes);
                         reported = current;
                     }

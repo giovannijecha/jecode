@@ -4,6 +4,7 @@ use super::{
 };
 use crate::cancel::Cancellation;
 use crate::json::Value;
+use crate::redact::Redactor;
 use crate::scratch::Area;
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -84,7 +85,7 @@ pub(super) fn tab<'a>(
 }
 
 fn selected_tab(browser: &Browser, arguments: &Value) -> Result<String, String> {
-    if let Some(id) = arguments.get("tab_id").and_then(Value::as_str) {
+    if let Some(id) = super::optional_str(arguments, "tab_id")? {
         return Ok(id.into());
     }
     list_tabs(browser)?
@@ -120,12 +121,31 @@ pub(super) fn navigate(
     ]))
 }
 
+#[cfg(test)]
 pub(super) fn execute(
     browser: &mut Browser,
     area: &Area,
     action: &str,
     arguments: &Value,
     cancellation: &Cancellation,
+) -> Result<Value, String> {
+    execute_with_redactor(
+        browser,
+        area,
+        action,
+        arguments,
+        cancellation,
+        &Redactor::empty(),
+    )
+}
+
+pub(super) fn execute_with_redactor(
+    browser: &mut Browser,
+    area: &Area,
+    action: &str,
+    arguments: &Value,
+    cancellation: &Cancellation,
+    redactor: &Redactor,
 ) -> Result<Value, String> {
     if action == "tabs" {
         return Ok(Value::object([
@@ -135,12 +155,7 @@ pub(super) fn execute(
     }
     let id = selected_tab(browser, arguments)?;
     if action == "close" {
-        let version = transport::http_get(browser.port, "/json/version")?;
-        let url = version
-            .get("webSocketDebuggerUrl")
-            .and_then(Value::as_str)
-            .ok_or("Browser DevTools endpoint unavailable")?;
-        let mut connection = Cdp::connect(url)?;
+        let mut connection = super::connect_browser(browser.port)?;
         let result = connection.call(
             "Target.closeTarget",
             Value::object([("targetId", Value::string(&id))]),
@@ -157,13 +172,13 @@ pub(super) fn execute(
     if action == "navigate" {
         return navigate(browser, &id, required(arguments, "url")?, cancellation);
     }
-    let timeout_ms = arguments
-        .get("timeout_ms")
-        .and_then(Value::as_usize)
-        .unwrap_or(15000);
-    if timeout_ms == 0 {
-        return Err("browser timeout_ms must be positive".into());
-    }
+    let timeout_ms = match arguments.get("timeout_ms") {
+        None => 15000,
+        Some(value) => value
+            .as_usize()
+            .filter(|n| *n > 0)
+            .ok_or("browser timeout_ms must be a positive integer")?,
+    };
     let timeout = Duration::from_millis(timeout_ms as u64);
     let mut viewport = None;
     if action == "screenshot"
@@ -196,7 +211,7 @@ pub(super) fn execute(
                 timeout,
             )?,
         )])),
-        "snapshot" => super::snapshot::capture(connection, area, &id, cancellation),
+        "snapshot" => super::snapshot::capture(connection, area, &id, cancellation, redactor),
         "click" => {
             let element = element_expr(required(arguments, "selector")?);
             let script = format!(
@@ -343,7 +358,7 @@ pub(super) fn execute(
             Ok(result)
         }
         "logs" => {
-            let filter = logs::Filter::parse(arguments.get("filter").and_then(Value::as_str))?;
+            let filter = logs::Filter::parse(super::optional_str(arguments, "filter")?)?;
             // A larger limit gets a full page and the next cursor.
             let limit = match arguments.get("limit") {
                 None => logs::DEFAULT_LIMIT,
@@ -353,6 +368,7 @@ pub(super) fn execute(
                     .ok_or("browser logs limit must be a positive integer")?
                     .min(logs::MAX_LIMIT),
             };
+            let cursor = super::optional_str(arguments, "cursor")?;
             // Receives the events queued since the previous DevTools call.
             connection.call(
                 "Runtime.evaluate",
@@ -360,11 +376,9 @@ pub(super) fn execute(
                 cancellation,
                 timeout,
             )?;
-            let page = connection.events.page(
-                filter,
-                limit,
-                arguments.get("cursor").and_then(Value::as_str),
-            )?;
+            let page = connection
+                .events
+                .page_with_redactor(filter, limit, cursor, redactor)?;
             let mut lines = String::new();
             for record in &page.records {
                 lines.push_str(&record.encode());
@@ -411,7 +425,7 @@ pub(super) fn evaluate(
         .unwrap_or(Value::Null))
 }
 
-fn required<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
+pub(super) fn required<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
     value
         .get(key)
         .and_then(Value::as_str)
@@ -425,10 +439,14 @@ pub(super) fn element_expr(input: &str) -> String {
         && !digits.is_empty()
         && digits.bytes().all(|b| b.is_ascii_digit())
     {
-        return format!(
-            "window[Symbol.for('jecode.browser.refs')]?.[{}]",
-            digits.parse::<usize>().unwrap_or(0).saturating_sub(1)
-        );
+        return digits
+            .parse::<usize>()
+            .ok()
+            .and_then(|n| n.checked_sub(1))
+            .map_or_else(
+                || "null".into(),
+                |index| format!("window[Symbol.for('jecode.browser.refs')]?.[{index}]"),
+            );
     }
     format!("document.querySelector({})", Value::string(input).encode())
 }

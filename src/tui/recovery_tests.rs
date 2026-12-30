@@ -102,12 +102,10 @@ fn failed_image_prompt_returns_to_composer_and_resumed_retry_sends_one_image() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![rejection(), (200, completion("Done.", vec![]))]);
     let mut app = app(&home, &directory, &fixture);
-    let attachment = app
-        .persistence
-        .as_ref()
-        .unwrap()
+    let handle = app.persistence.as_ref().unwrap();
+    let attachment = handle
         .store()
-        .attachments()
+        .attachments(&handle.id())
         .import_bytes("clipboard.png", &crate::attachments::tests::png(2, 2))
         .unwrap();
     let prompt = Prompt::new(format!("{MARKER} Build this mock"), vec![attachment]);
@@ -168,12 +166,10 @@ fn failure_keeps_meaningful_drafts_and_ignores_whitespace() {
         app.submit().unwrap();
         app.state.editor.insert(text);
         if attach {
-            let attachment = app
-                .persistence
-                .as_ref()
-                .unwrap()
+            let handle = app.persistence.as_ref().unwrap();
+            let attachment = handle
                 .store()
-                .attachments()
+                .attachments(&handle.id())
                 .import_bytes("clipboard.png", &crate::attachments::tests::png(2, 2))
                 .unwrap();
             app.state.editor.attach(attachment);
@@ -204,6 +200,7 @@ fn escape_before_output_restores_prompt_accepted_followups_and_saved_composer() 
     let fixture = HttpFixture::streaming(vec![response]);
     let mut app = app(&home, &directory, &fixture);
     app.state.queue.push("Joined request").unwrap();
+    assert!(app.state.queue.steer());
     app.capture_input();
     app.state.editor.insert("Original request");
     app.submit().unwrap();
@@ -478,17 +475,14 @@ fn resume_rebuilds_the_failed_trace_without_replaying_live_times_or_usage() {
             .join("\n")
     };
     let live = visible(&first);
-    assert!(live.contains("↳ read missing.rs · error"), "{live}");
+    assert!(live.contains("─ tool use · 3 ─"), "{live}");
     assert!(live.ends_with("↑ 400 · ↓ 10 · 60% cache"), "{live}");
     let id = first.persistence.as_ref().unwrap().id();
     drop(first);
     let mut resumed = app(&home, &directory, &fixture);
     resumed.resume_session(&id);
     let replay = visible(&resumed);
-    assert!(
-        replay.contains("↳ read missing.rs · error · list · +1"),
-        "{replay}"
-    );
+    assert!(replay.contains("─ tool use · 3 ─"), "{replay}");
     assert!(!replay.contains("cache"));
     resumed.dispatch("Continue".into()).unwrap();
     tests::finish(&mut resumed);

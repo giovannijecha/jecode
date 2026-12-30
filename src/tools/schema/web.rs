@@ -1,6 +1,6 @@
 //! External access: HTTP fetches and crawls, and local Chromium control.
 
-use super::{boolean, integer, string, strings, tool};
+use super::{boolean, choices, integer, string, strings, tool};
 use crate::json::Value;
 
 pub(super) fn web(browser: bool) -> Value {
@@ -19,16 +19,7 @@ pub(super) fn web(browser: bool) -> Value {
         "web",
         &format!("{description}{rendered}"),
         Value::object([
-            (
-                "action",
-                Value::object([
-                    ("type", Value::string("string")),
-                    (
-                        "enum",
-                        Value::Array(["fetch", "download", "crawl"].map(Value::string).into()),
-                    ),
-                ]),
-            ),
+            ("action", choices(&["fetch", "download", "crawl"])),
             ("url", string()),
             ("urls", strings()),
             ("crawl_id", string()),
@@ -64,33 +55,23 @@ pub(super) fn browser() -> Value {
         Value::object([
             (
                 "action",
-                Value::object([
-                    ("type", Value::string("string")),
-                    (
-                        "enum",
-                        Value::Array(
-                            [
-                                "open",
-                                "tabs",
-                                "navigate",
-                                "snapshot",
-                                "click",
-                                "fill",
-                                "press",
-                                "type",
-                                "scroll",
-                                "wait",
-                                "screenshot",
-                                "evaluate",
-                                "cdp",
-                                "logs",
-                                "close",
-                                "stop",
-                            ]
-                            .map(Value::string)
-                            .into(),
-                        ),
-                    ),
+                choices(&[
+                    "open",
+                    "tabs",
+                    "navigate",
+                    "snapshot",
+                    "click",
+                    "fill",
+                    "press",
+                    "type",
+                    "scroll",
+                    "wait",
+                    "screenshot",
+                    "evaluate",
+                    "cdp",
+                    "logs",
+                    "close",
+                    "stop",
                 ]),
             ),
             ("url", string()),
@@ -116,17 +97,7 @@ pub(super) fn browser() -> Value {
             ("height", integer(1, Some(10_000_000))),
             (
                 "filter",
-                Value::object([
-                    ("type", Value::string("string")),
-                    (
-                        "enum",
-                        Value::Array(
-                            ["default", "console", "errors", "network", "all"]
-                                .map(Value::string)
-                                .into(),
-                        ),
-                    ),
-                ]),
+                choices(&["default", "console", "errors", "network", "all"]),
             ),
             ("limit", integer(1, None)),
             ("cursor", string()),

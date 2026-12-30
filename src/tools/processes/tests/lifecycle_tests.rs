@@ -9,13 +9,8 @@ fn completion_is_announced_once_after_final_output_is_available() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
     let observer = observer(&tools);
-    let (id, started) = start(
-        &tools,
-        &format!(
-            "printf out; printf err >&2; {}; printf last; exit 5",
-            gate("go")
-        ),
-    );
+    let steps = ["out:out", "err:err", "wait:go", "out:last", "exit:5"];
+    let (id, started) = start(&tools, &steps);
     assert!(observer.completions_since(0).1.is_empty());
     assert!(!tools.process_completion_waiting());
     release(&directory, "go");
@@ -27,17 +22,11 @@ fn completion_is_announced_once_after_final_output_is_available() {
     assert_eq!(observer.completions_since(cursor).1.len(), 0);
     let completion = &seen[0];
     assert_eq!(completion.id, id);
-    assert_eq!(completion.status, "exited");
+    assert_eq!(completion.status, "completed");
     assert_eq!(completion.exit_code, Some(5));
     assert_eq!(completion.tails[0], "outlast");
     assert_eq!(completion.tails[1], "err");
-    assert_eq!(
-        completion.command,
-        format!(
-            "printf out; printf err >&2; {}; printf last; exit 5",
-            gate("go")
-        )
-    );
+    assert!(completion.command.contains("out:last"));
     assert!(tools.outputs.resolve(&completion.stdout_file).is_ok());
     assert!(tools.outputs.resolve(&completion.stderr_file).is_ok());
     // Saved output is complete by the time the event exists.
@@ -56,7 +45,10 @@ fn completion_is_announced_once_after_final_output_is_available() {
     assert!(!tools.process_completion_waiting());
     // The model's cursor and the interface's event are untouched by delivery.
     let rest = process(&tools, "poll", &id, None);
-    assert_eq!(text(&started, "stdout") + &text(&rest, "stdout"), "outlast");
+    assert_eq!(
+        stream_head(&started, "stdout") + &stream_head(&rest, "stdout"),
+        "outlast"
+    );
     assert_eq!(observer.completions_since(0).1.len(), 1);
 }
 
@@ -66,7 +58,7 @@ fn a_signaled_command_reports_an_exit_without_an_exit_code() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
     let launched = tools.execute(
-        "bash",
+        "execute",
         &Value::object([
             ("executable", Value::string("/bin/sh")),
             (
@@ -77,7 +69,6 @@ fn a_signaled_command_reports_an_exit_without_an_exit_code() {
                 ]),
             ),
             ("wait_ms", Value::number(0)),
-            ("timeout_seconds", Value::number(15)),
         ])
         .encode(),
     );
@@ -90,24 +81,24 @@ fn a_signaled_command_reports_an_exit_without_an_exit_code() {
     assert_eq!(completions.len(), 1);
     let completion = &completions[0];
     assert_eq!(completion.id, id);
-    assert_eq!(completion.status, "exited");
+    assert_eq!(completion.status, "completed");
     assert_eq!(completion.exit_code, None);
-    assert_eq!(completion.value().get("exit_code"), Some(&Value::Null));
-    assert!(completion.report().contains("exited with no exit code"));
+    assert!(completion.value().get("root_exit_code").is_none());
+    assert!(completion.report().contains("completed with no exit code"));
 }
 
 #[test]
 fn a_poll_or_list_that_reports_the_outcome_replaces_its_delivery() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
-    let (first, _) = start(&tools, &gate("one"));
+    let (first, _) = start(&tools, &["wait:one"]);
     release(&directory, "one");
     let polled = process(&tools, "poll", &first, Some(10_000));
-    assert_eq!(text(&polled, "status"), "exited");
+    assert_eq!(text(&polled, "status"), "completed");
     assert!(!tools.process_completion_waiting());
     assert!(tools.process_completions(&Redactor::empty()).is_empty());
 
-    let (second, _) = start(&tools, &gate("two"));
+    let (second, _) = start(&tools, &["wait:two"]);
     release(&directory, "two");
     wait_for(|| tools.process_completion_waiting());
     tools.execute("process", r#"{"action":"list"}"#);
@@ -116,7 +107,7 @@ fn a_poll_or_list_that_reports_the_outcome_replaces_its_delivery() {
     // Already told through the list; a poll can still read its output.
     assert_eq!(
         text(&process(&tools, "poll", &second, None), "status"),
-        "exited"
+        "completed"
     );
 }
 
@@ -128,20 +119,14 @@ fn a_completion_racing_the_launch_receipt_is_delivered_exactly_once() {
         let directory = Directory::new();
         let tools = tools(&directory, Redactor::empty());
         tools.set_default_wait(Duration::from_millis(wait));
-        let result = bash(&tools, "printf x", &[]);
-        if result.get("process_id").is_some() {
-            let observer = observer(&tools);
-            wait_for(|| !only(&observer).active());
-            let announced = tools.process_completions(&Redactor::empty()).len();
-            if text(&result, "status") == "exited" {
-                assert_eq!(announced, 0, "the receipt carried it; wait {wait}");
-            } else {
-                assert_eq!(announced, 1, "only an announcement can; wait {wait}");
-            }
+        let result = exec(&tools, &["out:x"], &[]);
+        let observer = observer(&tools);
+        wait_for(|| !only(&observer).active());
+        let announced = tools.process_completions(&Redactor::empty()).len();
+        if text(&result, "status") == "completed" {
+            assert_eq!(announced, 0, "the receipt carried it; wait {wait}");
         } else {
-            assert_eq!(number(&result, "exit_code"), 0, "{result:?}");
-            assert!(!tools.process_completion_waiting(), "wait {wait}");
-            assert!(observer(&tools).completions_since(0).1.is_empty());
+            assert_eq!(announced, 1, "only an announcement can; wait {wait}");
         }
     }
 }
@@ -151,13 +136,13 @@ fn a_requested_stop_reaches_the_model_without_asking_it_to_run() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
     let observer = observer(&tools);
-    let (id, _) = start(&tools, "sleep 20");
+    let (id, _) = start(&tools, &["sleep:20000"]);
     observer.request_stop(&id).unwrap();
     wait_for(|| !observer.processes().unwrap()[0].active());
     assert!(!tools.process_completion_waiting());
     let completions = tools.process_completions(&Redactor::empty());
     assert_eq!(completions.len(), 1);
-    assert_eq!(completions[0].status, "stopped");
+    assert_eq!(completions[0].status, "cancelled");
 }
 
 #[test]
@@ -165,7 +150,7 @@ fn a_stop_requested_after_the_end_leaves_the_outcome_alone() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
     let observer = observer(&tools);
-    let (id, _) = start(&tools, &format!("{}; exit 3", gate("go")));
+    let (id, _) = start(&tools, &["wait:go", "exit:3"]);
     release(&directory, "go");
     wait_for(|| tools.process_completion_waiting());
     assert_eq!(observer.request_stop(&id).unwrap().exit_code, Some(3));
@@ -177,14 +162,12 @@ fn a_stop_requested_after_the_end_leaves_the_outcome_alone() {
 fn a_rejected_process_call_acts_on_nothing() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
-    let (id, _) = start(&tools, &gate("go"));
+    let (id, _) = start(&tools, &["wait:go"]);
     let arguments = Value::object([
-        ("action", Value::string("write")),
+        ("action", Value::string("poll")),
         ("process_id", Value::string(&id)),
-        ("text", Value::string("input")),
         ("wait_ms", Value::string("soon")),
     ]);
-    // Rejected before the terminal check, which precedes delivering input.
     assert_eq!(
         text(&tools.execute("process", &arguments.encode()), "error"),
         "wait_ms must be a nonnegative integer"
@@ -196,7 +179,6 @@ fn a_rejected_process_call_acts_on_nothing() {
 fn numbering_waits_for_a_reader_already_scanning_the_list() {
     let scope = Arc::new(Scope::default());
     let entry = Arc::new(Entry {
-        terminal: None,
         id: "process-fixture".into(),
         command: "fixture".into(),
         streams: ["stdout", "stderr"].map(|name| Stream {
@@ -207,8 +189,6 @@ fn numbering_waits_for_a_reader_already_scanning_the_list() {
         state: Mutex::new(State::default()),
         changed: Condvar::new(),
         monitor: Mutex::new(None),
-        #[cfg(all(test, unix))]
-        capture_probe: None,
         started: Instant::now(),
         scope: Arc::downgrade(&scope),
         watch: crate::process::Watch::default(),
@@ -231,7 +211,6 @@ fn a_report_that_cannot_read_its_output_still_owes_the_outcome() {
     let directory = Directory::new();
     let scope = Arc::new(Scope::default());
     let entry = Entry {
-        terminal: None,
         id: "process-fixture".into(),
         command: "fixture".into(),
         streams: ["stdout", "stderr"].map(|name| Stream {
@@ -246,29 +225,20 @@ fn a_report_that_cannot_read_its_output_still_owes_the_outcome() {
         }),
         changed: Condvar::new(),
         monitor: Mutex::new(None),
-        #[cfg(all(test, unix))]
-        capture_probe: None,
         started: Instant::now(),
         scope: Arc::downgrade(&scope),
         watch: crate::process::Watch::default(),
     };
-    assert!(
-        entry
-            .report(WaitEnd::Elapsed, DEFAULT_OUTPUT_LIMIT, OutputMode::Next)
-            .is_err()
-    );
+    assert!(entry.observe(WaitEnd::Elapsed).is_err());
     let state = entry.state.lock().unwrap();
     assert_eq!((state.sequence, state.reported), (Some(1), false));
 }
 
 fn exited() -> Outcome {
     Outcome {
-        status: "exited",
+        status: "completed",
         exit_code: Some(0),
         error: None,
-        stdout_bytes: 0,
-        stderr_bytes: 0,
-        supervised: true,
         root: None,
     }
 }
@@ -278,7 +248,7 @@ fn every_completion_ending_together_reaches_a_reader_once() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
     let observer = observer(&tools);
-    let ids: Vec<_> = (0..8).map(|_| start(&tools, &gate("go")).0).collect();
+    let ids: Vec<_> = (0..8).map(|_| start(&tools, &["wait:go"]).0).collect();
     release(&directory, "go");
     let mut seen = Vec::new();
     let mut cursor = 0;
@@ -299,12 +269,11 @@ fn completions_mask_credentials_and_bound_their_text() {
     let directory = Directory::new();
     let redactor = Redactor::new("private-key-value".into());
     let tools = tools(&directory, redactor.clone());
-    let long = "x".repeat(400);
-    let command = format!(
-        "printf 'private-key-value\\n'; printf '%3000s' y; {}; # {long}",
-        gate("go")
+    let long = format!("noop:{}", "x".repeat(400));
+    let (_, _) = start(
+        &tools,
+        &["out:private-key-value\n", "pad:3000", "wait:go", &long],
     );
-    let (_, _) = start(&tools, &command);
     release(&directory, "go");
     wait_for(|| tools.process_completion_waiting());
     let completions = tools.process_completions(&redactor);
@@ -323,7 +292,7 @@ fn completions_mask_credentials_and_bound_their_text() {
     let masked = {
         let (_, _) = start(
             &tools,
-            &format!("{}; printf done; # private-key-value", gate("masked")),
+            &["wait:masked", "out:done", "noop:private-key-value"],
         );
         release(&directory, "masked");
         wait_for(|| tools.process_completions(&redactor).len() == 2);
@@ -338,10 +307,7 @@ fn a_tail_is_masked_even_when_the_saved_stream_is_not() {
     let directory = Directory::new();
     // The spool saves raw bytes here, so only the completion can mask them.
     let tools = tools(&directory, Redactor::empty());
-    let (_, _) = start(
-        &tools,
-        &format!("printf 'private-key-value\\n'; {}", gate("go")),
-    );
+    let (_, _) = start(&tools, &["out:private-key-value\n", "wait:go"]);
     release(&directory, "go");
     wait_for(|| tools.process_completion_waiting());
     let completions = tools.process_completions(&Redactor::new("private-key-value".into()));
@@ -355,11 +321,11 @@ fn a_listed_command_is_bounded_after_masking() {
     let directory = Directory::new();
     let secret = "private-key-value";
     let tools = tools(&directory, Redactor::new(secret.into()));
-    // The cut at 200 characters lands five into the credential; masking
-    // first leaves none of it.
-    let prefix = format!("{}; # ", gate("go"));
-    let command = format!("{prefix}{}{secret}", "x".repeat(195 - prefix.len()));
-    let (_, _) = start(&tools, &command);
+    // Place the 200-character cut inside the secret; masking first leaves none of it.
+    let probe = crate::events::target("execute", &execute_args(&["wait:go", "noop:"]));
+    let pad = 195usize.saturating_sub(probe.chars().count().saturating_sub(2));
+    let tagged = format!("noop:{}{secret}", "x".repeat(pad));
+    let (_, _) = start(&tools, &["wait:go", &tagged]);
     let listed = tools.execute("process", r#"{"action":"list"}"#);
     let shown = text(
         &listed.get("processes").unwrap().as_array().unwrap()[0],
@@ -375,18 +341,27 @@ fn a_listed_command_is_bounded_after_masking() {
 fn old_finished_processes_leave_the_list_once_the_model_has_seen_them() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
-    let first = bash(&tools, "printf first", &[]);
-    assert_eq!(number(&first, "exit_code"), 0);
+    let first = exec(&tools, &["out:first"], &[]);
+    assert_eq!(number(&first, "root_exit_code"), 0);
     for _ in 0..40 {
-        bash(&tools, "true", &[]);
+        exec(&tools, &["noop:later"], &[]);
     }
     let processes = observer(&tools).processes().unwrap();
     assert!(processes.len() <= 33, "{}", processes.len());
-    assert!(processes.iter().all(|process| process.command == "true"));
+    assert!(
+        processes
+            .iter()
+            .all(|process| process.command.contains("noop:later"))
+    );
     // A saved reference outlives its place in the list.
     assert_eq!(
-        std::fs::read_to_string(tools.outputs.resolve(&text(&first, "stdout_file")).unwrap())
-            .unwrap(),
+        std::fs::read_to_string(
+            tools
+                .outputs
+                .resolve(&stream_ref(&first, "stdout"))
+                .unwrap()
+        )
+        .unwrap(),
         "first"
     );
 }
@@ -395,11 +370,11 @@ fn old_finished_processes_leave_the_list_once_the_model_has_seen_them() {
 fn an_unreported_completion_is_never_forgotten_to_make_room() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
-    let (id, _) = start(&tools, &gate("go"));
+    let (id, _) = start(&tools, &["wait:go"]);
     release(&directory, "go");
     wait_for(|| tools.process_completion_waiting());
     for _ in 0..40 {
-        bash(&tools, "true", &[]);
+        exec(&tools, &[], &[]);
     }
     let completions = tools.process_completions(&Redactor::empty());
     assert_eq!(completions.len(), 1);
@@ -435,7 +410,7 @@ fn a_finished_process_wakes_the_interface() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
     let observer = observer(&tools);
-    let (_, _) = start(&tools, &gate("go"));
+    let (_, _) = start(&tools, &["wait:go"]);
     let woken = Arc::new(AtomicBool::new(false));
     let listener = Arc::clone(&woken);
     observer.on_change(Arc::new(move || listener.store(true, Ordering::SeqCst)));

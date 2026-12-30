@@ -2,23 +2,21 @@ use super::*;
 
 #[test]
 fn explicit_backend_environment_reaches_the_supervised_child() {
-    let mut command = Command::new(crate::shell::executable().unwrap());
+    let mut command = Command::new("powershell.exe");
     command
         .args([
-            "--noprofile",
-            "--norc",
-            "-c",
-            "printf '%s' \"$OPENROUTER_API_KEY\"",
+            "-NoLogo",
+            "-NoProfile",
+            "-Command",
+            "[Console]::Out.Write($env:OPENROUTER_API_KEY)",
         ])
         .env("OPENROUTER_API_KEY", "fixture-explicit-key");
-    let output = run_observed(
+    let output = run(
         &mut command,
         None,
         Duration::from_secs(10),
         1024,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert_eq!(output.exit_code, Some(0));
@@ -53,14 +51,12 @@ class Probe {
     assert!(compiled.status.success(), "{compiled:?}");
     let mut command = Command::new(probe);
     command.args(args);
-    let output = run_observed(
+    let output = run(
         &mut command,
         None,
         Duration::from_secs(10),
         4096,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert_eq!(
@@ -141,14 +137,12 @@ fn supervised_bare_program_uses_path_order_without_current_directory() {
     ] {
         let mut command = Command::new("jecode-path-fixture");
         command.current_dir(&cwd).env("PATH", path);
-        let output = run_observed(
+        let output = run(
             &mut command,
             None,
             Duration::from_secs(10),
             4096,
             &Cancellation::default(),
-            None,
-            &mut |_| Ok(()),
         )
         .unwrap();
         assert_eq!(output.exit_code, Some(0));
@@ -167,14 +161,12 @@ fn supervised_extensionless_program_requires_exe_even_with_script_names_on_path(
 
     let mut command = Command::new(name);
     command.current_dir(directory.path()).env("PATH", &bin);
-    let result = run_observed(
+    let result = run(
         &mut command,
         None,
         Duration::from_secs(10),
         1024,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     );
     let error = match result {
         Ok(_) => panic!("script name unexpectedly launched"),
@@ -192,14 +184,12 @@ fn supervised_extensionless_program_requires_exe_even_with_script_names_on_path(
         .output()
         .unwrap()
         .stdout;
-    let output = run_observed(
+    let output = run(
         &mut command,
         None,
         Duration::from_secs(10),
         1024,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert_eq!(output.exit_code, Some(0));
@@ -238,14 +228,12 @@ fn supervised_dotted_bare_program_prefers_exact_file_then_exe_in_each_path_entry
     ] {
         let mut command = Command::new(name);
         command.env("PATH", path);
-        let output = run_observed(
+        let output = run(
             &mut command,
             None,
             Duration::from_secs(10),
             4096,
             &Cancellation::default(),
-            None,
-            &mut |_| Ok(()),
         )
         .unwrap();
         assert_eq!(output.exit_code, Some(0));
@@ -255,14 +243,12 @@ fn supervised_dotted_bare_program_prefers_exact_file_then_exe_in_each_path_entry
     std::fs::remove_file(first.join(name)).unwrap();
     let mut command = Command::new(name);
     command.env("PATH", first.display().to_string());
-    let output = run_observed(
+    let output = run(
         &mut command,
         None,
         Duration::from_secs(10),
         4096,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert_eq!(output.exit_code, Some(0));

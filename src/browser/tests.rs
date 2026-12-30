@@ -162,26 +162,10 @@ fn websocket_masks_requests_handles_ping_fragments_events_and_response_ids() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let mut stream = accept_websocket(&listener);
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
-        let mut request = Vec::new();
-        let mut byte = [0];
-        while !request.ends_with(b"\r\n\r\n") {
-            stream.read_exact(&mut byte).unwrap();
-            request.push(byte[0]);
-        }
-        let request = String::from_utf8(request).unwrap();
-        let key = request
-            .lines()
-            .find_map(|line| line.strip_prefix("Sec-WebSocket-Key: "))
-            .unwrap()
-            .trim();
-        let accept = base64(&super::transport::sha1(
-            format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
-        ));
-        write!(stream,"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").unwrap();
         let (opcode, request) = read_client_frame(&mut stream);
         assert_eq!(opcode, 1);
         assert!(String::from_utf8(request).unwrap().contains("\"id\":1"));
@@ -236,27 +220,7 @@ fn cancel_stops_a_waiting_devtools_call() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut request = Vec::new();
-        let mut byte = [0];
-        while !request.ends_with(b"\r\n\r\n") {
-            stream.read_exact(&mut byte).unwrap();
-            request.push(byte[0]);
-        }
-        let request = String::from_utf8(request).unwrap();
-        let key = request
-            .lines()
-            .find_map(|line| line.strip_prefix("Sec-WebSocket-Key: "))
-            .unwrap()
-            .trim();
-        let accept = base64(&super::transport::sha1(
-            format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
-        ));
-        write!(
-            stream,
-            "HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
-        )
-        .unwrap();
+        let mut stream = accept_websocket(&listener);
         let _ = read_client_frame(&mut stream);
         thread::sleep(Duration::from_millis(400));
     });
@@ -498,4 +462,143 @@ fn live_chromium_localhost_interaction_and_profile_persistence() {
     running.store(false, Ordering::Relaxed);
     server.join().unwrap();
     let _ = std::fs::remove_dir_all(fixture);
+}
+
+#[test]
+fn zero_and_overflowing_element_refs_do_not_target_first_ref() {
+    assert_eq!(
+        super::actions::element_expr("@1"),
+        "window[Symbol.for('jecode.browser.refs')]?.[0]"
+    );
+    assert_eq!(super::actions::element_expr("@0"), "null");
+    assert_eq!(
+        super::actions::element_expr("@999999999999999999999999999999"),
+        "null"
+    );
+}
+
+#[test]
+fn browser_rejects_wrong_typed_optional_arguments() {
+    let directory = crate::test_support::Directory::new();
+    let area = crate::scratch::Area::new(
+        directory.path(),
+        directory.path().join("123456-789"),
+        directory.path().into(),
+        "123456-789",
+    )
+    .unwrap();
+    let registry = super::Registry::default();
+    let cancel = Cancellation::default();
+    for (args, expected) in [
+        (
+            Value::object([
+                ("action", Value::string("open")),
+                ("url", Value::number(123)),
+            ]),
+            "url",
+        ),
+        (
+            Value::object([
+                ("action", Value::string("open")),
+                ("visible", Value::string("yes")),
+            ]),
+            "visible",
+        ),
+        (
+            Value::object([
+                ("action", Value::string("open")),
+                ("profile", Value::number(7)),
+            ]),
+            "profile",
+        ),
+        (
+            Value::object([
+                ("action", Value::string("stop")),
+                ("browser_id", Value::number(42)),
+            ]),
+            "browser_id",
+        ),
+    ] {
+        let error = registry.execute(&area, None, &args, &cancel).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+
+    let mut browser = super::Browser {
+        supervisor: None,
+        lifetime: Cancellation::default(),
+        profile: std::path::PathBuf::new(),
+        lease: None,
+        port: 0,
+        tabs: std::collections::BTreeMap::new(),
+        viewports: std::collections::BTreeMap::new(),
+        id: "browser-1".into(),
+    };
+    let error = super::actions::execute(
+        &mut browser,
+        &area,
+        "snapshot",
+        &Value::object([("tab_id", Value::number(1))]),
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(error.contains("tab_id"), "{error}");
+
+    for bad_timeout in [Value::string("100"), Value::Number("-5".into())] {
+        let error = super::actions::execute(
+            &mut browser,
+            &area,
+            "snapshot",
+            &Value::object([
+                ("tab_id", Value::string("tab-1")),
+                ("timeout_ms", bad_timeout),
+            ]),
+            &cancel,
+        )
+        .unwrap_err();
+        assert!(error.contains("timeout_ms"), "{error}");
+    }
+
+    let (endpoint, server) = fake_page(|_, _| (Vec::new(), Some(Value::object([]))));
+    let mut cdp = Cdp::connect(&endpoint).unwrap();
+    let error = super::wait::run(
+        &mut cdp,
+        "tab-1",
+        &Value::object([
+            ("selector", Value::string("#ok")),
+            ("text", Value::number(5)),
+        ]),
+        Duration::from_millis(100),
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(error.contains("text"), "{error}");
+    drop(cdp);
+    server.join().unwrap();
+}
+
+#[test]
+fn stop_cancels_immediately_when_devtools_never_started() {
+    let lifetime = Cancellation::default();
+    let waiting = lifetime.clone();
+    let supervisor = thread::spawn(move || {
+        let _ = waiting.wait(Duration::from_secs(5));
+        Err("Operation cancelled".into())
+    });
+    let mut browser = super::Browser {
+        supervisor: Some(supervisor),
+        lifetime,
+        profile: std::path::PathBuf::new(),
+        lease: None,
+        port: 0,
+        tabs: std::collections::BTreeMap::new(),
+        viewports: std::collections::BTreeMap::new(),
+        id: "browser-1".into(),
+    };
+    let started = std::time::Instant::now();
+    browser.stop().unwrap();
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "stop stalled for {:?}",
+        started.elapsed()
+    );
 }

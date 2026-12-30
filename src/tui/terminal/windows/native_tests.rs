@@ -11,31 +11,51 @@ use crate::{
 
 #[path = "activity_tests.rs"]
 mod activity_tests;
-#[path = "agents_tests.rs"]
-mod agents_tests;
 #[path = "mark_tests.rs"]
 mod mark_tests;
-#[path = "work_tests.rs"]
-mod work_tests;
 
 #[path = "trace_tests.rs"]
 mod trace_tests;
 
+pub(super) fn paint(
+    renderer: &mut crate::tui::render::Renderer,
+    rows: Vec<crate::tui::line::Line>,
+    width: usize,
+    height: usize,
+) -> String {
+    assert!(rows.len() <= height);
+    let expected: String = (0..height)
+        .map(|index| {
+            let row = rows
+                .get(index)
+                .map_or_else(String::new, crate::tui::line::Line::plain);
+            format!(
+                "{row}{}",
+                " ".repeat(width.saturating_sub(crate::tui::text::cells(&row)))
+            )
+        })
+        .collect();
+    let frame = crate::tui::view::Frame {
+        history: vec![],
+        live: rows,
+        cursor: None,
+        composer: height - 1,
+    };
+    let output = renderer.paint(&frame, width, height);
+    write!(io::stdout(), "{output}").unwrap();
+    io::stdout().flush().unwrap();
+    assert_eq!(probe().lines().nth(1).unwrap(), expected);
+    output
+}
+
 #[path = "console_probe.rs"]
 mod console_probe;
-use console_probe::snapshot as probe;
-
-#[path = "native_direct_input.rs"]
-mod native_direct_input;
+pub(super) fn probe() -> String {
+    console_probe::snapshot()
+}
 
 #[path = "native_npm.rs"]
 mod native_npm;
-
-#[path = "native_modes.rs"]
-mod native_modes;
-
-#[path = "native_background.rs"]
-mod native_background;
 
 #[path = "native_active_history.rs"]
 mod native_active_history;
@@ -43,41 +63,11 @@ mod native_active_history;
 #[path = "native_idle.rs"]
 mod native_idle;
 
-#[path = "native_auth_panels.rs"]
-mod native_auth_panels;
-
-#[path = "native_processes.rs"]
-mod native_processes;
-
-#[path = "native_references.rs"]
-mod native_references;
-
-#[path = "native_reference_edits.rs"]
-mod native_reference_edits;
-
 #[path = "native_script.rs"]
 mod native_script;
 
 #[path = "native_titles.rs"]
 mod native_titles;
-
-#[path = "native_work_cards.rs"]
-mod native_work_cards;
-
-fn wait_for_width(terminal: &Terminal, expected: usize) {
-    if terminal.size.0 == expected {
-        return;
-    }
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        if let Ok(Input::Size(size)) = terminal.input.recv_timeout(Duration::from_millis(200))
-            && size.width == expected
-        {
-            return;
-        }
-    }
-    panic!("ConPTY did not resize to {expected} columns");
-}
 
 fn native_pty_source() -> String {
     use crate::tui::theme;
@@ -86,9 +76,8 @@ fn native_pty_source() -> String {
     let (light_body, light_placeholder) = (format!("{}m", theme::BODY), format!("{}m", theme::DIM));
     theme::set_light(false);
     format!(
-        "{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}",
         include_str!("native_pty.cs"),
-        include_str!("native_direct_input.cs"),
         include_str!("native_modes.cs"),
         include_str!("native_splash.cs"),
         include_str!("native_title.cs")
@@ -106,38 +95,61 @@ fn native_pty_source() -> String {
     )
     .replace("JECODE_LIGHT_BODY", &light_body)
     .replace("JECODE_LIGHT_PLACEHOLDER", &light_placeholder)
-    .replace(
-        "JECODE_COMMAND_COUNT",
-        &crate::session::commands::COMMANDS.len().to_string(),
-    )
+}
+
+pub(super) fn run_scenario(scenario: &str, timeout: Duration) -> String {
+    let directory = Directory::new();
+    let executable = std::env::current_exe().unwrap();
+    let result = native_script::pty(
+        native_pty_source(),
+        "Run",
+        &[
+            &executable.to_string_lossy(),
+            &directory.path().to_string_lossy(),
+            scenario,
+        ],
+        &directory,
+        timeout,
+        false,
+    );
+    assert_eq!(
+        result.exit_code,
+        Some(0),
+        "{scenario}: {}\n{}",
+        String::from_utf8_lossy(&result.stderr),
+        String::from_utf8_lossy(&result.stdout)
+    );
+    assert!(!result.timed_out, "native {scenario} timed out");
+    String::from_utf8_lossy(&result.stdout).into_owned()
+}
+
+#[test]
+#[ignore = "requires Windows ConPTY and PowerShell for native mode input"]
+fn native_windows_modes() {
+    run_scenario("modes", Duration::from_secs(60));
+}
+
+mod native_background {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires Windows ConPTY for native light fallback rendering"]
+    fn native_windows_light_background() {
+        run_scenario("background-light", Duration::from_secs(60));
+    }
+
+    #[test]
+    #[ignore = "requires Windows ConPTY for native console background detection"]
+    fn native_windows_background_detection() {
+        run_scenario("background-native", Duration::from_secs(60));
+    }
 }
 
 #[test]
 #[ignore = "requires Windows ConPTY for the real startup screen"]
 fn native_windows_startup_minimal() {
     for scenario in ["startup-splash", "startup-fresh", "startup-setup-fresh"] {
-        let directory = Directory::new();
-        let executable = std::env::current_exe().unwrap();
-        let result = native_script::pty(
-            native_pty_source(),
-            "Run",
-            &[
-                &executable.to_string_lossy(),
-                &directory.path().to_string_lossy(),
-                scenario,
-            ],
-            &directory,
-            Duration::from_secs(60),
-            false,
-        );
-        assert_eq!(
-            result.exit_code,
-            Some(0),
-            "{}\n{}",
-            String::from_utf8_lossy(&result.stderr),
-            String::from_utf8_lossy(&result.stdout)
-        );
-        assert!(!result.timed_out);
+        run_scenario(scenario, Duration::from_secs(60));
     }
 }
 
@@ -164,31 +176,8 @@ fn native_windows_fullscreen_controls_and_terminal_lifetime() {
         "startup-key-removed",
         "startup-setup-empty",
         "startup-setup-fresh",
-        "auth-panels",
     ] {
-        let directory = Directory::new();
-        let executable = std::env::current_exe().unwrap();
-        let result = native_script::pty(
-            native_pty_source(),
-            "Run",
-            &[
-                &executable.to_string_lossy(),
-                &directory.path().to_string_lossy(),
-                scenario,
-            ],
-            &directory,
-            Duration::from_secs(60),
-            false,
-        );
-        assert_eq!(
-            result.exit_code,
-            Some(0),
-            "{scenario}: {}\n{}",
-            String::from_utf8_lossy(&result.stderr),
-            String::from_utf8_lossy(&result.stdout)
-        );
-        assert!(!result.timed_out, "native {scenario} timed out");
-        let stdout = String::from_utf8_lossy(&result.stdout);
+        let stdout = run_scenario(scenario, Duration::from_secs(60));
         for titles in stdout
             .lines()
             .filter(|line| line.starts_with("NATIVE_TITLES"))
@@ -339,23 +328,6 @@ fn native_console_fixture() {
         println!("NATIVE_TITLE_VARIANTS_RESTORED");
         return;
     }
-    if scenario == "work-cards" {
-        native_work_cards::console();
-        restored(&path);
-        println!("NATIVE_WORK_RESTORED");
-        return;
-    }
-    if scenario == "direct-input" {
-        native_direct_input::console(&path);
-        restored(&path);
-        println!("NATIVE_DIRECT_INPUT_RESTORED");
-        return;
-    }
-    if scenario == "stop-terminal" {
-        fixtures::direct_input(&path);
-        restored(&path);
-        return;
-    }
     if scenario.starts_with("idle-") {
         match scenario.as_str() {
             "idle-autosave" => native_idle::autosave(&path),
@@ -377,24 +349,6 @@ fn native_console_fixture() {
         fixtures::modes(&path);
         restored(&path);
         println!("NATIVE_MODES_RESTORED");
-        return;
-    }
-    if scenario == "auth-panels" {
-        native_auth_panels::console();
-        restored(&path);
-        println!("NATIVE_AUTH_PANELS_VERIFIED");
-        return;
-    }
-    if scenario == "process-panels" {
-        native_processes::console();
-        restored(&path);
-        println!("NATIVE_PROCESS_PANELS_RESTORED");
-        return;
-    }
-    if scenario == "reference-sheets" {
-        native_references::console();
-        restored(&path);
-        println!("NATIVE_REFERENCES_RESTORED");
         return;
     }
     if matches!(scenario.as_str(), "background-light" | "background-native") {
@@ -471,12 +425,6 @@ fn native_console_fixture() {
     activity_tests::console();
     restored(&path);
     println!("NATIVE_ACTIVITY_VERIFIED");
-    agents_tests::console();
-    restored(&path);
-    println!("NATIVE_AGENTS_VERIFIED");
-    work_tests::console();
-    restored(&path);
-    println!("NATIVE_WORK_TOOLS_VERIFIED");
     std::fs::write(path.join("drop me.txt"), "dropped through ConPTY").unwrap();
     let response = (0..100)
         .map(|i| format!("Native row {i:03}\n"))

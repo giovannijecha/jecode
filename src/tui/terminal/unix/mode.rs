@@ -4,7 +4,7 @@ use std::{
     process::{Child, ChildStdin, Command, Stdio},
     sync::mpsc,
     thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 pub(super) struct Mode {
@@ -138,36 +138,36 @@ impl Mode {
 impl Drop for Mode {
     fn drop(&mut self) {
         // Closing, rather than writing, also works after a failed initialization.
-        drop(self.control.take());
-        let started = Instant::now();
-        while matches!(self.child.try_wait(), Ok(None))
-            && started.elapsed() < Duration::from_secs(2)
-        {
-            thread::sleep(Duration::from_millis(10));
-        }
         // Reap a stuck guardian before writing fallback escapes. Otherwise it
         // could resume after our pop and pop an enclosing application's title.
-        if matches!(self.child.try_wait(), Ok(None)) {
-            let _ = self.child.kill();
-        }
-        let status = self.child.wait();
-        let failed = !matches!(status, Ok(status) if status.success());
-        // Exit code 4 means the guardian could not pop its saved title. A
-        // signal means it could not run cleanup; READY confirms it pushed.
-        let title = self.title_enabled
-            && (matches!(status, Ok(status) if status.code() == Some(4))
-                || self.entered && matches!(status, Ok(status) if status.code().is_none()));
-        if failed {
-            let restore = if title {
+        drop(self.control.take());
+        let status = crate::tui::terminal::wait_or_kill(&mut self.child, Duration::from_secs(2));
+        let code = status.as_ref().ok().and_then(|s| s.code());
+        // The guardian already wrote `leave` on normal exit, caught signals
+        // (128 + sig), and exit 4 (only title-pop failed). Never write escapes
+        // if startup failed before READY (`!self.entered`).
+        let need_leave = self.entered
+            && match &status {
+                Ok(s) if s.success() => false,
+                Ok(_) => !matches!(code, Some(4) | Some(128..)),
+                Err(_) => true,
+            };
+        let need_title = self.title_enabled
+            && (code == Some(4)
+                || (self.entered
+                    && (matches!(&status, Ok(s) if s.code().is_none()) || status.is_err())));
+        if need_leave || need_title {
+            let leave = if need_leave {
+                crate::tui::terminal::LEAVE
+            } else {
+                ""
+            };
+            let restore = if need_title {
                 crate::tui::terminal::RESTORE_TITLE
             } else {
                 ""
             };
-            let _ = write!(
-                std::io::stdout(),
-                "{}{restore}",
-                crate::tui::terminal::LEAVE
-            );
+            let _ = write!(std::io::stdout(), "{leave}{restore}");
             let _ = std::io::stdout().flush();
         }
         if let Some(reports) = self.reports.take() {

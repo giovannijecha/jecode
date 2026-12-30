@@ -65,7 +65,7 @@ fn menus_open_during_a_turn_while_work_commands_still_wait() {
     let mut app = app(&directory, &fixture);
     submit(&mut app, "first");
     wait_until(&mut app, |app| app.state.status == "Writing the response…");
-    submit(&mut app, "/settings");
+    submit(&mut app, "/mode");
     assert!(app.state.selector.is_some(), "the menu opens over the turn");
     assert!(app.state.queue.is_empty());
     assert_eq!(app.state.status, "Writing the response…");
@@ -86,42 +86,13 @@ fn menus_open_during_a_turn_while_work_commands_still_wait() {
 }
 
 #[test]
-fn skills_list_the_library_during_a_turn() {
-    let directory = Directory::new();
-    let home = Directory::new();
-    std::fs::create_dir_all(home.path().join("skills/review")).unwrap();
-    std::fs::write(
-        home.path().join("skills/review/SKILL.md"),
-        "---\nname: review\ndescription: Inspect a change.\n---\n\n# Review\n",
-    )
-    .unwrap();
-    let (fixture, release) = gated();
-    let mut agent = Agent::new(
-        OpenRouter::fixture(fixture.endpoint.clone()),
-        Tools::new(directory.path()).unwrap(),
-    );
-    agent.enable_sessions(home.path()).unwrap();
-    let mut app = App::new(agent, config(&directory), None);
-    submit(&mut app, "first");
-    wait_until(&mut app, |app| app.state.status == "Writing the response…");
-    app.input(Decoded::Text("$".into())).unwrap();
-    assert!(app.state.queue.is_empty());
-    let panel = app.state.selector.as_ref().expect("the Skills picker");
-    assert_eq!(panel.options[0].name, "review");
-    release.send(()).unwrap();
-    wait_until(&mut app, |app| app.worker.is_none());
-    assert!(local_rows(&app).is_empty());
-    drop(fixture);
-}
-
-#[test]
 fn a_model_chosen_during_a_turn_applies_from_the_next_one() {
     let directory = Directory::new();
     let (fixture, release) = gated();
     let mut app = app(&directory, &fixture);
     submit(&mut app, "first");
     wait_until(&mut app, |app| app.state.status == "Writing the response…");
-    app.apply_selection("fixture/other".into(), Effort::High, false);
+    app.apply_selection("fixture/other".into(), Effort::High);
     let notice = app.state.notice.as_ref().unwrap().text.clone();
     assert!(notice.contains("fixture/other (high)") && notice.ends_with("from the next turn"));
     assert_eq!(app.facts().model, "fixture/other", "later menus show it");

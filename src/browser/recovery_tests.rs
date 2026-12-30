@@ -1,5 +1,5 @@
-use super::tests::{frame, read_client_frame};
-use super::transport::{Cdp, base64};
+use super::tests::{accept_websocket, frame, read_client_frame};
+use super::transport::Cdp;
 use crate::cancel::Cancellation;
 use crate::json::Value;
 use std::io::{Read, Write};
@@ -14,30 +14,7 @@ fn partial_frame_timeout_reconnects_tab_before_next_action() {
     let port = listener.local_addr().unwrap().port();
     let endpoint = format!("ws://127.0.0.1:{port}/devtools/page/fixture");
     let server = thread::spawn(move || {
-        let handshake = |socket: &mut std::net::TcpStream| {
-            let mut request = Vec::new();
-            let mut byte = [0];
-            while !request.ends_with(b"\r\n\r\n") {
-                socket.read_exact(&mut byte).unwrap();
-                request.push(byte[0]);
-            }
-            let request = String::from_utf8(request).unwrap();
-            let key = request
-                .lines()
-                .find_map(|line| line.strip_prefix("Sec-WebSocket-Key: "))
-                .unwrap()
-                .trim();
-            let accept = base64(&super::transport::sha1(
-                format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
-            ));
-            write!(
-                socket,
-                "HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
-            )
-            .unwrap();
-        };
-        let (mut first, _) = listener.accept().unwrap();
-        handshake(&mut first);
+        let mut first = accept_websocket(&listener);
         let _ = read_client_frame(&mut first);
         first.write_all(&[0x81, 32, b'{', b'"', b'i']).unwrap();
         let (mut http, _) = listener.accept().unwrap();
@@ -56,8 +33,7 @@ fn partial_frame_timeout_reconnects_tab_before_next_action() {
             body.len()
         )
         .unwrap();
-        let (mut second, _) = listener.accept().unwrap();
-        handshake(&mut second);
+        let mut second = accept_websocket(&listener);
         second
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();

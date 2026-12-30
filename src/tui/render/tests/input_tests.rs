@@ -100,9 +100,9 @@ fn streaming_and_panels_keep_the_reading_position_and_new_resets_it() {
     });
     paint(&mut app, &mut screen);
     assert_eq!(screen.rows[0], top);
-    app.help();
+    app.dispatch("/mode".into()).unwrap();
     paint(&mut app, &mut screen);
-    assert!(screen.visible().contains("Help") && screen.visible().contains("Keys"));
+    assert!(screen.visible().contains("Mode") && screen.visible().contains("Inspect"));
     key(&mut app, 27, 0);
     paint(&mut app, &mut screen);
     assert_eq!(screen.rows[0], top);
@@ -162,7 +162,7 @@ fn alt_end_returns_to_bottom_without_stopping_work_and_panels_keep_escape_priori
     assert_eq!(app.state.editor, draft);
     key(&mut app, 33, 0);
     paint(&mut app, &mut screen);
-    app.open_settings();
+    app.dispatch("/mode".into()).unwrap();
     paint(&mut app, &mut screen);
     assert!(!screen.visible().contains("Alt+End latest"));
     key(&mut app, 27, 0);
@@ -170,7 +170,7 @@ fn alt_end_returns_to_bottom_without_stopping_work_and_panels_keep_escape_priori
     assert!(app.state.selector.is_none());
     assert!(screen.visible().contains("Alt+End latest"));
     assert!(!app.state.activity.as_ref().unwrap().stopping);
-    app.open_settings();
+    app.dispatch("/mode".into()).unwrap();
     key(&mut app, 35, 1);
     paint(&mut app, &mut screen);
     assert!(app.state.selector.is_some());

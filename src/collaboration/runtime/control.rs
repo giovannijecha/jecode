@@ -16,20 +16,36 @@ fn receipt_record(record: &Record, persistent: bool) -> Value {
         // Log indices still address the same tool slots. Keep arguments,
         // summaries, change counts, outcome fields and evidence references.
         for tool in tools {
-            let bodies: &[&str] = match tool.get("name").and_then(Value::as_str) {
-                Some("read") => &["content"],
-                Some("bash" | "exec") => &["stdout", "stderr"],
-                _ => continue,
-            };
-            if let Value::Object(fields) = tool
-                && let Some(Value::Object(result)) = fields.get_mut("result")
-            {
-                result.retain(|key, value| {
-                    !bodies.contains(&key.as_str())
-                        || value
-                            .as_str()
-                            .is_none_or(|body| body.len() <= INLINE_RESULT_BYTES)
-                });
+            if let Value::Object(fields) = tool {
+                let name = fields
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                if let Some(Value::Object(result)) = fields.get_mut("result") {
+                    match name.as_deref() {
+                        Some("read") => {
+                            result.retain(|key, value| {
+                                key != "content"
+                                    || value
+                                        .as_str()
+                                        .is_none_or(|body| body.len() <= INLINE_RESULT_BYTES)
+                            });
+                        }
+                        Some("execute" | "process") => {
+                            for stream in ["stdout", "stderr"] {
+                                if let Some(Value::Object(info)) = result.get_mut(stream) {
+                                    info.retain(|key, value| {
+                                        !matches!(key.as_str(), "head" | "tail")
+                                            || value.as_str().is_none_or(|body| {
+                                                body.len() <= INLINE_RESULT_BYTES
+                                            })
+                                    });
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
     }
@@ -308,42 +324,51 @@ impl Observer {
     }
 
     pub(crate) fn stop(&self, id: &str) -> Result<Value, String> {
-        let (title, idle) = {
+        let (receipt, idle) = {
             let mut state = self.0.state.lock().unwrap();
-            if !state.records.iter().any(|record| record.id == id) {
-                return Err("Unknown collaborator".into());
-            }
-            if !state.workers.iter().any(|worker| worker.id == id) {
-                return Err("Collaborator worker is unavailable".into());
-            }
-            let record = state
+            let index = state
                 .records
-                .iter_mut()
-                .find(|r| r.id == id)
+                .iter()
+                .position(|record| record.id == id)
                 .ok_or("Unknown collaborator")?;
-            if matches!(record.state, "stopped" | "unknown") {
-                return Err("Collaborator is no longer running".into());
-            }
-            record.state = "stopping";
-            let title = record.title.clone();
             let worker = state
                 .workers
                 .iter()
-                .find(|w| w.id == id)
+                .find(|worker| worker.id == id)
                 .ok_or("Collaborator worker is unavailable")?;
             let idle = !worker.busy;
-            worker.cancellation.cancel();
+            let cancellation = worker.cancellation.clone();
+            let old_state = state.records[index].state;
+            if matches!(old_state, "stopped" | "unknown") {
+                return Err("Collaborator is no longer running".into());
+            }
+            let title = state.records[index].title.clone();
+            state.records[index].state = "stopping";
+            let receipt = match self.receipt_locked(
+                &mut state,
+                "sent",
+                Some(id),
+                0,
+                &title,
+                vec!["Stop requested".into()],
+            ) {
+                Ok(receipt) => receipt,
+                Err(error) => {
+                    state.records[index].state = old_state;
+                    return Err(error);
+                }
+            };
+            cancellation.cancel();
             if idle {
                 state.queue.retain(|queued| queued != id);
             }
-            (title, idle)
+            (receipt, idle)
         };
-        let receipt = self.receipt("sent", Some(id), 0, &title, vec!["Stop requested".into()]);
         if idle {
             self.finish_stopped(id);
             self.dispatch();
         }
-        receipt
+        Ok(receipt)
     }
 
     pub(crate) fn review(

@@ -19,6 +19,15 @@ pub use providers::{available, info};
 pub use retention::CacheRetention;
 pub use window::{Limits, ModelContext};
 
+pub(crate) fn validate_api_key(provider: &str, key: &str) -> Result<(), String> {
+    if key.is_empty() || key.len() > 512 || !key.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(format!(
+            "The {provider} API key must be a nonempty token without whitespace"
+        ));
+    }
+    Ok(())
+}
+
 use crate::attachments::{Inputs, Pool};
 use crate::cancel::Cancellation;
 pub use crate::conversation::ToolCall;
@@ -259,6 +268,7 @@ pub trait Service: Send + Sync {
     fn validates_effort(&self) -> bool {
         true
     }
+    #[cfg(test)]
     fn with_credential(&self, key: String) -> Result<Arc<dyn Service>, String>;
     fn with_cancellation(&self, cancellation: Cancellation) -> Arc<dyn Service>;
     fn catalog(&self) -> Result<Vec<Model>, String>;
@@ -307,13 +317,13 @@ impl Services {
             "openai" => Ok(Self::from_service(openai::Api::new(
                 credential
                     .openai_session()
-                    .ok_or("OpenAI needs a ChatGPT account; open Settings > Providers")?
+                    .ok_or("OpenAI needs a ChatGPT account; run `jecode providers`")?
                     .clone(),
             )?)),
             "anthropic" => Ok(Self::from_service(anthropic::Api::new(
                 credential
                     .anthropic_session()
-                    .ok_or("Anthropic needs a Claude account; open Settings > Providers")?
+                    .ok_or("Anthropic needs a Claude account; run `jecode providers`")?
                     .clone(),
             )?)),
             id => Err(format!("Unknown backend: {id}")),
@@ -333,6 +343,7 @@ impl Services {
     pub fn validates_effort(&self) -> bool {
         self.inner.validates_effort()
     }
+    #[cfg(test)]
     pub fn with_credential(&self, key: String) -> Result<Self, String> {
         Ok(Self {
             inner: self.inner.with_credential(key)?,

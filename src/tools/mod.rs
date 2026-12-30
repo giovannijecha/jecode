@@ -6,14 +6,10 @@ pub(crate) mod coerce;
 mod configuration;
 pub(crate) mod discovery;
 pub(crate) mod edit;
-pub(crate) mod exec;
+pub(crate) mod execute;
 mod files;
-mod interactive;
-pub(crate) mod legacy;
-mod network;
 pub mod processes;
 pub(crate) mod schema;
-mod shell;
 mod temporary;
 mod writes;
 
@@ -38,7 +34,7 @@ pub fn encoded_size() -> usize {
 #[cfg(test)]
 pub use schema::definitions_for;
 pub use schema::encoded_size_for;
-pub(crate) use schema::{NO_BROWSER, NO_LIVE_ALERTS, advertised_definitions};
+pub(crate) use schema::{NO_BROWSER, advertised_definitions};
 
 use crate::cancel::Cancellation;
 #[cfg(test)]
@@ -235,7 +231,7 @@ impl Tools {
                         )
                         .map(|value| (value, None))
                     } else if crate::output::is_reference(path) {
-                        files::read_output_page(
+                        files::read_page(
                             &self.outputs.resolve(path)?,
                             arguments,
                             cancellation,
@@ -257,61 +253,27 @@ impl Tools {
                         .map(|value| (value, None))
                     }
                 }
-                "edit" if edit::several(arguments) => self.edit_files(arguments, cancellation),
                 "write" | "edit" => self.change_file(name, arguments, base, cancellation),
-                "exec" => Err(
-                    "The exec tool was merged into bash. Call bash with executable and args instead."
-                        .into(),
-                ),
-                "bash" | "process" => {
-                    let context = shell::Context {
+                "execute" => {
+                    let context = execute::Context {
                         root: &self.root,
                         outputs: &self.outputs,
                         temporary: self.temporary.as_ref(),
                         processes: &self.processes,
                     };
-                    let result = if name == "process" {
-                        self.processes.execute(
-                            arguments,
-                            cancellation,
-                            &self.outputs.redactor(),
-                        )
-                    } else {
-                        let has_command = arguments.get("command").is_some();
-                        let has_executable = arguments.get("executable").is_some();
-                        if has_command && has_executable {
-                            return Err("Specify either command or executable, not both".into());
-                        }
-                        if !has_command && !has_executable {
-                            return Err("bash requires either command or executable".into());
-                        }
-                        if has_command {
-                            if ["args", "stdin", "tty", "cols", "rows"]
-                                .iter()
-                                .any(|key| arguments.get(key).is_some())
-                            {
-                                return Err(
-                                    "args, stdin, tty, cols and rows require executable instead of command"
-                                        .into(),
-                                );
-                            }
-                            shell::execute(context, arguments, cancellation)
-                        } else {
-                            match arguments.get("tty") {
-                                None | Some(Value::Bool(false)) => {
-                                    exec::execute(context, arguments, cancellation)
-                                }
-                                Some(Value::Bool(true)) => {
-                                    interactive::execute(context, arguments, cancellation)
-                                }
-                                _ => Err("tty must be a boolean".into()),
-                            }
-                        }
-                    }?;
-                    Ok((result, None))
+                    execute::execute(context, arguments, cancellation).map(|value| (value, None))
                 }
-                "web" => crate::web::execute(self.temporary()?, arguments, cancellation)
+                "process" => self
+                    .processes
+                    .execute(arguments, cancellation, &self.outputs.redactor())
                     .map(|value| (value, None)),
+                "web" => crate::web::execute_with_redactor(
+                    self.temporary()?,
+                    arguments,
+                    cancellation,
+                    &self.outputs.redactor(),
+                )
+                .map(|value| (value, None)),
                 "browser" => self
                     .browser(arguments, cancellation)
                     .map(|value| (value, None)),
@@ -321,6 +283,36 @@ impl Tools {
         let (result, change) =
             result.unwrap_or_else(|error| (Value::object([("error", Value::string(error))]), None));
         Execution { result, change }
+    }
+
+    fn browser(&self, arguments: &Value, cancellation: &Cancellation) -> Result<Value, String> {
+        let mut result = self.browsers.execute_with_redactor(
+            self.temporary()?,
+            self.browser_profiles.as_deref(),
+            arguments,
+            cancellation,
+            &self.outputs.redactor(),
+        )?;
+        if let Some(pool) = self.attachments.as_ref()
+            && let Some(path) = result
+                .get("screenshot_path")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        {
+            let arguments = Value::object([("path", Value::string(path))]);
+            let (root, arguments) = self.file_arguments(&arguments, false)?;
+            let attachment = attachment::read_file(
+                Some(pool),
+                &root,
+                &arguments,
+                cancellation,
+                &self.outputs.redactor(),
+            )?;
+            if let (Value::Object(result), Value::Object(attachment)) = (&mut result, attachment) {
+                result.extend(attachment);
+            }
+        }
+        Ok(result)
     }
 }
 
@@ -371,7 +363,5 @@ pub(crate) fn page_limit(
 
 #[cfg(test)]
 mod local_read_tests;
-#[cfg(test)]
-mod multi_edit_tests;
 #[cfg(test)]
 mod tests;

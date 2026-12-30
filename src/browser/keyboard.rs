@@ -1,5 +1,8 @@
 //! Browser key events, independent of the host's keyboard layout.
-use super::{actions, transport::Cdp};
+use super::{
+    actions::{self, required},
+    transport::Cdp,
+};
 use crate::cancel::Cancellation;
 use crate::json::Value;
 use std::time::{Duration, Instant};
@@ -95,13 +98,6 @@ fn remaining(deadline: Instant, cancellation: &Cancellation) -> Result<Duration,
         .checked_duration_since(Instant::now())
         .filter(|duration| !duration.is_zero())
         .ok_or("Browser keyboard input timed out".into())
-}
-
-fn required<'a>(arguments: &'a Value, name: &str) -> Result<&'a str, String> {
-    arguments
-        .get(name)
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("browser {name} is required"))
 }
 
 fn optional<'a>(arguments: &'a Value, name: &str) -> Option<&'a Value> {

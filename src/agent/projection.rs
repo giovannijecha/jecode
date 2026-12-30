@@ -139,10 +139,9 @@ impl Agent {
                 .is_some_and(|state| last.is_none_or(|(index, _)| state.before > index));
             let needs_turn = !ends_with_state && (last.is_some() || context.summary.is_empty());
             if needs_turn
-                && super::continuation::note_after(
+                && super::continuation::needs_continuation(
                     last.map(|(_, message)| message).or(messages.first()),
                 )
-                .is_some()
             {
                 states.push(crate::context::CONTINUATION.into());
             }
@@ -165,12 +164,12 @@ impl Agent {
         environment: &environment::Environment,
         messages: &[Value],
     ) -> Option<String> {
-        let base = self.request_environment_for(environment, messages, context);
+        let base = environment.instructions.clone();
         let mut reports = environment
             .reports
             .iter()
-            .filter(|(_, entry)| !reports::in_state(context, entry))
-            .map(|(_, entry)| entry.as_str())
+            .filter(|entry| !reports::in_state(context, entry))
+            .map(String::as_str)
             .collect::<Vec<_>>();
         if !reports.is_empty() {
             let delivered = reports::in_tool_results(context, messages);

@@ -91,8 +91,8 @@ run opens each history size once.
 
 `own_history_scroll` scrolls a copy of one saved conversation, so a slow
 history can be measured without sharing it. It copies the journal into a
-temporary home and accepts only settled conversations with no active turn,
-pending question or queued input. Collaborator auto-resume is disabled for
+temporary home and accepts only settled conversations with no active turn
+or queued input. Collaborator auto-resume is disabled for
 the measurement. It prints only timings and byte counts; it does not continue
 agent work or call a provider. On PowerShell:
 
@@ -103,7 +103,7 @@ cargo test --locked --offline --release tui::measurement_tests::own_history_scro
 Remove-Item Env:JECODE_MEASURE_JOURNAL, Env:JECODE_MEASURE_DIRECTORY
 ```
 
-Journals are at `sessions/<project>/<session>/session.jsonl` in the Jecode
+Journals are at `sessions/<session>/session.jsonl` in the Jecode
 home (see [Files Jecode keeps](../reference/FILES.md)); the session folder's
 name identifies the conversation, and
 `JECODE_MEASURE_DIRECTORY` is the folder where it was started.

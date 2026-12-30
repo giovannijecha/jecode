@@ -14,7 +14,6 @@ impl App {
         if !name.eq_ignore_ascii_case("/copy") {
             return false;
         }
-        self.state.information = None;
         if arguments.is_empty() {
             self.open_copy();
         } else {

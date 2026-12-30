@@ -57,12 +57,8 @@ impl Handle {
                 .unwrap_or((0, 0));
             let mut document = live.document.without_history();
             document.updated = now();
-            let masking = self
-                .0
-                .account_mask
-                .as_ref()
-                .filter(|_| document.input.meaningful() || !document.input.history.is_empty())
-                .map(|mask| (mask, live.redactor.clone()));
+            let has_input = document.input.meaningful() || !document.input.history.is_empty();
+            let masking = has_input.then(|| (self.0.account_mask.clone(), live.redactor.clone()));
             let record = Record {
                 first_request_preview: live.document.first_request_preview(),
                 messages_from: messages,
@@ -83,7 +79,9 @@ impl Handle {
         // Refresh after taking the input snapshot. The live lock is free
         // throughout the scan; an error leaves the input dirty for retry.
         if let Some((mask, redactor)) = &masking {
-            mask.refresh()?;
+            if let Some(mask) = mask {
+                mask.refresh()?;
+            }
             record.document.input = record.document.input.redacted(redactor);
         }
         let document = &record.document;

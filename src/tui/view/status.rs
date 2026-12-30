@@ -1,17 +1,14 @@
 //! Live feedback and transient notices have separate slots. Only the active
-//! verb animates; targets, elapsed time and interruption hints stay still.
+//! phase animates; elapsed time and interruption hints stay still.
 use super::panel;
-use crate::{
-    json::Value,
-    tui::{
-        activity,
-        feedback::{DRAFT_PAUSED, Feedback},
-        line::Line,
-        motion,
-        state::{Item, Kind, State},
-        text,
-        theme::{BAD, DIM, MUTED, STRONG, WARNING},
-    },
+use crate::tui::{
+    activity,
+    feedback::{DRAFT_PAUSED, Feedback},
+    line::Line,
+    motion,
+    state::{Kind, State},
+    text,
+    theme::{BAD, DIM, MUTED, STRONG, WARNING},
 };
 use std::time::Instant;
 
@@ -21,14 +18,6 @@ pub(super) fn row(state: &State, columns: usize) -> Line {
         .activity
         .as_ref()
         .is_some_and(|activity| activity.stopping);
-    let tool = !stopping
-        && progress.is_none()
-        && state
-            .items
-            .iter()
-            .rev()
-            .take_while(|item| matches!(item, Item::Tool { .. }))
-            .any(|item| matches!(item, Item::Tool { result: None, .. }));
     let left = if stopping {
         Line::new("Stopping", MUTED)
     } else if let Some(recovery) = state.recovery.as_ref() {
@@ -38,16 +27,17 @@ pub(super) fn row(state: &State, columns: usize) -> Line {
         }
         line
     } else if progress.is_some() || state.activity.is_some() {
-        let label = progress.map_or_else(|| verb(state), |progress| text::clean(&progress.text));
-        let mut line = Line::default();
-        let (action, rest) = if tool {
-            line.push("↳ ", MUTED);
-            label.split_at(label.find(' ').unwrap_or(label.len()))
+        let (action, rest) = if let Some(progress) = progress {
+            let label = text::clean(&progress.text);
+            let at = label.find(" · ").unwrap_or(label.len());
+            (label[..at].to_owned(), label[at..].to_owned())
         } else {
-            label.split_at(label.find(" · ").unwrap_or(label.len()))
+            let action = verb(state);
+            let at = action.find(" · ").unwrap_or(action.len());
+            (action[..at].to_owned(), action[at..].to_owned())
         };
-        line = line.append(motion::shimmer(action, motion::frame(), false));
-        line.push(rest, MUTED);
+        let mut line = motion::shimmer(&action, motion::frame(), false);
+        line.push(&rest, MUTED);
         line
     } else {
         return Line::default();
@@ -166,119 +156,11 @@ fn countdown(until: Option<Instant>) -> String {
     }
 }
 
-/// Name the running calls, or the turn's phase between calls.
+/// Current turn phase shown in the live status row.
 pub(super) fn verb(state: &State) -> String {
-    let mut running = state.items.iter().rev().filter_map(|item| match item {
-        Item::Tool {
-            name,
-            arguments,
-            result: None,
-            ..
-        } => Some((name.as_str(), arguments)),
-        _ => None,
-    });
-    if let Some((name, arguments)) = running.next() {
-        return if running.next().is_some() {
-            format!(
-                "{} tools running",
-                state
-                    .items
-                    .iter()
-                    .filter(|item| matches!(item, Item::Tool { result: None, .. }))
-                    .count()
-            )
-        } else {
-            tool_label(name, arguments)
-        };
-    }
     match state.status.trim_end_matches(['.', '…']) {
         "" | "Ready" => "Working".into(),
         phase => phase.into(),
-    }
-}
-
-/// The longest target a label shows before the row shortens it.
-const TARGET: usize = 32;
-
-pub(super) fn tool_label(name: &str, arguments: &Value) -> String {
-    let field = |key| {
-        arguments
-            .get(key)
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-    };
-    let short = |value: &str| {
-        let first = value
-            .lines()
-            .find(|line| !line.trim().is_empty())
-            .unwrap_or("");
-        text::ellipsize(&text::clean(first.trim()), TARGET)
-    };
-    let file = |key| {
-        let path = field(key);
-        short(
-            path.rsplit(['/', '\\'])
-                .find(|part| !part.is_empty())
-                .unwrap_or(path),
-        )
-    };
-    let host = |value: &str| short(text::url_host(value).unwrap_or_default());
-    let labelled = |verb: &str, target: String| {
-        if target.is_empty() {
-            verb.to_string()
-        } else {
-            format!("{verb} {target}")
-        }
-    };
-    match name {
-        "list" => labelled(
-            "Listing",
-            if field("path").is_empty() {
-                ".".into()
-            } else {
-                file("path")
-            },
-        ),
-        "search" => labelled("Searching", short(field("query"))),
-        "read" => match field("path").strip_prefix("skill:") {
-            Some(skill) => labelled(
-                "Loading skill",
-                short(skill.strip_suffix("/SKILL.md").unwrap_or(skill)),
-            ),
-            None => labelled("Reading", file("path")),
-        },
-        "edit" => match crate::events::edited(arguments).as_slice() {
-            [] => labelled("Editing", file("path")),
-            [path] => labelled(
-                "Editing",
-                short(path.rsplit(['/', '\\']).next().unwrap_or(path)),
-            ),
-            paths => format!("Editing {} files", paths.len()),
-        },
-        "write" => labelled("Writing", file("path")),
-        "bash" if !field("executable").is_empty() => {
-            labelled("Starting", short(&crate::events::target(name, arguments)))
-        }
-        "bash" => labelled("Running", short(field("command"))),
-        "exec" => labelled("Starting", short(&crate::events::target(name, arguments))),
-        "process" => {
-            let verb = match field("action") {
-                "list" => return "Listing processes".into(),
-                "poll" => "Polling",
-                "stop" => "Stopping",
-                "write" => "Writing to",
-                "resize" => "Resizing",
-                "interrupt" => "Interrupting",
-                _ => "Checking",
-            };
-            labelled(verb, short(field("process_id")))
-        }
-        "web" if !field("url").is_empty() => labelled("Fetching", host(field("url"))),
-        "web" => "Searching the web".into(),
-        "browser" if !field("url").is_empty() => labelled("Browsing", host(field("url"))),
-        "browser" => "Browsing".into(),
-        other => labelled("Running", short(other)),
     }
 }
 

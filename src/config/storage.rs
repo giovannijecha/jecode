@@ -72,51 +72,17 @@ impl Store {
     }
 
     pub fn save(&self, settings: &Settings) -> Result<(), String> {
-        self.save_settings(settings, false).map(drop)
+        self.save_settings(settings).map(drop)
     }
 
-    /// First run has no previous settings to restore. Only activate a profile
-    /// after saving, and never roll back a file edited during activation.
-    pub fn initialize(
-        &self,
-        settings: &Settings,
-        activate: impl FnOnce() -> Result<(), String>,
-    ) -> Result<(), String> {
-        let saved = self.save_settings(settings, true)?;
-        if let Err(error) = activate() {
-            let mut current = Vec::new();
-            let read = File::open(&self.path)
-                .and_then(|file| file.take(CONFIG_LIMIT as u64 + 1).read_to_end(&mut current));
-            if read.is_err() || current != saved.as_bytes() {
-                return Err(format!(
-                    "{error} · Could not verify new configuration for rollback"
-                ));
-            }
-            fs::remove_file(&self.path).map_err(|restore| {
-                format!("{error} · Could not remove new configuration: {restore}")
-            })?;
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    fn save_settings(&self, settings: &Settings, initial: bool) -> Result<String, String> {
+    fn save_settings(&self, settings: &Settings) -> Result<String, String> {
         if !settings.has_model() {
-            return Err(
-                "Choose a default model in Settings > Model & effort before saving configuration"
-                    .into(),
-            );
+            return Err("Choose a default model before saving configuration".into());
         }
         super::validate_backend_id(&settings.backend_id)?;
-        if settings.backend_id == "openrouter" && !settings.api_key.is_empty() {
-            super::validate_key(&settings.api_key)?;
-        }
         super::validate_model(&settings.model)?;
         crate::context::auto_compact_percent(settings.auto_compact.into())?;
         let existing = self.document()?;
-        if initial && existing.is_some() {
-            return Err("Configuration changed during setup · Restart Jecode".into());
-        }
         // A malformed existing file is never replaced by setup or a model change.
         if let Some(document) = &existing {
             Settings::parse(document).map_err(|error| self.invalid(&error))?;
@@ -125,21 +91,11 @@ impl Store {
         let Value::Object(root) = &mut document else {
             unreachable!()
         };
-        let selection = root
-            .entry("selection".into())
-            .or_insert_with(|| Value::object([]));
-        let Value::Object(selection) = selection else {
-            return Err(self.invalid("selection must be an object"));
-        };
+        let selection = self.object_entry(root, "selection", "selection must be an object")?;
         selection.insert("backend".into(), Value::string(&settings.backend_id));
         selection.insert("model".into(), Value::string(&settings.model));
         selection.insert("effort".into(), Value::string(settings.effort.name()));
-        let backends = root
-            .entry("backends".into())
-            .or_insert_with(|| Value::object([]));
-        let Value::Object(backends) = backends else {
-            return Err(self.invalid("backends must be an object"));
-        };
+        let backends = self.object_entry(root, "backends", "backends must be an object")?;
         for (id, key) in settings
             .credentials
             .iter()
@@ -149,28 +105,19 @@ impl Store {
                 continue;
             }
             super::validate_backend_id(id)?;
-            let provider = backends
-                .entry(id.clone())
-                .or_insert_with(|| Value::object([]));
-            let Value::Object(provider) = provider else {
-                return Err(self.invalid(&format!("backends.{id} must be an object")));
-            };
+            super::validate_saved_key(id, key)?;
+            let provider =
+                self.object_entry(backends, id, &format!("backends.{id} must be an object"))?;
             provider.insert("api_key".into(), Value::string(key));
         }
-        let provider = backends
-            .entry(settings.backend_id.clone())
-            .or_insert_with(|| Value::object([]));
-        let Value::Object(provider) = provider else {
-            return Err(self.invalid("Selected backend must be an object"));
-        };
+        let provider = self.object_entry(
+            backends,
+            &settings.backend_id,
+            "Selected backend must be an object",
+        )?;
         provider.insert("model".into(), Value::string(&settings.model));
         // Kept beside, not inside, the credentials and model object.
-        let context = root
-            .entry("context".into())
-            .or_insert_with(|| Value::object([]));
-        let Value::Object(context) = context else {
-            return Err(self.invalid("context must be an object"));
-        };
+        let context = self.object_entry(root, "context", "context must be an object")?;
         context.insert(
             "auto_compact_percent".into(),
             Value::number(settings.auto_compact),
@@ -179,12 +126,7 @@ impl Store {
             "prompt_cache".into(),
             Value::string(settings.cache_retention.id()),
         );
-        let appearance = root
-            .entry("appearance".into())
-            .or_insert_with(|| Value::object([]));
-        let Value::Object(appearance) = appearance else {
-            return Err(self.invalid("appearance must be an object"));
-        };
+        let appearance = self.object_entry(root, "appearance", "appearance must be an object")?;
         appearance.insert("theme".into(), Value::string(settings.theme.id()));
         root.insert("mode".into(), Value::string(settings.default_mode.id()));
         let encoded = format!("{}\n", document.pretty());
@@ -229,6 +171,21 @@ impl Store {
         Ok(true)
     }
 
+    fn object_entry<'a>(
+        &self,
+        parent: &'a mut std::collections::BTreeMap<String, Value>,
+        key: &str,
+        error: &str,
+    ) -> Result<&'a mut std::collections::BTreeMap<String, Value>, String> {
+        let entry = parent
+            .entry(key.to_owned())
+            .or_insert_with(|| Value::object([]));
+        match entry {
+            Value::Object(map) => Ok(map),
+            _ => Err(self.invalid(error)),
+        }
+    }
+
     fn invalid(&self, error: &str) -> String {
         format!(
             "{}: {error}. The file was left unchanged; correct it before running jecode setup.",
@@ -244,9 +201,25 @@ impl Store {
             ));
         }
         // Callers keep the previous settings in memory on any error.
-        crate::disk::replace_file(&self.path, |file| file.write_all(bytes))?;
-        #[cfg(windows)]
-        let _ = crate::auth::protect_file(&self.path);
-        Ok(())
+        let parent = self.path.parent().unwrap_or(Path::new("."));
+        crate::disk::private_directory(parent)?;
+        let temporary = crate::disk::temporary_beside(&self.path);
+        let mut file = crate::disk::private_options()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        let result = (|| {
+            #[cfg(windows)]
+            crate::auth::protect_file(&temporary).map_err(std::io::Error::other)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+            drop(file);
+            // Same-directory rename keeps the staged file's ACL. No fallible work after commit.
+            fs::rename(&temporary, &self.path)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        result
     }
 }

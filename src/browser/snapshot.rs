@@ -5,10 +5,12 @@ use super::{
 };
 use crate::cancel::Cancellation;
 use crate::json::Value;
+use crate::redact::Redactor;
 use crate::scratch::Area;
 use std::fs;
 
 const TEXT_LIMIT: usize = 12000;
+const FIELD_LIMIT: usize = 200;
 const SHOWN_ELEMENTS: usize = 100;
 /// Elements that receive Chromium accessibility details, one call each.
 const ACCESSIBLE_ELEMENTS: usize = 500;
@@ -16,13 +18,16 @@ const GROUP: &str = "jecode-snapshot";
 
 /// Collects elements in document order and keeps them for `@N` refs. DOM
 /// fields describe identity and current state; empty fields are omitted.
-const SCRIPT: &str = r#"(()=>{const nodes=[...document.querySelectorAll('a,button,input,textarea,select,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="switch"],[role="combobox"],[role="textbox"],[contenteditable="true"]')];Object.defineProperty(window,Symbol.for('jecode.browser.refs'),{value:nodes,configurable:true});const plain=new Set(['checkbox','radio','button','submit','reset','image','file','password','hidden']);const clip=(v)=>{let out='',n=0;for(const c of v){if(n>=200)break;out+=c;n++}return out};const els=nodes.map((e,i)=>{const r=e.getBoundingClientRect(),tag=e.tagName.toLowerCase(),type=(e.getAttribute('type')||'').toLowerCase(),o={ref:'@'+(i+1),tag,visible:r.width>0&&r.height>0};const put=(k,v)=>{if(typeof v!=='string')return;v=v.trim();if(v)o[k]=clip(v)};put('type',type);put('role',e.getAttribute('role'));put('id',e.id);put('html_name',e.getAttribute('name'));put('placeholder',e.getAttribute('placeholder'));if(tag!=='select'&&tag!=='textarea')put('text',e.innerText);if(tag==='textarea'||tag==='select'||(tag==='input'&&!plain.has(type))){const v=String(e.value);if(v.length)o.value=clip(v)}if(tag==='input'&&(type==='checkbox'||type==='radio'))o.checked=e.checked;if(e.disabled===true)o.disabled=true;return o});return {title:document.title,url:location.href,text:document.body?.innerText||'',elements:els}})()"#;
+/// Clipping happens in Rust after credential masking so secrets crossing the
+/// per-field limit cannot leak a truncated prefix.
+const SCRIPT: &str = r#"(()=>{const nodes=[...document.querySelectorAll('a,button,input,textarea,select,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="switch"],[role="combobox"],[role="textbox"],[contenteditable="true"]')];Object.defineProperty(window,Symbol.for('jecode.browser.refs'),{value:nodes,configurable:true});const plain=new Set(['checkbox','radio','button','submit','reset','image','file','password','hidden']);const els=nodes.map((e,i)=>{const r=e.getBoundingClientRect(),tag=e.tagName.toLowerCase(),type=(e.getAttribute('type')||'').toLowerCase(),o={ref:'@'+(i+1),tag,visible:r.width>0&&r.height>0};const put=(k,v)=>{if(typeof v!=='string')return;v=v.trim();if(v)o[k]=v};put('type',type);put('role',e.getAttribute('role'));put('id',e.id);put('html_name',e.getAttribute('name'));put('placeholder',e.getAttribute('placeholder'));if(tag!=='select'&&tag!=='textarea')put('text',e.innerText);if(tag==='textarea'||tag==='select'||(tag==='input'&&!plain.has(type))){const v=String(e.value);if(v.length)o.value=v}if(tag==='input'&&(type==='checkbox'||type==='radio'))o.checked=e.checked;if(e.disabled===true)o.disabled=true;return o});return {title:document.title,url:location.href,text:document.body?.innerText||'',elements:els}})()"#;
 
 pub(super) fn capture(
     connection: &mut Cdp,
     area: &Area,
     id: &str,
     cancellation: &Cancellation,
+    redactor: &Redactor,
 ) -> Result<Value, String> {
     let mut value = evaluate(connection, SCRIPT, cancellation, DEFAULT_TIMEOUT)?;
     if let Some(Value::Array(elements)) = match &mut value {
@@ -50,6 +55,12 @@ pub(super) fn capture(
             _ => {}
         }
     }
+    let mut value = redactor.value(&value);
+    if let Value::Object(map) = &mut value
+        && let Some(Value::Array(elements)) = map.get_mut("elements")
+    {
+        clip_elements(elements);
+    }
     let (path, relative) = output_path(area, "json")?;
     fs::write(path, value.encode()).map_err(|e| e.to_string())?;
     let mut short = value;
@@ -68,6 +79,30 @@ pub(super) fn capture(
         map.insert("tab_id".into(), Value::string(id));
     }
     Ok(short)
+}
+
+fn clip_elements(elements: &mut [Value]) {
+    const FIELDS: &[&str] = &[
+        "type",
+        "role",
+        "id",
+        "html_name",
+        "placeholder",
+        "text",
+        "value",
+    ];
+    for element in elements {
+        let Value::Object(map) = element else {
+            continue;
+        };
+        for key in FIELDS {
+            if let Some(Value::String(text)) = map.get_mut(*key)
+                && let Some((end, _)) = text.char_indices().nth(FIELD_LIMIT)
+            {
+                text.truncate(end);
+            }
+        }
+    }
 }
 
 fn truncate_text(text: &mut String) {

@@ -1,10 +1,7 @@
 pub(crate) mod annotations;
 pub(crate) mod attachments;
-mod backend;
 mod cache;
 mod calls;
-mod capacity;
-mod completion;
 mod failure;
 mod models;
 mod served;
@@ -15,10 +12,14 @@ pub use crate::backend::{
     Completion, Failure, FailureKind, Limits, ToolCall, Update, validate_model,
 };
 
+use crate::attachments::{Inputs, Pool};
+use crate::backend::{self, Backend, Service};
 use crate::cancel::Cancellation;
+use crate::conversation::{self, Origin};
 use crate::effort::Effort;
 use crate::json::Value;
 use crate::redact::Redactor;
+use std::sync::Arc;
 
 const BASE_URL: &str = "https://openrouter.ai/api/v1";
 #[cfg(test)]
@@ -46,17 +47,14 @@ pub struct OpenRouter {
 }
 
 pub fn validate_key(key: &str) -> Result<(), String> {
-    if key.is_empty() || key.len() > 512 || !key.bytes().all(|byte| byte.is_ascii_graphic()) {
-        return Err("The OpenRouter API key must be a nonempty token without whitespace".into());
-    }
-    Ok(())
+    crate::backend::validate_api_key("OpenRouter", key)
 }
 
 impl Api {
     pub fn new(api_key: String) -> Result<Self, String> {
         validate_key(&api_key)?;
         let cancellation = Cancellation::default();
-        let account = crate::auth::key_scope(&api_key, &cancellation)?;
+        let account = crate::auth::key_scope(&api_key)?;
         Ok(Self {
             api_key,
             account,
@@ -93,9 +91,10 @@ impl Api {
         self.cancellation = cancellation;
         self
     }
+    #[cfg(test)]
     pub fn with_key(mut self, key: String) -> Result<Self, String> {
         validate_key(&key)?;
-        self.account = crate::auth::key_scope(&key, &self.cancellation)?;
+        self.account = crate::auth::key_scope(&key)?;
         self.api_key = key;
         Ok(self)
     }
@@ -107,10 +106,7 @@ impl Api {
         Self {
             api_key: "isolated-fixture-key".into(),
             account: ACCOUNT
-                .get_or_init(|| {
-                    crate::auth::key_scope("isolated-fixture-key", &Cancellation::default())
-                        .unwrap()
-                })
+                .get_or_init(|| crate::auth::key_scope("isolated-fixture-key").unwrap())
                 .clone(),
             base_url: endpoint.trim_end_matches("/chat/completions").into(),
             cancellation: Cancellation::default(),
@@ -119,6 +115,11 @@ impl Api {
 }
 
 impl OpenRouter {
+    #[cfg(test)]
+    pub fn api(&self) -> Api {
+        self.api.clone()
+    }
+
     #[cfg(test)]
     pub fn new(api_key: String, model: String) -> Result<Self, String> {
         Self::with_api(Api::new(api_key)?, model)
@@ -136,18 +137,6 @@ impl OpenRouter {
             session_id: None,
             delegation: true,
         })
-    }
-
-    pub fn model(&self) -> &str {
-        &self.model
-    }
-
-    pub fn inputs(&self) -> crate::attachments::Inputs {
-        crate::attachments::Inputs {
-            image: self.accepts("image"),
-            file: self.accepts("file"),
-            retained_views: false,
-        }
     }
 
     /// Whether the model takes an input modality such as "image" or "file";
@@ -168,18 +157,6 @@ impl OpenRouter {
         self.efforts = Some(efforts.to_vec());
     }
 
-    pub fn api(&self) -> Api {
-        self.api.clone()
-    }
-
-    pub fn effort(&self) -> Effort {
-        self.effort
-    }
-
-    pub fn set_effort(&mut self, effort: Effort) {
-        self.effort = effort;
-    }
-
     #[cfg(test)]
     pub fn set_model(&mut self, model: String) -> Result<(), String> {
         validate_model(&model)?;
@@ -190,23 +167,6 @@ impl OpenRouter {
         }
         self.model = model;
         Ok(())
-    }
-
-    /// Keep a conversation's prompt cache warm without choosing a provider.
-    pub fn set_conversation(&mut self, id: Option<String>) {
-        self.session_id = id;
-    }
-
-    pub fn redact(&self, text: &str) -> String {
-        self.api.redact(text)
-    }
-
-    pub fn redactor(&self) -> Redactor {
-        self.api.redactor()
-    }
-
-    pub fn set_cancellation(&mut self, cancellation: Cancellation) {
-        self.api.cancellation = cancellation;
     }
 
     #[cfg(test)]
@@ -326,7 +286,7 @@ impl OpenRouter {
         let reported = stream.report.failure_charges();
         stream.finish(&response).map_err(|error| {
             // Only a rejected non-streaming response needs a second JSON pass.
-            let mut failure = Failure::response(self.redact(&error));
+            let mut failure = Failure::response(self.api.redact(&error));
             if let Some(charges) = reported {
                 failure.charges = Some(charges);
             } else if let Ok(value) = crate::json::parse(&response) {
@@ -342,6 +302,167 @@ impl OpenRouter {
     #[cfg(test)]
     pub fn fixture(endpoint: String) -> Self {
         Self::with_api(Api::fixture(&endpoint), "fixture/model".into()).unwrap()
+    }
+}
+
+impl Backend for OpenRouter {
+    fn id(&self) -> &'static str {
+        "openrouter"
+    }
+    fn account(&self) -> Option<String> {
+        Some(self.api.account.clone())
+    }
+    fn model(&self) -> &str {
+        &self.model
+    }
+    fn effort(&self) -> Effort {
+        self.effort
+    }
+    fn set_effort(&mut self, effort: Effort) {
+        self.effort = effort;
+    }
+    fn maintenance_effort(&self, requested: Effort) -> Effort {
+        if self
+            .efforts
+            .as_ref()
+            .is_some_and(|efforts| efforts.contains(&requested))
+        {
+            requested
+        } else {
+            Effort::Default
+        }
+    }
+    fn set_delegation(&mut self, enabled: bool) {
+        self.delegation = enabled;
+    }
+    fn inputs(&self) -> Inputs {
+        Inputs {
+            image: self.accepts("image"),
+            file: self.accepts("file"),
+            retained_views: false,
+        }
+    }
+    fn limits(&mut self) -> Result<Option<Limits>, Failure> {
+        self.limits()
+    }
+    fn known_limits(&self) -> Option<Limits> {
+        self.known_limits()
+    }
+    fn sample(
+        &self,
+        messages: &[Value],
+        with_tools: bool,
+        output_tokens: Option<usize>,
+        pool: Option<&Pool>,
+        emit: &mut dyn FnMut(Update) -> Result<(), String>,
+    ) -> Result<Completion, Failure> {
+        self.sample_with_effort(self.effort, messages, with_tools, output_tokens, pool, emit)
+    }
+    fn sample_with_effort(
+        &self,
+        effort: Effort,
+        messages: &[Value],
+        with_tools: bool,
+        output_tokens: Option<usize>,
+        pool: Option<&Pool>,
+        emit: &mut dyn FnMut(Update) -> Result<(), String>,
+    ) -> Result<Completion, Failure> {
+        let origin = Origin::with_account(self.id(), &self.model, self.account());
+        let retention = backend::CacheRetention::requested(messages);
+        let projected: Vec<_> = messages
+            .iter()
+            .map(|message| {
+                let mut projected = conversation::project(message, &origin);
+                if let Value::Object(fields) = &mut projected {
+                    fields.remove("jecode_request_state");
+                    fields.remove("jecode_cache_prefix");
+                    fields.remove(crate::tools::schema::INSPECT);
+                    fields.remove(crate::tools::NO_BROWSER);
+                    fields.remove(backend::retention::MARKER);
+                }
+                projected
+            })
+            .collect();
+        let projected = calls::request(projected).map_err(Failure::from)?;
+        let request =
+            attachments::materialize(projected, pool, self.inputs()).map_err(Failure::from)?;
+        let mut forward = |update| emit(update);
+        let mut completion = self.sample_owned(
+            request,
+            effort,
+            with_tools
+                .then(|| crate::tools::advertised_definitions(self.delegation, messages.first())),
+            output_tokens,
+            retention,
+            &mut forward,
+        )?;
+        calls::response(&mut completion.message, &completion.calls);
+        if let Err(error) = annotations::store(&mut completion.message, pool) {
+            if let Value::Object(fields) = &mut completion.message {
+                fields.remove("annotations");
+            }
+            completion.postprocess_error =
+                Some(format!("Could not store PDF annotations: {error}"));
+        }
+        conversation::stamp(&mut completion.message, &origin);
+        Ok(completion)
+    }
+    fn redactor(&self) -> Redactor {
+        self.api.redactor()
+    }
+    fn set_cancellation(&mut self, cancellation: Cancellation) {
+        self.api.cancellation = cancellation;
+    }
+    fn set_conversation(&mut self, id: Option<String>) {
+        self.session_id = id;
+    }
+    fn services(&self) -> backend::Services {
+        backend::Services::from_service(self.api.clone())
+    }
+    fn prepare_turn(&mut self) -> Result<Option<Limits>, Failure> {
+        if self.api.cancellation.requested() {
+            return Err(Failure::from("Operation cancelled"));
+        }
+        self.limits()
+    }
+    #[cfg(test)]
+    fn fixture_limits(&mut self, context: usize, output: Option<usize>) {
+        self.fixture_limits(context, output);
+    }
+    #[cfg(test)]
+    fn fixture_unknown_limits(&mut self) {
+        self.fixture_unknown_limits();
+    }
+}
+
+impl Service for Api {
+    fn id(&self) -> &'static str {
+        "openrouter"
+    }
+    fn account(&self) -> Option<String> {
+        Some(self.account.clone())
+    }
+    #[cfg(test)]
+    fn with_credential(&self, key: String) -> Result<Arc<dyn Service>, String> {
+        Ok(Arc::new(self.clone().with_key(key)?))
+    }
+    fn with_cancellation(&self, cancellation: Cancellation) -> Arc<dyn Service> {
+        Arc::new(self.clone().with_cancellation(cancellation))
+    }
+    fn catalog(&self) -> Result<Vec<backend::Model>, String> {
+        self.catalog()
+    }
+    fn models(&self, query: &str) -> Result<Vec<backend::Model>, String> {
+        self.models(query)
+    }
+    fn check_credential(&self) -> Result<(), String> {
+        self.check_key()
+    }
+    fn redactor(&self) -> Redactor {
+        self.redactor()
+    }
+    fn create(&self, model: String) -> Result<Box<dyn Backend>, String> {
+        Ok(Box::new(OpenRouter::with_api(self.clone(), model)?))
     }
 }
 

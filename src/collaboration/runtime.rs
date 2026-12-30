@@ -384,9 +384,9 @@ impl Observer {
                 fields.insert("text".into(), Value::string(summary));
                 fields.insert("result".into(), result.clone());
                 // A rejected request is still in the tool log, not an executed check.
-                if matches!(name, "bash" | "exec")
+                if name == "execute"
                     && result.get("error").is_none()
-                    && (result.get("exit_code").is_some() || result.get("process_id").is_some())
+                    && result.get("process_id").is_some()
                 {
                     record.checks.push(super::evidence::tool_line(tool));
                 }
@@ -395,22 +395,13 @@ impl Observer {
         }
     }
 
-    /// Records the changed paths and their line counts, for receipts that
-    /// list changed files with `+` / `−` counts. A multi-file edit keeps each
-    /// file's counts under its path.
+    /// Records the changed path and its line counts.
     pub(super) fn tool_changed(
         &self,
         id: &str,
         call_id: &str,
         change: &crate::file_change::Change,
     ) {
-        let counts = |change: &crate::file_change::Change| {
-            Value::object([
-                ("added", Value::number(change.added)),
-                ("removed", Value::number(change.removed)),
-                ("created", Value::Bool(change.created)),
-            ])
-        };
         let mut state = self.0.state.lock().unwrap();
         let Some(record) = state.record(id) else {
             return;
@@ -423,34 +414,21 @@ impl Observer {
         else {
             return;
         };
-        let mut recorded = counts(change);
-        let paths: Vec<String> = if change.files.is_empty() {
-            tool.get("arguments")
-                .and_then(|arguments| arguments.get("path"))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .into_iter()
-                .collect()
-        } else {
-            change.files.iter().map(|(path, _)| path.clone()).collect()
-        };
-        if let Value::Object(fields) = &mut recorded
-            && !change.files.is_empty()
-        {
-            let files = change.files.iter().map(|(path, file)| {
-                let mut file = counts(file);
-                if let Value::Object(fields) = &mut file {
-                    fields.insert("path".into(), Value::string(path));
-                }
-                file
-            });
-            fields.insert("files".into(), Value::Array(files.collect()));
-        }
+        let recorded = Value::object([
+            ("added", Value::number(change.added)),
+            ("removed", Value::number(change.removed)),
+            ("created", Value::Bool(change.created)),
+        ]);
+        let path = tool
+            .get("arguments")
+            .and_then(|arguments| arguments.get("path"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         tool.insert("change".into(), recorded);
-        for path in paths {
-            if !record.files.contains(&path) {
-                record.files.push(path);
-            }
+        if let Some(path) = path
+            && !record.files.contains(&path)
+        {
+            record.files.push(path);
         }
         self.0.changed.notify_all();
     }

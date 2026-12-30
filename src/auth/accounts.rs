@@ -169,25 +169,16 @@ impl AccountStore {
     ) -> Result<AccountSession, String> {
         match self.backend.as_str() {
             "openai" => openai::Store::new(self.home.clone())
-                .sign_in(existing, cancel, &mut |update| {
-                    emit(match update {
-                        openai::SignInUpdate::Browser(url) => SignInUpdate::Browser(url),
-                        openai::SignInUpdate::Waiting => SignInUpdate::Waiting,
-                    })
-                })
+                .sign_in(existing, cancel, emit)
                 .map(AccountSession::OpenAi),
             "anthropic" => anthropic::Store::new(self.home.clone())
-                .sign_in(existing, cancel, &mut |update| {
-                    emit(match update {
-                        anthropic::SignInUpdate::Browser(url) => SignInUpdate::Browser(url),
-                        anthropic::SignInUpdate::Waiting => SignInUpdate::Waiting,
-                    })
-                })
+                .sign_in(existing, cancel, emit)
                 .map(AccountSession::Anthropic),
             _ => Err(self.unknown()),
         }
     }
 
+    #[cfg(test)]
     pub fn redactor(&self) -> Result<Redactor, String> {
         match self.backend.as_str() {
             "openai" => openai::Store::new(self.home.clone()).redactor(),

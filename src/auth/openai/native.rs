@@ -1,6 +1,5 @@
 //! OS cryptography boundary.
 
-#[cfg(windows)]
 use crate::cancel::Cancellation;
 
 #[cfg(all(test, windows))]
@@ -15,7 +14,14 @@ mod server;
 #[path = "native_unix.rs"]
 mod unix;
 #[cfg(unix)]
-pub use unix::{random, sha256, verify_rs256};
+pub use unix::{random, verify_rs256};
+
+pub fn sha256(data: &[u8], cancel: &Cancellation) -> Result<Vec<u8>, String> {
+    if cancel.requested() {
+        return Err("Operation cancelled".into());
+    }
+    Ok(crate::identity::sha256_bytes(data)?.to_vec())
+}
 
 #[cfg(windows)]
 fn request(input: crate::json::Value, cancel: &Cancellation) -> Result<crate::json::Value, String> {
@@ -26,7 +32,6 @@ fn request(input: crate::json::Value, cancel: &Cancellation) -> Result<crate::js
     let mut lines = vec![op.to_string()];
     for field in match op {
         "random" => &["count"][..],
-        "sha256" => &["data"][..],
         "verify" => &["data", "signature", "n", "e"][..],
         "protect_directory" | "protect_file" => &["path"][..],
         _ => return Err("Unknown native operation".into()),
@@ -69,28 +74,6 @@ pub fn random(count: usize, cancel: &Cancellation) -> Result<Vec<u8>, String> {
     let bytes = crate::base64::decode(encoded)?;
     if bytes.len() != count {
         return Err("Native random generator returned an invalid length".into());
-    }
-    Ok(bytes)
-}
-
-#[cfg(windows)]
-pub fn sha256(data: &[u8], cancel: &Cancellation) -> Result<Vec<u8>, String> {
-    let value = request(
-        crate::json::Value::object([
-            ("op", crate::json::Value::string("sha256")),
-            (
-                "data",
-                crate::json::Value::string(crate::base64::encode(data)),
-            ),
-        ]),
-        cancel,
-    )?;
-    let encoded = value
-        .as_str()
-        .ok_or("Native SHA-256 returned invalid data")?;
-    let bytes = crate::base64::decode(encoded)?;
-    if bytes.len() != 32 {
-        return Err("Native SHA-256 returned an invalid length".into());
     }
     Ok(bytes)
 }

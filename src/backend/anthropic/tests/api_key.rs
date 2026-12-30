@@ -29,7 +29,7 @@ fn api_key_catalog_and_tool_stream_use_standard_messages_route() {
     assert_eq!(Service::id(&api), "anthropic-api");
     assert_eq!(
         Service::account(&api).unwrap(),
-        crate::auth::key_scope(key, &Cancellation::default()).unwrap()
+        crate::auth::key_scope(key).unwrap()
     );
     assert_eq!(api.catalog().unwrap()[0].id, "claude-opus-5-5");
     let backend = api.create("claude-opus-5-5".into()).unwrap();
@@ -105,6 +105,24 @@ fn api_key_catalog_and_tool_stream_use_standard_messages_route() {
     );
     assert!(!requests[1].body.encode().contains("You are Claude Code"));
     assert!(requests[1].body.get("system").is_none());
+}
+
+#[test]
+fn stream_observer_failure_masks_credentials_in_request_id() {
+    let key = "fixture-secret-api-key";
+    let fixture = HttpFixture::streaming(vec![Response::Http(
+        200,
+        vec![("request-id".into(), format!("req-{key}"))],
+        Value::Null,
+    )]);
+    let api = api_key_client(&fixture, key);
+    let error = api
+        .post_stream("{}", &mut |_| Err("observer stopped".into()))
+        .unwrap_err();
+    fixture.finish();
+    assert!(error.message.contains("observer stopped"));
+    assert!(!error.message.contains(key));
+    assert!(error.message.contains("request id: req-[redacted]"));
 }
 
 #[test]

@@ -1,16 +1,13 @@
-mod field;
-
 use super::{
     commands,
-    panel::{self, Key, Part, Sheet, key},
-    references,
+    panel::{self, Field, Key, Part, Sheet, key},
 };
 use crate::tui::{
     line::Line,
     motion,
     selector::{Badge, Choice, Hit, Purpose, Selector},
     text,
-    theme::{ACCENT, BAD, BODY, MUTED, STRONG, Style},
+    theme::{ACCENT, BAD, MUTED, STRONG, Style},
 };
 
 pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
@@ -26,8 +23,7 @@ pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
         &menu.title
     };
     let body: panel::Body = match menu.purpose {
-        Purpose::Key(_) | Purpose::AutoCompact => Box::new(|_| Vec::new()),
-        // Align with the composer. Wrap rather than truncate, including sign-in links.
+        // Align with the composer. Wrap rather than truncate.
         Purpose::Loading => Box::new(move |_| {
             motion::shimmer(&menu.message, motion::frame(), false)
                 .into_wrapped(columns, true)
@@ -40,25 +36,20 @@ pub(super) fn sheet(menu: &Selector, columns: usize) -> Sheet<'_> {
         _ => Box::new(move |room| list(menu, columns, room)),
     };
     Sheet {
-        title: match &menu.purpose {
-            Purpose::Files(browser) => references::title(browser, columns),
-            _ => panel::title(menu.parent, title, &menu.context),
-        },
+        title: panel::title(menu.parent, title, &menu.context),
         aside: aside(menu),
-        field: field::render(menu),
+        field: field_render(menu),
         draft_caret: false,
-        head: Vec::new(),
         body,
-        total: None,
-        tail: Box::new(move |_| ending(menu, width)),
+        tail: ending(menu, width),
         confirming: menu.delete_target().is_some(),
     }
 }
 
 fn noun(menu: &Selector) -> String {
     match &menu.purpose {
-        Purpose::Models { .. } => "models".into(),
-        Purpose::Providers { .. } => "providers".into(),
+        Purpose::Models => "models".into(),
+        Purpose::Providers => "providers".into(),
         Purpose::Sessions { .. } => "conversations".into(),
         _ => menu.title.to_lowercase(),
     }
@@ -76,25 +67,10 @@ fn aside(menu: &Selector) -> Line {
     };
     let text = match &menu.purpose {
         Purpose::Commands { .. } => count("command"),
-        Purpose::Skills { .. } => count("skill"),
-        Purpose::Files(_) => references::aside(menu),
-        Purpose::Models { .. } => count("model"),
-        Purpose::Providers { .. } => count("provider"),
-        Purpose::Accounts => text::counted(
-            menu.options
-                .iter()
-                .filter(|row| matches!(row.choice, Choice::Account(_)))
-                .count(),
-            "account",
-        ),
+        Purpose::Models => count("model"),
+        Purpose::Providers => count("provider"),
         Purpose::Sessions { .. } if !menu.options.is_empty() => count("conversation"),
-        Purpose::Efforts { defaults: true, .. } | Purpose::Settings => "new conversations".into(),
         Purpose::Mode { default } => format!("new conversations use {}", default.name()),
-        Purpose::DefaultMode | Purpose::InitialMode { .. } => "new conversations".into(),
-        Purpose::Key(_) => "~/.jecode/config.json".into(),
-        Purpose::AutoCompact | Purpose::Context => "this and new conversations".into(),
-        Purpose::PromptCache => "Claude models".into(),
-        Purpose::Theme => "this and new conversations".into(),
         _ => String::new(),
     };
     Line::new(&text, MUTED)
@@ -110,7 +86,6 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
     let close = [key("Esc", back)];
     let deleting = menu.delete_target().is_some();
     let keys: Vec<Key> = match &menu.purpose {
-        Purpose::Skills { .. } | Purpose::Files(_) => return references::keys(menu, width),
         Purpose::Sessions { working: true, .. } => vec![key("Ctrl+Q", "quit after cleanup")],
         Purpose::Sessions { .. } if deleting => {
             return panel::confirm(
@@ -119,71 +94,21 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
                 width,
             );
         }
-        Purpose::Access if menu.configured_key().is_some() => vec![
+        Purpose::Sessions { .. } if menu.options.is_empty() => close.to_vec(),
+        Purpose::Sessions { .. } => vec![
             key("↑↓", "move").optional(),
-            key("Enter", "replace"),
-            key("Ctrl+D", "remove"),
+            key("Enter", "resume"),
+            key("Ctrl+D", "delete"),
             close[0],
         ],
-        Purpose::Access if matches!(menu.chosen(), Some(Choice::ApiKey(_))) => {
-            vec![key("↑↓", "move").optional(), key("Enter", "add"), close[0]]
-        }
-        // First-run setup shares the list, but doesn't manage saved accounts.
-        Purpose::Accounts
-            if menu.parent.is_some() && matches!(menu.chosen(), Some(Choice::Account(_))) =>
-        {
-            let row = &menu.options[menu.filtered[menu.selected].index];
-            let unavailable = matches!(&row.badge, Some(Badge::Note(_)));
-            vec![
-                key("↑↓", "move").optional(),
-                key("Enter", if unavailable { "reconnect" } else { "use" }),
-                key("Tab", "usage"),
-                key("Ctrl+D", "sign out"),
-                close[0],
-            ]
-        }
-        Purpose::Sessions { .. } if menu.options.is_empty() => close.to_vec(),
-        Purpose::Sessions { failure, .. } => {
-            let mut keys = vec![
-                key("↑↓", "move").optional(),
-                key("Enter", "resume"),
-                key("Ctrl+D", "delete"),
-            ];
-            if failure.is_some() {
-                keys.push(key("Tab", "details"));
-            }
-            keys.push(close[0]);
-            keys
-        }
-        Purpose::Key(_) => vec![key("Enter", "validate and save"), close[0]],
-        Purpose::AutoCompact => vec![key("Enter", "save"), close[0]],
-        Purpose::Loading if menu.title == "Sign out" => vec![],
         Purpose::Loading if width < "Esc ".len() + back.len() => {
             return vec![panel::keycap("Esc").shortened(width)];
         }
         Purpose::Loading => close.to_vec(),
-        Purpose::Models { .. } => vec![
+        Purpose::Models => vec![
             key("↑↓", "move").optional(),
             key("Tab", "provider"),
             key("Enter", "choose"),
-            close[0],
-        ],
-        Purpose::Settings
-            if matches!(
-                menu.chosen(),
-                Some(Choice::Setting(crate::tui::selector::Setting::Model))
-            ) =>
-        {
-            vec![
-                key("↑↓", "move").optional(),
-                key("Tab", "effort"),
-                key("Enter", "change"),
-                close[0],
-            ]
-        }
-        Purpose::Settings | Purpose::Context => vec![
-            key("↑↓", "move").optional(),
-            key("Enter", "change"),
             close[0],
         ],
         Purpose::Commands { .. } if menu.chosen().is_some() => {
@@ -197,61 +122,39 @@ fn ending(menu: &Selector, width: usize) -> Vec<Line> {
             close[0],
         ],
     };
-    panel::keys(&keys, width, true)
+    panel::keys(&keys, width)
 }
 
 fn list(menu: &Selector, columns: usize, room: usize) -> Vec<(Line, Part)> {
-    let empty = if let Some(empty) = references::empty(menu) {
-        Some(empty)
-    } else if menu.options.is_empty() && matches!(menu.purpose, Purpose::Sessions { .. }) {
-        Some(("No saved conversations".into(), MUTED))
+    let empty = if menu.options.is_empty() && matches!(menu.purpose, Purpose::Sessions { .. }) {
+        Some(("No saved conversations", MUTED))
     } else if menu.filtered.is_empty() {
-        Some(("No matching option".into(), MUTED))
+        Some(("No matching option", MUTED))
     } else {
         None
     };
-    let notes = match &menu.purpose {
-        Purpose::Skills { .. } | Purpose::Files(_) => references::notes(menu),
-        _ => Vec::new(),
-    };
-    let notes = notes.as_slice();
     if let Some((empty, style)) = empty {
-        // A long reason, such as an unreadable folder's, wraps rather than losing its cause.
-        let mut rows: Vec<(Line, Part)> = Line::new(&empty, style)
+        return Line::new(empty, style)
             .wrap(panel::text_width(columns), true)
             .into_iter()
             .map(|row| (panel::indent(row, columns), Part::Keep))
             .collect();
-        rows.extend(notes.iter().map(|note| note_row(note, columns)));
-        return rows;
     }
-    // Panel-wide notes follow the list within the same room; a short list keeps them.
     let total = menu.filtered.len();
-    let notes = if room > notes.len() + 1 || total + notes.len() <= room {
-        notes
-    } else {
-        &[]
-    };
-    let limit = room - notes.len();
-    let start = panel::start(menu.selected, total, limit);
+    let start = panel::start(menu.selected, total, room);
     let names = name_width(menu, panel::text_width(columns));
     let shown: Vec<_> = menu
         .filtered
         .iter()
         .enumerate()
         .skip(start)
-        .take(limit)
+        .take(room)
         .map(|(index, hit)| {
             let on = index == menu.selected;
-            let content = if matches!(menu.purpose, Purpose::Files(_)) {
-                references::file_row(menu, hit, on, columns)
-            } else {
-                option(menu, hit, on, names, columns)
-            };
-            panel::choice(content, on, columns)
+            panel::choice(option(menu, hit, on, names, columns), on, columns)
         })
         .collect();
-    let mut rows: Vec<(Line, Part)> = panel::window(shown, start, total, limit, columns)
+    panel::window(shown, start, total, room, columns)
         .into_iter()
         .enumerate()
         .map(|(offset, line)| {
@@ -263,19 +166,7 @@ fn list(menu: &Selector, columns: usize, room: usize) -> Vec<(Line, Part)> {
             };
             (line, part)
         })
-        .collect();
-    rows.extend(notes.iter().map(|note| note_row(note, columns)));
-    rows
-}
-
-fn note_row(note: &str, columns: usize) -> (Line, Part) {
-    (
-        panel::indent(
-            Line::new(&text::clean(note).replace('\n', " "), MUTED),
-            columns,
-        ),
-        Part::Header,
-    )
+        .collect()
 }
 
 /// The fact column: the widest name, plus two, at most 3/5 of the text width.
@@ -290,16 +181,38 @@ fn name_width(menu: &Selector, width: usize) -> usize {
 
 /// `text` with the characters at `matched` in bold accent.
 pub(super) fn highlighted(line: &mut Line, value: &str, matched: &[usize], style: Style) {
+    highlighted_shifted(line, value, matched, 0, style);
+}
+
+fn highlighted_shifted(
+    line: &mut Line,
+    value: &str,
+    matched: &[usize],
+    dropped: usize,
+    style: Style,
+) {
     for (position, character) in value.chars().enumerate() {
+        let source =
+            (position > 0 || dropped == 0).then(|| position + dropped - usize::from(dropped > 0));
         line.push(
             &character.to_string(),
-            if matched.contains(&position) {
+            if source.is_some_and(|source| matched.contains(&source)) {
                 ACCENT.bold()
             } else {
                 style
             },
         );
     }
+}
+
+fn start_ellipsized(value: &str, room: usize) -> (String, usize) {
+    let shown = text::ellipsize_start(value, room);
+    let dropped = if shown == value {
+        0
+    } else {
+        value.chars().count() + 1 - shown.chars().count()
+    };
+    (shown, dropped)
 }
 
 /// Left-aligned name, optional fact and right-aligned status.
@@ -326,33 +239,44 @@ fn option(menu: &Selector, hit: &Hit, on: bool, names: usize, columns: usize) ->
         .unwrap_or_default();
     let badge = panel::cells(&right);
     let room = end.saturating_sub(badge + if badge > 0 { 2 } else { 0 });
-    let name = if matches!(value.choice, Choice::Model(_)) {
-        text::ellipsize_start(&text::clean(&value.name), room)
+    let clean_name = text::clean(&value.name);
+    let (name, dropped) = if matches!(value.choice, Choice::Model(_)) {
+        start_ellipsized(&clean_name, room)
     } else {
-        text::ellipsize(&text::clean(&value.name), room)
+        (text::ellipsize(&clean_name, room), 0)
     };
-    highlighted(&mut line, &name, if on { &[] } else { &hit.name }, style);
+    highlighted_shifted(
+        &mut line,
+        &name,
+        if on { &[] } else { &hit.name },
+        dropped,
+        style,
+    );
     let column = names.max(text::cells(&name) + 2);
-    // Saved settings read as values; other facts describe the option.
-    let tone = match &menu.purpose {
-        Purpose::Settings | Purpose::Context => BODY,
-        _ => MUTED,
-    };
     // A fact shows only with room for a few of its cells.
     if room > column && !value.fact.is_empty() {
         line = panel::fit(line, column, None);
         let full = text::clean(&value.fact).replace('\n', " ");
-        let fact = if matches!(
-            value.choice,
-            Choice::Setting(crate::tui::selector::Setting::Model)
-        ) {
-            text::ellipsize_start(&full, room - column)
-        } else {
-            text::ellipsize(&full, room - column)
-        };
-        highlighted(&mut line, &fact, &hit.fact, tone);
+        let fact = text::ellipsize(&full, room - column);
+        highlighted_shifted(&mut line, &fact, &hit.fact, 0, MUTED);
     }
     panel::spread(line, right, end, None)
+}
+
+/// The value typed for this menu.
+fn field_render(menu: &Selector) -> Option<Field> {
+    let placeholder = match &menu.purpose {
+        Purpose::Commands { .. } => "Filter".into(),
+        _ if menu.searchable => format!("Filter {}", noun(menu)),
+        _ => return None,
+    };
+    // The whole value: the sheet wraps it and keeps the caret in view.
+    let (value, caret) = menu.editor.viewport(usize::MAX);
+    Some(Field {
+        value,
+        caret,
+        placeholder,
+    })
 }
 
 pub(super) fn badge(badge: Option<&Badge>) -> Line {

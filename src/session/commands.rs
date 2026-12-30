@@ -1,76 +1,59 @@
 pub struct Command {
     pub name: &'static str,
     pub description: &'static str,
-    pub usage: &'static str,
 }
 
-pub const COMMANDS: [Command; 12] = [
+pub const COMMANDS: [Command; 8] = [
     Command {
         name: "/new",
         description: "Start a new conversation",
-        usage: "/new",
     },
     Command {
         name: "/resume",
         description: "Resume or delete a conversation in this folder",
-        usage: "/resume [CODE|ID]",
     },
     Command {
         name: "/model",
         description: "Choose the model for this conversation",
-        usage: "/model [ID]",
     },
     Command {
         name: "/effort",
         description: "Choose the reasoning effort for this conversation",
-        usage: "/effort [NAME]",
     },
     Command {
         name: "/mode",
         description: "Choose Inspect or Full for this conversation",
-        usage: "/mode [inspect|full]",
-    },
-    Command {
-        name: "/settings",
-        description: "Change saved defaults and account credentials",
-        usage: "/settings",
     },
     Command {
         name: "/export",
         description: "Save the current conversation as JSON",
-        usage: "/export",
     },
     Command {
         name: "/copy",
         description: "Copy the last completed response or one of its blocks",
-        usage: "/copy",
-    },
-    Command {
-        name: "/process",
-        description: "Inspect output or stop a running process",
-        usage: "/process [ID]",
-    },
-    Command {
-        name: "/agents",
-        description: "Inspect collaborators in this conversation",
-        usage: "/agents",
-    },
-    Command {
-        name: "/todo",
-        description: "Inspect this conversation's current plan",
-        usage: "/todo",
     },
     Command {
         name: "/exit",
         description: "Quit after pending work completes",
-        usage: "/exit",
     },
 ];
 
+/// Multiline text and attachments are ordinary input, even with a leading slash.
+pub fn from_prompt(prompt: &crate::attachments::Prompt) -> Option<(&str, &str)> {
+    if prompt.attachments.is_empty() {
+        split(&prompt.text)
+    } else {
+        None
+    }
+}
+
 pub fn split(text: &str) -> Option<(&str, &str)> {
     let text = text.trim();
+    if !text.starts_with('/') || text.contains('\n') {
+        return None;
+    }
     let (name, arguments) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
-    name.starts_with('/').then_some((name, arguments.trim()))
+    Some((name, arguments.trim()))
 }
 
 pub fn canonical(name: &str) -> &str {
@@ -78,21 +61,9 @@ pub fn canonical(name: &str) -> &str {
         "/exit"
     } else if name.eq_ignore_ascii_case("/clear") {
         "/new"
-    } else if name.eq_ignore_ascii_case("/setup") {
-        "/settings"
     } else {
         name
     }
-}
-
-/// Returns the ID after a local `/process stop ID` action, including an empty
-/// ID when `stop` was supplied without an argument.
-pub fn process_stop_id(arguments: &str) -> Option<&str> {
-    let mut parts = arguments.trim().splitn(2, char::is_whitespace);
-    parts
-        .next()
-        .filter(|action| action.eq_ignore_ascii_case("stop"))
-        .map(|_| parts.next().unwrap_or("").trim())
 }
 
 #[derive(Clone, Debug)]
@@ -196,30 +167,29 @@ mod tests {
     }
 
     #[test]
-    fn process_stop_parser_preserves_the_remaining_id() {
-        assert_eq!(process_stop_id("stop process-1"), Some("process-1"));
-        assert_eq!(process_stop_id(" STOP \t process-1  "), Some("process-1"));
-        assert_eq!(process_stop_id("stop"), Some(""));
-        assert_eq!(process_stop_id("stop  "), Some(""));
-        assert_eq!(process_stop_id("stopping process-1"), None);
-        assert_eq!(process_stop_id("process-1"), None);
-    }
-
-    #[test]
     fn visible_commands_exclude_hidden_aliases_and_retired_commands() {
-        assert_eq!(suggestions("/").len(), 12);
-        for name in ["/skills", "/help"] {
+        assert_eq!(suggestions("/").len(), 8);
+        for name in ["/skills", "/help", "/process", "/settings", "/setup"] {
             assert!(suggestions(name).is_empty());
         }
         for hidden in [
-            "/tmp", "/ask", "/init", "/quit", "/clear", "/setup", "/goal", "/routing",
+            "/tmp",
+            "/ask",
+            "/init",
+            "/quit",
+            "/clear",
+            "/setup",
+            "/settings",
+            "/goal",
+            "/routing",
+            "/agents",
+            "/todo",
+            "/process",
         ] {
             assert!(!COMMANDS.iter().any(|command| command.name == hidden));
         }
         assert_eq!(canonical("/QUIT"), "/exit");
         assert_eq!(canonical("/CLEAR"), "/new");
-        assert_eq!(canonical("/SETUP"), "/settings");
         assert_eq!(split("  /MoDe \t "), Some(("/MoDe", "")));
-        assert_eq!(suggestions("/todo").len(), 1);
     }
 }

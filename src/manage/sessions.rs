@@ -92,6 +92,11 @@ fn list(context: &Context, store: &Store) -> Result<Report, Failure> {
     let mut text = String::new();
     for session in &mut listing.sessions {
         session.preview = crate::sessions::masked_preview(&session.preview, &redactor);
+        let preview = if session.preview.is_empty() {
+            "New conversation"
+        } else {
+            &session.preview
+        };
         text.push_str(&format!(
             "{}  {}  {:>8}  {} / {}  {}\n    {}\n",
             session.label(),
@@ -100,7 +105,7 @@ fn list(context: &Context, store: &Store) -> Result<Report, Failure> {
             session.backend,
             session.model,
             session.id,
-            session.preview
+            preview
         ));
     }
     if listing.sessions.is_empty() {
@@ -165,7 +170,6 @@ fn show(context: &Context, store: &Store, id: &str) -> Result<Report, Failure> {
                 transcript.push_str(&format!("\n{command}\n  {result}\n"));
             }
             Record::Collaboration { .. }
-            | Record::ProcessUpdate { .. }
             | Record::ProcessFinished { .. }
             | Record::ProcessRootExited { .. }
             | Record::TurnStart => {}

@@ -28,7 +28,7 @@ the same Linux floor and a lower Windows one.
 | System | Floor | What sets it | Enforced by | Evidence |
 | --- | --- | --- | --- | --- |
 | Linux x86_64 | glibc 2.28 (Debian 10, RHEL 8, Ubuntu 20.04) | Node.js's own requirement. | CI links against a Debian 10 sysroot and runs the release under its `ld.so`. The release stage rejects any version requirement above 2.28 in the executable and its helpers; the npm launcher refuses an older glibc. | **Executed** under WSL2, on kernel 6.18, in unprivileged chroots of real images: the full test suite on Debian 10, AlmaLinux 8, Ubuntu 20.04, Ubuntu 22.04 and Debian 12, and the PTY fixture and conversation scenarios on the first three. Older kernels (Node.js asks for 4.18) have not been run. |
-| Windows x64 | Windows 10 1809, build 17763 (and Server 2019) | ConPTY, for `bash` with `tty: true`. | The npm launcher and PowerShell scripts reject older builds. The release stage rejects a system library outside a reviewed list, and a test rejects a new P/Invoke until it has been reviewed. | **Static only.** Imports and P/Invokes were read from the build and compared with Microsoft's documented minimums; a Windows build older than the CI host's has not run Jecode. |
+| Windows x64 | Windows 10 1809, build 17763 (and Server 2019) | Native Windows console and VT output. | The npm launcher and PowerShell scripts reject older builds. The release stage rejects a system library outside a reviewed list, and a test rejects a new P/Invoke until it has been reviewed. | **Static only.** Imports and P/Invokes were read from the build and compared with Microsoft's documented minimums; a Windows build older than the CI host's has not run Jecode. |
 
 HTTP/2 needs Windows 10 1607, below the floor, so every supported Windows
 system has it.
@@ -45,12 +45,8 @@ not need Node.js.
 
 ## Platform limitations
 
-- **Commands.** `bash` (both `command` and `executable`, including `tty: true`)
-  requires [Full](MODES.md#full) on both platforms. The `/process` view shows
-  a transcript of the output; it does not emulate full-screen applications.
-- **Unix control sockets.** Interactive terminals need a native Unix temporary
-  filesystem. Under WSL, Windows-backed mounts such as `/mnt/c` do not support
-  them.
+- **Commands.** `execute` requires [Full](MODES.md#full) on both platforms. It
+  launches one native program directly with literal arguments and closed stdin.
 - **Windows to WSL.** `wsl.exe` does not automatically pass Jecode's `JECODE_TMP`
   and `TMPDIR` into the Linux command. Use a Linux temporary directory there,
   or explicitly share and translate the Windows paths with `WSLENV` when the

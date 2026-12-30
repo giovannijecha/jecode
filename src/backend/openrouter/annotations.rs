@@ -83,8 +83,8 @@ fn restore_value(value: &mut Value, pool: Option<&Pool>) -> Result<(), String> {
                     .and_then(Value::as_str)
                     .ok_or("PDF annotation media type is missing")?;
                 let pool = pool.ok_or("PDF annotation storage is unavailable")?;
-                let stored = pool.load(id)?;
-                let bytes = std::fs::read(&stored.path)
+                let bytes = pool
+                    .read_bytes(id)
                     .map_err(|error| format!("Cannot read PDF annotation {id}: {error}"))?;
                 *value = Value::string(format!("data:{media};base64,{}", base64::encode(&bytes)));
             } else {

@@ -13,6 +13,7 @@ mod tests;
 
 use crate::cancel::Cancellation;
 use crate::json::Value;
+use crate::redact::Redactor;
 use crate::scratch::Area;
 use std::fs;
 use std::io::Read;
@@ -30,21 +31,27 @@ pub(crate) fn http_error(page: &Value) -> bool {
         .is_some_and(|status| status >= 400)
 }
 
+#[cfg(test)]
 pub fn execute(
     area: &Area,
     arguments: &Value,
     cancellation: &Cancellation,
+) -> Result<Value, String> {
+    execute_with_redactor(area, arguments, cancellation, &Redactor::empty())
+}
+
+pub fn execute_with_redactor(
+    area: &Area,
+    arguments: &Value,
+    cancellation: &Cancellation,
+    redactor: &Redactor,
 ) -> Result<Value, String> {
     match arguments
         .get("action")
         .and_then(Value::as_str)
         .ok_or("action is required")?
     {
-        "fetch" | "download" => {
-            let action = arguments
-                .get("action")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+        action @ ("fetch" | "download") => {
             let url = Url::parse(
                 arguments
                     .get("url")
@@ -71,9 +78,9 @@ pub fn execute(
             } else {
                 Extraction::None
             };
-            Ok(describe_page(area, &url, &response, extraction, cancellation)?.value)
+            Ok(describe_page(area, &url, &response, extraction, cancellation, redactor)?.value)
         }
-        "crawl" => crawl::execute(area, arguments, cancellation),
+        "crawl" => crawl::execute(area, arguments, cancellation, redactor),
         _ => Err("action must be fetch, download, or crawl".into()),
     }
 }
@@ -114,6 +121,7 @@ fn describe_page(
     response: &Response,
     extraction: Extraction,
     cancellation: &Cancellation,
+    redactor: &Redactor,
 ) -> Result<Description, String> {
     let mime = response
         .mime
@@ -144,14 +152,20 @@ fn describe_page(
         if cancellation.requested() {
             return Err("Operation cancelled".into());
         }
+        let overlap = redactor.boundary_overlap().unwrap_or(0);
         let mut bytes = Vec::new();
         fs::File::open(&response.path)
             .map_err(|error| format!("Could not open response: {error}"))?
-            .take(EXTRACT_BYTES as u64 + 1)
+            .take((EXTRACT_BYTES + overlap) as u64 + 1)
             .read_to_end(&mut bytes)
             .map_err(|error| format!("Could not read response: {error}"))?;
         extraction_truncated = bytes.len() > EXTRACT_BYTES;
-        bytes.truncate(EXTRACT_BYTES);
+        let bytes = if extraction_truncated && overlap > 0 {
+            redactor.byte_window(&bytes, 0, EXTRACT_BYTES)
+        } else {
+            bytes.truncate(EXTRACT_BYTES);
+            bytes
+        };
         let source = String::from_utf8_lossy(&bytes).into_owned();
         let text = if is_html {
             let document = html::extract(
@@ -162,8 +176,10 @@ fn describe_page(
             );
             links_truncated = document.links_truncated;
             preview_source = Some(document.preview_source());
-            preview = Some(first_bytes(document.preview(), PREVIEW_BYTES));
-            title = document.title;
+            let masked_preview = redactor.text(document.preview());
+            let shown = first_bytes(&masked_preview, PREVIEW_BYTES);
+            preview = Some(shown);
+            title = document.title.map(|title| redactor.text(&title));
             links = document.links;
             let alias = format!("{}.links.json", response.alias.trim_end_matches(".body"));
             let (_, path) = area.file(&alias, true)?;
@@ -186,66 +202,58 @@ fn describe_page(
         };
         fs::write(&path, text.as_bytes())
             .map_err(|error| format!("Could not save page text: {error}"))?;
-        let shown = preview.get_or_insert_with(|| first_bytes(&text, PREVIEW_BYTES));
-        preview_truncated = shown.len() < text.len() || extraction_truncated;
+        let masked_text = redactor.text(&text);
+        let shown = preview.get_or_insert_with(|| first_bytes(&masked_text, PREVIEW_BYTES));
+        preview_truncated = shown.len() < masked_text.len() || extraction_truncated;
         text_alias = Some(alias);
     }
-    let mut fields = Value::object([
-        ("requested_url", Value::string(&requested.value)),
-        ("final_url", Value::string(&response.final_url.value)),
-        ("status", Value::number(response.status)),
+    let mut fields = std::collections::BTreeMap::from([
+        ("requested_url".into(), Value::string(&requested.value)),
+        ("final_url".into(), Value::string(&response.final_url.value)),
+        ("status".into(), Value::number(response.status)),
+        ("bytes".into(), Value::number(response.bytes)),
         (
-            "mime",
-            response.mime.as_ref().map_or(Value::Null, Value::string),
-        ),
-        ("fetched_at_unix", Value::number(response.fetched_at)),
-        ("bytes", Value::number(response.bytes)),
-        ("path", Value::string(format!("tmp:{}", response.alias))),
-        (
-            "local_path",
-            Value::string(crate::scratch::environment_path(&response.path).to_string_lossy()),
-        ),
-        (
-            "text_path",
-            text_alias.map_or(Value::Null, |alias| Value::string(format!("tmp:{alias}"))),
-        ),
-        ("title", title.map_or(Value::Null, Value::string)),
-        (
-            "links",
-            Value::Array(links.iter().take(LINK_PREVIEW).map(Value::string).collect()),
-        ),
-        ("links_count", Value::number(links.len())),
-        (
-            "links_path",
-            links_alias.map_or(Value::Null, |alias| Value::string(format!("tmp:{alias}"))),
-        ),
-        (
-            "extraction_truncated",
-            Value::Bool(extraction_truncated || links_truncated),
+            "path".into(),
+            Value::string(format!("tmp:{}", response.alias)),
         ),
     ]);
-    if let Some(preview) = preview
-        && let Value::Object(map) = &mut fields
-    {
-        map.insert("preview".into(), Value::string(preview));
+    if let Some(mime) = &response.mime {
+        fields.insert("mime".into(), Value::string(mime));
+    }
+    if let Some(alias) = text_alias {
+        fields.insert("text_path".into(), Value::string(format!("tmp:{alias}")));
+        fields.insert(
+            "extraction_truncated".into(),
+            Value::Bool(extraction_truncated || links_truncated),
+        );
+    }
+    if let Some(title) = title {
+        fields.insert("title".into(), Value::string(title));
+    }
+    if let Some(alias) = links_alias {
+        fields.insert(
+            "links".into(),
+            Value::Array(links.iter().take(LINK_PREVIEW).map(Value::string).collect()),
+        );
+        fields.insert("links_count".into(), Value::number(links.len()));
+        fields.insert("links_path".into(), Value::string(format!("tmp:{alias}")));
+    }
+    if let Some(preview) = preview {
+        fields.insert("preview".into(), Value::string(preview));
         if links_truncated {
-            map.insert("links_truncated".into(), Value::Bool(true));
+            fields.insert("links_truncated".into(), Value::Bool(true));
         }
         if let Some(source) = preview_source {
-            map.insert("preview_source".into(), Value::string(source));
+            fields.insert("preview_source".into(), Value::string(source));
         }
-        map.insert("preview_truncated".into(), Value::Bool(preview_truncated));
+        fields.insert("preview_truncated".into(), Value::Bool(preview_truncated));
     }
     Ok(Description {
-        value: fields,
+        value: Value::Object(fields),
         links,
     })
 }
 
 fn first_bytes(text: &str, limit: usize) -> String {
-    let mut end = text.len().min(limit);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].to_string()
+    text[..text.floor_char_boundary(limit)].to_string()
 }

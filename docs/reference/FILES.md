@@ -14,19 +14,11 @@ error.
 | `config.json` | Settings and saved provider API keys. |
 | `accounts/openai/`, `accounts/anthropic/` | ChatGPT and Claude account records and tokens. |
 | `skills/` | Your [personal skills](../usage/SKILLS.md). |
-| `sessions/<project>/` | [Saved conversations](../usage/SESSIONS.md), grouped by project directory, with the project's shared [attachments](../usage/ATTACHMENTS.md) in `attachments/`. |
-| `sessions/<project>/<session>/` | One conversation: its journal `session.jsonl`, lock `session.lock` and listing cache `summary.json`, with recovery copies beside them; its complete command output in `outputs/`, its [temporary files](../usage/TEMPORARY.md) in `tmp/` and its [collaborators](../usage/COLLABORATION.md) in `collaboration/`. |
+| `sessions/<session>/` | One [saved conversation](../usage/SESSIONS.md): its journal `session.jsonl`, lock `session.lock` and listing cache `summary.json` (with recovery copies beside them), its [attachments](../usage/ATTACHMENTS.md) in `attachments/`, its complete command output in `outputs/`, its [temporary files](../usage/TEMPORARY.md) in `tmp/` and its [collaborators](../usage/COLLABORATION.md) in `collaboration/`. |
 | `browser/profiles/` | Named persistent browser profiles. |
 | `cache/native/` | Native helpers extracted from the executable on first use. This directory must be writable. |
 
 ## Locks
-
-Older versions left `persistent-<id>` records beside the journal. Each holds
-the session and launch IDs and executable name, not arguments or output.
-A guardian holds a lock while its group runs. Jecode appends stop requests to
-the validated record rather than signaling a saved PID. Use the
-[legacy launch controls](../usage/INTERFACE.md#legacy-launches) instead of
-editing these files. Deleting the original conversation removes its records.
 
 The `session.lock` file coordinates access to a conversation across Jecode
 processes. Account updates and token refresh use `accounts/openai/.lock`

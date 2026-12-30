@@ -22,7 +22,6 @@ fn short_selection_reports_omissions_and_preserves_saved_files_and_crawl_links()
         status: 200,
         mime: Some("text/html".into()),
         bytes: source.len() as u64,
-        fetched_at: 1,
         alias: alias.into(),
         path,
     };
@@ -32,6 +31,7 @@ fn short_selection_reports_omissions_and_preserves_saved_files_and_crawl_links()
         &response,
         Extraction::Fetch,
         &Cancellation::default(),
+        &Redactor::empty(),
     )
     .unwrap();
     let result = description.value;

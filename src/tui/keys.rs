@@ -21,6 +21,7 @@ pub enum Decoded {
 pub struct Decoder {
     /// Matched bytes of the ASCII paste delimiter.
     prefix: usize,
+    pending_text: Option<String>,
     paste: Option<String>,
     surrogate: Option<u16>,
     escape_deadline: Option<Instant>,
@@ -71,6 +72,11 @@ impl Decoder {
         output
     }
     pub fn key(&mut self, mut key: Key) -> Vec<Decoded> {
+        if let Some(pending) = self.pending_text.take() {
+            let mut output = vec![Decoded::Text(pending)];
+            output.extend(self.key(key));
+            return output;
+        }
         // The background probe may have timed out a lone Escape. Inside a
         // paste it is still data, possibly the start of the closing marker.
         if self.paste.is_some() && key.code == 27 && key.character == 0 {
@@ -118,6 +124,9 @@ impl Decoder {
                 modifiers: 0,
                 character: 27,
             })];
+            if prefix.len() > 1 {
+                output.push(Decoded::Text(prefix[1..].to_owned()));
+            }
             output.extend(self.key(key));
             return output;
         }
@@ -150,6 +159,9 @@ impl Decoder {
         }
     }
     fn prefix_wait(&self) -> Option<Duration> {
+        if self.pending_text.is_some() {
+            return Some(Duration::ZERO);
+        }
         self.escape_deadline
             .map(|end| end.saturating_duration_since(Instant::now()))
     }
@@ -169,13 +181,19 @@ impl Decoder {
     }
 
     pub fn idle(&mut self) -> Option<Decoded> {
+        if let Some(text) = self.pending_text.take() {
+            return Some(Decoded::Text(text));
+        }
         #[cfg(any(unix, test))]
         if let Some(key) = self.vt.idle() {
             return Some(Decoded::Key(key));
         }
         if self.prefix_wait() == Some(Duration::ZERO) {
-            self.prefix = 0;
+            let prefix = std::mem::take(&mut self.prefix);
             self.escape_deadline = None;
+            if prefix > 1 {
+                self.pending_text = Some("\x1b[200~"[1..prefix].to_owned());
+            }
             Some(Decoded::Key(Key {
                 code: 27,
                 modifiers: 0,
@@ -323,5 +341,53 @@ mod tests {
             .paste(&"\n\tsecond".encode_utf16().collect::<Vec<_>>())
             .unwrap();
         assert_eq!(first + &second, "first\r\tsecond");
+    }
+
+    #[test]
+    fn escape_followed_by_bracket_preserves_matched_prefix_on_mismatch_and_idle() {
+        let mut decoder = Decoder::default();
+        assert!(
+            decoder
+                .key(Key {
+                    code: 27,
+                    modifiers: 0,
+                    character: 27,
+                })
+                .is_empty()
+        );
+        assert!(
+            decoder
+                .key(Key {
+                    code: 219,
+                    modifiers: 0,
+                    character: b'[' as u16,
+                })
+                .is_empty()
+        );
+        let out = decoder.key(Key {
+            code: 65,
+            modifiers: 0,
+            character: b'a' as u16,
+        });
+        assert_eq!(out.len(), 3);
+        assert!(matches!(out[0], Decoded::Key(k) if k.code == 27));
+        assert!(matches!(&out[1], Decoded::Text(t) if t == "["));
+        assert!(matches!(&out[2], Decoded::Text(t) if t == "a"));
+
+        let mut decoder = Decoder::default();
+        let _ = decoder.key(Key {
+            code: 27,
+            modifiers: 0,
+            character: 27,
+        });
+        let _ = decoder.key(Key {
+            code: 219,
+            modifiers: 0,
+            character: b'[' as u16,
+        });
+        decoder.escape_deadline = Some(Instant::now() - Duration::from_millis(1));
+        assert!(matches!(decoder.idle(), Some(Decoded::Key(k)) if k.code == 27));
+        assert!(matches!(decoder.idle(), Some(Decoded::Text(t)) if t == "["));
+        assert!(decoder.idle().is_none());
     }
 }

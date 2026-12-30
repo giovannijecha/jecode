@@ -363,15 +363,28 @@ fn completions_cover_every_command_and_option_in_each_shell() {
             );
         }
     }
-    assert!(completions::script("bash").contains("complete -o default -F _jecode jecode"));
+    let bash = completions::script("bash");
+    assert!(bash.contains("complete -o default -F _jecode jecode"));
     // Free values such as paths complete as files, not command words.
-    assert!(completions::script("bash").contains("--attach|"));
+    assert!(bash.contains("--attach|"));
     assert!(
-        completions::script("zsh").contains("-C|")
-            && !completions::script("zsh").contains("local path")
+        bash.find("--) return ;;").unwrap() < bash.find("_jecode_values \"$prev\"").unwrap(),
+        "bash must stop completing values after --"
     );
-    assert!(completions::script("fish").contains("-s C -l cd -r -F"));
-    assert!(completions::script("powershell").contains("$jecodeFree = @('--"));
+    let zsh = completions::script("zsh");
+    assert!(zsh.contains("-C|") && !zsh.contains("local path"));
+    assert!(
+        zsh.find("--) return ;;").unwrap() < zsh.find("$(_jecode_values").unwrap(),
+        "zsh must stop completing values after --"
+    );
+    let fish = completions::script("fish");
+    assert!(fish.contains("-s C -l cd -r -F"));
+    assert!(
+        fish.contains("-n 'contains -- (__jecode_path) \"providers logout\"' -l account -r -F"),
+        "fish must scope subcommand-only options"
+    );
+    let ps = completions::script("powershell");
+    assert!(ps.contains("$jecodeFree = @('--") && ps.contains("$jecodeValued = @('--"));
     assert!(
         grammar::command(&["providers", "logout"])
             .unwrap()

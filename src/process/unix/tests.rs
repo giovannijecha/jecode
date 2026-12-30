@@ -12,34 +12,42 @@ fn owner_exit_fixture() {
     };
     let directory =
         std::path::PathBuf::from(std::env::var_os("JECODE_UNIX_OWNER_DIRECTORY").unwrap());
-    let mut command = Command::new(crate::shell::executable().unwrap());
+    let mut command = Command::new("/bin/sh");
     command
-        .args(["--noprofile", "--norc", "-c", "printf '%s' \"$$\" > group; sleep 20 & printf '%s' \"$!\" > descendant; printf 'started\\n'; wait"])
+        .args(["-c", "printf '%s' \"$$\" > group; sleep 20 & printf '%s' \"$!\" > descendant; printf 'started\\n'; wait"])
         .current_dir(&directory);
-    process::run_observed(
+    let watch_dir = directory.clone();
+    let watch_mode = mode.clone();
+    thread::spawn(move || {
+        let started = Instant::now();
+        while !watch_dir.join("descendant").exists() {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "descendant did not start"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        std::fs::write(watch_dir.join("owner-ready"), b"ready").unwrap();
+        // The parent observes live descendants before releasing or killing
+        // their owner. No survival timer starts while the owner is alive.
+        let started = Instant::now();
+        while !watch_dir.join("release-owner").exists() {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "owner was not released"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        if watch_mode == "exit" || watch_mode == "input-exit" {
+            std::process::exit(0);
+        }
+    });
+    process::run(
         &mut command,
         (mode == "input-exit").then(|| vec![b'x'; 1024 * 1024]),
         None,
         4096,
         &Cancellation::default(),
-        None,
-        &mut |_| {
-            std::fs::write(directory.join("owner-ready"), b"ready").unwrap();
-            // The parent observes live descendants before releasing or killing
-            // their owner. No survival timer starts while the owner is alive.
-            let started = Instant::now();
-            while !directory.join("release-owner").exists() {
-                assert!(
-                    started.elapsed() < Duration::from_secs(10),
-                    "owner was not released"
-                );
-                thread::sleep(Duration::from_millis(10));
-            }
-            if mode == "exit" || mode == "input-exit" {
-                std::process::exit(0);
-            }
-            Ok(())
-        },
     )
     .unwrap();
 }
@@ -180,11 +188,9 @@ fn owner_exit_stops_a_blocked_input_relay() {
 #[test]
 fn binary_input_arguments_environment_and_exit_status_survive_the_boundary() {
     let directory = Directory::new();
-    let mut command = Command::new(crate::shell::executable().unwrap());
+    let mut command = Command::new("/bin/sh");
     command
         .args([
-            "--noprofile",
-            "--norc",
             "-c",
             "cat; printf '%s\\n' \"$1\" \"$FIXTURE_VALUE\"; printf err >&2; exit 17",
             "fixture",
@@ -196,14 +202,12 @@ fn binary_input_arguments_environment_and_exit_status_survive_the_boundary() {
     expected.extend(std::iter::repeat_n(b'x', 256 * 1024));
     let input = expected.clone();
     expected.extend_from_slice("\"quoted\" $literal\nline\nhello λ\n".as_bytes());
-    let output = process::run_observed(
+    let output = process::run(
         &mut command,
         Some(input),
         Duration::from_secs(5),
         expected.len(),
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert_eq!(output.stdout, expected);
@@ -215,26 +219,30 @@ fn binary_input_arguments_environment_and_exit_status_survive_the_boundary() {
 #[test]
 fn blocked_input_does_not_delay_cancellation() {
     let directory = Directory::new();
-    let mut command = Command::new(crate::shell::executable().unwrap());
+    let mut command = Command::new("/bin/sh");
     command
-        .args(["--noprofile", "--norc", "-c", "printf ready; sleep 20"])
+        .args(["-c", "printf ready > ready; sleep 20"])
         .current_dir(directory.path());
     let cancellation = Cancellation::default();
     let signal = cancellation.clone();
+    let ready = directory.path().join("ready");
+    let watcher = thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !ready.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        signal.cancel();
+    });
     let started = Instant::now();
-    let output = process::run_observed(
+    let output = process::run(
         &mut command,
         Some(vec![0; 1024 * 1024]),
         None,
         4096,
         &cancellation,
-        None,
-        &mut |_| {
-            signal.cancel();
-            Ok(())
-        },
     )
     .unwrap();
+    watcher.join().unwrap();
     assert!(output.cancelled);
     assert!(started.elapsed() < Duration::from_secs(2));
 }
@@ -242,14 +250,12 @@ fn blocked_input_does_not_delay_cancellation() {
 #[test]
 fn input_eof_arrives_while_the_owner_remains_alive() {
     let mut command = Command::new("cat");
-    let output = process::run_observed(
+    let output = process::run(
         &mut command,
         Some(Vec::new()),
         Duration::from_secs(2),
         4096,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert_eq!(output.exit_code, Some(0));
@@ -261,14 +267,12 @@ fn assert_no_supervision_children(input: Option<&str>) {
     // `cat` reads the child list of its own thread before consuming stdin.
     let mut command = Command::new("cat");
     command.args(["/proc/thread-self/children", "-"]);
-    let output = process::run_observed(
+    let output = process::run(
         &mut command,
         input.map(|text| text.as_bytes().to_vec()),
         Duration::from_secs(2),
         input.map_or(4096, |text| text.len() + 4096),
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert!(!output.timed_out);
@@ -299,14 +303,12 @@ fn reopening_stdin_reads_input_and_reaches_eof() {
     for input in [Vec::new(), b"canary\n".to_vec()] {
         let mut command = Command::new("cat");
         command.arg("/dev/stdin");
-        let output = process::run_observed(
+        let output = process::run(
             &mut command,
             Some(input.clone()),
             Duration::from_secs(2),
             4096,
             &Cancellation::default(),
-            None,
-            &mut |_| Ok(()),
         )
         .unwrap();
         assert_eq!(output.exit_code, Some(0), "timed out: {}", output.timed_out);
@@ -336,14 +338,12 @@ fn inherited_shell_tracing_cannot_print_target_arguments() {
     command
         .args(["%s", "fixture-private-value"])
         .env("SHELLOPTS", "xtrace");
-    let output = process::run_observed(
+    let output = process::run(
         &mut command,
         None,
         Duration::from_secs(2),
         4096,
         &Cancellation::default(),
-        None,
-        &mut |_| Ok(()),
     )
     .unwrap();
     assert_eq!(output.stdout, b"fixture-private-value");
@@ -407,16 +407,7 @@ fn late_capture_eof_fixture() {
 }
 
 #[test]
-fn capture_probe_records_eof_after_unknown_cleanup() {
-    stop_with_capture_holder(false);
-}
-
-#[test]
 fn cancellation_stops_a_descendant_in_another_process_group() {
-    stop_with_capture_holder(true);
-}
-
-fn stop_with_capture_holder(expect_stopped: bool) {
     use crate::{output, redact::Redactor};
     use std::io::Write;
     use std::os::unix::net::{UnixListener, UnixStream};
@@ -465,63 +456,19 @@ fn stop_with_capture_holder(expect_stopped: bool) {
     });
     let store = output::Store::new(directory.path().join("output"), Redactor::empty());
     let logs = store.create().unwrap();
-    let stdout = store.resolve(&logs.stdout_ref).unwrap();
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args(["--exact", LATE_CAPTURE_EOF])
-        .env(
-            "JECODE_LATE_CAPTURE_EOF_MODE",
-            if expect_stopped {
-                "root-inside"
-            } else {
-                "root-outside"
-            },
-        )
+        .env("JECODE_LATE_CAPTURE_EOF_MODE", "root-inside")
         .env("JECODE_LATE_CAPTURE_EOF_GATE", &gate.path);
     let started =
         process::start_logged(&mut command, &cancellation, [logs.stdout, logs.stderr]).unwrap();
-    let probe = started.capture_probe();
     // Cancel only once start has returned: its startup handshake also honors
     // cancellation, and the holder may connect before that handshake ends.
     let holder = receiver.recv_timeout(Duration::from_secs(6));
     gate.release = Some(holder.unwrap().unwrap());
-    let outside_writer = (!expect_stopped).then(|| {
-        // Keep a writer in the test process, outside the supervised session.
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(format!("/proc/{}/fd/1", started.child.id()))
-            .unwrap()
-    });
     cancellation.cancel();
-    let result = started.supervise(None, &cancellation, &mut |_| Ok(()));
-    if expect_stopped {
-        acceptor.join().unwrap();
-        assert!(result.unwrap().cancelled);
-        assert!(probe.eof_at()[0].is_some());
-        return;
-    }
-    let error = result.err().unwrap().message;
-    assert!(error.contains("output capture remains active"), "{error}");
-    assert_eq!(probe.eof_at()[0], None, "stdout EOF was already observed");
-    let unknown_at = Instant::now();
-    outside_writer
-        .unwrap()
-        .write_all(b"LATE_CAPTURE_OUTPUT\n")
-        .unwrap();
+    let result = started.supervise(None, &cancellation);
     acceptor.join().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let eof_at = loop {
-        if let Some(eof_at) = probe.eof_at()[0] {
-            break eof_at;
-        }
-        assert!(Instant::now() < deadline, "late stdout EOF missing");
-        thread::sleep(Duration::from_millis(10));
-    };
-    assert!(eof_at > unknown_at, "EOF did not follow unknown cleanup");
-    assert!(
-        std::fs::read_to_string(stdout)
-            .unwrap()
-            .contains("LATE_CAPTURE_OUTPUT"),
-        "late capture output missing"
-    );
+    assert!(result.unwrap().cancelled);
 }

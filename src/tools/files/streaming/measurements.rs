@@ -80,7 +80,6 @@ fn large_batch_edit_measurement() {
     fixture(&original, &replacements, false);
     fixture(&expected, &replacements, true);
     assert_eq!(fs::metadata(&original).unwrap().len(), FILE_BYTES as u64);
-    let expected_bytes = fs::metadata(&expected).unwrap().len();
     let arguments = Value::object([
         ("path", Value::string("source.txt")),
         (
@@ -106,10 +105,8 @@ fn large_batch_edit_measurement() {
         let (result, change) =
             edit_with_change(&root, &arguments, &Cancellation::default()).unwrap();
         let elapsed = started.elapsed();
-        assert_eq!(
-            result.get("bytes_written"),
-            Some(&Value::number(expected_bytes))
-        );
+        assert_eq!(result.get("status"), Some(&Value::string("edited")));
+        assert_eq!(result.get("applied"), Some(&Value::number(EDITS)));
         assert!(change.is_none());
         assert_same_file(&source, &expected);
         if run >= WARMUPS {

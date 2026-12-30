@@ -99,8 +99,8 @@ sign-in. It is stopped and reaped before setup reads the next prompt.
 
 ## Cryptography and transport
 
-Random bytes, SHA-256 and RSA signature checks use Windows .NET cryptography
-or the system libcrypto on Linux. HTTPS uses WinHTTP on Windows or Linux
+SHA-256 runs in pure Rust; random bytes and RSA signature checks use Windows
+.NET cryptography or `/dev/urandom` and the system libcrypto on Linux. HTTPS uses WinHTTP on Windows or Linux
 sockets with the system libssl and its certificate and hostname verification.
 The WebSocket uses WinHTTP on Windows and an owned RFC 6455 client on Linux over
 the same TLS channel, which checks the upgrade's accept value with libcrypto's

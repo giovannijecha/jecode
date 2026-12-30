@@ -1,5 +1,5 @@
 use super::before_start;
-use crate::{cancel::Cancellation, process::RunError};
+use crate::process::RunError;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -88,7 +88,6 @@ impl Pipe {
         mut self,
         bytes: Vec<u8>,
         stop: Arc<AtomicBool>,
-        cancellation: Cancellation,
     ) -> JoinHandle<io::Result<()>> {
         drop(self.reader.take());
         let mut writer = self.writer.take().unwrap();
@@ -96,10 +95,7 @@ impl Pipe {
         drop(self);
         thread::spawn(move || {
             let mut remaining = bytes.as_slice();
-            while !remaining.is_empty()
-                && !stop.load(Ordering::Acquire)
-                && !cancellation.requested()
-            {
+            while !remaining.is_empty() && !stop.load(Ordering::Acquire) {
                 match writer.write(remaining) {
                     Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
                     Ok(length) => remaining = &remaining[length..],

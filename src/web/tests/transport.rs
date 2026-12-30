@@ -324,3 +324,45 @@ fn an_interrupted_redirect_reports_its_last_response_within_one_budget() {
     let ms = elapsed_ms(&result);
     assert!((1_900..2_800).contains(&ms), "{result:?}");
 }
+
+#[test]
+fn non_redirect_responses_ignore_unparseable_location_headers() {
+    let (_home, _workspace, area) = area();
+    let server = Server::start(|listener, stop| {
+        let mut stream = accept(&listener, &stop).unwrap();
+        server::read_request(&mut stream).unwrap();
+        stream
+            .write_all(
+                b"HTTP/1.1 201 Created\r\nLocation: urn:example:item 1\r\nContent-Type: text/plain\r\nContent-Length: 7\r\nConnection: close\r\n\r\ncreated",
+            )
+            .unwrap();
+    });
+    let result = execute(
+        &area,
+        &Value::object([
+            ("action", Value::string("download")),
+            ("url", Value::string(format!("{}/items", server.endpoint))),
+        ]),
+        &Cancellation::default(),
+    )
+    .unwrap();
+    assert_eq!(result.get("status"), Some(&Value::number(201)));
+    assert_eq!(result.get("bytes"), Some(&Value::number(7)));
+    server.finish();
+}
+
+#[test]
+fn non_string_method_is_rejected() {
+    let (_home, _workspace, area) = area();
+    let error = execute(
+        &area,
+        &Value::object([
+            ("action", Value::string("fetch")),
+            ("url", Value::string("http://127.0.0.1:1/")),
+            ("method", Value::number(123)),
+        ]),
+        &Cancellation::default(),
+    )
+    .unwrap_err();
+    assert!(error.contains("method"), "{error}");
+}

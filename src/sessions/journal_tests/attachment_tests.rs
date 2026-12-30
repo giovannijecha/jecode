@@ -6,7 +6,7 @@ fn clearing_the_last_draft_attachment_survives_journal_reload() {
     for text in ["", "Next request"] {
         let (_directory, _home, store, mut doc) = fixture();
         let image = store
-            .attachments()
+            .attachments(&doc.id)
             .import_bytes("shot.png", b"image")
             .unwrap();
         doc.input.draft = Draft::from_prompt(Prompt::new("Compare".into(), vec![image]));
@@ -26,7 +26,7 @@ fn clearing_the_last_draft_attachment_survives_journal_reload() {
 fn unsent_draft_attachments_survive_text_and_cursor_deltas() {
     let (_directory, _home, store, mut doc) = fixture();
     let image = store
-        .attachments()
+        .attachments(&doc.id)
         .import_bytes("shot.png", b"image")
         .unwrap();
     doc.input.draft = Draft::from_prompt(Prompt::new(String::new(), vec![image.clone()]));

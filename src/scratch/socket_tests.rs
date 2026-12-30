@@ -6,7 +6,7 @@ const CHILD: &str = "scratch::socket_tests::bind_socket_fixture";
 const SOCKET: &str = "a-programs-unix-control.sock";
 
 #[test]
-#[ignore = "owned subprocess fixture; launched through the bash tool"]
+#[ignore = "owned subprocess fixture; launched through the execute tool"]
 fn bind_socket_fixture() {
     let area = PathBuf::from(std::env::var_os("JECODE_TMP").unwrap());
     let temporary = std::env::temp_dir();
@@ -22,7 +22,7 @@ fn bind_socket_fixture() {
 }
 
 #[test]
-fn both_command_modes_can_bind_a_socket_with_a_long_session_home() {
+fn execute_can_bind_a_socket_with_a_long_session_home() {
     let directory = Directory::new();
     let project = Directory::new();
     let home = directory.path().join("long-".repeat(18));
@@ -40,49 +40,27 @@ fn both_command_modes_can_bind_a_socket_with_a_long_session_home() {
     tools.configure_temporary(area);
     let executable = std::env::current_exe().unwrap();
     let argv = ["--ignored", "--exact", CHILD, "--nocapture"];
-    let mut shortcut = None;
-    for arguments in [
-        Value::object([
-            ("executable", Value::string(executable.to_string_lossy())),
-            ("args", Value::Array(argv.map(Value::string).into())),
-        ]),
-        Value::object([
-            (
-                "env",
-                Value::object([(
-                    "SOCKET_FIXTURE",
-                    Value::string(executable.to_string_lossy()),
-                )]),
-            ),
-            (
-                "command",
-                Value::string(format!("\"$SOCKET_FIXTURE\" {}", argv.join(" "))),
-            ),
-        ]),
-    ] {
-        let result = tools.execute("bash", &arguments.encode());
-        assert_eq!(
-            result.get("exit_code"),
-            Some(&Value::number(0)),
-            "{result:?}"
-        );
-        let short = result
-            .get("stdout")
-            .and_then(Value::as_str)
-            .unwrap()
-            .lines()
-            .find_map(|line| line.strip_prefix("socket directory: "))
-            .unwrap();
-        assert_ne!(Path::new(short), root);
-        assert_eq!(fs::canonicalize(short).unwrap(), root);
-        assert!(
-            shortcut
-                .as_deref()
-                .is_none_or(|previous| previous == Path::new(short))
-        );
-        shortcut = Some(PathBuf::from(short));
-    }
-    let shortcut = shortcut.unwrap();
+    let arguments = Value::object([
+        ("executable", Value::string(executable.to_string_lossy())),
+        ("args", Value::Array(argv.map(Value::string).into())),
+    ]);
+    let result = tools.execute("execute", &arguments.encode());
+    assert_eq!(
+        result.get("root_exit_code"),
+        Some(&Value::number(0)),
+        "{result:?}"
+    );
+    let short = result
+        .get("stdout")
+        .and_then(|s| s.get("head"))
+        .and_then(Value::as_str)
+        .unwrap()
+        .lines()
+        .find_map(|line| line.strip_prefix("socket directory: "))
+        .unwrap();
+    assert_ne!(Path::new(short), root);
+    assert_eq!(fs::canonicalize(short).unwrap(), root);
+    let shortcut = PathBuf::from(short);
     let alias = shortcut.join("created.txt");
     let page = tools
         .execute_in(

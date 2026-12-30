@@ -24,11 +24,8 @@ fn resuming_retains_model_boundaries_raw_evidence_and_never_reexecutes_saved_too
                 "Inspecting",
                 vec![tool_call(
                     "command",
-                    "bash",
-                    Value::object([(
-                        "command",
-                        Value::string("printf 'once\\n' >> executions.txt"),
-                    )]),
+                    "execute",
+                    crate::test_support::execute_args(&["append:executions.txt:once\n"]),
                 )],
             ),
         ),
@@ -195,7 +192,7 @@ fn known_results_survive_crash_between_tool_result_and_turn_completion() {
         .unwrap()
         .as_str()
         .unwrap();
-    assert!(content.contains("bytes_written"));
+    assert!(content.contains("\"status\":\"created\""));
     assert!(!content.contains("unknown"));
     assert_eq!(
         std::fs::read_to_string(directory.path().join("saved.txt")).unwrap(),
@@ -227,13 +224,7 @@ fn storage_failure_before_tool_start_prevents_the_side_effect_and_keeps_a_valid_
     first.prepare_turn("Write").unwrap();
     let handle = first.sessions().unwrap();
     let id = handle.id();
-    let bucket = std::fs::read_dir(home.path().join("sessions"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let path = bucket.join(&id).join("session.jsonl");
+    let path = home.path().join("sessions").join(&id).join("session.jsonl");
     let original_permissions = std::fs::metadata(&path).unwrap().permissions();
     let mut permissions = original_permissions.clone();
     permissions.set_readonly(true);
@@ -261,13 +252,13 @@ fn the_first_streamed_text_is_on_disk_before_the_display_event() {
     current
         .run_turn("Stream the fixture", &mut |event| {
             if matches!(event, Event::Streaming { .. }) {
-                let bucket = std::fs::read_dir(home.path().join("sessions"))
-                    .unwrap()
-                    .next()
-                    .unwrap()
-                    .unwrap()
-                    .path();
-                assert!(bucket.join(&id).join("session.jsonl").exists());
+                assert!(
+                    home.path()
+                        .join("sessions")
+                        .join(&id)
+                        .join("session.jsonl")
+                        .exists()
+                );
                 let doc = crate::sessions::Store::new(home.path().to_path_buf(), directory.path())
                     .unwrap()
                     .fixture_load(&id)
@@ -313,13 +304,11 @@ fn failed_preparation_restores_ready_state_and_retry_submits_the_prompt_once() {
     }
     current.save_session().unwrap();
     let handle = current.sessions().unwrap();
-    let bucket = std::fs::read_dir(home.path().join("sessions"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let path = bucket.join(handle.id()).join("session.jsonl");
+    let path = home
+        .path()
+        .join("sessions")
+        .join(handle.id())
+        .join("session.jsonl");
     let before = std::fs::read(&path).unwrap();
     let original = std::fs::metadata(&path).unwrap().permissions();
     let mut readonly = original.clone();

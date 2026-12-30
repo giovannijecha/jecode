@@ -47,6 +47,11 @@ fn submit(app: &mut App, value: &str) {
     key(app, 13, 0);
 }
 
+fn steer(app: &mut App, value: &str) {
+    submit(app, value);
+    key(app, 84, 4); // Ctrl+T
+}
+
 /// Starts a turn and waits until its first response is streaming.
 fn start(app: &mut App, prompt: &str) {
     submit(app, prompt);
@@ -131,9 +136,10 @@ fn an_open_panel_does_not_defer_delivery_and_no_completion_shows_between_respons
     let fixture = HttpFixture::streaming(vec![gated(gate), gated_answer("Done.", last)]);
     let mut app = app(&home, &directory, &fixture);
     start(&mut app, "active");
-    submit(&mut app, "joined");
-    key(&mut app, 112, 0);
-    assert!(app.state.information.is_some());
+    steer(&mut app, "joined");
+    assert!(app.state.queue.steering());
+    app.dispatch("/mode".into()).unwrap();
+    assert!(app.state.selector.is_some());
     release.send(()).unwrap();
     wait_until(&mut app, |app| {
         rows(app).contains(&"user: joined".to_owned())
@@ -143,7 +149,7 @@ fn an_open_panel_does_not_defer_delivery_and_no_completion_shows_between_respons
     assert!(app.state.activity.is_some());
     assert_ne!(app.state.status, "Ready");
     assert!(app.state.queue.is_empty());
-    assert!(app.state.information.is_some());
+    assert!(app.state.selector.is_some());
     finish.send(()).unwrap();
     wait_until(&mut app, |app| app.worker.is_none());
     assert_eq!(
@@ -170,7 +176,7 @@ fn an_accepted_message_whose_notification_was_lost_is_shown_once_and_not_paused(
     ]);
     let mut app = app(&home, &directory, &fixture);
     start(&mut app, "active");
-    submit(&mut app, "joined");
+    steer(&mut app, "joined");
     release.send(()).unwrap();
     worker_finished(&app);
     // Drop every notification, including the acceptance.
@@ -202,7 +208,7 @@ fn quitting_before_polling_acceptance_saves_the_sent_prompt_in_history() {
     ]);
     let mut app = app(&home, &directory, &fixture);
     start(&mut app, "active");
-    submit(&mut app, "joined");
+    steer(&mut app, "joined");
     release.send(()).unwrap();
     worker_finished(&app);
     let handle = app.persistence.clone().unwrap();
@@ -225,7 +231,7 @@ fn quitting_after_acceptance_notification_is_lost_saves_prompt_history() {
     ]);
     let mut app = app(&home, &directory, &fixture);
     start(&mut app, "active");
-    submit(&mut app, "joined");
+    steer(&mut app, "joined");
     release.send(()).unwrap();
     worker_finished(&app);
     while app.worker.as_ref().unwrap().events.try_recv().is_ok() {}
@@ -248,7 +254,7 @@ fn quitting_after_acceptance_was_displayed_does_not_duplicate_prompt_history() {
     ]);
     let mut app = app(&home, &directory, &fixture);
     start(&mut app, "active");
-    submit(&mut app, "joined");
+    steer(&mut app, "joined");
     release.send(()).unwrap();
     wait_until(&mut app, |app| {
         rows(app).contains(&"user: joined".to_owned())
@@ -259,6 +265,38 @@ fn quitting_after_acceptance_was_displayed_does_not_duplicate_prompt_history() {
     let input = handle.store().fixture_load(&handle.id()).unwrap().input;
     assert_eq!(input.history, ["active", "joined"]);
     assert!(input.queued.is_empty());
+    assert_eq!(fixture.finish().len(), 2);
+}
+
+#[test]
+fn queued_prompt_waits_for_next_turn_unless_steered_with_ctrl_t() {
+    let home = Directory::new();
+    let directory = Directory::new();
+    let (release, gate) = mpsc::channel();
+    let fixture = HttpFixture::streaming(vec![
+        gated(gate),
+        Response::Json(200, completion("Next turn.", vec![])),
+    ]);
+    let mut app = app(&home, &directory, &fixture);
+    start(&mut app, "active");
+    submit(&mut app, "next");
+    assert!(!app.state.queue.steering());
+    release.send(()).unwrap();
+    // The active worker finishes without stealing the queued prompt mid-turn.
+    worker_finished(&app);
+    assert_eq!(app.state.queue.messages(), ["next"]);
+    wait_until(&mut app, |app| {
+        app.worker.is_none() && app.state.queue.is_empty()
+    });
+    assert_eq!(
+        rows(&app),
+        [
+            "user: active",
+            "assistant: Active.",
+            "user: next",
+            "assistant: Next turn."
+        ]
+    );
     assert_eq!(fixture.finish().len(), 2);
 }
 
@@ -508,13 +546,11 @@ fn a_save_failure_returns_the_message_to_the_composer() {
     start(&mut app, "active");
     submit(&mut app, "queued");
     let handle = app.persistence.clone().unwrap();
-    let bucket = std::fs::read_dir(home.path().join("sessions"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let path = bucket.join(handle.id()).join("session.jsonl");
+    let path = home
+        .path()
+        .join("sessions")
+        .join(handle.id())
+        .join("session.jsonl");
     let original = std::fs::metadata(&path).unwrap().permissions();
     let mut permissions = original.clone();
     permissions.set_readonly(true);

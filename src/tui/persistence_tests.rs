@@ -47,13 +47,8 @@ fn finish(app: &mut App) {
 }
 
 fn journal(home: &Directory, current: &App) -> std::path::PathBuf {
-    let bucket = std::fs::read_dir(home.path().join("sessions"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    bucket
+    home.path()
+        .join("sessions")
         .join(current.persistence.as_ref().unwrap().id())
         .join("session.jsonl")
 }
@@ -199,7 +194,7 @@ fn fresh_launch_is_empty_and_filtered_resume_restores_tools_local_details_and_un
     submit(&mut first, "First saved request");
     finish(&mut first);
     submit(&mut first, "/export");
-    first.apply_selection("fixture/other".into(), Effort::High, false);
+    first.apply_selection("fixture/other".into(), Effort::High);
     first
         .state
         .editor
@@ -246,7 +241,9 @@ fn fresh_launch_is_empty_and_filtered_resume_restores_tools_local_details_and_un
         std::fs::read_to_string(directory.path().join("file.txt")).unwrap(),
         "changed after save"
     );
-    assert!(resumed.state.items.iter().any(|item| matches!(item, state::Item::Tool { name, result: Some(_), last: Some(true), .. } if name == "write")));
+    assert!(resumed.state.items.iter().any(
+        |item| matches!(item, state::Item::Tool { name, result: Some(_), .. } if name == "write")
+    ));
     assert!(resumed.persistence.as_ref().unwrap().snapshot().records().iter().any(|record| matches!(record, crate::sessions::Record::Local { command, .. } if command == "/export")));
     let rows = resumed
         .state
@@ -257,7 +254,7 @@ fn fresh_launch_is_empty_and_filtered_resume_restores_tools_local_details_and_un
         .collect::<Vec<_>>()
         .join("\n");
     assert!(rows.contains("Answer preserved"));
-    assert!(rows.contains("file.txt"), "{rows}");
+    assert!(rows.contains("─ tool use ─"), "{rows}");
     let document = resumed.persistence.as_ref().unwrap().snapshot();
     let change = document
         .events
@@ -270,17 +267,6 @@ fn fresh_launch_is_empty_and_filtered_resume_restores_tools_local_details_and_un
         .unwrap();
     let original = crate::file_change::Change::between(None, "original").unwrap();
     assert_eq!(change, &original.value());
-    assert!(
-        resumed
-            .state
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                state::Item::Tool { presentation, .. } => Some(presentation),
-                _ => None,
-            })
-            .all(|presentation| presentation.duration().is_none())
-    );
     assert!(!rows.contains("[restored tool"));
     assert!(!rows.contains("Saved JECODE-SESSION-"));
     assert!(!rows.contains("Resumed "));
@@ -392,6 +378,7 @@ fn resume_rejects_another_folder_and_new_transfers_only_unsent_input() {
         other.state.notice.as_ref(),
         Some(notice) if matches!(notice.kind, Kind::Error)
     ));
+    other.state.history.record("already accepted");
     other.state.editor.replace("saved draft".into());
     other.state.queue.push("next request").unwrap();
     other.capture_input();
@@ -399,7 +386,10 @@ fn resume_rejects_another_folder_and_new_transfers_only_unsent_input() {
     other.dispatch("/new".into()).unwrap();
     assert_ne!(other.persistence.as_ref().unwrap().id(), old.id());
     assert!(!old.snapshot().input.meaningful());
+    assert_eq!(old.snapshot().input.history, ["already accepted"]);
+    assert!(other.state.history.snapshot().is_empty());
     let input = other.persistence.as_ref().unwrap().snapshot().input;
+    assert!(input.history.is_empty());
     assert_eq!(input.draft.text, "saved draft");
     assert_eq!(input.queued, ["next request"]);
     assert!(
@@ -523,17 +513,11 @@ fn a_failed_new_checkpoint_keeps_the_current_model_context_and_input() {
     let directory = Directory::new();
     let mut current = app(&home, &directory, "http://127.0.0.1:1/chat/completions");
     saved_exchange(&current);
-    current.apply_selection("fixture/current".into(), Effort::High, false);
+    current.apply_selection("fixture/current".into(), Effort::High);
     current.state.editor.replace("keep this draft".into());
     current.persist_input(true);
     let id = current.persistence.as_ref().unwrap().id();
-    let bucket = std::fs::read_dir(home.path().join("sessions"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let path = bucket.join(&id).join("session.jsonl");
+    let path = home.path().join("sessions").join(&id).join("session.jsonl");
     let original = std::fs::metadata(&path).unwrap().permissions();
     let mut readonly = original.clone();
     readonly.set_readonly(true);

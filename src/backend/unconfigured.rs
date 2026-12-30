@@ -90,6 +90,7 @@ impl Service for Unconfigured {
     fn id(&self) -> &'static str {
         self.id
     }
+    #[cfg(test)]
     fn with_credential(&self, key: String) -> Result<Arc<dyn Service>, String> {
         Ok(Services::for_backend(self.id, key)?.inner)
     }

@@ -142,11 +142,8 @@ fn an_empty_completion_is_retried_without_replaying_a_completed_tool() {
                 "",
                 vec![tool_call(
                     "once",
-                    "bash",
-                    Value::object([(
-                        "command",
-                        Value::string("printf 'once\\n' >> executions.txt"),
-                    )]),
+                    "execute",
+                    crate::test_support::execute_args(&["append:executions.txt:once\n"]),
                 )],
             ),
         ),

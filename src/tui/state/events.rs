@@ -95,7 +95,6 @@ impl State {
                         self.output_changed();
                     }
                 } else {
-                    self.close_tools();
                     self.items.push(Item::Streaming { text });
                     self.output_changed();
                 }
@@ -114,28 +113,15 @@ impl State {
                     self.message(Kind::Assistant, &text);
                 }
             }
-            Event::ToolStarted {
-                id,
-                name,
-                arguments,
-            } => {
+            Event::ToolStarted { id, name, .. } => {
                 self.status = "Working…".into();
-                // The plan lives in /todo; only the call creating one has a row.
-                if name == "todo_list" && !self.todo_calls.creates(&arguments) {
-                    return;
-                }
-                if let Some(last) = self.open_branch() {
-                    *last = Some(false);
-                }
                 self.items.push(Item::Tool {
                     id,
                     name,
-                    arguments,
                     result: None,
-                    last: None,
                     presentation: Presentation {
                         trace_group: self.tool_details.trace_group,
-                        ..Presentation::live()
+                        ..Presentation::default()
                     },
                 });
                 let index = self.items.len() - 1;
@@ -146,20 +132,14 @@ impl State {
             Event::ToolFinished {
                 id, name, result, ..
             } => {
-                if name == "todo_list" {
-                    self.todo_calls.finished(&result);
-                }
                 if let Some(index) = self.items.iter().rposition(|item| {
                     matches!(item, Item::Tool { id: candidate, name: tool, result: None, .. }
                         if candidate == &id && tool == &name)
                 }) && let Item::Tool {
-                    result: captured,
-                    presentation,
-                    ..
+                    result: captured, ..
                 } = &mut self.items[index]
                 {
                     *captured = Some(result);
-                    presentation.finish();
                     self.output_changed();
                     self.completed_tool(index);
                 }

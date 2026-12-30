@@ -246,3 +246,59 @@ fn unsupported_legacy_call_type_is_rejected() {
     ]);
     assert!(ToolCall::parse(&wrong).is_err());
 }
+
+#[test]
+fn sanitize_for_history_strips_execute_env_across_portable_and_provider_views() {
+    let args = Value::object([
+        ("executable", Value::string("cargo")),
+        ("args", Value::Array(vec![Value::string("test")])),
+        (
+            "env",
+            Value::object([("CUSTOM_SECRET", Value::string("top-secret-value"))]),
+        ),
+    ]);
+    let mut message = Value::object([
+        ("role", Value::string("assistant")),
+        ("content", Value::string("")),
+        (
+            "tool_calls",
+            Value::Array(vec![Value::object([
+                ("id", Value::string("c1")),
+                ("name", Value::string("execute")),
+                ("arguments", Value::string(args.encode())),
+            ])]),
+        ),
+        (
+            "openai_items",
+            Value::Array(vec![Value::object([
+                ("type", Value::string("function_call")),
+                ("call_id", Value::string("c1")),
+                ("name", Value::string("execute")),
+                ("arguments", Value::string(args.encode())),
+            ])]),
+        ),
+        (
+            "anthropic_blocks",
+            Value::Array(vec![Value::object([
+                ("type", Value::string("tool_use")),
+                ("id", Value::string("c1")),
+                ("name", Value::string("execute")),
+                ("input", args.clone()),
+            ])]),
+        ),
+    ]);
+    stamp(&mut message, &Origin::new("openai", "gpt-5"));
+    sanitize_for_history(&mut message);
+    let encoded = message.encode();
+    assert!(!encoded.contains("top-secret-value"), "{encoded}");
+    assert!(!encoded.contains("CUSTOM_SECRET"), "{encoded}");
+    assert!(encoded.contains("cargo"), "{encoded}");
+
+    let mut event_args = args;
+    sanitize_tool_arguments("execute", &mut event_args);
+    assert!(event_args.get("env").is_none());
+    assert_eq!(
+        event_args.get("executable").and_then(Value::as_str),
+        Some("cargo")
+    );
+}

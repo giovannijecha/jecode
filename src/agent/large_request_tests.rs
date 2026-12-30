@@ -93,7 +93,8 @@ fn large_images_survive_native_write_and_avanti_without_replaying_the_write() {
     client.fixture_inputs(&["text", "image"]);
     let mut agent = Agent::new(client, Tools::new(project.path()).unwrap());
     agent.enable_sessions(home.path()).unwrap();
-    let pool = agent.sessions().unwrap().store().attachments();
+    let handle = agent.sessions().unwrap();
+    let pool = handle.store().attachments(&handle.id());
     let image_a = pool.import_bytes("first.png", &png_a).unwrap();
     let image_b = pool.import_bytes("second.png", &png_b).unwrap();
     let prompt = Prompt::new(

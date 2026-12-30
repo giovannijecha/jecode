@@ -16,11 +16,11 @@ fn unfinished_commands_do_not_block_later_calls_and_survive_the_turn() {
         )
     };
     let command = |id: &str, wait: Option<usize>| {
-        let mut args = Value::object([("command", Value::string(gate("go")))]);
+        let mut args = crate::test_support::execute_args(&["wait:go", "out:finished"]);
         if let (Some(wait), Value::Object(fields)) = (wait, &mut args) {
             fields.insert("wait_ms".into(), Value::number(wait));
         }
-        tool_call(id, "bash", args)
+        tool_call(id, "execute", args)
     };
     let fixture = HttpFixture::new(vec![
         (
@@ -54,7 +54,7 @@ fn unfinished_commands_do_not_block_later_calls_and_survive_the_turn() {
     let observer = agent.processes();
     let running = observer.processes().unwrap();
     let mut process_ids = Vec::new();
-    for (id, yielded) in [("default", true), ("explicit", false)] {
+    for id in ["default", "explicit"] {
         let message = saved
             .messages
             .iter()
@@ -67,7 +67,6 @@ fn unfinished_commands_do_not_block_later_calls_and_survive_the_turn() {
             receipt.get("status").and_then(Value::as_str),
             Some("running")
         );
-        assert_eq!(receipt.get("yielded").is_some(), yielded);
         let pid = receipt.get("process_id").and_then(Value::as_str).unwrap();
         assert!(running.iter().any(|process| process.id == pid));
         process_ids.push(pid.to_owned());
@@ -88,7 +87,7 @@ fn unfinished_commands_do_not_block_later_calls_and_survive_the_turn() {
     wait_for(|| observer.completions_since(0).1.len() == process_ids.len());
     for finished in observer.completions_since(0).1 {
         assert!(process_ids.contains(&finished.id));
-        assert_eq!(finished.status, "exited");
+        assert_eq!(finished.status, "completed");
         assert_eq!(finished.exit_code, Some(0));
     }
     assert_eq!(fixture.finish().len(), 2);

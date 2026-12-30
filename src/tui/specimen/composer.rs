@@ -1,21 +1,12 @@
-// The lower area painted by the real composer renderer for review in a native
-// terminal: cargo test --locked --offline specimen::composer -- --ignored --nocapture
+//! Synthetic composer states for the exported design gallery.
 use std::time::{Duration, Instant};
 
 use crate::context::Status;
 use crate::tui::{
     activity::Activity,
     feedback::Feedback,
-    line::Line,
     state::{Kind, State},
-    theme::{MUTED, STRONG},
-    view,
 };
-
-const WIDE: usize = 80;
-const NARROW: usize = 44;
-const MODEL: &str = "anthropic/claude-sonnet-5.5";
-const DIRECTORY: &str = r"C:\Projects\example";
 
 /// A provider usage snapshot shown by the footer: 122,400 of 200,000 tokens.
 const STATUS: Status = Status {
@@ -60,7 +51,7 @@ pub(super) fn states(columns: usize) -> Vec<(&'static str, State)> {
     );
 
     let mut variation = state(columns);
-    let prefix = "p".repeat(columns.saturating_sub(4));
+    let prefix = "p".repeat(columns.saturating_sub(7));
     variation.editor.insert(&format!("{prefix}葛\u{e0100}Z"));
     // Put the caret on Z at the wrap edge, not on the selector.
     variation.editor.cursor -= 1;
@@ -113,7 +104,7 @@ pub(super) fn states(columns: usize) -> Vec<(&'static str, State)> {
 
     let mut reconnecting = state(columns);
     working(&mut reconnecting, 64.0);
-    reconnecting.progress = Some(
+    reconnecting.recovery = Some(
         Feedback::progress(
             Kind::Warning,
             "Reconnecting · attempt 2 · connection reset by peer",
@@ -152,31 +143,4 @@ pub(super) fn states(columns: usize) -> Vec<(&'static str, State)> {
         ("Completed turn tools", inspection),
         ("Reconnecting", reconnecting),
     ]
-}
-
-fn heading(rows: &mut Vec<(Line, usize)>, title: &str) {
-    rows.push((Line::default(), WIDE));
-    rows.push((Line::new(title, STRONG.bold()), WIDE));
-    rows.push((Line::default(), WIDE));
-}
-
-#[test]
-#[ignore = "prints the composer specimen for review in a native terminal"]
-fn composer() {
-    let mut rows = Vec::new();
-    for columns in [WIDE, NARROW] {
-        heading(&mut rows, &format!("Composer  ·  {columns} columns"));
-        for (title, state) in states(columns) {
-            rows.push((Line::new(title, MUTED), columns));
-            for line in view::composer_frame(&state, MODEL, DIRECTORY).live {
-                rows.push((line, columns));
-            }
-            rows.push((Line::default(), columns));
-        }
-    }
-    let painted: String = rows
-        .iter()
-        .map(|(line, columns)| format!("{}\n", line.paint(*columns)))
-        .collect();
-    print!("{painted}");
 }

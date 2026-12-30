@@ -1,5 +1,6 @@
 use super::*;
 use std::io::{Read, Write};
+use std::net::TcpStream;
 
 fn send_callback(port: u16, target: &[u8]) -> String {
     let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();

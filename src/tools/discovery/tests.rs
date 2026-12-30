@@ -248,12 +248,23 @@ fn search_returns_line_context_exact_match_bytes_and_live_pagination() {
     assert_eq!(lines.len(), 3);
     let matched = &lines[1];
     assert_eq!(matched.get("line"), Some(&Value::number(2)));
-    assert_eq!(matched.get("byte_offset"), Some(&Value::number(8)));
+    assert_eq!(matched.get("match_byte_offset"), Some(&Value::number(0)));
     assert_eq!(matched.get("text"), Some(&Value::string("needle one")));
     assert!(matched.get("text_truncated").is_none());
     assert_eq!(lines[0].get("text"), Some(&Value::string("before")));
     assert_eq!(lines[2].get("line"), Some(&Value::number(3)));
     assert_eq!(first.get("next_offset"), Some(&Value::number(2)));
+    // Default context is 0 (matching lines only).
+    let default_ctx = run(&root, "search", [("query", Value::string("needle"))]);
+    assert_eq!(
+        default_ctx.get("blocks").unwrap().as_array().unwrap()[0]
+            .get("lines")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     let second = run(
         &root,
         "search",
@@ -303,52 +314,35 @@ fn search_is_literal_ascii_case_optional_and_retains_unicode() {
 }
 
 #[test]
-fn regex_search_folds_only_ascii_in_literals_and_classes() {
-    let (_directory, root) = fixture();
-    put(&root, "case.txt", "ÉA\néA\n");
-    for query in ["^éa$", "^[é][a-z]$"] {
-        let result = run(
-            &root,
-            "search",
-            [
-                ("query", Value::string(query)),
-                ("regex", Value::Bool(true)),
-                ("case_sensitive", Value::Bool(false)),
-            ],
-        );
-        let hits = crate::test_support::search_hits(&result);
-        assert_eq!(hits.len(), 1, "{query}");
-        assert_eq!(hits[0].get("line"), Some(&Value::number(2)));
-    }
-}
-
-#[test]
-fn search_supports_extended_regex_with_gitignore_case_folding_and_byte_offsets() {
+fn search_supports_exclude_gitignore_case_folding_and_line_relative_offsets() {
     let (_directory, root) = fixture();
     put(&root, ".gitignore", "ignored.txt\n");
     put(&root, "ignored.txt", "fn ignored_123() {}\n");
+    put(&root, "vendor/skip.rs", "fn alpha_42() {}\n");
     put(
         &root,
         "code.rs",
-        "header\r\nfn alpha_42() {}\r\nFN BETA_99() {}\r\nliteral a.*b\r\n",
+        "header\r\n  fn alpha_42() {}\r\n  FN ALPHA_42() {}\r\n",
     );
     let matched = run(
         &root,
         "search",
         [
-            ("query", Value::string(r"^fn\s+(alpha|beta)_\d+\(")),
-            ("regex", Value::Bool(true)),
-            ("context", Value::number(0)),
+            ("query", Value::string("fn alpha_42(")),
+            ("exclude", Value::Array(vec![Value::string("vendor/")])),
         ],
     );
     assert_eq!(paths(&matched, "blocks"), ["code.rs"]);
     assert_eq!(matched.get("matches_returned"), Some(&Value::number(1)));
     let hit = crate::test_support::search_hits(&matched)[0];
     assert_eq!(hit.get("line"), Some(&Value::number(2)));
-    assert_eq!(hit.get("byte_offset"), Some(&Value::number(8)));
+    assert_eq!(hit.get("match_byte_offset"), Some(&Value::number(2)));
     let read = super::super::files::read_page(
         &root.join("code.rs"),
-        &Value::object([("byte_offset", hit.get("byte_offset").unwrap().clone())]),
+        &Value::object([
+            ("offset", hit.get("line").unwrap().clone()),
+            ("byte_offset", hit.get("match_byte_offset").unwrap().clone()),
+        ]),
         &Cancellation::default(),
         &crate::redact::Redactor::empty(),
     )
@@ -358,31 +352,24 @@ fn search_supports_extended_regex_with_gitignore_case_folding_and_byte_offsets()
             .unwrap()
             .as_str()
             .unwrap()
-            .starts_with("fn alpha_42()")
+            .starts_with("2: fn alpha_42()")
     );
 
     let folded = run(
         &root,
         "search",
         [
-            ("query", Value::string(r"^fn\s+(alpha|beta)_\d+\(")),
-            ("regex", Value::Bool(true)),
+            ("query", Value::string("fn alpha_42(")),
             ("case_sensitive", Value::Bool(false)),
-            ("context", Value::number(0)),
+            ("exclude", Value::Array(vec![Value::string("vendor/")])),
         ],
     );
     assert_eq!(folded.get("matches_returned"), Some(&Value::number(2)));
 
-    let invalid = execute(
-        &root,
-        "search",
-        &Value::object([
-            ("query", Value::string("(unclosed")),
-            ("regex", Value::Bool(true)),
-        ]),
-        &Cancellation::default(),
-    );
-    assert!(invalid.is_err());
+    // Removed regex parameter is rejected by the tool contract.
+    let tools = crate::tools::Tools::new(&root).unwrap();
+    let rejected = tools.execute("search", r#"{"query":"fn","regex":true}"#);
+    assert!(rejected.get("error").is_some(), "{rejected:?}");
 }
 
 #[test]
@@ -398,21 +385,26 @@ fn long_line_search_streams_across_utf8_and_chunk_boundaries_and_can_be_read_aga
     assert!(result.encode().len() <= crate::tools::OUTPUT_LIMIT);
     let matched = crate::test_support::search_hits(&result)[0];
     assert_eq!(
-        matched.get("byte_offset"),
+        matched.get("match_byte_offset"),
         Some(&Value::number(16 * 1024 - 1))
     );
-    assert_eq!(matched.get("text_truncated"), Some(&Value::Bool(true)));
-    assert!(
-        matched
-            .get("text")
-            .unwrap()
-            .as_str()
-            .unwrap()
-            .contains("🙂needle")
+    assert_eq!(
+        matched.get("byte_offset"),
+        Some(&Value::number(16 * 1024 - 1 + "🙂needle".len() / 2 - 512))
     );
+    assert_eq!(matched.get("text_truncated"), Some(&Value::Bool(true)));
+    let text = matched.get("text").unwrap().as_str().unwrap();
+    assert!(text.len() <= 1024);
+    assert!(text.contains("🙂needle"));
     let read = super::super::files::read_page(
         &root.join("long.txt"),
-        &Value::object([("byte_offset", matched.get("byte_offset").unwrap().clone())]),
+        &Value::object([
+            ("offset", matched.get("line").unwrap().clone()),
+            (
+                "byte_offset",
+                matched.get("match_byte_offset").unwrap().clone(),
+            ),
+        ]),
         &Cancellation::default(),
         &crate::redact::Redactor::empty(),
     )
@@ -422,8 +414,41 @@ fn long_line_search_streams_across_utf8_and_chunk_boundaries_and_can_be_read_aga
             .unwrap()
             .as_str()
             .unwrap()
-            .starts_with("🙂needle")
+            .starts_with("1: 🙂needle")
     );
+}
+
+#[test]
+fn wide_search_windows_stay_centered_and_locatable_even_on_a_context_line() {
+    let (_directory, root) = fixture();
+    let prefix = "x".repeat(16 * 1024 - 1);
+    for size in [1, 1023, 1024, 1025, 2048, 33000] {
+        let query = "A".repeat(size);
+        let line = format!("{prefix}{query}{}", "z".repeat(1200));
+        put(&root, "wide", format!("{line}\r\n{line}"));
+        let result = run(
+            &root,
+            "search",
+            [
+                ("query", Value::string(&query)),
+                ("context", Value::number(1)),
+                ("limit", Value::number(1)),
+            ],
+        );
+        let block = &result.get("blocks").unwrap().as_array().unwrap()[0];
+        let lines = block.get("lines").unwrap().as_array().unwrap();
+        assert_eq!(lines.len(), 2);
+        let start = prefix.len() + size / 2 - 512;
+        for (index, row) in lines.iter().enumerate() {
+            assert_eq!(row.get("match_byte_offset").is_some(), index == 0);
+            let offset = row.get("byte_offset").and_then(Value::as_usize).unwrap();
+            assert!(offset.abs_diff(start) <= 1, "size={size}, offset={offset}");
+            assert_eq!(
+                row.get("text").unwrap().as_str(),
+                Some(&line[offset..offset + 1024])
+            );
+        }
+    }
 }
 
 #[test]

@@ -252,12 +252,13 @@ fn inspect_catalog_restricts_nested_actions_and_respects_delegation() {
                 .iter()
                 .find(|t| t.get("name").and_then(Value::as_str) == Some(name))
         };
-        for name in ["read", "search", "list", "web", "process", "todo_list"] {
+        for name in ["read", "search", "list", "web", "process"] {
             assert!(find(name).is_some());
         }
         assert!(find("steps").is_none());
         assert!(find("goal").is_none());
         assert!(find("ask_user").is_none());
+        assert!(find("todo_list").is_none());
         assert_eq!(find("agent").is_some(), main);
         for name in ["exec", "write", "edit", "bash", "browser"] {
             assert!(find(name).is_none());

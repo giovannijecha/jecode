@@ -5,22 +5,24 @@
 //! The handle is weak: it neither extends processes nor survives the
 //! conversation that owned them.
 
-use super::{Completion, Entry, Registry, RootNotice, Scope, complete_prefix, legacy};
+use super::{Completion, Entry, Registry, RootNotice, Scope, complete_prefix};
 use crate::redact::Redactor;
+#[cfg(test)]
 use crate::tools::OUTPUT_LIMIT;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+#[cfg(test)]
 const ENDED: &str = "The conversation that owned these processes has ended";
+#[cfg(test)]
 const STREAMS: [&str; 2] = ["stdout", "stderr"];
 
 #[derive(Clone)]
 pub struct Observer {
     scope: Weak<Scope>,
-    session: Option<PathBuf>,
     redactor: Redactor,
 }
 
@@ -42,14 +44,9 @@ impl Notice {
 
 impl Registry {
     /// A local handle that never extends the conversation's processes.
-    pub(in crate::tools) fn observer(
-        &self,
-        redactor: Redactor,
-        session: Option<&Path>,
-    ) -> Observer {
+    pub(in crate::tools) fn observer(&self, redactor: Redactor) -> Observer {
         Observer {
             scope: Arc::downgrade(&self.scope.lock().unwrap()),
-            session: session.map(Path::to_owned),
             redactor,
         }
     }
@@ -95,18 +92,7 @@ impl Process {
         matches!(self.status, "running" | "stopping")
     }
 
-    /// A surviving application from an older build, not a runtime process.
-    pub fn legacy(&self) -> bool {
-        legacy::is_record(&self.id)
-    }
-
-    /// How long it ran, or has been running.
-    pub fn elapsed(&self) -> Duration {
-        self.finished
-            .map_or_else(|| self.started.elapsed(), |end| end - self.started)
-    }
-
-    /// The status, with the exit code when one is known.
+    #[cfg(test)]
     pub fn label(&self) -> String {
         if self.active()
             && let Some(root) = &self.root
@@ -114,14 +100,13 @@ impl Process {
             return format!("{} · {}", self.status, Self::root_detail(root));
         }
         match (self.status, self.exit_code) {
-            ("exited", Some(code)) => format!("exited {code}"),
-            ("timed_out", _) => "timed out".into(),
+            ("completed", Some(code)) => format!("exit {code}"),
             ("unknown", _) => "outcome unknown".into(),
             (status, _) => status.into(),
         }
     }
 
-    /// Both local interfaces show the root separately from the live tree state.
+    #[cfg(test)]
     pub(crate) fn root_detail(root: &crate::process::RootExit) -> String {
         let code = root
             .exit_code
@@ -140,9 +125,9 @@ impl Process {
 pub enum Window {
     /// The newest bytes.
     Tail,
-    /// Bytes that end at this offset.
+    #[cfg(test)]
     Before(u64),
-    /// Bytes that start at this offset.
+    #[cfg(test)]
     After(u64),
 }
 
@@ -156,18 +141,15 @@ pub struct Page {
     pub length: u64,
 }
 
-/// The local UI drains monitor batches, independently of the model's notices.
+/// Lifecycle notices drained since a reader's cursor.
 #[derive(Default)]
 pub struct Observation {
     pub cursor: usize,
     pub notices: Vec<Notice>,
-    pub updates: Vec<crate::json::Value>,
-    pub deadline: Option<Instant>,
 }
 
 impl Observer {
-    /// Take updates and lifecycle notices under the same lock so an exit can
-    /// never overtake the last batch from its process.
+    /// Take lifecycle notices under one lock so order is preserved.
     pub fn notices_since(&self, cursor: usize) -> Observation {
         let mut seen = Observation {
             cursor,
@@ -180,9 +162,6 @@ impl Observer {
         let notices = &mut seen.notices;
         for entry in entries.iter() {
             let state = entry.state.lock().unwrap();
-            if let Some(update) = entry.take_update(&state, &mut seen.deadline, &self.redactor) {
-                seen.updates.push(update);
-            }
             if let Some((sequence, root)) = &state.root_notice
                 && *sequence > cursor
             {
@@ -201,50 +180,9 @@ impl Observer {
         seen
     }
 
-    #[cfg(test)]
-    fn terminal(&self, id: &str) -> Result<std::sync::Arc<crate::pty::Control>, String> {
-        let scope = self.scope.upgrade().ok_or(ENDED)?;
-        let entries = scope.entries.lock().unwrap();
-        let entry = entries
-            .iter()
-            .find(|entry| entry.id == id)
-            .ok_or_else(|| format!("No process {id} belongs to this conversation runtime"))?;
-        if entry.stop.requested() || entry.state.lock().unwrap().outcome.is_some() {
-            return Err("The process has ended or is stopping".into());
-        }
-        entry
-            .terminal
-            .clone()
-            .ok_or_else(|| "This process has no interactive terminal".into())
-    }
-
-    pub fn terminal_size(&self, id: &str) -> Option<(u16, u16)> {
-        let scope = self.scope.upgrade()?;
-        let entries = scope.entries.lock().unwrap();
-        entries
-            .iter()
-            .find(|entry| entry.id == id)?
-            .terminal
-            .as_ref()
-            .map(|terminal| terminal.size())
-    }
-
-    #[cfg(test)]
-    /// Writes local user input without creating a model message or tool call.
-    pub fn write_direct(&self, id: &str, bytes: &[u8]) -> Result<(), String> {
-        self.terminal(id)?
-            .write(bytes, &crate::cancel::Cancellation::default())
-    }
-
-    #[cfg(test)]
-    pub fn resize_direct(&self, id: &str, size: (u16, u16)) -> Result<(), String> {
-        self.terminal(id)?
-            .resize(size, &crate::cancel::Cancellation::default())
-    }
-
     /// Whether both handles observe the same conversation runtime.
     pub fn same(&self, other: &Self) -> bool {
-        Weak::ptr_eq(&self.scope, &other.scope) && self.session == other.session
+        Weak::ptr_eq(&self.scope, &other.scope)
     }
 
     /// Active processes in launch order, then finished ones, the latest
@@ -254,9 +192,6 @@ impl Observer {
         let entries = scope.entries.lock().unwrap();
         let mut processes: Vec<_> = entries.iter().map(|entry| self.process(entry)).collect();
         drop(entries);
-        if let Some(session) = self.session.as_deref() {
-            processes.extend(legacy::running(session, &self.redactor));
-        }
         processes.sort_by_key(|process| (!process.active(), std::cmp::Reverse(process.finished)));
         Some(processes)
     }
@@ -271,10 +206,15 @@ impl Observer {
     /// `cursor`; independent of what the model has received.
     #[cfg(test)]
     pub fn completions_since(&self, cursor: usize) -> (usize, Vec<Completion>) {
-        let Some(scope) = self.scope.upgrade() else {
-            return (cursor, Vec::new());
-        };
-        let completions = scope.completions_after(cursor, &self.redactor, |_| true);
+        let completions: Vec<_> = self
+            .notices_since(cursor)
+            .notices
+            .into_iter()
+            .filter_map(|notice| match notice {
+                Notice::Finished(done) => Some(done),
+                Notice::Root(_) => None,
+            })
+            .collect();
         let next = completions.last().map_or(cursor, |last| last.sequence);
         (next, completions)
     }
@@ -282,10 +222,15 @@ impl Observer {
     /// Root exits retained independently of the terminal completion cursor.
     #[cfg(test)]
     pub fn root_notices_since(&self, cursor: usize) -> (usize, Vec<super::RootNotice>) {
-        let Some(scope) = self.scope.upgrade() else {
-            return (cursor, Vec::new());
-        };
-        let notices = scope.root_notices_after(cursor, &self.redactor, |_| true);
+        let notices: Vec<_> = self
+            .notices_since(cursor)
+            .notices
+            .into_iter()
+            .filter_map(|notice| match notice {
+                Notice::Root(root) => Some(root),
+                Notice::Finished(_) => None,
+            })
+            .collect();
         let next = notices.last().map_or(cursor, |last| last.sequence);
         (next, notices)
     }
@@ -298,27 +243,8 @@ impl Observer {
     }
 
     #[cfg(test)]
-    /// Requests a stop without waiting for supervision or reading model output.
-    /// A finished process returns its final state unchanged.
     pub fn request_stop(&self, id: &str) -> Result<Process, String> {
-        self.request_stop_matching(id, None)
-    }
-
-    pub(crate) fn request_stop_matching(
-        &self,
-        id: &str,
-        confirmed: Option<&str>,
-    ) -> Result<Process, String> {
         let scope = self.scope.upgrade().ok_or(ENDED)?;
-        if legacy::is_record(id) {
-            let path = self.session.as_ref().ok_or(ENDED)?.join(id);
-            let mut app = legacy::live(&path)?.ok_or("Legacy application is no longer running")?;
-            if confirmed.is_some_and(|command| command != app.process(&self.redactor).command) {
-                return Err("Legacy application changed before stop".into());
-            }
-            app.stop()?;
-            return Ok(app.process(&self.redactor));
-        }
         let entry = scope
             .entries
             .lock()
@@ -335,24 +261,15 @@ impl Observer {
         Ok(self.process(&entry))
     }
 
-    /// Reads `window` of stream 0 (stdout) or 1 (stderr).
+    #[cfg(test)]
     pub fn read(&self, id: &str, stream: usize, window: Window) -> Result<Page, String> {
-        if legacy::is_record(id) {
-            return Ok(Page {
-                text: "Legacy applications have no saved output.".into(),
-                ..Page::default()
-            });
-        }
         let name = STREAMS.get(stream).ok_or("Unknown process stream")?;
         let scope = self.scope.upgrade().ok_or(ENDED)?;
-        // Holding the list lets cleanup wait for this bounded read; once
-        // cleanup has taken the list, no further read can begin.
         let entries = scope.entries.lock().unwrap();
         let entry = entries
             .iter()
             .find(|entry| entry.id == id)
             .ok_or_else(|| format!("No process {id} belongs to this conversation runtime"))?;
-        // A final state read first guarantees that the saved stream is complete.
         let finished = entry.state.lock().unwrap().outcome.is_some();
         read_window(
             &entry.streams[stream].path,
@@ -388,7 +305,7 @@ impl Observer {
     }
 }
 
-/// Reads at most `OUTPUT_LIMIT` saved bytes; see `read_bounded`.
+#[cfg(test)]
 pub(super) fn read_window(
     path: &Path,
     window: Window,
@@ -414,10 +331,12 @@ pub(super) fn read_bounded(
     let limit = limit as u64;
     let (mut start, end) = match window {
         Window::Tail => (length.saturating_sub(limit), length),
+        #[cfg(test)]
         Window::Before(end) => {
             let end = end.min(length);
             (end.saturating_sub(limit), end)
         }
+        #[cfg(test)]
         Window::After(start) => {
             let start = start.min(length);
             (start, start.saturating_add(limit).min(length))
@@ -426,7 +345,11 @@ pub(super) fn read_bounded(
     file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
     (&mut file).take(end - start).read_to_end(&mut bytes)?;
-    if start > 0 && !matches!(window, Window::After(_)) {
+    #[cfg(test)]
+    let skip_leading = !matches!(window, Window::After(_));
+    #[cfg(not(test))]
+    let skip_leading = true;
+    if start > 0 && skip_leading {
         let skip = bytes
             .iter()
             .take(3)

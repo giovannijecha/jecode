@@ -9,7 +9,6 @@ use std::sync::{
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-mod recovery;
 
 static NEXT_CHANNEL: AtomicU64 = AtomicU64::new(0);
 
@@ -132,24 +131,54 @@ impl Terminal {
         self.child.kill().unwrap();
         self.child.wait().unwrap();
     }
+    fn restore_modes(&self) {
+        let Some((input, output, code_page, title)) = &self.modes else {
+            return;
+        };
+        let Ok(executable) = crate::native::helper("terminal") else {
+            return;
+        };
+        let mut command = Command::new(executable);
+        command
+            .args([
+                "restore".into(),
+                input.to_string(),
+                output.to_string(),
+                code_page.to_string(),
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::null());
+        let Ok(mut child) = crate::auth::isolate_environment(&mut command).spawn() else {
+            eprintln!("Could not restore Windows console modes.");
+            return;
+        };
+        // A full console title can exceed the command-line limit once encoded.
+        // Feed it on a pipe while retaining the existing recovery deadline.
+        let mut input = child.stdin.take().unwrap();
+        let title = title.clone();
+        let writer = thread::spawn(move || writeln!(input, "{title}"));
+        let restored = matches!(
+            super::wait_or_kill(&mut child, Duration::from_secs(5)),
+            Ok(status) if status.success()
+        );
+        let sent = writer.join().is_ok_and(|result| result.is_ok());
+        if restored && sent {
+            return;
+        }
+        let _ = write!(io::stdout(), "{}", super::LEAVE);
+        let _ = io::stdout().flush();
+        eprintln!("Could not restore Windows console modes.");
+    }
 }
 
 impl Drop for Terminal {
     fn drop(&mut self) {
         let _ = self.control.write_all(b"S");
-        let started = Instant::now();
-        while matches!(self.child.try_wait(), Ok(None))
-            && started.elapsed() < Duration::from_secs(2)
-        {
-            thread::sleep(Duration::from_millis(10));
-        }
-        let failed = !matches!(self.child.try_wait(), Ok(Some(status)) if status.success());
-        if matches!(self.child.try_wait(), Ok(None)) {
-            let _ = write!(io::stdout(), "{}", super::LEAVE);
-            let _ = io::stdout().flush();
-            let _ = self.child.kill();
-        }
-        let _ = self.child.wait();
+        let failed = !matches!(
+            super::wait_or_kill(&mut self.child, Duration::from_secs(2)),
+            Ok(status) if status.success()
+        );
         if failed {
             self.restore_modes();
         }
@@ -213,9 +242,6 @@ fn parse(line: &str) -> Input {
     }
 }
 
-#[cfg(test)]
-#[path = "windows/burst_regression_tests.rs"]
-mod burst_regression_tests;
 #[cfg(test)]
 mod measurement_tests;
 #[cfg(test)]

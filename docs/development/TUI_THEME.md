@@ -26,9 +26,9 @@ valid reply arrives within 800 ms on Windows, the native console adapter uses
 entry, captured before entering the alternate screen. Without any answer the
 terminal counts as dark. The answer only picks inks; it never adds a background.
 
-`Settings › Theme` saves the choice once a default model exists; before that
-it lasts for the session. It applies at once to the current conversation and
-to new ones, and repaints the screen.
+Change the saved choice with `jecode settings set theme <auto|dark|light>` or
+by editing `appearance.theme` in `config.json`. New TUI sessions apply the
+saved theme at startup.
 
 Colour is 24-bit on Windows and on Linux terminals that declare it through
 `COLORTERM`, `TERM`, `TERM_PROGRAM` or their own variable. Other terminals, such as
@@ -46,7 +46,7 @@ Text roles, with the ink for each kind of terminal:
 
 | Role | Dark | Light | Use |
 | --- | --- | --- | --- |
-| `STRONG` | `#EFF0F3` | `#191B1D` | Drafts, submitted answers to questions, titles, option names, field values and keys. |
+| `STRONG` | `#EFF0F3` | `#191B1D` | Drafts, titles, option names, field values and keys. |
 | `LIT`, `ACCENT` | `STRONG` | `STRONG` | Neutral emphasis for chips, links, matches and current values. |
 | `BODY` | `#D1D2D6` | `#2C2E31` | Assistant reply dots, prose and diagnostics. |
 | `CODE_TEXT` | `#D1D2D6` | `#2C2E31` | Default code, inline code and diff text. |
@@ -78,24 +78,23 @@ Use a surface only for the content it identifies:
 | Surface | Dark | Light | Use |
 | --- | --- | --- | --- |
 | `BASE` | terminal default | terminal default | Every cell without a surface, in both themes. |
-| `USER_SURFACE` | `#292A2F` | `#E6E8EC` | Full rows for sent requests; only the text of submitted answers to questions. |
+| `USER_SURFACE` | `#292A2F` | `#E6E8EC` | Full rows for sent requests. |
 | `SELECTED_SURFACE` | `#3A3B42` | `#D8DBE0` | The focused option row. |
 | `BADGE_IDLE` | `#3A3B42` | `#D8DBE0` | Attachments, references and folded pastes. |
 | `CODE_SURFACE` | `#212226` | `#EEF0F4` | Inline code (`INLINE_CODE_SURFACE`). |
-| `DIFF_ADDED_SURFACE` / `DIFF_REMOVED_SURFACE` | `#1A2A1F` / `#312026` | `#DCF2DF` / `#FFE4E4` | Added and removed diff rows. |
-| `DIFF_ADDED_STRONG` / `DIFF_REMOVED_STRONG` | `#2C4A33` / `#523039` | `#C8ECCE` / `#FFD5D5` | Paired changed fragments. |
 
-The diff surface tokens are distinct from the syntax inks. Fenced diffs use
-coloured `+` and `-` markers on the terminal background.
+Fenced diffs use coloured `+` and `-` markers on the terminal background.
 
 ## Screen and grid
 
 The conversation starts at the top without a header. A new conversation
 opens directly on the empty composer after setup. The bottom of the screen
 holds the composer between two `HAIRLINE` rules and the footer.
-[Panels](#panels) open in the same space. The draft and
-its block caret start at column 0 with no prefix. Wrapped lines align with
-the draft. A long draft scrolls around the caret.
+[Panels](#panels) open in the same space. From seven columns up, the composer
+opens with an upright `→ ` in `STRONG` and aligns wrapped lines at column 2
+with two cells of right breathing room, matching sent requests. Below seven
+columns, the draft and its block caret start at column 0 with no prefix. A long
+draft scrolls around the caret.
 
 The footer shows the active mode and working directory at the left, the model,
 effort and context percentage at the right. It wraps to two rows on narrow
@@ -105,14 +104,15 @@ points of auto-compaction. It measures the input budget, not cache reuse.
 
 ## Activity and motion
 
-Show live activity after the latest message. Model activity starts at column 0
-without a marker. A live [tool row](#tool-rows) starts with `↳`. Keep elapsed
-time and the Esc hint on the right when space permits. A retry countdown uses
-`WARNING`. The live label disappears when that activity ends.
+Show live activity after the latest message. Turn phases (`Preparing request`,
+`Waiting for model`, `Thinking`, `Working`, `Writing the response`, `Stopping`)
+start at column 0 without a marker or per-tool target. Keep elapsed time and the
+Esc hint on the right when space permits. A retry countdown uses `WARNING`. The
+live label disappears when that activity ends.
 
 One motion frame is 100 ms. A neutral five-cell band (`S0 S1 S2 S1 S0`) moves
-one cell per frame through the active label. On tool rows only the verb
-shimmers. The arrow, target, time, shortcut and completed rows stay still.
+one cell per frame through the active phase label. Elapsed time, shortcut and
+completed rows stay still.
 
 Place the turn summary directly below the reply at the same inset. Show wall time,
 then `↑` input and `↓` output tokens and the share of input served from cache
@@ -121,9 +121,11 @@ whole facts when space runs out. Don't add a success glyph or status word.
 
 ## Conversation
 
-Start sent requests at column 0 in `MUTED.italic()`. Fill each row with
-`USER_SURFACE`, including the space after the last word and empty lines
-between paragraphs. Don't add padding. Attachment and reference chips
+Start sent requests with an upright `→ ` in `STRONG` at column 0 and muted
+italic text at column 2 (below four columns omit the inset), matching the
+composer and assistant prose. Fill each row with `USER_SURFACE`, including the
+space after the last word and empty lines between paragraphs. Don't add
+padding. Attachment and reference chips
 use `LIT` on `BADGE_IDLE`, with one cell of padding on each side.
 Keep the `$` and `@` prefixes. Shorten
 long references on screen only. The draft uses the same surface for folded
@@ -144,13 +146,12 @@ last row: `✕` in bold `BAD`, then the text in `BODY`.
 
 ## Tool rows
 
-Consecutive calls between messages share one neutral Trace row. Start with
-`↳` and show the actual operation and target. Completed rows use `DIM`. Show
-a command's exit code without changing the row's colour, even for a nonzero
-exit. Distinguish a root exit from a final outcome. A nonzero exit takes
-priority if space is limited. `+N` counts calls not shown. The row doesn't
-expand; [process output](../usage/INTERFACE.md#processes) belongs in `/process`.
-See [Tools](../usage/TOOLS.md) for the execution boundary.
+Consecutive calls between messages share one centered hairline rule: `─ tool use ─`
+for a single call, or `─ tool use · N ─` for a burst. The rules use `HAIRLINE`
+and the label uses `DIM`. On tiny terminals without room for flanking rules,
+center or truncate the label in `DIM`. The row never expands and never prints
+per-call targets, commands or exit codes. See [Tools](../usage/TOOLS.md) for the
+execution boundary.
 
 ### Code and diffs
 
@@ -170,23 +171,12 @@ movement hints first on narrow screens. A `┃` thumb in `MUTED` on a `│` trac
 in `FAINT` marks the visible part of a long list.
 
 - **Commands.** Slash completion and Ctrl+G use a continuous list with
-  descriptions. Align names with the first input cell. Highlight the focused
-  row across its width, with a bold name and no leading chevron. Keep the
-  description column fixed. A waiting command in Ctrl+G shows `after this turn`
+  descriptions. Start names at column 0, highlight the focused row across its
+  width with a bold name and no leading chevron, and keep the description
+  column fixed. A waiting command in Ctrl+G shows `after this turn`
   and cannot be selected. Slash completion can queue it.
-- **Choices.** Focus is not the current setting or a recorded answer. Use
-  `current` for the active value. In a question, `○` means unselected, `●`
-  selected. `recommended` is a suggestion, not a selection. The title shows
-  the question and its position in the request. In the transcript, inset each
-  question and its highlighted answer by two cells. Leave a blank row between
-  pairs. Markdown task lists still use `○` and `◉` with hanging wraps.
-- **Work views.** Insert details immediately below the selected row, before
-  the next item. Count items, not detail rows, for the list scrollbar.
-  `/todo` shows the current plan, the completed count over non-cancelled tasks
-  and the selected note (automatic for blocked tasks). `/agents` shows open
-  assignments and their results or reasons for waiting. `/process` lists
-  running processes before recent ones. Keep the selected output or error
-  stream separate from the stop confirmation.
+- **Choices.** Focus is not the current setting. Use `current` for the active
+  value. Markdown task lists use `○` and `◉` with hanging wraps.
 
 ## Reading back and exit
 

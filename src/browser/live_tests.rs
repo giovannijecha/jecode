@@ -3,10 +3,11 @@ use super::Registry;
 use crate::cancel::Cancellation;
 use crate::json::Value;
 use crate::scratch::Area;
-use crate::test_support::Directory;
+use crate::test_support::{
+    Directory,
+    server::{Server, accept},
+};
 use std::io::{Read, Write};
-use std::net::TcpListener;
-use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 const FORM: &str = r#"<!doctype html><title>Form fixture</title>
@@ -24,24 +25,13 @@ const NEXT: &str = "<!doctype html><title>Next fixture</title><p id=\"next\">Sec
 
 struct Site {
     url: String,
-    stop: Cancellation,
-    worker: Option<JoinHandle<()>>,
+    _server: Server<()>,
 }
 
 impl Site {
     fn new() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/", listener.local_addr().unwrap());
-        listener.set_nonblocking(true).unwrap();
-        let stop = Cancellation::default();
-        let stopping = stop.clone();
-        let worker = thread::spawn(move || {
-            while !stopping.requested() {
-                let Ok((mut socket, _)) = listener.accept() else {
-                    thread::sleep(Duration::from_millis(10));
-                    continue;
-                };
-                socket.set_nonblocking(false).unwrap();
+        let server = Server::start(|listener, stop| {
+            while let Ok(mut socket) = accept(&listener, &stop) {
                 socket
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();
@@ -69,18 +59,8 @@ impl Site {
             }
         });
         Self {
-            url,
-            stop,
-            worker: Some(worker),
-        }
-    }
-}
-
-impl Drop for Site {
-    fn drop(&mut self) {
-        self.stop.cancel();
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+            url: format!("{}/", server.endpoint),
+            _server: server,
         }
     }
 }
@@ -150,12 +130,6 @@ impl Session {
             u32::from_be_bytes(bytes[16..20].try_into().unwrap()),
             u32::from_be_bytes(bytes[20..24].try_into().unwrap()),
         )
-    }
-}
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        self.registry.stop_all();
     }
 }
 

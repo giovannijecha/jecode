@@ -21,34 +21,6 @@ fn local(after: usize, text: &str) -> Value {
 }
 
 #[test]
-fn recorded_read_steps_keep_paths_encoded_as_json_text() {
-    let args = json::parse(r#"{"steps":[{"tool":"read","arguments":{"paths":"[\"a\",\"b\"]"}}]}"#)
-        .unwrap();
-    let result = json::parse(
-        r#"{"steps":[{"tool":"read","result":{
-        "files":[{"path":"a"}],"result_file":"output:s:id:stdout","saved_files":1
-    }}]}"#,
-    )
-    .unwrap();
-    let mut records = Vec::new();
-    step_records(&mut records, "chain", &args, &result, &HashMap::new());
-    let Record::Tool {
-        arguments, result, ..
-    } = &records[0]
-    else {
-        panic!("expected a read card")
-    };
-    assert_eq!(
-        result.get("result_file").and_then(Value::as_str),
-        Some("output:s:id:stdout")
-    );
-    assert_eq!(
-        arguments.get("paths"),
-        Some(&Value::Array(vec![Value::string("a"), Value::string("b")]))
-    );
-}
-
-#[test]
 fn returned_turn_hides_reverted_compaction_but_keeps_unrelated_local_commands() {
     let directory = Directory::new();
     let mut doc = Document::new(
@@ -139,7 +111,6 @@ fn records_keep_event_order_at_each_boundary_and_match_reused_tool_ids() {
             Record::Collaboration { .. } => {
                 panic!("Unexpected collaboration in local-command fixture")
             }
-            Record::ProcessUpdate { .. } => panic!("Unexpected monitor update"),
             Record::ProcessFinished { .. } => {
                 panic!("Unexpected process completion in local-command fixture")
             }
@@ -219,65 +190,6 @@ fn resumed_agent_calls_keep_the_number_saved_with_their_collaborator() {
     assert_eq!(crate::events::target("agent", &calls[0]), "wait AGENT 1");
     assert_eq!(crate::events::target("agent", &calls[1]), "wait a5");
     assert_eq!(calls[0].get("id").and_then(Value::as_str), Some("a3"));
-}
-
-#[test]
-fn a_resumed_agent_step_keeps_its_number_too() {
-    let directory = Directory::new();
-    let mut doc = Document::new(
-        directory.path().to_path_buf(),
-        "fixture/model".into(),
-        Effort::Default,
-    )
-    .unwrap();
-    let wait = Value::object([
-        ("action", Value::string("wait")),
-        ("id", Value::string("a3")),
-    ]);
-    let step = Value::object([("tool", Value::string("agent")), ("arguments", wait)]);
-    doc.messages = vec![
-        message("system", "Fixture"),
-        message("user", "Review"),
-        Value::object([
-            ("role", Value::string("assistant")),
-            (
-                "tool_calls",
-                Value::Array(vec![stored_tool_call(
-                    "chain",
-                    "steps",
-                    Value::object([("steps", Value::Array(vec![step]))]),
-                )]),
-            ),
-        ]),
-        Value::object([
-            ("role", Value::string("tool")),
-            ("tool_call_id", Value::string("chain")),
-            (
-                "content",
-                Value::string(r#"{"steps":[{"tool":"agent","result":{}}]}"#),
-            ),
-        ]),
-    ];
-    doc.events = vec![Value::object([
-        ("type", Value::string("collaboration")),
-        ("after_message", Value::number(2)),
-        (
-            "records",
-            Value::Array(vec![Value::object([
-                ("id", Value::string("a3")),
-                ("number", Value::number(1)),
-            ])]),
-        ),
-    ])];
-    let arguments = doc
-        .records()
-        .into_iter()
-        .find_map(|record| match record {
-            Record::Tool { arguments, .. } => Some(arguments),
-            _ => None,
-        })
-        .unwrap();
-    assert_eq!(crate::events::target("agent", &arguments), "wait AGENT 1");
 }
 
 #[test]

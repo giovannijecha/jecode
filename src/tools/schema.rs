@@ -5,15 +5,12 @@ use std::sync::OnceLock;
 pub(super) mod actions;
 mod collaboration;
 mod web;
-mod work;
 
 pub(crate) const NO_BROWSER: &str = "jecode_no_browser";
-pub(crate) const NO_LIVE_ALERTS: &str = "jecode_no_live_alerts";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Audience {
     Child,
-    Single,
     Main,
 }
 
@@ -44,23 +41,19 @@ fn advertised(delegation: bool, system: Option<&Value>) -> &'static (Value, usiz
     } else {
         Mode::Full
     };
-    let audience = if !delegation {
-        Audience::Child
-    } else if mode == Mode::Full
-        && system.and_then(|s| s.get(NO_LIVE_ALERTS)) == Some(&Value::Bool(true))
-    {
-        Audience::Single
-    } else {
+    let audience = if delegation {
         Audience::Main
+    } else {
+        Audience::Child
     };
     catalog(audience, browser, mode)
 }
 
 fn catalog(audience: Audience, browser: bool, mode: Mode) -> &'static (Value, usize) {
-    type Slots = [OnceLock<(Value, usize)>; 3];
-    static FULL: Slots = [const { OnceLock::new() }; 3];
-    static WITHOUT_BROWSER: Slots = [const { OnceLock::new() }; 3];
-    static ANALYSIS: Slots = [const { OnceLock::new() }; 3];
+    type Slots = [OnceLock<(Value, usize)>; 2];
+    static FULL: Slots = [const { OnceLock::new() }; 2];
+    static WITHOUT_BROWSER: Slots = [const { OnceLock::new() }; 2];
+    static ANALYSIS: Slots = [const { OnceLock::new() }; 2];
     let slots = match (mode, browser) {
         (Mode::Inspect, _) => &ANALYSIS,
         (Mode::Full, true) => &FULL,
@@ -107,41 +100,7 @@ pub(super) fn integer(min: usize, max: Option<usize>) -> Value {
     value
 }
 
-fn notify() -> Value {
-    Value::object([
-        ("type", Value::string("object")),
-        (
-            "properties",
-            Value::object([
-                ("contains", strings()),
-                ("prefix", string()),
-                (
-                    "stream",
-                    Value::object([
-                        ("type", Value::string("string")),
-                        (
-                            "enum",
-                            Value::Array(["stdout", "stderr", "both"].map(Value::string).into()),
-                        ),
-                    ]),
-                ),
-            ]),
-        ),
-        ("additionalProperties", Value::Bool(false)),
-    ])
-}
-
-fn command_properties<const N: usize>(entries: [(&str, Value); N], live_alerts: bool) -> Value {
-    Value::Object(
-        entries
-            .into_iter()
-            .chain(live_alerts.then(|| ("notify", notify())))
-            .map(|(name, spec)| (name.into(), spec))
-            .collect(),
-    )
-}
-
-fn choices(items: &[&str]) -> Value {
+pub(super) fn choices(items: &[&str]) -> Value {
     Value::object([
         ("type", Value::string("string")),
         (
@@ -155,8 +114,20 @@ pub(super) fn boolean() -> Value {
     Value::object([("type", Value::string("boolean"))])
 }
 
-fn strings() -> Value {
+pub(super) fn strings() -> Value {
     Value::object([("type", Value::string("array")), ("items", string())])
+}
+
+pub(super) fn object(properties: Value, required: &[&str]) -> Value {
+    Value::object([
+        ("type", Value::string("object")),
+        ("properties", properties),
+        (
+            "required",
+            Value::Array(required.iter().map(|name| Value::string(*name)).collect()),
+        ),
+        ("additionalProperties", Value::Bool(false)),
+    ])
 }
 
 /// An edit's ordered replacements.
@@ -166,24 +137,16 @@ fn replacements() -> Value {
         ("minItems", Value::number(1)),
         (
             "items",
-            Value::object([
-                ("type", Value::string("object")),
-                (
-                    "properties",
-                    Value::object([("old_text", string()), ("new_text", string())]),
-                ),
-                (
-                    "required",
-                    Value::Array(["old_text", "new_text"].map(Value::string).into()),
-                ),
-                ("additionalProperties", Value::Bool(false)),
-            ]),
+            object(
+                Value::object([("old_text", string()), ("new_text", string())]),
+                &["old_text", "new_text"],
+            ),
         ),
     ])
 }
 
 fn build_definitions(audience: Audience, browser: bool, mode: Mode) -> Value {
-    let mut tools = base_definitions(browser, audience == Audience::Main);
+    let mut tools = base_definitions(browser);
     if !browser {
         tools.retain(|tool| tool.get("name").and_then(Value::as_str) != Some("browser"));
     }
@@ -191,7 +154,6 @@ fn build_definitions(audience: Audience, browser: bool, mode: Mode) -> Value {
     if audience != Audience::Child {
         tools.push(collaboration::definition());
     }
-    tools.push(work::todo());
     if mode == Mode::Inspect {
         inspect::limit(&mut tools);
     }
@@ -202,119 +164,55 @@ pub(super) fn tool(name: &str, description: &str, properties: Value, required: &
     Value::object([
         ("name", Value::string(name)),
         ("description", Value::string(description)),
-        (
-            "parameters",
-            Value::object([
-                ("type", Value::string("object")),
-                ("properties", properties),
-                (
-                    "required",
-                    Value::Array(required.iter().map(|name| Value::string(*name)).collect()),
-                ),
-                ("additionalProperties", Value::Bool(false)),
-            ]),
-        ),
+        ("parameters", object(properties, required)),
     ])
 }
 
-fn base_definitions(browser: bool, live_alerts: bool) -> Vec<Value> {
-    let mut process_actions = vec!["list", "poll", "stop", "write", "resize", "interrupt"];
-    if live_alerts {
-        process_actions.extend(["watch", "unwatch"]);
-    }
-    let tty_notify = if live_alerts { " and notify" } else { "" };
-    let watch = if live_alerts {
-        "watch with notify adds or replaces a live filter; unwatch removes it. "
-    } else {
-        ""
-    };
+fn base_definitions(browser: bool) -> Vec<Value> {
     vec![
         tool(
             "read",
             concat!(
                 "Read one UTF-8 file or reference by path. ",
-                "Text: offset 1, limit 200 (max 2000), 64 KiB/page. Follow next_offset; for partial_line:true or byte reads use next_byte_offset as byte_offset (overrides offset, no numbering). total_lines at EOF in line mode. ",
+                "Text: 1-based offset (default 1), limit 200 (max 2000), 64 KiB/page. Follow next_offset; when partial_line:true also pass next_byte_offset as byte_offset (0-based within line offset). total_lines at EOF. ",
                 "Images/PDFs are detected by content, shown next request and saved as attachment:ID independent of source. Paging does not crop. ",
-                "Refs: tmp:relative/path; skill:name[/file] (default SKILL.md); attachment:ID (text, media or path); output:SESSION:ID:stdout or :stderr (also older output:ID refs; only output streams accept encoding, repeat per page; offsets count saved bytes). ",
-                "history:INDEX (zero-based original message), history:requests (ordered user requests), history:memory (summary), history:processes (outcomes). Withdrawn input excluded. History, skills, attachments and output survive compaction/resume. If context_truncated, read history_reference in small pages.",
+                "Refs: tmp:relative/path; skill:name[/file] (default SKILL.md); attachment:ID (text, media or path); output:SESSION:ID:stdout or :stderr. ",
+                "history:INDEX (zero-based original message), history:requests (ordered user requests and index of long tool results >= 200 lines), history:memory (summary), history:processes (outcomes). Withdrawn input excluded. History, skills, attachments and output survive compaction/resume. If context_truncated, read history_reference in small pages.",
             ),
             Value::object([
                 ("path", string()),
                 ("offset", integer(1, None)),
                 ("limit", integer(1, None)),
                 ("byte_offset", integer(0, None)),
-                (
-                    "encoding",
-                    Value::object([
-                        ("type", Value::string("string")),
-                        (
-                            "enum",
-                            Value::Array(
-                                ["utf-8", "utf-16le", "windows-1252"]
-                                    .map(Value::string)
-                                    .into(),
-                            ),
-                        ),
-                    ]),
-                ),
             ]),
             &["path"],
         ),
         tool(
             "write",
-            "Create or replace a complete UTF-8 file and missing parent directories. Use tmp:relative/path for disposable scripts and one-off verification, project paths for deliverables.",
+            "Create or replace one complete UTF-8 text file and missing parent directories. Use project paths for deliverables and tmp:relative/path for disposable work. Supply the entire content, including intended line endings; an empty string empties the file. Returns status (created, replaced or unchanged) and bytes.",
             Value::object([("path", string()), ("content", string())]),
             &["path", "content"],
         ),
         tool(
             "edit",
             concat!(
-                "Edit a UTF-8 project or tmp: file with path and ordered edits, or files of {path, edits} for multiple files. Each nonempty old_text must match exactly once after prior edits, including whitespace and line endings. ",
-                "Atomic per file: missing or ambiguous matches leave that file unchanged. Results in order; retry only failed files.",
+                "Apply ordered, exact replacements in one existing UTF-8 project or tmp: file. Prefer edit for focused changes. ",
+                "Each nonempty old_text must match exactly once after earlier edits, including whitespace and line endings. Empty new_text deletes. ",
+                "Atomic: if any edit fails, nothing is saved. Returns status (edited or unchanged) and applied count.",
             ),
-            Value::object([
-                ("path", string()),
-                ("edits", replacements()),
-                (
-                    "files",
-                    Value::object([
-                        ("type", Value::string("array")),
-                        ("minItems", Value::number(1)),
-                        (
-                            "items",
-                            Value::object([
-                                ("type", Value::string("object")),
-                                (
-                                    "properties",
-                                    Value::object([("path", string()), ("edits", replacements())]),
-                                ),
-                                (
-                                    "required",
-                                    Value::Array(["path", "edits"].map(Value::string).into()),
-                                ),
-                                ("additionalProperties", Value::Bool(false)),
-                            ]),
-                        ),
-                    ]),
-                ),
-            ]),
-            &[],
+            Value::object([("path", string()), ("edits", replacements())]),
+            &["path", "edits"],
         ),
         tool(
-            "bash",
-            &[
-                concat!(
-                "Run a command in the project directory: pass command for Jecode's built-in command language (quotes, $variables, ${variable:-default}, ;, newlines, &&, ||, pipes, for/while/until, if, { ...; }, redirects incl. 2>&1 and &>, here-documents, * ? [...] globs, standalone <(command); built-ins: cat, cd, command -v, cp, echo, env, export, grep, head, ls, mkdir, mktemp, mv, printenv, printf, pwd, rm, seq, sleep, tail, test, touch, tr -d, wc -l/-c, break [N]; no persistent shell state; stdin closed), ",
-                "OR pass executable (with optional args, stdin, or tty:true with cols/rows) to run one executable directly with literal argv and no shell (bare names use PATH; on Windows .exe executables; relative paths resolve from cwd). ",
-                "Both modes share cwd (relative to project, default '.'), env (string sets, null removes after stripping provider credentials), and \"$JECODE_TMP\" for session temporary storage (also TMPDIR, TEMP, TMP). ",
-                "Omit wait_ms on non-TTY calls to wait up to 10 seconds for final status, byte counts, head/tail previews and saved refs (interrupting this default wait stops execution; after 10 seconds returns yielded:true and process_id). ",
-                "Explicit wait_ms or tty:true returns process_id for process poll/write/resize/interrupt/stop; interruption ends only the wait. For servers use wait_ms:0 then check readiness. With tty:true omit stdin",
-                ),
-                tty_notify,
-                "; stdout combines child streams, stderr carries bridge diagnostics.",
-            ].concat(),
-            command_properties([
-                ("command", string()),
+            "execute",
+            concat!(
+                "Run a native program as the user. No sandbox or shell parsing; stdin closed. Pass literal args. Bare names use PATH; relative executables resolve from cwd. ",
+                "cwd is workspace-relative (default '.'), tmp: or absolute. Standalone tmp:relative/path words in executable, args or cwd resolve to session scratch; JECODE_TMP/TMPDIR/TEMP/TMP point there too. ",
+                "Child-only string env overrides are omitted from history; never pass secrets. ",
+                "wait_ms defaults to 10000; 0 returns immediately without stopping work. A wait expiring never kills the process; check status and root_exit_code independently (running may include descendants). ",
+                "stdout and stderr contain bounded 8 KiB previews and output: references for read/search. Use process to list, poll or stop.",
+            ),
+            Value::object([
                 ("executable", string()),
                 ("args", strings()),
                 ("cwd", string()),
@@ -322,110 +220,27 @@ fn base_definitions(browser: bool, live_alerts: bool) -> Vec<Value> {
                     "env",
                     Value::object([
                         ("type", Value::string("object")),
-                        (
-                            "additionalProperties",
-                            Value::object([(
-                                "type",
-                                Value::Array(
-                                    [Value::string("string"), Value::string("null")].into(),
-                                ),
-                            )]),
-                        ),
+                        ("additionalProperties", string()),
                     ]),
                 ),
-                ("stdin", string()),
-                ("tty", boolean()),
-                ("cols", integer(1, Some(1000))),
-                ("rows", integer(1, Some(1000))),
-                (
-                    "timeout_seconds",
-                    Value::object([
-                        ("type", Value::string("integer")),
-                        ("minimum", Value::number(1)),
-                        (
-                            "description",
-                            Value::string(
-                                "Seconds from launch, independent of wait_ms; omitted means no deadline.",
-                            ),
-                        ),
-                    ]),
-                ),
-                (
-                    "wait_ms",
-                    Value::object([
-                        ("type", Value::string("integer")),
-                        ("minimum", Value::number(0)),
-                        (
-                            "description",
-                            Value::string(
-                                "Initial wait in milliseconds; does not end the process.",
-                            ),
-                        ),
-                    ]),
-                ),
-                ("output_limit_bytes", integer(1, None)),
-            ], live_alerts),
-            &[],
+                ("wait_ms", integer(0, None)),
+            ]),
+            &["executable"],
         ),
         tool(
             "process",
-            &[
-                concat!(
-                "Manage conversation processes. For bash and process, output_limit_bytes defaults to 16 KiB per stream (max 256 KiB); full logs stay saved. list: IDs, status, elapsed time, commands and output refs. poll waits up to wait_ms (default 0) for the next unread window; root exit also ends the wait. ",
-                "output_mode:tail skips to newest unread bytes and reports skipped bytes. Poll until drained or read saved refs with byte_offset. exit_code only after exit. ",
-                "wait_cancelled ends the wait, not execution. stop terminates the supervised tree and waits up to 10 seconds (no wait_ms); poll if stopping. Windows processes launched via WSL interop are outside Linux supervision. ",
-                ),
-                watch,
-                "TTY: write text or one key, resize cols/rows, interrupt for Ctrl+C. Text segments are confirmed in order by the control pipe, not the command. Unconfirmed input may arrive; later bytes are withheld, no retries. Inspect before resending.",
-            ].concat(),
-            command_properties([
-                ("action", choices(&process_actions)),
+            concat!(
+                "Manage this conversation's supervised programs. ",
+                "list takes no other fields and reports active and recent jobs with status, root_exit_code and output references. ",
+                "poll requires process_id, waits up to wait_ms (default 0) for completion or root exit, and returns only new output (bounded 8 KiB per stream). ",
+                "stop requires process_id, terminates the supervised tree and returns its observation. ",
+                "Use read/search on output: references for omitted bytes. Handles end when the conversation switches or Jecode exits.",
+            ),
+            Value::object([
+                ("action", choices(&["list", "poll", "stop"])),
                 ("process_id", string()),
-                ("text", string()),
-                (
-                    "key",
-                    Value::object([
-                        ("type", Value::string("string")),
-                        (
-                            "enum",
-                            Value::Array(
-                                [
-                                    "Enter",
-                                    "Tab",
-                                    "Escape",
-                                    "Backspace",
-                                    "Up",
-                                    "Down",
-                                    "Left",
-                                    "Right",
-                                    "Home",
-                                    "End",
-                                    "Delete",
-                                    "Ctrl+C",
-                                    "Ctrl+D",
-                                    "Ctrl+Z",
-                                ]
-                                .map(Value::string)
-                                .into(),
-                            ),
-                        ),
-                    ]),
-                ),
-                ("cols", integer(1, Some(1000))),
-                ("rows", integer(1, Some(1000))),
                 ("wait_ms", integer(0, None)),
-                ("output_limit_bytes", integer(1, None)),
-                (
-                    "output_mode",
-                    Value::object([
-                        ("type", Value::string("string")),
-                        (
-                            "enum",
-                            Value::Array(["next", "tail"].map(Value::string).into()),
-                        ),
-                    ]),
-                ),
-            ], live_alerts),
+            ]),
             &["action"],
         ),
         web::web(browser),

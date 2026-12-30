@@ -62,11 +62,9 @@ impl Api {
     }
 
     pub fn with_api_key(key: String) -> Result<Self, String> {
-        if key.is_empty() || key.len() > 512 || !key.bytes().all(|byte| byte.is_ascii_graphic()) {
-            return Err("The Anthropic API key must be a nonempty token without whitespace".into());
-        }
+        backend::validate_api_key("Anthropic", &key)?;
         let cancellation = Cancellation::default();
-        let account = crate::auth::key_scope(&key, &cancellation)?;
+        let account = crate::auth::key_scope(&key)?;
         Ok(Self {
             credential: Credential::ApiKey { key, account },
             cancellation,
@@ -109,7 +107,12 @@ impl Api {
                     .get("last_id")
                     .and_then(Value::as_str)
                     .filter(|id| !id.is_empty())
-                    .map(|id| format!("/v1/models?limit=100&after_id={}", percent(id))),
+                    .map(|id| {
+                        format!(
+                            "/v1/models?limit=100&after_id={}",
+                            crate::auth::oauth::encode_component(id)
+                        )
+                    }),
                 _ => None,
             };
             if result.models.len() > 1000 {
@@ -200,18 +203,6 @@ impl Api {
     }
 }
 
-fn percent(value: &str) -> String {
-    let mut encoded = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.') {
-            encoded.push(char::from(byte));
-        } else {
-            encoded.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    encoded
-}
-
 impl Service for Api {
     fn id(&self) -> &'static str {
         self.id()
@@ -219,6 +210,7 @@ impl Service for Api {
     fn account(&self) -> Option<String> {
         Some(self.account())
     }
+    #[cfg(test)]
     fn with_credential(&self, key: String) -> Result<Arc<dyn Service>, String> {
         match self.credential {
             Credential::Session(_) => Err("Claude subscription access requires Sign in with Claude; an API key cannot replace this account session".into()),
@@ -345,19 +337,18 @@ impl Backend for Anthropic {
         } else {
             None
         };
-        let make_request = match &self.api.credential {
-            Credential::Session(_) => wire::request,
-            Credential::ApiKey { .. } => wire::api_request,
-        };
-        let request = make_request(
+        let request = wire::build_request(
             &self.model,
-            effort,
             &projected,
             with_tools
                 .then(|| crate::tools::advertised_definitions(self.delegation, messages.first())),
-            output_tokens.or_else(|| self.known_limits().and_then(|v| v.output)),
-            thinking_mode,
             pool,
+            wire::RequestOptions {
+                effort,
+                output_tokens: output_tokens.or_else(|| self.known_limits().and_then(|v| v.output)),
+                thinking_mode,
+                subscription: matches!(self.api.credential, Credential::Session(_)),
+            },
         )
         .map_err(backend::Failure::from)?;
         let body = request.encode();

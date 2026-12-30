@@ -14,14 +14,12 @@ mod windows;
 mod capture;
 mod root;
 mod supervise;
-#[cfg(all(test, unix))]
-pub(crate) use capture::Probe as CaptureProbe;
 use capture::{Capture, Events, capture};
 #[cfg(test)]
 pub use root::Remaining;
 pub use root::{RootExit, Watch};
 #[cfg(windows)]
-pub(crate) use windows::{CREATE_NO_WINDOW, ordinary_path};
+pub(crate) use windows::CREATE_NO_WINDOW;
 
 pub struct Output {
     pub stdout: Vec<u8>,
@@ -30,6 +28,7 @@ pub struct Output {
     /// Input delivery failed after launch; the child's output and exit status remain available.
     pub input_error: Option<String>,
     pub timed_out: bool,
+    #[cfg(test)]
     pub stdout_bytes: usize,
     pub stderr_bytes: usize,
     pub stdout_truncated: bool,
@@ -50,75 +49,30 @@ impl From<String> for RunError {
     }
 }
 
-/// Observe complete stdout while bounding the bytes retained in `Output`.
-pub fn run_observed(
+/// Run a command inside its supervised boundary, bounding the bytes retained in `Output`.
+pub fn run(
     command: &mut Command,
     input: Option<Vec<u8>>,
     timeout: impl Into<Option<Duration>>,
     output_limit: usize,
     cancellation: &Cancellation,
-    idle: Option<Duration>,
-    observer: &mut impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<Output, String> {
-    run_inner(
+    start(
         command,
         input,
-        timeout.into(),
         cancellation,
-        observer,
         CaptureOptions {
             limit: output_limit,
-            tail: false,
             spools: [None, None],
-            observed: true,
-            idle,
         },
     )
+    .and_then(|started| started.supervise(timeout.into(), cancellation))
     .map_err(|error| error.message)
-}
-
-#[cfg(test)]
-pub fn run_logged(
-    command: &mut Command,
-    timeout: Option<Duration>,
-    output_limit: usize,
-    cancellation: &Cancellation,
-    spools: [crate::output::Spool; 2],
-) -> Result<Output, RunError> {
-    let [stdout, stderr] = spools;
-    run_inner(
-        command,
-        None,
-        timeout,
-        cancellation,
-        &mut |_| Ok(()),
-        CaptureOptions {
-            limit: output_limit,
-            tail: true,
-            spools: [Some(stdout), Some(stderr)],
-            observed: false,
-            idle: None,
-        },
-    )
 }
 
 struct CaptureOptions {
     limit: usize,
-    tail: bool,
     spools: [Option<crate::output::Spool>; 2],
-    observed: bool,
-    idle: Option<Duration>,
-}
-
-fn run_inner(
-    command: &mut Command,
-    input: Option<Vec<u8>>,
-    timeout: Option<Duration>,
-    cancellation: &Cancellation,
-    observer: &mut impl FnMut(&[u8]) -> Result<(), String>,
-    options: CaptureOptions,
-) -> Result<Output, RunError> {
-    start(command, input, cancellation, options)?.supervise(timeout, cancellation, observer)
 }
 
 /// Starts a logged command without waiting for it. `cancellation` applies only
@@ -129,28 +83,15 @@ pub fn start_logged(
     cancellation: &Cancellation,
     spools: [crate::output::Spool; 2],
 ) -> Result<Started, RunError> {
-    start_logged_input(command, None, cancellation, spools)
-}
-
-/// Starts a logged command with optional stdin for conversation-owned processes.
-pub fn start_logged_input(
-    command: &mut Command,
-    input: Option<Vec<u8>>,
-    cancellation: &Cancellation,
-    spools: [crate::output::Spool; 2],
-) -> Result<Started, RunError> {
     let [stdout, stderr] = spools;
     start(
         command,
-        input,
+        None,
         cancellation,
         CaptureOptions {
             // Output lives in the spools; nothing is kept in memory.
             limit: 0,
-            tail: true,
             spools: [Some(stdout), Some(stderr)],
-            observed: false,
-            idle: None,
         },
     )
 }
@@ -166,29 +107,10 @@ pub struct Started {
     completion: windows::Report,
     #[cfg(windows)]
     control: Option<std::fs::File>,
-    #[cfg(windows)]
-    target_pid: u32,
     #[cfg(unix)]
     owner: unix::Owner,
-    #[cfg(unix)]
-    pty_cleanup_receipt: Option<std::fs::File>,
     started: Instant,
-    idle: Option<Duration>,
     watch: Watch,
-}
-
-#[cfg(unix)]
-impl Started {
-    pub(crate) fn expect_pty_cleanup_receipt(&mut self, receipt: std::fs::File) {
-        self.pty_cleanup_receipt = Some(receipt);
-    }
-}
-
-#[cfg(all(test, unix))]
-impl Started {
-    pub(crate) fn capture_probe(&self) -> CaptureProbe {
-        CaptureProbe([Arc::clone(&self.stdout), Arc::clone(&self.stderr)])
-    }
 }
 
 fn start(
@@ -217,7 +139,6 @@ fn start(
         writer: stdin_writer,
         completion,
         control,
-        target_pid,
         watch,
     } = windows::spawn(command, input, cancellation)?;
     let started = Instant::now();
@@ -230,8 +151,6 @@ fn start(
         Arc::clone(&stdout),
         options.limit,
         sender.clone(),
-        options.observed,
-        options.tail,
         stdout_spool,
     );
     capture(
@@ -239,8 +158,6 @@ fn start(
         Arc::clone(&stderr),
         options.limit,
         sender,
-        false,
-        options.tail,
         stderr_spool,
     );
     #[cfg(windows)]
@@ -258,14 +175,9 @@ fn start(
         completion,
         #[cfg(windows)]
         control,
-        #[cfg(windows)]
-        target_pid,
         #[cfg(unix)]
         owner,
-        #[cfg(unix)]
-        pty_cleanup_receipt: None,
         started,
-        idle: options.idle,
         watch,
     })
 }

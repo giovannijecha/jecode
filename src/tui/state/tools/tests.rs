@@ -2,9 +2,11 @@ use super::*;
 use crate::{
     events::Event,
     json::Value,
-    tui::{text, theme::DIM},
+    tui::{
+        text,
+        theme::{DIM, HAIRLINE},
+    },
 };
-use std::time::Duration;
 
 fn start(state: &mut State, id: &str, name: &str, key: &str, target: &str) {
     state.event(Event::ToolStarted {
@@ -24,21 +26,10 @@ fn finish(state: &mut State, id: &str, name: &str, result: Value) {
         summary: "not a label".into(),
         result,
     });
-    for item in &mut state.items {
-        if let Item::Tool {
-            id: current,
-            presentation,
-            ..
-        } = item
-            && current == id
-        {
-            presentation.elapsed = Some(Duration::from_millis(2100));
-        }
-    }
 }
 
 #[test]
-fn live_status_owns_unfinished_calls_and_the_trace_keeps_nonzero_exits_in_neutral_ink() {
+fn live_status_owns_unfinished_calls_and_completed_calls_render_as_centered_tool_use_rule() {
     let mut state = State::default();
     start(&mut state, "r", "read", "path", "src/lib.rs");
     start(&mut state, "b", "bash", "command", "cargo test");
@@ -54,12 +45,22 @@ fn live_status_owns_unfinished_calls_and_the_trace_keeps_nonzero_exits_in_neutra
     );
     let rows = state.rows().concat();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].plain(), "↳ bash cargo test · exit 7 · 2.1s");
+    assert_eq!(text::cells(&rows[0].plain()), state.width);
+    assert!(
+        rows[0].plain().contains("─ tool use ─"),
+        "{}",
+        rows[0].plain()
+    );
+    assert!(!rows[0].plain().contains("cargo test"));
     finish(&mut state, "r", "read", Value::object([]));
-    assert!(state.rows()[0][0].plain().starts_with("↳ read src/lib.rs"));
+    assert!(
+        state.rows()[0][0].plain().contains("─ tool use · 2 ─"),
+        "{}",
+        state.rows()[0][0].plain()
+    );
     start(&mut state, "w", "write", "path", "new.txt");
     finish(&mut state, "w", "write", Value::object([]));
-    for width in [2, 8, 18, 40, 44, 80, 120] {
+    for width in [2, 8, 13, 18, 40, 44, 80, 120] {
         state.width = width;
         let lines = state.rows().concat();
         assert_eq!(lines.len(), 1);
@@ -70,103 +71,18 @@ fn live_status_owns_unfinished_calls_and_the_trace_keeps_nonzero_exits_in_neutra
             lines[0]
                 .spans
                 .iter()
-                .all(|s| s.style == DIM && s.background.is_none())
+                .all(|s| (s.style == DIM || s.style == HAIRLINE) && s.background.is_none())
         );
         assert!(!label.contains("ignored") && !label.contains("raw output"));
-        if width >= 40 {
-            assert!(label.contains("bash cargo test · exit 7 · 2.1s"), "{label}");
+        if width >= 17 {
+            assert_eq!(text::cells(&label), width);
+            assert!(label.contains("─ tool use · 3 ─"), "{label}");
         }
     }
 }
 
 #[test]
-fn trace_preserves_failed_outcomes_without_echoing_diagnostics() {
-    for (name, raw, expected) in [
-        (
-            "process",
-            r#"{"process_id":"p","status":"timed_out","root_process":{"exit_code":0}}"#,
-            "timed out",
-        ),
-        (
-            "process",
-            r#"{"process_id":"p","status":"timed_out","root_process":{"exit_code":7}}"#,
-            "timed out · root exit 7",
-        ),
-        ("web", r#"{"status":503,"body":"private"}"#, "error"),
-        ("search", r#"{"errors_count":1,"errors":[]}"#, "error"),
-        (
-            "process",
-            r#"{"process_id":"p","status":"stopped"}"#,
-            "stopped",
-        ),
-        (
-            "bash",
-            r#"{"cancelled":true,"exit_code":null,"root_process":{"exit_code":0}}"#,
-            "cancelled",
-        ),
-        (
-            "exec",
-            r#"{"outcome":"unknown","exit_code":0,"error":"private"}"#,
-            "outcome unknown",
-        ),
-        (
-            "write",
-            r#"{"outcome":"not_executed","error":"private"}"#,
-            "not run",
-        ),
-        (
-            "edit",
-            r#"{"files":[{"changed":true},{"error":"private"}]}"#,
-            "error",
-        ),
-    ] {
-        let mut state = State::default();
-        start(&mut state, "first", "read", "path", "before");
-        finish(&mut state, "first", "read", Value::object([]));
-        start(&mut state, "failure", name, "path", "target");
-        finish(
-            &mut state,
-            "failure",
-            name,
-            crate::json::parse(raw).unwrap(),
-        );
-        start(&mut state, "last", "read", "path", "after");
-        finish(&mut state, "last", "read", Value::object([]));
-        let line = state.rows().concat()[0].plain();
-        assert!(
-            line.contains(expected) && !line.contains("private"),
-            "{raw}: {line}"
-        );
-    }
-}
-
-#[test]
-fn nonzero_root_exit_survives_later_calls_and_narrow_widths() {
-    let mut state = State::default();
-    start(&mut state, "first", "read", "path", "before");
-    finish(&mut state, "first", "read", Value::object([]));
-    start(&mut state, "root", "bash", "command", "build");
-    finish(
-        &mut state,
-        "root",
-        "bash",
-        crate::json::parse(
-            r#"{"process_id":"p","status":"running","root_process":{"exit_code":123}}"#,
-        )
-        .unwrap(),
-    );
-    start(&mut state, "last", "read", "path", "after");
-    finish(&mut state, "last", "read", Value::object([]));
-    for width in [18, 30, 80] {
-        state.width = width;
-        let line = state.rows().concat()[0].plain();
-        assert!(line.contains("root exit 123"), "{line}");
-        assert!(text::cells(&line) <= width);
-    }
-}
-
-#[test]
-fn indices_survive_recovery_and_turn_boundaries_without_exposing_url_credentials() {
+fn indices_survive_recovery_and_turn_boundaries_without_exposing_arguments_or_output() {
     let mut state = State::default();
     state.message(crate::tui::state::Kind::User, "withdrawn");
     for id in ["1", "2"] {
@@ -178,7 +94,12 @@ fn indices_survive_recovery_and_turn_boundaries_without_exposing_url_credentials
             "url",
             "https://private@fixture.example/doc?key=private",
         );
-        finish(&mut state, id, "web", Value::object([]));
+        finish(
+            &mut state,
+            id,
+            "web",
+            Value::object([("body", Value::string("private body"))]),
+        );
         state.finish_tool_turn();
     }
     state.items.remove(0);
@@ -187,9 +108,14 @@ fn indices_survive_recovery_and_turn_boundaries_without_exposing_url_credentials
     assert_eq!(
         lines
             .iter()
-            .filter(|row| row.plain().contains("↳ web fixture.example"))
+            .filter(|row| row.plain().contains("─ tool use ─"))
             .count(),
         2
     );
     assert!(!lines.iter().any(|row| row.plain().contains("private")));
+    assert!(
+        !lines
+            .iter()
+            .any(|row| row.plain().contains("fixture.example"))
+    );
 }

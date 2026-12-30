@@ -13,7 +13,6 @@ reference/COMMANDS.md
 reference/CONFIGURATION.md
 reference/FILES.md
 reference/MARKDOWN.md
-reference/SHELL.md
 reference/TOOL_REFERENCE.md
 reports/AGENT_BENCHMARK_2026-11.csv
 reports/AGENT_BENCHMARK_2026-11.md
@@ -31,7 +30,6 @@ usage/MODES.md
 usage/PLATFORMS.md
 usage/PROJECT_INSTRUCTIONS.md
 usage/PROVIDERS.md
-usage/QUESTIONS_AND_PLANS.md
 usage/SESSIONS.md
 usage/SKILLS.md
 usage/TEMPORARY.md

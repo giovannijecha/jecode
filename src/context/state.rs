@@ -22,7 +22,6 @@ pub(crate) enum StateKind {
     Skills,
     Session,
     Continuation,
-    Combined,
 }
 
 impl StateKind {
@@ -31,10 +30,6 @@ impl StateKind {
             Self::Project
         } else if text.starts_with(SKILLS_HEADER) {
             Self::Skills
-        } else if text.starts_with("Jecode instruction snapshot.") {
-            // An already anchored joint snapshot speaks for both sources.
-            // Replay it verbatim; do not try to split user-provided text.
-            Self::Combined
         } else if text == CONTINUATION {
             Self::Continuation
         } else {
@@ -56,10 +51,7 @@ impl RequestState {
     }
 
     fn covers(&self, kind: StateKind) -> bool {
-        let saved = self.kind();
-        saved == kind
-            || (saved == StateKind::Combined
-                && matches!(kind, StateKind::Project | StateKind::Skills))
+        self.kind() == kind
     }
 }
 

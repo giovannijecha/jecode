@@ -50,8 +50,13 @@ impl Counter {
             .unwrap()
             .as_ref()
             .map_or(Value::Null, |observed| {
+                // Journal deltas merge object fields, so clearing an account must be explicit.
+                let mut origin = observed.origin.value();
+                if let Value::Object(fields) = &mut origin {
+                    fields.entry("account".into()).or_insert(Value::Null);
+                }
                 Value::object([
-                    ("origin", observed.origin.value()),
+                    ("origin", origin),
                     ("tokens", Value::number(observed.tokens)),
                 ])
             })

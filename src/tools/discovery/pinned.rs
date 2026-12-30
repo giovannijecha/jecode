@@ -6,28 +6,42 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-pub(super) struct Root<'a> {
+pub(in crate::tools) struct Root<'a> {
     root: &'a Path,
     directory: Directory,
+    strict_alias: bool,
 }
 
 impl<'a> Root<'a> {
     pub(super) fn new(root: &'a Path) -> io::Result<Self> {
-        // The area is canonical. Check each component from the volume root,
-        // including the session parents, without following a substituted link.
+        Self::open_root(root, true)
+    }
+
+    pub(in crate::tools) fn project(root: &'a Path) -> io::Result<Self> {
+        Self::open_root(root, false)
+    }
+
+    fn open_root(root: &'a Path, strict_alias: bool) -> io::Result<Self> {
+        // The root is canonical. Check each component from the volume root,
+        // without following a substituted link.
         let volume = root.ancestors().last().ok_or_else(changed)?;
         let below = root.strip_prefix(volume).map_err(|_| changed())?;
         let directory = Directory::open(volume, below)?;
-        Ok(Self { root, directory })
+        Ok(Self {
+            root,
+            directory,
+            strict_alias,
+        })
     }
 
     fn relative<'p>(&self, path: &'p Path) -> io::Result<&'p Path> {
         let relative = path.strip_prefix(self.root).map_err(|_| changed())?;
-        // Validate resolved names too (e.g. an expanded Windows short name).
         for part in relative.components() {
-            if !matches!(part, Component::Normal(name) if name.to_str().is_some_and(crate::scratch::alias_name))
-            {
-                return Err(changed());
+            match part {
+                Component::Normal(name)
+                    if !self.strict_alias
+                        || name.to_str().is_some_and(crate::scratch::alias_name) => {}
+                _ => return Err(changed()),
             }
         }
         Ok(relative)
@@ -49,14 +63,14 @@ impl<'a> Root<'a> {
         open(dir.path.join(relative.file_name().ok_or_else(changed)?))
     }
 
-    pub(super) fn metadata(&self, path: &Path) -> io::Result<fs::Metadata> {
+    pub(in crate::tools) fn metadata(&self, path: &Path) -> io::Result<fs::Metadata> {
         if path == self.root {
             return fs::metadata(&self.directory.path);
         }
         self.with_entry(path, fs::symlink_metadata)
     }
 
-    pub(super) fn read_file(&self, path: &Path) -> io::Result<File> {
+    pub(in crate::tools) fn read_file(&self, path: &Path) -> io::Result<File> {
         let file = self.with_entry(path, |entry| options(false).open(entry))?;
         let meta = file.metadata()?;
         if !meta.is_file() || crate::disk::linked(&meta) {
@@ -67,7 +81,7 @@ impl<'a> Root<'a> {
 }
 
 fn changed() -> io::Error {
-    io::Error::other("Temporary entry changed before opening")
+    io::Error::other("Path entry changed before opening")
 }
 
 struct Directory {

@@ -88,6 +88,7 @@ impl Area {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }
@@ -160,7 +161,7 @@ impl Area {
             ),
             ("write_creates_parents", Value::Bool(true)),
             (
-                "bash_environment",
+                "execute_environment",
                 Value::Array(
                     variables(&environment_path(&self.path))
                         .iter()

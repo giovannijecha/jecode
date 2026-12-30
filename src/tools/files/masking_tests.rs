@@ -30,11 +30,11 @@ fn read_masks_both_sides_of_a_raw_page_boundary() {
 
     let second = tools.execute(
         "read",
-        &format!(r#"{{"path":"page.txt","byte_offset":{next}}}"#),
+        &format!(r#"{{"path":"page.txt","offset":1,"byte_offset":{next}}}"#),
     );
     assert_eq!(
         second.get("content").and_then(Value::as_str),
-        Some(" normal neighbor\r\nnext line\n")
+        Some("1:  normal neighbor\r\n2: next line\n")
     );
     assert_eq!(second.get("byte_offset"), Some(&Value::number(next)));
     assert_eq!(
@@ -51,26 +51,27 @@ fn search_masks_both_preview_edges_without_moving_the_hit() {
     let tools = Tools::new(root.path()).unwrap();
     let secret = "fixture-edge-LEFT-and-RIGHT-token";
     tools.outputs().redactor().add_secret(secret.into());
-    let mut line = format!("{}{secret} normal neighbor ", "x".repeat(232));
-    line.push_str(&"x".repeat(500 - line.len()));
+    // Preview is 1 KiB centered on the match midpoint (1000 + 3 = 1003):
+    // window [491..1515].
+    let mut line = format!("{}{secret} normal neighbor ", "x".repeat(479));
+    line.push_str(&"x".repeat(1000 - line.len()));
     line.push_str("needle");
-    line.push_str(&"x".repeat(1249 - line.len()));
+    line.push_str(&"x".repeat(1496 - line.len()));
     line.push_str(secret);
     line.push('\n');
     fs::write(root.path().join("preview.txt"), line).unwrap();
-    for regex in [false, true] {
-        let result = tools.execute(
-            "search",
-            &format!(r#"{{"path":"preview.txt","query":"needle","regex":{regex},"context":0}}"#),
-        );
-        let hits = crate::test_support::search_hits(&result);
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].get("byte_offset"), Some(&Value::number(500)));
-        assert_eq!(hits[0].get("text_truncated"), Some(&Value::Bool(true)));
-        let text = hits[0].get("text").unwrap().as_str().unwrap();
-        assert!(text.starts_with(" normal neighbor "), "{}", &text[..30]);
-        assert!(text.ends_with("[redacted]"));
-    }
+    let result = tools.execute(
+        "search",
+        r#"{"path":"preview.txt","query":"needle","context":0}"#,
+    );
+    let hits = crate::test_support::search_hits(&result);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].get("match_byte_offset"), Some(&Value::number(1000)));
+    assert_eq!(hits[0].get("byte_offset"), Some(&Value::number(491)));
+    assert_eq!(hits[0].get("text_truncated"), Some(&Value::Bool(true)));
+    let text = hits[0].get("text").unwrap().as_str().unwrap();
+    assert!(text.starts_with(" normal neighbor "), "{}", &text[..30]);
+    assert!(text.ends_with("[redacted]"));
 }
 
 #[test]

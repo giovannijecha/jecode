@@ -30,11 +30,11 @@ fn input_during_a_summary_is_compacted_again_before_generation_when_needed() {
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(&workspace).unwrap(),
     );
-    let update = "updated requirement ".repeat(500);
+    let update = "updated requirement ".repeat(200);
     // The arriving request must fit after its second summary, while a recent
     // assistant tail still makes that second reduction necessary.
     // Each reduction must fit in one portion, including without a browser.
-    let limits = Limits::new(agent.fixture_capacity(update.len() + 2048, 80), Some(4096));
+    let limits = Limits::new(agent.fixture_capacity(update.len() + 3500, 80), Some(4096));
     agent.client.fixture_limits(limits.context, limits.output);
     agent
         .prepare_turn("Continue the current inspection.")
@@ -43,14 +43,14 @@ fn input_during_a_summary_is_compacted_again_before_generation_when_needed() {
         ("role", Value::string("assistant")),
         (
             "content",
-            Value::string("Recorded inspection result ".repeat(450)),
+            Value::string("Recorded inspection result ".repeat(240)),
         ),
     ]));
     agent.messages.lock().unwrap().push(Value::object([
         ("role", Value::string("assistant")),
         (
             "content",
-            Value::string("Recent inspection detail ".repeat(100)),
+            Value::string("Recent inspection detail ".repeat(180)),
         ),
     ]));
     agent.context.observe(
@@ -69,8 +69,10 @@ fn input_during_a_summary_is_compacted_again_before_generation_when_needed() {
     let mut summaries_started = 0;
     agent
         .run_turn("Continue the current inspection.", &mut |event| {
-            if matches!(event, Event::Recovering { .. }) {
-                return Err("Unexpected fixture request".into());
+            if let Event::Recovering { error, .. } = event {
+                return Err(format!(
+                    "Unexpected fixture request after {summaries_started} summaries: {error}"
+                ));
             }
             if matches!(
                 &event,

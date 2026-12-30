@@ -116,18 +116,19 @@ fn providers_distinguish_child_headless_and_interactive_catalogs() {
             assert!(!names.contains(&"ask_user"));
             assert_eq!(names, expected, "{provider}, delegation={enabled}");
             assert_eq!(names.contains(&"agent"), enabled);
-            let bash = definitions
+            let execute = definitions
                 .iter()
-                .find(|tool| tool.get("name").and_then(Value::as_str) == Some("bash"))
+                .find(|tool| tool.get("name").and_then(Value::as_str) == Some("execute"))
                 .unwrap();
             assert!(
-                bash.get("description")
+                execute
+                    .get("description")
                     .and_then(Value::as_str)
                     .is_some_and(|text| {
                         !text.contains("save the detailed rows in a file and print the fields")
                     })
             );
-            for working_tool in ["read", "write", "edit", "bash", "browser"] {
+            for working_tool in ["read", "write", "edit", "execute", "browser"] {
                 assert!(
                     names.contains(&working_tool),
                     "{provider}: missing {working_tool}"

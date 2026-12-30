@@ -177,14 +177,12 @@ fn windows_command_supervisor() {
         output
     };
     let supervised = || {
-        let output = process::run_observed(
+        let output = process::run(
             &mut Command::new("hostname.exe"),
             None,
             Some(Duration::from_secs(20)),
             4096,
             &Cancellation::default(),
-            None,
-            &mut |_| Ok(()),
         )
         .unwrap();
         assert_eq!(

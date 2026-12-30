@@ -27,8 +27,8 @@ fn review_and_close_keeps_claims_distinct_from_observed_work_without_git() {
                 "",
                 vec![tool_call(
                     "shell1",
-                    "bash",
-                    parse(r#"{"command":"echo second > other.txt"}"#).unwrap(),
+                    "execute",
+                    crate::test_support::execute_args(&["write:other.txt:second\n"]),
                 )],
             ),
         ),
@@ -60,9 +60,15 @@ fn review_and_close_keeps_claims_distinct_from_observed_work_without_git() {
         record.get("reported_files"),
         Some(&parse(r#"["other.txt","claim.txt"]"#).unwrap())
     );
-    assert_eq!(
-        record.get("executed_checks"),
-        Some(&parse(r#"["bash echo second > other.txt → exit 0"]"#).unwrap())
+    let checks = record
+        .get("executed_checks")
+        .and_then(Value::as_array)
+        .unwrap();
+    assert_eq!(checks.len(), 1);
+    let check = checks[0].as_str().unwrap();
+    assert!(
+        check.starts_with("execute ") && check.ends_with(" → exit 0"),
+        "{check}"
     );
     assert!(record.get("workspace").is_none());
     assert_eq!(
@@ -140,8 +146,8 @@ fn inspect_refusals_are_not_executed_checks_and_report_paths_are_masked_after_de
                 "",
                 vec![tool_call(
                     "denied",
-                    "bash",
-                    parse(r#"{"command":"echo unsafe > unwanted"}"#).unwrap(),
+                    "execute",
+                    crate::test_support::execute_args(&["write:unwanted:unsafe"]),
                 )],
             ),
         ),

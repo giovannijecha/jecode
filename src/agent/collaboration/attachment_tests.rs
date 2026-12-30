@@ -6,7 +6,6 @@ use crate::{
     auth,
     backend::{Backend, openai, openrouter::OpenRouter},
     cancel::Cancellation,
-    sessions::Store,
     test_support::{Directory, HttpFixture, Response, completion, tool_call},
 };
 use std::{collections::BTreeSet, fs};
@@ -91,14 +90,22 @@ fn collaborators_read_parent_images_and_send_exact_bytes() {
     for provider in ["openrouter", "openai"] {
         let project = Directory::new();
         let home = Directory::new();
-        let pool = Store::new(home.path().into(), project.path())
-            .unwrap()
-            .attachments();
         let bytes = crate::attachments::tests::png(4, 3);
+        let mut parent = agent(provider, "http://127.0.0.1:1", project.path());
+        parent.enable_sessions(home.path()).unwrap();
+        let pool = {
+            let handle = parent.sessions().unwrap();
+            handle.store().attachments(&handle.id())
+        };
         let image = pool.import_bytes("reference.png", &bytes).unwrap();
         let fixture = read_fixture(provider, &image.reference());
-        let mut parent = agent(provider, &fixture.endpoint, project.path());
-        parent.enable_sessions(home.path()).unwrap();
+        let endpoint = fixture.endpoint.clone();
+        let services = parent.accounts.clone();
+        // Rebind accounts/client to the fixture endpoint that expects this image id.
+        drop(services);
+        let mut fresh = agent(provider, &endpoint, project.path());
+        std::mem::swap(&mut parent.client, &mut fresh.client);
+        std::mem::swap(&mut parent.accounts, &mut fresh.accounts);
         let mut assignment = create();
         let Value::Object(arguments) = &mut assignment else {
             unreachable!()
@@ -159,8 +166,12 @@ fn child_imports_survive_close_resume_and_parent_deletion() {
         .get("result")
         .unwrap();
     let image = Attachment::parse(result.get("attachment").unwrap()).unwrap();
-    let store = parent.sessions().unwrap().store();
-    let pool = store.attachments();
+    let (store, pool) = {
+        let handle = parent.sessions().unwrap();
+        let store = handle.store();
+        let pool = store.attachments(&handle.id());
+        (store, pool)
+    };
     assert_eq!(fs::read(pool.load(&image.id).unwrap().path).unwrap(), bytes);
     parent.agent_tool(&action("close")).unwrap();
     fs::remove_file(project.path().join("generated.png")).unwrap();
@@ -193,12 +204,11 @@ fn child_imports_survive_close_resume_and_parent_deletion() {
         report.retained_collaboration,
         Some(store.collaboration(&id))
     );
-    // The child saved its own session in the same layout, in the
+    // The child saved its own session in the same flat layout, in the
     // parent's retained collaborator home.
-    let child_buckets = store.collaborator_home(&id).join("sessions");
-    let child_journals = fs::read_dir(&child_buckets)
+    let child_sessions = store.collaborator_home(&id).join("sessions");
+    let child_journals = fs::read_dir(&child_sessions)
         .unwrap()
-        .flat_map(|bucket| fs::read_dir(bucket.unwrap().path()).unwrap())
         .map(|entry| entry.unwrap().path().join("session.jsonl"))
         .filter(|journal| journal.is_file())
         .count();
@@ -215,7 +225,7 @@ fn child_imports_survive_close_resume_and_parent_deletion() {
     let orphan = pool.import_bytes("orphan.txt", b"unused").unwrap();
     assert_eq!(
         pool.collect(
-            store.attachment_bucket(),
+            &store.session_directory(&id),
             &BTreeSet::new(),
             &BTreeSet::from([image.id.clone(), orphan.id.clone()]),
         )
@@ -238,16 +248,25 @@ fn deleting_a_child_session_keeps_attachments_referenced_by_the_parent() {
     );
     parent.enable_sessions(home.path()).unwrap();
     let child = parent.new_child(project.path()).unwrap();
-    let pool = parent.sessions().unwrap().store().attachments();
+    let parent_handle = parent.sessions().unwrap();
+    let pool = parent_handle.store().attachments(&parent_handle.id());
     let attachment = pool.import_bytes("shared.txt", b"shared").unwrap();
     let prompt = Prompt::new(MARKER.to_string(), vec![attachment.clone()]);
     parent.messages.lock().unwrap().push(prompt.message());
     parent.save_session().unwrap();
     child.messages.lock().unwrap().push(prompt.message());
     child.save_session().unwrap();
-    let child_store = child.sessions().unwrap().store();
+    let child_handle = child.sessions().unwrap();
+    let child_store = child_handle.store();
     assert_eq!(
-        fs::read(child_store.attachments().load(&attachment.id).unwrap().path).unwrap(),
+        fs::read(
+            child_store
+                .attachments(&child_handle.id())
+                .load(&attachment.id)
+                .unwrap()
+                .path
+        )
+        .unwrap(),
         b"shared"
     );
     child

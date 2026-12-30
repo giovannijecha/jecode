@@ -3,7 +3,6 @@ use super::*;
 use crate::{
     backend::openrouter::OpenRouter,
     config::{Settings, Store},
-    effort::Effort,
     json::Value,
     test_support::{Directory, HttpFixture, Response, completion},
     tools::Tools,
@@ -154,9 +153,9 @@ fn model_and_effort_commit_together_preserve_context_and_leave_defaults_unchange
 }
 
 #[test]
-fn cancel_and_failed_default_save_keep_the_active_pair_and_draft() {
+fn cancelling_model_keeps_the_active_pair_and_draft() {
     let directory = Directory::new();
-    let fixture = HttpFixture::new(vec![(200, catalog()), (200, catalog())]);
+    let fixture = HttpFixture::new(vec![(200, catalog())]);
     let mut app = app(&directory, &fixture);
     text(&mut app, "draft");
     app.dispatch("/model fixture/model-1".into()).unwrap();
@@ -164,40 +163,6 @@ fn cancel_and_failed_default_save_keep_the_active_pair_and_draft() {
     key(&mut app, 27, 0);
     assert_eq!(app.archive.model, "fixture/model");
     assert_eq!(app.state.editor.text, "draft");
-    let path = app.config.store.path().to_path_buf();
-    let original_permissions = std::fs::metadata(&path).unwrap().permissions();
-    let mut permissions = original_permissions.clone();
-    permissions.set_readonly(true);
-    std::fs::set_permissions(&path, permissions).unwrap();
-    app.dispatch("/settings".into()).unwrap();
-    text(&mut app, "1");
-    wait(&mut app);
-    text(&mut app, "model-2");
-    key(&mut app, 13, 0);
-    text(&mut app, "high");
-    key(&mut app, 13, 0);
-    assert_eq!(app.config.settings.model, "fixture/model");
-    assert_eq!(app.archive.model, "fixture/model");
-    assert!(matches!(
-        app.state.selector.as_ref().unwrap().purpose,
-        selector::Purpose::Settings
-    ));
-    assert!(
-        app.state
-            .notice
-            .as_ref()
-            .unwrap()
-            .text
-            .contains("read-only")
-    );
-    assert!(
-        super::view::frame(&app.state, "fixture/model", "folder")
-            .live
-            .iter()
-            .any(|row| row.plain().contains("read-only"))
-    );
-    assert_eq!(app.state.editor.text, "draft");
-    std::fs::set_permissions(&path, original_permissions).unwrap();
     fixture.finish();
 }
 
@@ -283,15 +248,15 @@ fn an_ordinary_message_joins_the_turn_and_a_local_command_waits_for_it() {
         super::tests::rows(app).contains(&"user: second\nline".to_owned())
     });
     submit(&mut app, "/export");
-    // A menu opens over the turn; other commands wait for it.
-    key(&mut app, 112, 0);
-    assert!(app.state.information.is_some());
+    // A panel opens over the turn; queued slash commands wait for it.
+    app.dispatch("/mode".into()).unwrap();
+    assert!(app.state.selector.is_some());
     assert_eq!(app.state.queue.messages(), ["/export"]);
     assert!(app.state.editor.text.is_empty());
     second.send(()).unwrap();
     wait_until(&mut app, |app| app.worker.is_none());
     // Waiting commands run after the turn, once the open panel closes.
-    assert!(app.state.information.is_some());
+    assert!(app.state.selector.is_some());
     assert_eq!(app.state.queue.messages(), ["/export"]);
     key(&mut app, 27, 0);
     app.poll().unwrap();
@@ -381,33 +346,4 @@ fn stopping_before_output_restores_input_and_joins_unsent_text_in_order() {
             .contains("turn_error")
     );
     assert_eq!(fixture.finish().len(), 1);
-}
-
-#[test]
-fn settings_saves_defaults_without_changing_the_current_footer_until_new() {
-    let directory = Directory::new();
-    let fixture = HttpFixture::new(vec![(200, catalog())]);
-    let mut app = app(&directory, &fixture);
-    app.dispatch("/settings".into()).unwrap();
-    text(&mut app, "1");
-    wait(&mut app);
-    text(&mut app, "model-3");
-    key(&mut app, 13, 0);
-    text(&mut app, "high");
-    key(&mut app, 13, 0);
-    assert_eq!(app.archive.model, "fixture/model");
-    assert_eq!(app.state.effort, "default");
-    let settings = app.config.store.load().unwrap().unwrap();
-    assert_eq!(settings.model, "fixture/model-3");
-    assert_eq!(settings.effort, Effort::High);
-    assert!(matches!(
-        app.state.selector.as_ref().unwrap().purpose,
-        selector::Purpose::Settings
-    ));
-    key(&mut app, 27, 0);
-    submit(&mut app, "/new");
-    assert_eq!(app.archive.model, "fixture/model-3");
-    assert_eq!(app.state.effort, "high");
-    assert_eq!(app.archive.messages.lock().unwrap().len(), 1);
-    fixture.finish();
 }

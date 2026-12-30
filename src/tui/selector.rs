@@ -1,44 +1,24 @@
 use super::editor::Editor;
-use crate::{backend::Model, effort::Effort, session::commands::match_text};
+use crate::{
+    backend::Model,
+    effort::Effort,
+    session::commands::{COMMANDS, match_text},
+};
 
-mod commands;
-mod modes;
 mod providers;
 pub(super) use providers::access;
-mod references;
 mod sessions;
-mod settings;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Setting {
-    Model,
-    Effort,
-    Mode,
-    /// Opens Auto-compact and Cache retention, which live under it.
-    Context,
-    AutoCompact,
-    PromptCache,
-    Theme,
-    Providers,
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
     Model(usize),
     Effort(Effort),
-    Setting(Setting),
     Session(usize),
     Copy(usize),
     Provider(&'static str),
-    Account(usize),
-    AddAccount,
-    ApiKey(&'static str),
     Mode(crate::mode::Mode),
-    Retention(crate::backend::CacheRetention),
-    Theme(crate::config::Theme),
     /// A command by its place in the catalogue.
     Command(usize),
-    /// A skill or file row by its place in the selector's rows.
-    Reference(usize),
 }
 /// The right-aligned status of an option.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,28 +43,11 @@ pub struct Hit {
 }
 
 pub enum Purpose {
-    Providers {
-        defaults: bool,
-    },
-    Access,
-    Accounts,
-    Models {
-        defaults: bool,
-    },
+    Providers,
+    Models,
     Efforts {
         model: Model,
-        defaults: bool,
     },
-    Settings,
-    /// Settings › Context: the saved context and cache preferences.
-    Context,
-    Key(&'static str),
-    /// Percentage input for the automatic compaction threshold.
-    AutoCompact,
-    /// How long Claude prompt caches last.
-    PromptCache,
-    /// Which inks the interface draws with.
-    Theme,
     Loading,
     Sessions {
         details: Vec<sessions::Detail>,
@@ -92,30 +55,16 @@ pub enum Purpose {
         current: Option<usize>,
         delete: Option<usize>,
         working: bool,
-        /// Session ID and redacted reason for the last failed deletion in this picker.
-        failure: Option<(String, String)>,
     },
     Copy,
     /// This conversation's mode; `default` is for new conversations.
     Mode {
         default: crate::mode::Mode,
     },
-    DefaultMode,
-    InitialMode {
-        model: String,
-        effort: Effort,
-    },
     /// `Ctrl+G`: `later` marks the rows that wait for the running work.
     Commands {
         later: Vec<bool>,
     },
-    /// `$`: personal skills, written as `$name` at `origin`; `notes` explain skipped ones.
-    Skills {
-        origin: super::references::Origin,
-        notes: Vec<String>,
-    },
-    /// `@`: workspace files, written as `@path` at the browser's origin.
-    Files(Box<super::references::Browser>),
 }
 
 pub struct Selector {
@@ -146,15 +95,9 @@ fn row(name: impl Into<String>, fact: impl Into<String>, choice: Choice) -> Opti
     }
 }
 
-const SETTINGS: &str = "Settings";
-const CONTEXT: &str = "Context";
-
 impl Selector {
     pub(in crate::tui) fn new(title: &str, purpose: Purpose, options: Vec<OptionRow>) -> Self {
-        let searchable = !matches!(
-            purpose,
-            Purpose::Key(_) | Purpose::AutoCompact | Purpose::Loading
-        );
+        let searchable = !matches!(purpose, Purpose::Loading);
         let mut selector = Self {
             title: title.into(),
             context: String::new(),
@@ -171,17 +114,9 @@ impl Selector {
         selector.refresh();
         selector
     }
-    fn under_settings(mut self, defaults: bool) -> Self {
-        self.parent = defaults.then_some(SETTINGS);
-        self
-    }
-    fn under_context(mut self) -> Self {
-        self.parent = Some(CONTEXT);
-        self
-    }
     /// A panel that waits for `message`, titled after what it will show.
-    pub fn loading(title: &str, message: &str, settings: bool) -> Self {
-        let mut menu = Self::new(title, Purpose::Loading, vec![]).under_settings(settings);
+    pub fn loading(title: &str, message: &str) -> Self {
+        let mut menu = Self::new(title, Purpose::Loading, vec![]);
         message.clone_into(&mut menu.message);
         menu
     }
@@ -199,52 +134,34 @@ impl Selector {
             .collect();
         Self::new("Copy to clipboard", Purpose::Copy, options)
     }
-    pub fn models(models: &[Model], defaults: bool, current: &str) -> Self {
+    pub fn models(models: &[Model], current: &str) -> Self {
         let options = models
             .iter()
             .enumerate()
             .map(|(index, model)| OptionRow {
-                badge: (model.id == current).then_some(if defaults {
-                    Badge::Default
-                } else {
-                    Badge::Current
-                }),
+                badge: (model.id == current).then_some(Badge::Current),
                 search: model.name.clone(),
                 ..row(model.id.clone(), "", Choice::Model(index))
             })
             .collect();
-        let mut menu = Self::new(
-            if defaults { "Default model" } else { "Model" },
-            Purpose::Models { defaults },
-            options,
-        )
-        .under_settings(defaults);
+        let mut menu = Self::new("Model", Purpose::Models, options);
         menu.selected = models
             .iter()
             .position(|model| model.id == current)
             .unwrap_or(0);
         menu
     }
-    pub fn efforts(model: Model, defaults: bool, current: Effort) -> Self {
+    pub fn efforts(model: Model, current: Effort) -> Self {
         let options = model
             .efforts
             .iter()
             .map(|effort| OptionRow {
-                badge: (*effort == current).then_some(if defaults {
-                    Badge::Default
-                } else {
-                    Badge::Current
-                }),
+                badge: (*effort == current).then_some(Badge::Current),
                 ..row(effort.name(), "", Choice::Effort(*effort))
             })
             .collect();
         let context = model.id.clone();
-        let mut menu = Self::new(
-            if defaults { "Default effort" } else { "Effort" },
-            Purpose::Efforts { model, defaults },
-            options,
-        )
-        .under_settings(defaults);
+        let mut menu = Self::new("Effort", Purpose::Efforts { model }, options);
         menu.context = context;
         menu.selected = menu
             .options
@@ -253,28 +170,12 @@ impl Selector {
             .unwrap_or(0);
         menu
     }
-    pub fn key(backend: &'static str) -> Self {
-        let title = crate::backend::info(backend)
-            .map_or_else(|| format!("{backend} API key"), |info| info.key_label());
-        let mut menu = Self::new(&title, Purpose::Key(backend), vec![]);
-        menu.parent = Some("Providers");
-        menu
-    }
-    pub fn auto_compact(current: u8) -> Self {
-        let mut menu = Self::new("Auto-compact at", Purpose::AutoCompact, vec![]).under_context();
-        menu.editor.set(current.to_string().into());
-        menu
-    }
     /// Whether typed text goes to this panel's input row.
     pub fn accepts_text(&self) -> bool {
-        self.searchable || matches!(self.purpose, Purpose::Key(_) | Purpose::AutoCompact)
+        self.searchable
     }
     pub fn refresh(&mut self) {
         self.cancel_delete();
-        if matches!(self.purpose, Purpose::Files(_)) {
-            self.refresh_files(false);
-            return;
-        }
         if matches!(self.purpose, Purpose::Commands { .. }) {
             let query = format!("/{}", self.editor.text.trim_start_matches('/'));
             self.filtered = crate::session::commands::suggestions(&query)
@@ -383,6 +284,56 @@ impl Selector {
         if let Purpose::Sessions { delete, .. } = &mut self.purpose {
             *delete = if *delete == index { None } else { index };
         }
+    }
+
+    /// The rows carry no fact, so a filter matches names alone, as `/` does.
+    pub fn commands(waits: impl Fn(&str) -> bool) -> Self {
+        let options: Vec<OptionRow> = COMMANDS
+            .iter()
+            .enumerate()
+            .map(|(index, command)| row(command.name, "", Choice::Command(index)))
+            .collect();
+        let later = vec![false; options.len()];
+        let mut menu = Self::new("Commands", Purpose::Commands { later }, options);
+        menu.hold_commands(waits);
+        menu
+    }
+
+    /// Marks what must wait for the running work, moving the focus off it. Returns
+    /// whether anything changed.
+    pub fn hold_commands(&mut self, waits: impl Fn(&str) -> bool) -> bool {
+        let Purpose::Commands { later } = &mut self.purpose else {
+            return false;
+        };
+        let mut changed = false;
+        for (held, row) in later.iter_mut().zip(&self.options) {
+            let next = waits(&row.name);
+            changed |= *held != next;
+            *held = next;
+        }
+        if !changed {
+            return false;
+        }
+        if !self.selectable(self.selected) {
+            self.selected = self.first_selectable();
+        }
+        true
+    }
+
+    /// Whether the row at `position` of the filtered list can be chosen.
+    pub fn selectable(&self, position: usize) -> bool {
+        let Purpose::Commands { later } = &self.purpose else {
+            return true;
+        };
+        self.filtered
+            .get(position)
+            .is_some_and(|hit| !later[hit.index])
+    }
+
+    fn first_selectable(&self) -> usize {
+        (0..self.filtered.len())
+            .find(|position| self.selectable(*position))
+            .unwrap_or(0)
     }
 }
 

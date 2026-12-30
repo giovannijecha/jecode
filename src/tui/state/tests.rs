@@ -44,11 +44,12 @@ fn trace_groups_completed_calls_without_discarding_the_original_results() {
     state.begin_tool_turn();
     start(&mut state, "future");
     let running = visible(&state);
-    assert_eq!(running.matches('↳').count(), 1);
-    assert_eq!(running.matches("bash fixture-command").count(), 2);
+    assert_eq!(running.matches("tool use").count(), 1);
+    assert!(running.contains("─ tool use · 2 ─"), "{running}");
     finish(&mut state, "future", "one\ntwo\nthree\nfour\nfuture detail");
     let text = visible(&state);
-    assert_eq!(text.matches('↳').count(), 2);
+    assert_eq!(text.matches("tool use").count(), 2);
+    assert!(text.contains("─ tool use ─"), "{text}");
     assert!(!text.contains("detail"));
     for item in &state.items {
         if let Item::Tool {
@@ -60,7 +61,6 @@ fn trace_groups_completed_calls_without_discarding_the_original_results() {
             assert!(capture.ends_with("detail"));
         }
     }
-    state.close_tools();
     state.finish_tool_turn();
     assert_eq!(visible(&state), text);
 }
@@ -174,7 +174,7 @@ fn clearing_changes_the_display_generation_without_discarding_an_unsent_draft() 
     state.begin_tool_turn();
     start(&mut state, "new");
     finish(&mut state, "new", "fresh preview");
-    assert!(visible(&state).starts_with("↳ bash fixture-command"));
+    assert!(visible(&state).contains("─ tool use ─"));
     assert!(!visible(&state).contains("fresh preview"));
 }
 
@@ -205,7 +205,7 @@ fn file_edit_trace_row_stays_compact_without_inline_diff_when_next_tool_starts()
         .map(Line::plain)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(text.starts_with("↳ edit fixture.rs"));
+    assert!(text.contains("─ tool use ─"), "{text}");
     assert!(!text.contains("old();") && !text.contains("new();"));
     start(&mut state, "next");
     assert_eq!(state.rows()[0], original);
@@ -224,26 +224,18 @@ fn compaction_separates_live_traces_without_ending_the_turn() {
     assert!(state.tool_details.active);
     start(&mut state, "second");
     finish(&mut state, "second", "after");
-    assert_eq!(visible(&state).matches('↳').count(), 2);
+    assert_eq!(visible(&state).matches("tool use").count(), 2);
 }
 
 #[test]
-fn a_notice_settles_tool_bookkeeping_without_losing_its_pending_result() {
+fn a_notice_preserves_a_running_tool_and_its_pending_result() {
     let mut state = State::default();
     start(&mut state, "first");
     state.message(Kind::Notice, "Saved fixture export.");
-    assert!(matches!(
-        &state.items[0],
-        Item::Tool {
-            last: Some(true),
-            result: None,
-            ..
-        }
-    ));
+    assert!(matches!(&state.items[0], Item::Tool { result: None, .. }));
     finish(&mut state, "first", "retained result");
     let settled = state.rows();
     start(&mut state, "second");
-    state.close_tools();
     assert_eq!(state.rows()[..1], settled);
     assert!(
         matches!(&state.items[0], Item::Tool { result: Some(result), .. }

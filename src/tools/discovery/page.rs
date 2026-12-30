@@ -216,14 +216,13 @@ fn extend_block(
             available -= size;
             *context = restored;
         } else if let Value::Object(fields) = context {
-            // Only the offset changes. Don't copy and encode the text twice.
             let offset = window[hit].match_byte.unwrap().to_string();
-            let size = r#","byte_offset":"#.len() + offset.len();
+            let size = r#","match_byte_offset":"#.len() + offset.len();
             if size > available {
                 return false;
             }
             available -= size;
-            fields.insert("byte_offset".into(), Value::Number(offset));
+            fields.insert("match_byte_offset".into(), Value::Number(offset));
         }
     }
     lines.extend(extra);
@@ -241,7 +240,7 @@ fn fit(row: &mut Value, mut size: usize, budget: usize) -> usize {
         let mut shortened = false;
         for line in lines {
             if let Value::Object(fields) = line
-                && !fields.contains_key("byte_offset")
+                && !fields.contains_key("match_byte_offset")
                 && let Some(Value::String(text)) = fields.get_mut("text")
                 && text.len() > limit
             {

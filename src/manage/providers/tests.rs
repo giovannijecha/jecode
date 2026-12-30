@@ -17,7 +17,7 @@ fn shown(report: &Report) -> String {
 }
 
 fn saved_claude(home: &std::path::Path, id: &str, label: &str, token: &str) {
-    let digest = crate::auth::openai::sha256(id.as_bytes(), &Cancellation::default()).unwrap();
+    let digest = crate::identity::sha256_bytes(id.as_bytes()).unwrap();
     let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
     let file = home
         .join("accounts/anthropic")

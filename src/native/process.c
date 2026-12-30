@@ -196,13 +196,6 @@ static int guard(const char *input, char **argv) {
 }
 
 int main(int argc, char **argv) {
-    if (argc == 3 && !strcmp(argv[1], "lookup")) {
-        char *path = resolve(argv[2]);
-        if (!path) return 1;
-        int written = fputs(path, stdout);
-        free(path);
-        return written < 0 ? 2 : 0;
-    }
     if (argc == 2 && !strcmp(argv[1], "uid")) {
         return printf("%lu\n", (unsigned long)geteuid()) < 0 ? 1 : 0;
     }

@@ -1,9 +1,172 @@
-//! Shared streaming HTTP response header/body decoder for backend transports.
+//! Shared streaming HTTP runner, response header/body decoder and failure sanitization.
 
-use crate::backend::retry::retry_delay;
+use crate::backend::{Failure, retry::retry_delay};
+use crate::cancel::Cancellation;
+use crate::redact::Redactor;
 use std::time::Duration;
 
 const MAX_HEADER_BYTES: usize = 64 * 1024;
+const DIAGNOSTIC_CLIP_BYTES: usize = 8192;
+
+pub(crate) struct HttpRequest<'a> {
+    pub provider: &'static str,
+    pub url: &'a str,
+    pub method: &'a str,
+    pub headers: &'a [(&'a str, &'a str)],
+    pub body: Option<&'a [u8]>,
+    pub request_id_header: Option<&'static str>,
+    pub diagnostic_limit: usize,
+    pub collect_body: bool,
+}
+
+#[derive(Debug)]
+pub(crate) struct HttpResponse {
+    pub status: u16,
+    pub body: String,
+    pub request_id: Option<String>,
+    pub retry_after: Option<Duration>,
+}
+
+/// Runs one native HTTP request for a backend adapter, feeding 2xx body chunks
+/// to `observer` and classifying non-2xx responses through `classify`.
+pub(crate) fn send(
+    request: HttpRequest<'_>,
+    cancellation: &Cancellation,
+    redactor: &Redactor,
+    observer: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+    classify: impl FnOnce(u16, &str) -> Failure,
+) -> Result<HttpResponse, Failure> {
+    let provider = request.provider;
+    let mut decoder = ResponseHeaders::new(
+        provider,
+        request.request_id_header,
+        request.diagnostic_limit,
+        request.collect_body,
+    );
+    let mut observer_failed = false;
+    let output = crate::http::run(
+        crate::http::Request {
+            url: request.url,
+            method: request.method,
+            headers: request.headers,
+            body: request.body,
+            timeout: None,
+            idle: Some(Duration::from_secs(120)),
+            output_limit: request.diagnostic_limit,
+        },
+        cancellation,
+        &mut |bytes| {
+            let result = decoder.feed(bytes, observer);
+            if result.is_err() {
+                observer_failed = true;
+            }
+            result
+        },
+    )
+    .map_err(|error| {
+        let mut failure = if observer_failed || cancellation.requested() {
+            Failure::from(error)
+        } else {
+            Failure::temporary(error)
+        };
+        if let Some(status) = decoder.status {
+            failure.message.push_str(&format!("; HTTP {status}"));
+        }
+        if let Some(id) = &decoder.request_id {
+            failure.message.push_str(&format!("; request id: {id}"));
+        }
+        failure.retry_after = decoder.retry_after;
+        sanitize_failure(&mut failure, redactor);
+        failure
+    })?;
+    finish(
+        provider,
+        output,
+        decoder.status,
+        decoder.body,
+        decoder.request_id,
+        decoder.retry_after,
+        redactor,
+        classify,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn finish(
+    provider: &'static str,
+    output: crate::process::Output,
+    status: Option<u16>,
+    body: Vec<u8>,
+    request_id: Option<String>,
+    retry_after: Option<Duration>,
+    redactor: &Redactor,
+    classify: impl FnOnce(u16, &str) -> Failure,
+) -> Result<HttpResponse, Failure> {
+    if output.cancelled {
+        return Err(Failure::from("Operation cancelled"));
+    }
+    if output.timed_out {
+        return Err(Failure::temporary(format!(
+            "{provider} connection became inactive"
+        )));
+    }
+    if output.exit_code != Some(0) {
+        let (_, stderr) =
+            redactor.byte_prefix(&output.stderr, output.stderr_bytes == output.stderr.len());
+        let message = format!(
+            "Could not reach {provider} via native HTTP (exit {}): {}",
+            output
+                .exit_code
+                .map_or_else(|| "unknown".into(), |code| code.to_string()),
+            String::from_utf8_lossy(&stderr).trim()
+        );
+        return Err(if crate::http::retryable(&output) {
+            Failure::temporary(message)
+        } else {
+            Failure::from(message)
+        });
+    }
+    let status =
+        status.ok_or_else(|| Failure::temporary(format!("{provider} returned no HTTP status")))?;
+    let body = if (200..300).contains(&status) {
+        String::from_utf8(body)
+            .map_err(|_| Failure::from(format!("{provider} returned invalid UTF-8")))?
+    } else {
+        // A bounded diagnostic can end inside a UTF-8 sequence.
+        String::from_utf8_lossy(&body).into_owned()
+    };
+    if !(200..300).contains(&status) {
+        let mut error = classify(status, &body);
+        error.retry_after = error.retry_after.or(retry_after);
+        if let Some(id) = &request_id {
+            error.message.push_str(&format!("; request id: {id}"));
+        }
+        sanitize_failure(&mut error, redactor);
+        return Err(error);
+    }
+    Ok(HttpResponse {
+        status,
+        body,
+        request_id,
+        retry_after,
+    })
+}
+
+/// Redacts before clipping so a clipped token cannot leave a secret prefix behind.
+pub(crate) fn sanitize_failure(failure: &mut Failure, redactor: &Redactor) {
+    fn field(value: &mut String, redactor: &Redactor) {
+        *value = redactor.text(value);
+        if value.len() > DIAGNOSTIC_CLIP_BYTES {
+            let end = value.floor_char_boundary(DIAGNOSTIC_CLIP_BYTES);
+            value.truncate(end);
+            value.push_str(" [diagnostic truncated]");
+        }
+    }
+    field(&mut failure.message, redactor);
+    if let Some(diagnostic) = &mut failure.diagnostic {
+        field(diagnostic, redactor);
+    }
+}
 
 pub(crate) struct ResponseHeaders {
     provider: &'static str,
@@ -156,5 +319,62 @@ mod tests {
         assert!(observed.is_empty());
         assert!(retry_delay("Wed, 21 Oct 2015 07:28:00 GMT").is_some());
         assert!(retry_delay("Wed, 31 Feb 2026 07:28:00 GMT").is_none());
+    }
+
+    #[test]
+    fn missing_status_is_temporary_and_native_stderr_is_redacted() {
+        let secret = "sk-isolated-secret-value";
+        let redactor = Redactor::new(secret.into());
+        let ok_output = crate::process::Output {
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            exit_code: Some(0),
+            input_error: None,
+            timed_out: false,
+            stdout_bytes: 0,
+            stderr_bytes: 0,
+            stdout_truncated: false,
+            cancelled: false,
+        };
+        let missing = finish(
+            "OpenRouter",
+            ok_output,
+            None,
+            Vec::new(),
+            None,
+            None,
+            &redactor,
+            |_, _| unreachable!(),
+        )
+        .unwrap_err();
+        assert_eq!(missing.kind, crate::backend::FailureKind::Temporary);
+        assert!(missing.message.contains("no HTTP status"));
+
+        let stderr = format!("Native HTTP receive failed for {secret}").into_bytes();
+        let failed_output = crate::process::Output {
+            stdout: Vec::new(),
+            stderr_bytes: stderr.len(),
+            stderr,
+            exit_code: Some(2),
+            input_error: None,
+            timed_out: false,
+            stdout_bytes: 0,
+            stdout_truncated: false,
+            cancelled: false,
+        };
+        let failed = finish(
+            "OpenRouter",
+            failed_output,
+            None,
+            Vec::new(),
+            None,
+            None,
+            &redactor,
+            |_, _| unreachable!(),
+        )
+        .unwrap_err();
+        assert_eq!(failed.kind, crate::backend::FailureKind::Temporary);
+        assert!(!failed.message.contains(secret));
+        assert!(failed.message.contains("native HTTP (exit 2)"));
     }
 }

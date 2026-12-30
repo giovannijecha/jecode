@@ -69,7 +69,6 @@ impl Agent {
                     .with_estimate(request.estimated_tokens),
             ))?;
             let messages = &request.messages;
-            self.collaboration_seen = seen;
             let output_tokens = limits.and_then(|limits| {
                 limits.output.map(|_| {
                     let limits = Limits {
@@ -116,6 +115,7 @@ impl Agent {
             match result {
                 Ok(None) => {}
                 Ok(Some(completion)) => {
+                    self.collaboration_seen = seen;
                     self.context
                         .record_request(completion.usage.as_ref(), request.measurement);
                     for state in request.states {

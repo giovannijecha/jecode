@@ -1,17 +1,13 @@
-use super::{App, Feedback, Kind, Worker, activity::Activity, jobs::CatalogPurpose};
-use crate::{attachments::Prompt, effort::Effort, session::commands};
-
-mod catalog;
-mod palette;
-#[cfg(test)]
-pub(super) use palette::busy_waits;
+use super::{
+    App, Feedback, Kind, Worker, activity::Activity, jobs::CatalogPurpose, selector::Selector,
+};
+use crate::{
+    attachments::Prompt,
+    effort::Effort,
+    session::commands::{self, COMMANDS},
+};
 
 impl App {
-    pub(super) fn help(&mut self) {
-        self.state.clear_notice();
-        self.state.information = Some(super::information::Information::help());
-    }
-
     pub(super) fn submit(&mut self) -> Result<bool, String> {
         if !self.imports.is_empty() {
             self.warn("Attachments are still importing. Wait before sending your draft.");
@@ -39,7 +35,7 @@ impl App {
         {
             prompt = Prompt::plain(chosen);
         }
-        let command = command_parts(&prompt.text, prompt.attachments.is_empty());
+        let command = commands::from_prompt(&prompt);
         if let Some((name, _)) = command
             && !commands::COMMANDS
                 .iter()
@@ -92,14 +88,13 @@ impl App {
         prompt: Prompt,
         folded: Option<super::editor::Editor>,
     ) -> Result<bool, String> {
-        let command = command_parts(&prompt.text, prompt.attachments.is_empty());
+        let command = commands::from_prompt(&prompt);
         if command.is_some() && self.run_immediate(&prompt.text) {
             return Ok(false);
         }
         self.capture_input();
         // Automatic dispatch keeps unread errors; only a submission clears them.
         self.state.clear_notice();
-        self.state.information = None;
         let Some((name, arguments)) = command else {
             let input = self.agent.as_ref().unwrap().input_checkpoint();
             if let Err(error) = self.agent.as_mut().unwrap().prepare_turn(&prompt) {
@@ -158,9 +153,6 @@ impl App {
                 ),
                 Err(error) => self.local_finish(Kind::Error, &error),
             },
-            "/settings" if arguments.is_empty() => {
-                self.open_settings();
-            }
             "/model" => {
                 if !arguments.is_empty()
                     && let Err(error) = crate::config::validate_model(arguments)
@@ -169,10 +161,9 @@ impl App {
                     return Ok(false);
                 }
                 if arguments.is_empty() {
-                    self.open_model_providers(false);
+                    self.open_model_providers();
                 } else {
                     self.load_catalog(CatalogPurpose::Models {
-                        defaults: false,
                         id: Some(arguments.into()),
                     });
                 }
@@ -188,19 +179,15 @@ impl App {
             } {
                 Ok(Some(Effort::Default)) => {
                     let model = self.facts().model.clone();
-                    self.apply_selection(model, Effort::Default, false)
+                    self.apply_selection(model, Effort::Default)
                 }
                 Ok(Some(effort)) if !self.facts().services.validates_effort() => {
                     let model = self.facts().model.clone();
-                    self.apply_selection(model, effort, false)
+                    self.apply_selection(model, effort)
                 }
                 Ok(effort) => {
                     let model = self.facts().model.clone();
-                    self.load_catalog(CatalogPurpose::Effort {
-                        defaults: false,
-                        model,
-                        effort,
-                    })
+                    self.load_catalog(CatalogPurpose::Effort { model, effort })
                 }
                 Err(error) => self.local_finish(Kind::Error, &error),
             },
@@ -269,28 +256,14 @@ impl App {
         }
     }
 
-    /// Runs `/copy`, `/process` or another panel command; returns false for other text.
+    /// Runs `/copy` or `/mode`; returns false for other text.
     fn run_immediate(&mut self, submitted: &str) -> bool {
         let text = submitted.trim();
         let (name, arguments) = text
             .split_once(char::is_whitespace)
             .map_or((text, ""), |(name, arguments)| (name, arguments.trim()));
-        if name.eq_ignore_ascii_case("/process") {
-            self.open_processes(arguments);
-        } else if name.eq_ignore_ascii_case("/agents") {
-            if arguments.is_empty() {
-                self.open_agents();
-            } else {
-                self.warn("Usage: /agents");
-            }
-        } else if name.eq_ignore_ascii_case("/mode") {
+        if name.eq_ignore_ascii_case("/mode") {
             self.open_mode(arguments);
-        } else if name.eq_ignore_ascii_case("/todo") {
-            if arguments.is_empty() {
-                self.open_todo();
-            } else {
-                self.warn("Usage: /todo");
-            }
         } else {
             return self.copy_command(text);
         }
@@ -298,16 +271,8 @@ impl App {
     }
 }
 
-fn command_parts(text: &str, no_attachments: bool) -> Option<(&str, &str)> {
-    if no_attachments && !text.trim().contains('\n') {
-        commands::split(text)
-    } else {
-        None
-    }
-}
-
 fn is_new(text: &str) -> bool {
-    command_parts(text, true).is_some_and(|(name, arguments)| {
+    commands::split(text).is_some_and(|(name, arguments)| {
         commands::canonical(name).eq_ignore_ascii_case("/new") && arguments.is_empty()
     })
 }
@@ -352,7 +317,7 @@ impl App {
 
 /// Commands that run at once, even while a turn is busy.
 pub(super) fn immediate(name: &str) -> bool {
-    ["/copy", "/process", "/agents", "/todo", "/mode"]
+    ["/copy", "/mode"]
         .iter()
         .any(|command| name.eq_ignore_ascii_case(command))
 }
@@ -361,7 +326,65 @@ pub(super) fn immediate(name: &str) -> bool {
 /// Commands that start work or replace the conversation still wait.
 pub(super) fn menu(name: &str) -> bool {
     let name = commands::canonical(name);
-    ["/settings", "/model", "/effort"]
+    ["/model", "/effort"]
         .iter()
         .any(|command| name.eq_ignore_ascii_case(command))
 }
+
+/// Whether a command has to wait: what `submit` would queue, here never queued.
+fn waits(name: &str, busy: bool, turn: bool) -> bool {
+    busy && !immediate(name) && !(turn && menu(name))
+}
+
+impl App {
+    pub(super) fn open_commands(&mut self) {
+        self.state.clear_notice();
+        let (busy, turn) = (self.busy(), self.held.is_some());
+        self.state.selector = Some(Selector::commands(|name| waits(name, busy, turn)));
+    }
+
+    pub(super) fn run_command(&mut self, index: usize) -> Result<bool, String> {
+        self.command_filter = self
+            .state
+            .selector
+            .take()
+            .map(|menu| (menu.editor, menu.selected));
+        self.from_commands = true;
+        self.state.sent();
+        self.dispatch(Prompt::plain(COMMANDS[index].name))
+    }
+
+    /// Keeps the rows honest as work starts and ends under an open sheet.
+    pub(super) fn sync_commands(&mut self) -> bool {
+        let (busy, turn) = (self.busy(), self.held.is_some());
+        self.state
+            .selector
+            .as_mut()
+            .is_some_and(|menu| menu.hold_commands(|name| waits(name, busy, turn)))
+    }
+
+    /// Esc out of what the sheet opened goes back to it, one level at a time. Any other
+    /// way out ends in the composer.
+    pub(super) fn follow_commands(&mut self, escaped: bool) {
+        if !self.from_commands || self.state.has_panel() {
+            return;
+        }
+        self.from_commands = false;
+        let previous = self.command_filter.take();
+        if escaped {
+            self.open_commands();
+            if let (Some((filter, selected)), Some(menu)) = (previous, self.state.selector.as_mut())
+            {
+                menu.editor = filter;
+                menu.refresh();
+                if menu.selectable(selected) {
+                    menu.selected = selected;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "commands/palette_tests.rs"]
+mod palette_tests;

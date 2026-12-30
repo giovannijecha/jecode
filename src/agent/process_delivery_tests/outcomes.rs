@@ -13,7 +13,7 @@ fn resume_can_recover_an_undelivered_real_outcome_without_relaunching_the_comman
                 "",
                 vec![start(
                     "start",
-                    &format!("printf 'run\\n' >> runs; {}", gate("go")),
+                    &["append:runs:run\n", "wait:go", "out:finished"],
                 )],
             ),
         ),
@@ -62,9 +62,10 @@ fn resume_can_recover_an_undelivered_real_outcome_without_relaunching_the_comman
         .unwrap();
     let page = crate::json::parse(result.get("content").and_then(Value::as_str).unwrap()).unwrap();
     assert!(page.get("error").is_none(), "{}", page.encode());
-    let saved = crate::json::parse(page.get("content").and_then(Value::as_str).unwrap()).unwrap();
+    let raw = page.get("content").and_then(Value::as_str).unwrap();
+    let saved = crate::json::parse(raw.strip_prefix("1: ").unwrap_or(raw)).unwrap();
     assert_eq!(saved.get("process_id"), Some(&Value::string(&process.id)));
-    assert_eq!(saved.get("exit_code"), Some(&Value::number(0)));
+    assert_eq!(saved.get("root_exit_code"), Some(&Value::number(0)));
     assert_eq!(saved.get("stdout"), Some(&Value::string("finished")));
     assert_eq!(
         saved.get("stdout_file"),
@@ -81,7 +82,7 @@ fn resume_can_recover_an_undelivered_real_outcome_without_relaunching_the_comman
 fn root_launch(directory: &Directory) -> Value {
     tool_call(
         "start",
-        "bash",
+        "execute",
         Value::object([
             (
                 "executable",
@@ -128,9 +129,22 @@ fn root_launch(directory: &Directory) -> Value {
 
 #[cfg(unix)]
 fn root_launch(_: &Directory) -> Value {
-    start(
+    tool_call(
         "start",
-        "(until test -e release; do sleep 0.02; done) & until test -e go; do sleep 0.02; done; exit 7",
+        "execute",
+        Value::object([
+            ("executable", Value::string("/bin/sh")),
+            (
+                "args",
+                Value::Array(vec![
+                    Value::string("-c"),
+                    Value::string(
+                        "(until test -e release; do sleep 0.02; done) & until test -e go; do sleep 0.02; done; exit 7",
+                    ),
+                ]),
+            ),
+            ("wait_ms", Value::number(0)),
+        ]),
     )
 }
 
@@ -202,7 +216,8 @@ fn resume_keeps_an_undelivered_root_exit_as_history_without_relaunching() {
         .find(|message| message.get("tool_call_id").and_then(Value::as_str) == Some("saved-root"))
         .unwrap();
     let page = crate::json::parse(message.get("content").and_then(Value::as_str).unwrap()).unwrap();
-    let saved = crate::json::parse(page.get("content").and_then(Value::as_str).unwrap()).unwrap();
+    let raw = page.get("content").and_then(Value::as_str).unwrap();
+    let saved = crate::json::parse(raw.strip_prefix("1: ").unwrap_or(raw)).unwrap();
     assert_eq!(
         saved.get("type").and_then(Value::as_str),
         Some("process_root_exited")
@@ -263,7 +278,7 @@ fn a_checkpoint_and_accepted_request_keep_root_before_final_outcome() {
 fn a_stop_the_user_asked_for_reaches_the_next_request_without_starting_one() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![start("start", "sleep 20")])),
+        (200, completion("", vec![start("start", &["sleep:20000"])])),
         (200, completion("Started.", vec![])),
         (200, completion("Understood.", vec![])),
     ]);
@@ -278,7 +293,7 @@ fn a_stop_the_user_asked_for_reaches_the_next_request_without_starting_one() {
     let requests = fixture.finish();
     assert_eq!(requests.len(), 3);
     assert_eq!(deliveries(&requests[2].body), 1);
-    assert!(crate::test_support::latest_state(&requests[2].body).contains(": stopped after "));
+    assert!(crate::test_support::latest_state(&requests[2].body).contains(": cancelled after "));
 }
 
 #[test]
@@ -286,7 +301,7 @@ fn saving_keeps_an_outcome_no_request_has_carried_and_delivery_adds_none() {
     let directory = Directory::new();
     let home = Directory::new();
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![start("start", &gate("go"))])),
+        (200, completion("", vec![start_gate("start", "go")])),
         (200, completion("Started.", vec![])),
         (200, completion("Seen.", vec![])),
     ]);
@@ -321,10 +336,7 @@ fn a_failed_display_keeps_the_outcome_owed_and_saves_every_completion() {
     let fixture = HttpFixture::new(vec![
         (
             200,
-            completion(
-                "",
-                vec![start("one", &gate("go")), start("two", &gate("go"))],
-            ),
+            completion("", vec![start_gate("one", "go"), start_gate("two", "go")]),
         ),
         (200, completion("Started.", vec![])),
         (200, completion("Lost with the display.", vec![])),
@@ -355,7 +367,7 @@ fn a_summary_of_portions_keeps_an_outcome_only_state_carried() {
     )]);
     // A rejection compacts by portions, however many this prompt takes.
     let mut responses = vec![
-        (200, completion("", vec![start("start", &gate("go"))])),
+        (200, completion("", vec![start_gate("start", "go")])),
         (200, completion("Started.", vec![])),
         (200, completion("It passed.", vec![])),
         (400, rejected),

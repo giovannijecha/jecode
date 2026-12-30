@@ -116,18 +116,23 @@ fn both_streams_are_searched_by_reference_with_context_and_usable_offsets() {
     );
     assert_eq!(result.get("complete"), Some(&Value::Bool(true)));
     assert_eq!(result.get("files_searched"), Some(&Value::number(1)));
-    // The offset recovers the match through read on the same reference.
-    let offset = hit.get("byte_offset").and_then(Value::as_usize).unwrap();
+    // The line + match_byte_offset recovers the match through read on the same reference.
+    let line = hit.get("line").and_then(Value::as_usize).unwrap();
+    let offset = hit
+        .get("match_byte_offset")
+        .and_then(Value::as_usize)
+        .unwrap();
     let read = tools.execute(
         "read",
         &Value::object([
             ("path", Value::string(&stdout)),
+            ("offset", Value::number(line)),
             ("byte_offset", Value::number(offset)),
         ])
         .encode(),
     );
     let content = read.get("content").and_then(Value::as_str).unwrap();
-    assert!(content.starts_with("error: broken b"), "{read:?}");
+    assert!(content.starts_with("3: error: broken b"), "{read:?}");
 
     let result = search(
         tools,
@@ -204,12 +209,12 @@ fn utf8_offsets_count_bytes_and_invalid_text_is_reported_without_losing_matches(
     assert_eq!(found.len(), 2, "{result:?}");
     assert_eq!(found[0].get("text").and_then(Value::as_str), Some(line));
     assert_eq!(
-        found[0].get("byte_offset"),
+        found[0].get("match_byte_offset"),
         Some(&Value::number(line.find("needle").unwrap()))
     );
     assert_eq!(
-        found[1].get("byte_offset"),
-        Some(&Value::number(line.len() + 1 + "second ".len()))
+        found[1].get("match_byte_offset"),
+        Some(&Value::number("second ".len()))
     );
     assert_eq!(result.get("complete"), Some(&Value::Bool(false)));
     let errors = result.get("errors").and_then(Value::as_array).unwrap();
@@ -270,7 +275,11 @@ fn an_oversized_match_stays_within_the_output_limit() {
     assert!(result.encode().len() <= crate::tools::OUTPUT_LIMIT);
     let hit = matches(&result)[0];
     assert_eq!(hit.get("text_truncated"), Some(&Value::Bool(true)));
-    assert_eq!(hit.get("byte_offset"), Some(&Value::number(200_000)));
+    assert_eq!(hit.get("match_byte_offset"), Some(&Value::number(200_000)));
+    assert_eq!(
+        hit.get("byte_offset"),
+        Some(&Value::number(200_000 + "needle".len() / 2 - 512))
+    );
     assert!(
         hit.get("text")
             .and_then(Value::as_str)

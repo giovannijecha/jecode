@@ -2,13 +2,13 @@ use crate::{
     context::Context,
     json::{self, Value},
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// Reports already delivered by a collaborator receipt in the visible window.
 pub(super) fn in_tool_results(context: &Context, messages: &[Value]) -> BTreeSet<String> {
     let mut reports = BTreeSet::new();
     visit_tool_records(context, messages, |record| {
-        if let Some((_, entry)) = crate::agent::environment::collaboration_report(record) {
+        if let Some(entry) = crate::agent::environment::collaboration_report(record) {
             reports.insert(entry);
         }
     });
@@ -63,10 +63,10 @@ fn report_is_visible(context: &Context, messages: &[Value], record: &Value) -> b
     let Some(text) = report.get("text").and_then(Value::as_str) else {
         return false;
     };
-    let Some((marker, preview)) = crate::agent::environment::collaboration_report(record) else {
+    let Some(preview) = crate::agent::environment::collaboration_report(record) else {
         return false;
     };
-    let full_preview = preview.len() == marker.len() + 1 + text.len();
+    let full_preview = text.char_indices().nth(2000).is_none();
     if full_preview && in_state(context, &preview) {
         return true;
     }
@@ -78,7 +78,7 @@ fn report_is_visible(context: &Context, messages: &[Value], record: &Value) -> b
 }
 
 fn visit_tool_records(context: &Context, messages: &[Value], mut visit: impl FnMut(&Value)) {
-    let mut calls = BTreeMap::new();
+    let mut calls = BTreeSet::new();
     for (index, message) in messages.iter().enumerate().skip(context.from) {
         if context.returned.contains(&index) {
             continue;
@@ -90,20 +90,22 @@ fn visit_tool_records(context: &Context, messages: &[Value], mut visit: impl FnM
                     .and_then(Value::as_array)
                     .unwrap_or(&[]);
                 for call in tool_calls {
-                    if let (Some(id), Some(name @ ("agent" | "steps"))) = (
+                    if let (Some(id), Some("agent")) = (
                         call.get("id").and_then(Value::as_str),
                         call.get("name").and_then(Value::as_str),
                     ) {
-                        calls.insert(id, name);
+                        calls.insert(id);
                     }
                 }
             }
             Some("tool") => {
-                let name = message
+                if !message
                     .get("tool_call_id")
                     .and_then(Value::as_str)
-                    .and_then(|id| calls.remove(id));
-                let Some(name) = name else { continue };
+                    .is_some_and(|id| calls.remove(id))
+                {
+                    continue;
+                }
                 let Some(content) = message
                     .get("content")
                     .and_then(Value::as_str)
@@ -114,17 +116,7 @@ fn visit_tool_records(context: &Context, messages: &[Value], mut visit: impl FnM
                 let Ok(receipt) = json::parse(content) else {
                     continue;
                 };
-                if name == "agent" {
-                    visit_records(&receipt, &mut visit);
-                } else if let Some(steps) = receipt.get("steps").and_then(Value::as_array) {
-                    for step in steps {
-                        if step.get("tool").and_then(Value::as_str) == Some("agent")
-                            && let Some(result) = step.get("result")
-                        {
-                            visit_records(result, &mut visit);
-                        }
-                    }
-                }
+                visit_records(&receipt, &mut visit);
             }
             _ => {}
         }

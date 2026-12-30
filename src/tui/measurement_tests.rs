@@ -71,7 +71,6 @@ fn tool(state: &mut State) {
             ("exit_code", Value::number(0)),
         ]),
     });
-    state.close_tools();
 }
 
 #[test]

@@ -64,11 +64,9 @@ fn a_blank_model_request_adds_no_rows_between_tool_blocks() {
     assert!(update(&mut renderer, &mut screen, &mut state).is_empty());
     start(&mut state, "second");
     finish(&mut state, "second", "second output\n");
-    state.close_tools();
     state.finish_tool_turn();
     update(&mut renderer, &mut screen, &mut state);
     let visible = screen.visible();
-    assert_eq!(visible.matches('↳').count(), 1);
-    let trace = visible.lines().find(|line| line.starts_with('↳')).unwrap();
-    assert!(trace.contains("bash first") && trace.contains("bash second"));
+    assert_eq!(visible.matches("tool use").count(), 1);
+    assert!(visible.contains("─ tool use · 2 ─"), "{visible}");
 }

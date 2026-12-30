@@ -71,11 +71,9 @@ impl Api {
     }
 
     pub fn with_api_key(key: String) -> Result<Self, String> {
-        if key.is_empty() || key.len() > 512 || !key.bytes().all(|byte| byte.is_ascii_graphic()) {
-            return Err("The OpenAI API key must be a nonempty token without whitespace".into());
-        }
+        backend::validate_api_key("OpenAI", &key)?;
         let cancellation = Cancellation::default();
-        let scope = crate::auth::key_scope(&key, &cancellation)?;
+        let scope = crate::auth::key_scope(&key)?;
         Ok(Self {
             credential: Credential::ApiKey { key, scope },
             cancellation,
@@ -209,6 +207,7 @@ impl Service for Api {
     fn id(&self) -> &'static str {
         self.route_id()
     }
+    #[cfg(test)]
     fn with_credential(&self, key: String) -> Result<Arc<dyn Service>, String> {
         match &self.credential {
             Credential::Account(_) => Err("OpenAI ChatGPT plan access requires Sign in with ChatGPT; an API key cannot replace this account session".into()),

@@ -31,20 +31,6 @@ impl CacheRetention {
         }
     }
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Short => "5 minutes",
-            Self::Long => "1 hour",
-        }
-    }
-
-    pub fn fact(self) -> &'static str {
-        match self {
-            Self::Short => "Cheapest without breaks",
-            Self::Long => "Survives breaks · cache writes cost more",
-        }
-    }
-
     pub fn parse(id: &str) -> Result<Self, String> {
         Self::ALL
             .into_iter()
