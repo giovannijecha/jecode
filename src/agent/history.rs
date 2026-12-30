@@ -14,18 +14,6 @@ fn render_tool_content(message: &Value) -> String {
     json::parse(content).map_or_else(|_| content.to_owned(), |value| value.pretty())
 }
 
-fn line_count(text: &str) -> usize {
-    if text.is_empty() {
-        0
-    } else {
-        text.trim_end_matches('\n')
-            .bytes()
-            .filter(|&b| b == b'\n')
-            .count()
-            + 1
-    }
-}
-
 fn request_index(messages: &[Value], returned: &std::collections::BTreeSet<usize>) -> String {
     let mut entries = Vec::new();
     for (index, message) in messages.iter().enumerate() {
@@ -40,7 +28,7 @@ fn request_index(messages: &[Value], returned: &std::collections::BTreeSet<usize
                 ));
             }
             Some("tool") => {
-                let lines = line_count(&render_tool_content(message));
+                let lines = render_tool_content(message).lines().count();
                 if lines >= LONG_RESULT_LINES {
                     let source = context::source::record(messages, index);
                     let entry = match source.get("tool").and_then(Value::as_str) {
@@ -162,13 +150,13 @@ impl Agent {
 fn process_history(messages: &[Value], events: &[Value]) -> String {
     let mut entries: Vec<(usize, usize, Value)> = Vec::new();
     for (index, message) in messages.iter().enumerate() {
-        if message.get("role").and_then(Value::as_str) != Some("tool") {
-            continue;
-        }
-        let Some(call) = originating_call(messages, index) else {
+        let Some((_, call)) = context::source::originating_call(messages, index) else {
             continue;
         };
-        if !matches!(call.name.as_str(), "execute" | "process") {
+        if !matches!(
+            call.get("name").and_then(Value::as_str),
+            Some("execute" | "process")
+        ) {
             continue;
         }
         let Some(content) = message.get("content").and_then(Value::as_str) else {
@@ -177,7 +165,7 @@ fn process_history(messages: &[Value], events: &[Value]) -> String {
         let Ok(parsed) = json::parse(content) else {
             continue;
         };
-        let Some(record) = tool_process_record(&parsed, &call) else {
+        let Some(record) = tool_process_record(&parsed, call) else {
             continue;
         };
         entries.push((index + 1, 0, record));
@@ -197,32 +185,33 @@ fn process_history(messages: &[Value], events: &[Value]) -> String {
     }
     entries.sort_by_key(|(after, order, _)| (*after, *order));
 
-    let mut order: Vec<Option<String>> = Vec::new();
+    let mut positions = std::collections::BTreeMap::new();
     let mut latest: Vec<Value> = Vec::new();
     for (_, _, mut entry) in entries {
-        let id = entry
-            .get("process_id")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        if let Some(ref id) = id
-            && let Some(pos) = order
-                .iter()
-                .position(|known| known.as_deref() == Some(id.as_str()))
-        {
-            if is_terminal_process(&latest[pos]) && !is_terminal_process(&entry) {
-                continue;
-            }
-            if entry.get("command").is_none()
-                && let Some(command) = latest[pos].get("command").cloned()
-                && let Value::Object(fields) = &mut entry
-            {
-                fields.insert("command".into(), command);
-            }
-            latest[pos] = entry;
-        } else {
-            order.push(id);
+        let Some(id) = entry.get("process_id").and_then(Value::as_str) else {
             latest.push(entry);
+            continue;
+        };
+        let pos = *positions.entry(id.to_owned()).or_insert(latest.len());
+        let Some(previous) = latest.get_mut(pos) else {
+            latest.push(entry);
+            continue;
+        };
+        // A delayed root notice must not undo completion. A poll can omit
+        // the original command, but still describes the same saved streams.
+        if is_terminal_process(previous) && !is_terminal_process(&entry) {
+            std::mem::swap(previous, &mut entry);
         }
+        if let Value::Object(fields) = &mut entry {
+            for key in ["command", "stdout_file", "stderr_file"] {
+                if !fields.contains_key(key)
+                    && let Some(value) = previous.get(key)
+                {
+                    fields.insert(key.into(), value.clone());
+                }
+            }
+        }
+        *previous = entry;
     }
     latest
         .iter()
@@ -238,52 +227,31 @@ fn is_terminal_process(entry: &Value) -> bool {
     )
 }
 
-fn originating_call(messages: &[Value], index: usize) -> Option<crate::conversation::ToolCall> {
-    let id = messages.get(index)?.get("tool_call_id")?.as_str()?;
-    messages.iter().take(index).rev().find_map(|message| {
-        if message.get("role").and_then(Value::as_str) != Some("assistant") {
-            return None;
-        }
-        message
-            .get("tool_calls")?
-            .as_array()?
-            .iter()
-            .find(|call| call.get("id").and_then(Value::as_str) == Some(id))
-            .and_then(|call| crate::conversation::ToolCall::parse(call).ok())
-    })
-}
-
-fn tool_process_record(parsed: &Value, call: &crate::conversation::ToolCall) -> Option<Value> {
-    let id = parsed.get("process_id").and_then(Value::as_str)?;
-    let status = parsed.get("status").and_then(Value::as_str)?;
+fn tool_process_record(parsed: &Value, call: &Value) -> Option<Value> {
+    let id = parsed.get("process_id")?.as_str()?;
+    let status = parsed.get("status")?.as_str()?;
     let mut fields = vec![
         ("process_id".to_string(), Value::string(id)),
         ("status".to_string(), Value::string(status)),
     ];
-    if let Ok(arguments) = json::parse(&call.arguments)
-        && let Some(command) = arguments.get("command").and_then(Value::as_str)
+    if call.get("name")?.as_str()? == "execute"
+        && let Some(arguments) = call.get("arguments").and_then(Value::as_str)
+        && let Ok(arguments) = json::parse(arguments)
     {
-        fields.push(("command".to_string(), Value::string(command)));
+        fields.push((
+            "command".into(),
+            Value::string(crate::tools::execute::label(&arguments)),
+        ));
     }
-    if let Some(code) = parsed.get("root_exit_code").cloned() {
-        fields.push(("root_exit_code".to_string(), code));
+    for key in ["root_exit_code", "error"] {
+        if let Some(value) = parsed.get(key) {
+            fields.push((key.into(), value.clone()));
+        }
     }
-    if let Some(error) = parsed.get("error").cloned() {
-        fields.push(("error".to_string(), error));
-    }
-    if let Some(file) = parsed
-        .get("stdout")
-        .and_then(|stream| stream.get("file"))
-        .cloned()
-    {
-        fields.push(("stdout_file".to_string(), file));
-    }
-    if let Some(file) = parsed
-        .get("stderr")
-        .and_then(|stream| stream.get("file"))
-        .cloned()
-    {
-        fields.push(("stderr_file".to_string(), file));
+    for stream in ["stdout", "stderr"] {
+        if let Some(reference) = parsed.get(stream).and_then(|value| value.get("reference")) {
+            fields.push((format!("{stream}_file"), reference.clone()));
+        }
     }
     Some(Value::entries(fields))
 }

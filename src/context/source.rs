@@ -8,30 +8,7 @@ pub fn record(messages: &[Value], index: usize) -> Value {
         .and_then(|message| message.get("role"))
         .and_then(Value::as_str)
         .unwrap_or("missing");
-    let call = message
-        .filter(|_| role == "tool")
-        .and_then(|message| message.get("tool_call_id"))
-        .and_then(Value::as_str)
-        .and_then(|id| {
-            messages
-                .iter()
-                .enumerate()
-                .take(index)
-                .rev()
-                .find_map(|(at, message)| {
-                    if message.get("role").and_then(Value::as_str) != Some("assistant") {
-                        return None;
-                    }
-                    message
-                        .get("tool_calls")?
-                        .as_array()?
-                        .iter()
-                        .find_map(|call| {
-                            (call.get("id").and_then(Value::as_str) == Some(id))
-                                .then_some((at, call))
-                        })
-                })
-        });
+    let call = originating_call(messages, index);
     let origin = if role == "tool" {
         call.map(|(at, _)| at)
     } else {
@@ -57,4 +34,28 @@ pub fn record(messages: &[Value], index: usize) -> Value {
                 .map_or(Value::Null, |call| Value::string(call.name)),
         ),
     ])
+}
+
+/// Resolve a result against the nearest preceding assistant call with its ID.
+pub fn originating_call(messages: &[Value], index: usize) -> Option<(usize, &Value)> {
+    let result = messages.get(index)?;
+    if result.get("role")?.as_str()? != "tool" {
+        return None;
+    }
+    let id = result.get("tool_call_id")?.as_str()?;
+    messages[..index]
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(at, message)| {
+            if message.get("role")?.as_str()? != "assistant" {
+                return None;
+            }
+            message
+                .get("tool_calls")?
+                .as_array()?
+                .iter()
+                .find(|call| call.get("id").and_then(Value::as_str) == Some(id))
+                .map(|call| (at, call))
+        })
 }

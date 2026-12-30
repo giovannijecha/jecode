@@ -133,7 +133,10 @@ fn process_history_includes_foreground_execute_and_poll_completions() {
                     Value::object([
                         ("id", Value::string("call-exec")),
                         ("name", Value::string("execute")),
-                        ("arguments", Value::string(r#"{"command":"echo quick"}"#)),
+                        (
+                            "arguments",
+                            Value::string(r#"{"executable":"echo","args":["quick"]}"#),
+                        ),
                     ]),
                     Value::object([
                         ("id", Value::string("call-poll")),
@@ -152,7 +155,7 @@ fn process_history_includes_foreground_execute_and_poll_completions() {
             (
                 "content",
                 Value::string(
-                    r#"{"process_id":"p-fg","status":"completed","root_exit_code":0,"stdout":{"file":"output:s:1:stdout"},"stderr":{"file":"output:s:1:stderr"}}"#,
+                    r#"{"process_id":"p-fg","status":"completed","root_exit_code":0,"stdout":{"reference":"output:s:1:stdout"},"stderr":{"reference":"output:s:1:stderr"}}"#,
                 ),
             ),
         ]),
@@ -170,6 +173,7 @@ fn process_history_includes_foreground_execute_and_poll_completions() {
         ("process_id", Value::string("p-bg")),
         ("status", Value::string("running")),
         ("command", Value::string("start-bg")),
+        ("stdout_file", Value::string("output:s:2:stdout")),
         ("after_message", Value::number(3)),
     ]));
     let page = read(&agent, "history:processes", 0);
@@ -181,10 +185,23 @@ fn process_history_includes_foreground_execute_and_poll_completions() {
     assert_eq!(lines.len(), 2, "{content}");
     assert_eq!(lines[0].get("process_id"), Some(&Value::string("p-fg")));
     assert_eq!(lines[0].get("status"), Some(&Value::string("completed")));
-    assert_eq!(lines[0].get("command"), Some(&Value::string("echo quick")));
+    assert_eq!(
+        lines[0].get("command"),
+        Some(&Value::string(r#"echo ["quick"]"#))
+    );
+    for stream in ["stdout", "stderr"] {
+        assert_eq!(
+            lines[0].get(&format!("{stream}_file")),
+            Some(&Value::string(format!("output:s:1:{stream}")))
+        );
+    }
     assert_eq!(lines[1].get("process_id"), Some(&Value::string("p-bg")));
     assert_eq!(lines[1].get("status"), Some(&Value::string("completed")));
     assert_eq!(lines[1].get("command"), Some(&Value::string("start-bg")));
+    assert_eq!(
+        lines[1].get("stdout_file"),
+        Some(&Value::string("output:s:2:stdout"))
+    );
     assert!(fixture.finish().is_empty());
 }
 
