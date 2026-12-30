@@ -2,8 +2,18 @@ public sealed partial class JecodeTestPty {
     public static void RunNpm(string node, string launcher, string directory) {
         using (var pty = new JecodeTestPty()) {
             pty.Start(node, directory, "npm-launcher", launcher);
-            pty.Wait("Jecode is not configured.");
-            pty.Finish(false);
+            pty.Wait("Write a message");
+            int draft = pty.Mark(); pty.Send("router");
+            pty.Wait("router", draft);
+            int narrow = pty.Mark(); pty.Resize(44, 12);
+            pty.Wait("router", narrow);
+            int restored = pty.Mark(); pty.Resize(80, 24);
+            pty.Wait("router", restored);
+            int cleared = pty.Mark(); pty.Send("\x15");
+            pty.Wait("Write a message", cleared);
+            pty.Send("\x11");
+            pty.Finish(true);
+            pty.AssertAlternateScreenRestored();
         }
     }
 

@@ -367,7 +367,20 @@ mod npm_tests {
         assert!(node.is_absolute() && node.is_file());
         assert!(launcher.is_absolute() && launcher.is_file());
         let mut terminal = driver::Pty::new_external(&node, &launcher);
-        terminal.wait("Jecode is not configured.");
+        terminal.wait("Write a message");
+        terminal.send(b"router");
+        terminal.wait("router");
+        for (columns, rows) in [(44, 12), (80, 24)] {
+            let at = terminal.mark();
+            terminal.resize(columns, rows);
+            terminal.wait_after("router", at);
+        }
+        let cleared = terminal.mark();
+        terminal.send(b"\x15");
+        terminal.wait_after("Write a message", cleared);
+        let at = terminal.raw().len();
+        terminal.send(b"\x11");
+        terminal.wait_raw(b"\x1b[?1049l", at);
         terminal.finish("");
         terminal.ensure_no_text("jecode resume ", 0);
     }

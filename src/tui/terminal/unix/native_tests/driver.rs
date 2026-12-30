@@ -105,10 +105,16 @@ impl Pty {
             helper.env("COLORTERM", "truecolor");
         }
         if case == "npm-launcher" {
-            helper.env("JECODE_HOME", directory.path().join("home"));
-        } else {
-            helper.current_dir(directory.path());
+            let home = directory.path().join("home");
+            let settings =
+                crate::config::Settings::new("isolated-fixture-key".into(), "fixture/model".into())
+                    .unwrap();
+            crate::config::Store::new(home.clone())
+                .save(&settings)
+                .unwrap();
+            helper.env("JECODE_HOME", home);
         }
+        helper.current_dir(directory.path());
         if case.starts_with("startup-") {
             helper.env("JECODE_HOME", directory.path());
         }

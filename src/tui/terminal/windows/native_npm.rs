@@ -13,6 +13,12 @@ fn npm_launcher_native_tui() {
     assert!(node.is_absolute() && node.is_file());
     assert!(launcher.is_absolute() && launcher.is_file());
     let directory = Directory::new();
+    let settings =
+        crate::config::Settings::new("isolated-fixture-key".into(), "fixture/model".into())
+            .unwrap();
+    crate::config::Store::new(directory.path().to_path_buf())
+        .save(&settings)
+        .unwrap();
     let result = native_script::pty(
         format!("{}\n{}", native_pty_source(), include_str!("native_npm.cs")),
         "RunNpm",
