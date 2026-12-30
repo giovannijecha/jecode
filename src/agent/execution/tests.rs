@@ -89,8 +89,9 @@ fn history_and_skill_reads_stay_serial() {
     assert!(!parallel_call(&read_call("history", "history:requests")));
     assert!(!parallel_call(&read_call("skill", "skill:example")));
     assert!(!parallel_call(&ToolCall {
-        name: "bash".into(),
-        ..read_call("shell", "src/main.rs")
+        id: "command".into(),
+        name: "execute".into(),
+        arguments: r#"{"executable":"fixture"}"#.into(),
     }));
 }
 

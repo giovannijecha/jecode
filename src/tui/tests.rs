@@ -13,6 +13,28 @@ mod native_smoke;
 mod project_instruction_tests;
 mod quit_tests;
 
+// The assistant's arguments also contain the fixture output. Only a matching
+// tool response proves that the command actually produced it.
+pub(super) fn exported_execution(export: &Value, id: &str, exit: i32) -> Value {
+    let message = export
+        .get("messages")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .find(|message| {
+            message.get("role").and_then(Value::as_str) == Some("tool")
+                && message.get("tool_call_id").and_then(Value::as_str) == Some(id)
+        })
+        .unwrap_or_else(|| panic!("missing execution result for {id}"));
+    let result = json::parse(message.get("content").and_then(Value::as_str).unwrap()).unwrap();
+    assert_eq!(
+        result.get("status").and_then(Value::as_str),
+        Some("completed")
+    );
+    assert_eq!(result.get("root_exit_code"), Some(&Value::number(exit)));
+    result
+}
+
 pub(super) fn config(directory: &Directory) -> SessionConfig {
     SessionConfig {
         store: Store::new(directory.path().join(".jecode")),
@@ -31,7 +53,7 @@ fn app(directory: &Directory, fixture: &HttpFixture) -> App {
     );
     full_app(App::new(agent, config(directory), None))
 }
-fn submit(app: &mut App, text: &str) {
+pub(super) fn submit(app: &mut App, text: &str) {
     app.state.editor.insert(text);
     app.edited();
     assert!(!app.submit().unwrap());

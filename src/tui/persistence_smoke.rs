@@ -40,13 +40,11 @@ fn sessions_windows_smoke() {
                     "Running the fixture command.",
                     vec![tool_call(
                         "once",
-                        "bash",
-                        Value::object([(
-                            "command",
-                            Value::string(
-                                "printf 'once\\n' >> executions.txt; printf 'saved tool output\\n'",
-                            ),
-                        )]),
+                        "execute",
+                        crate::test_support::execute_args(&[
+                            "append:executions.txt:once\n",
+                            "out:saved tool output\n",
+                        ]),
                     )],
                 ),
             ),
@@ -70,8 +68,10 @@ fn sessions_windows_smoke() {
     );
     let mut client = OpenRouter::fixture(fixture.endpoint.clone());
     client.set_effort(Effort::High);
+    let agent = Agent::new(client, Tools::new(directory.path()).unwrap());
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     launch(
-        Agent::new(client, Tools::new(directory.path()).unwrap()),
+        agent,
         tests::config(&directory),
         None,
         Default::default(),
@@ -80,24 +80,18 @@ fn sessions_windows_smoke() {
     )
     .unwrap();
     let home = directory.path().join(".jecode");
-    let bucket = std::fs::read_dir(home.join("sessions"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let session = std::fs::read_dir(bucket)
-        .unwrap()
-        .flatten()
-        .find(|entry| entry.path().join("session.jsonl").is_file())
-        .unwrap()
-        .path();
-    let saved = std::fs::read_to_string(session.join("session.jsonl")).unwrap();
+    let store = crate::sessions::Store::new(home, directory.path()).unwrap();
+    let listing = store.list().unwrap();
+    assert_eq!(listing.sessions.len(), 1);
+    let id = &listing.sessions[0].id;
+    let saved = std::fs::read_to_string(
+        store
+            .session_directory(id)
+            .join(crate::sessions::layout::JOURNAL),
+    )
+    .unwrap();
     assert!(!saved.contains("isolated-fixture-key"));
-    let document = crate::sessions::Store::new(home, directory.path())
-        .unwrap()
-        .fixture_load(session.file_name().unwrap().to_str().unwrap())
-        .unwrap();
+    let document = store.fixture_load(id).unwrap();
     // Recovery parks an unaccepted prompt instead of submitting it again.
     let mut input = document.input.clone();
     input.recover();
@@ -135,7 +129,11 @@ fn sessions_windows_smoke() {
         .expect("use /export after resuming");
     let exported = std::fs::read_to_string(export.path()).unwrap();
     assert!(exported.contains("Saved answer"));
-    assert!(exported.contains("saved tool output"));
+    let result = tests::exported_execution(&crate::json::parse(&exported).unwrap(), "once", 0);
+    assert_eq!(
+        result.get("stdout").unwrap().get("head"),
+        Some(&Value::string("saved tool output\n"))
+    );
     assert!(exported.contains("partial second answer"));
     assert!(exported.contains("/resume"));
     assert!(!exported.contains("isolated-fixture-key"));

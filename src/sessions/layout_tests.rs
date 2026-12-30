@@ -99,6 +99,34 @@ fn each_session_owns_one_flat_folder_created_only_when_used() {
 }
 
 #[test]
+fn nested_journals_are_not_opened_or_rewritten_by_flat_session_operations() {
+    let home = Directory::new();
+    let project = Directory::new();
+    let store = store(&home, &project);
+    let old = document(&project);
+    store.acquire(&old.id).unwrap().save(&old).unwrap();
+    let bucket = store
+        .sessions_dir()
+        .join("0123456789abcdef0123456789abcdef");
+    fs::create_dir(&bucket).unwrap();
+    let nested = bucket.join(&old.id);
+    fs::rename(store.session_directory(&old.id), &nested).unwrap();
+    let journal = nested.join(layout::JOURNAL);
+    let original = fs::read(&journal).unwrap();
+
+    let current = document(&project);
+    store.acquire(&current.id).unwrap().save(&current).unwrap();
+    let listing = store.list().unwrap();
+    assert_eq!(listing.sessions.len(), 1);
+    assert_eq!(listing.sessions[0].id, current.id);
+    assert!(store.read(&old.id).is_err());
+    assert!(store.delete(&old.id).is_err());
+    store.delete(&current.id).unwrap();
+    assert_eq!(fs::read(journal).unwrap(), original);
+    assert!(!store.session_directory(&old.id).exists());
+}
+
+#[test]
 fn sessions_from_different_projects_coexist_in_flat_root() {
     let home = Directory::new();
     let a = Directory::new();

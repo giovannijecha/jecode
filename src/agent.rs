@@ -53,6 +53,12 @@ impl Agent {
     }
 
     #[cfg(test)]
+    pub(crate) fn fixture_compaction_budget(&mut self, headroom: usize) {
+        let capacity = self.fixture_capacity(headroom, self.auto_compact_percent());
+        self.client.fixture_limits(capacity, Some(4096));
+    }
+
+    #[cfg(test)]
     fn fixture_capacity(&self, headroom: usize, auto_percent: u8) -> usize {
         // Keep fixture budgets relative to native prompt/tool overhead, not
         // to the conversation whose compaction the test exercises.

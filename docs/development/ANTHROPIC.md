@@ -137,8 +137,7 @@ The account route has been exercised live on Windows only. With an isolated
 sign-in, model listing, a streamed reply, a two-request signed tool round trip, an
 ordinary CLI `read` turn, a forced token refresh with rotation, and resuming that
 conversation from a separate process. Sonnet 5.5 ran the transport probe in
-[Performance](../reports/PERFORMANCE_RESULTS.md#provider-transports) and the
-[benchmark](../reports/AGENT_BENCHMARK_2026-11.md). The API-key route has also run live conversations
+[Performance](../reports/PERFORMANCE_RESULTS.md#provider-transports). The API-key route has also run live conversations
 under WSL; see [Platform support](../usage/PLATFORMS.md). Attachments, other
 models and the account route on Linux have not been exercised.
 

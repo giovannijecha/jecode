@@ -1,7 +1,6 @@
 README.md
 development/ANTHROPIC.md
 development/ARCHITECTURE.md
-development/BENCHMARK_NATIVE_READINESS.md
 development/CONTEXT_CHECKS.md
 development/OPENAI.md
 development/OPENROUTER.md
@@ -14,8 +13,6 @@ reference/CONFIGURATION.md
 reference/FILES.md
 reference/MARKDOWN.md
 reference/TOOL_REFERENCE.md
-reports/AGENT_BENCHMARK_2026-11.csv
-reports/AGENT_BENCHMARK_2026-11.md
 reports/CONTEXT_SCREENING_2026-11.md
 reports/PERFORMANCE_RESULTS.md
 reports/README.md

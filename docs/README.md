@@ -70,7 +70,6 @@ Contributor procedures and implementation details in `development/`:
 | [Development and testing](development/TESTING.md) | Toolchain, checks, fixtures, terminal-host checklist and CI. |
 | [TUI theme](development/TUI_THEME.md) | Colour tokens, grid and drawing rules. |
 | [Performance measurement](development/PERFORMANCE.md) | Measurement rules and reproducible probes. |
-| [Benchmark native readiness](development/BENCHMARK_NATIVE_READINESS.md) | Offline checks of staged agent, ACP, crypto and certificate readiness. |
 | [Context checks](development/CONTEXT_CHECKS.md) | Offline replay and the limits of context screening. |
 | [OpenAI backend](development/OPENAI.md) | API-key and ChatGPT account authentication and Responses translation. |
 | [Anthropic backend](development/ANTHROPIC.md) | API-key and Claude account authentication and Messages translation. |
@@ -93,6 +92,5 @@ host details.
 | Report | Contents |
 | --- | --- |
 | [Report index and rules](reports/README.md) | Metadata, snapshot policy and how procedures link to evidence. |
-| [Agent benchmarks, November 2026](reports/AGENT_BENCHMARK_2026-11.md) | Historical comparisons, methods, quality misses and per-run CSV. |
 | [Context screening, November 2026](reports/CONTEXT_SCREENING_2026-11.md) | Offline replay, live screens and review checks on earlier builds. |
 | [Historical performance results](reports/PERFORMANCE_RESULTS.md) | Dated transport, UI, parsing, file-edit and storage measurements. |

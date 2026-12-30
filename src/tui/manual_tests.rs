@@ -134,13 +134,12 @@ fn resize_windows_smoke() {
                     "Running the fixture command.",
                     vec![tool_call(
                         "resize-command",
-                        "bash",
-                        Value::object([(
-                            "command",
-                            Value::string(
-                                "printf 'executed\\n' >> executions.txt; printf 'resize tool output\\n'; sleep 4",
-                            ),
-                        )]),
+                        "execute",
+                        crate::test_support::execute_args(&[
+                            "append:executions.txt:executed\n",
+                            "out:resize tool output\n",
+                            "sleep:4000",
+                        ]),
                     )],
                 ),
             ),
@@ -152,6 +151,7 @@ fn resize_windows_smoke() {
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(directory.path()).unwrap(),
     );
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     launch(
         agent,
         tests::config(&directory),
@@ -181,7 +181,12 @@ fn resize_windows_smoke() {
     assert!(!exported.contains("isolated-fixture-key"));
     assert!(exported.contains("First turn complete"));
     assert!(exported.contains("history-239"));
-    assert!(exported.contains("resize tool output"));
+    let result =
+        tests::exported_execution(&crate::json::parse(&exported).unwrap(), "resize-command", 0);
+    assert_eq!(
+        result.get("stdout").unwrap().get("head"),
+        Some(&Value::string("resize tool output\n"))
+    );
     // Opening the command list must not add anything to a provider request.
     assert!(!requests[1].body.encode().contains("Commands and controls"));
 }

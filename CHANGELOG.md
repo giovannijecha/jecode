@@ -476,8 +476,7 @@ Changes since 0.3.5.
 - GitHub Actions dependencies were updated. Offline context checks screen saved
   checkpoints and sustained record growth without provider calls; they do not
   establish a ten-hour live result. See
-  [context checks](docs/development/CONTEXT_CHECKS.md) and the
-  [benchmark conditions](docs/reports/AGENT_BENCHMARK_2026-11.md).
+  [context checks](docs/development/CONTEXT_CHECKS.md).
 
 ## 0.3.5
 
@@ -494,9 +493,6 @@ Changes since 0.2.5.
   floor from glibc 2.39 to 2.28. Release checks also enforce floors of macOS 11
   and Windows 10 1809, though not every floor has run Jecode yet; see the
   [evidence for each one](docs/usage/PLATFORMS.md#supported-versions).
-- **Lower token use.** A [five-turn benchmark](docs/reports/AGENT_BENCHMARK_2026-11.md)
-  recorded fewer weighted tokens than Codex and Claude Code on one project, with
-  all hidden acceptance tests passing. With GPT, Codex finished sooner.
 - **A new terminal design.** Auto, Dark and Light themes keep your terminal's own
   background, and commands and settings open in place of the composer without
   touching your draft.
