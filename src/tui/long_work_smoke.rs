@@ -52,7 +52,7 @@ fn scenario(directory: &Directory, retry_seconds: u64, delay: &str) -> (Agent, H
     (agent, fixture)
 }
 
-fn check_export(export: &Value) {
+fn check_export(export: &Value, outputs: &crate::output::Store) {
     let events = export.get("events").and_then(Value::as_array).unwrap();
     assert!(
         events
@@ -68,7 +68,10 @@ fn check_export(export: &Value) {
     let stdout = result.get("stdout").unwrap();
     assert_eq!(stdout.get("stored_bytes"), Some(&Value::number(70_000)));
     let reference = stdout.get("reference").and_then(Value::as_str).unwrap();
-    assert!(reference.starts_with("output:") && reference.ends_with(":stdout"));
+    let bytes = std::fs::read(outputs.resolve(reference).unwrap()).unwrap();
+    assert_eq!(bytes.len(), 70_000);
+    assert_eq!(bytes.last(), Some(&b'y'));
+    assert!(bytes[..69_999].iter().all(|&byte| byte == b' '));
     let messages = export.get("messages").and_then(Value::as_array).unwrap();
     assert_eq!(
         messages
@@ -141,8 +144,10 @@ fn check_session(directory: &Directory, fixture: HttpFixture) -> String {
     );
     let home = directory.path().join(".jecode");
     let store = crate::sessions::Store::new(home, directory.path()).unwrap();
-    let id = store.list().unwrap().sessions[0].id.clone();
-    let saved = store.fixture_load(&id).unwrap();
+    let listing = store.list().unwrap();
+    assert_eq!(listing.sessions.len(), 1);
+    let id = &listing.sessions[0].id;
+    let saved = store.fixture_load(id).unwrap();
     assert!(saved.context.from > 1);
     assert_eq!(saved.input.draft.text, "draft kept");
     assert!(saved.input.queued.is_empty());
@@ -163,7 +168,8 @@ fn check_session(directory: &Directory, fixture: HttpFixture) -> String {
         })
         .unwrap();
     let text = std::fs::read_to_string(export.path()).unwrap();
-    check_export(&crate::json::parse(&text).unwrap());
+    let outputs = store.outputs(id, crate::redact::Redactor::empty()).unwrap();
+    check_export(&crate::json::parse(&text).unwrap(), &outputs);
     assert!(!text.contains("isolated-fixture-key"));
     text
 }
