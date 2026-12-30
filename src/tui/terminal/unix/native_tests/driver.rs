@@ -147,7 +147,13 @@ impl Pty {
             frames: Frames::new(),
             owner: None,
             tty: None,
-            line_based: matches!(case, "startup-setup-empty" | "startup-setup-fresh"),
+            line_based: matches!(
+                case,
+                "startup-setup-empty"
+                    | "startup-setup-fresh"
+                    | "startup-fresh"
+                    | "startup-unconfigured-prompt"
+            ),
         }
     }
 

@@ -131,7 +131,7 @@ fn terminal_probe_conversation(path: &Path) {
                 "",
                 vec![tool_call(
                     "probe",
-                    "bash",
+                    "execute",
                     Value::object([
                         ("executable", Value::string("/bin/sh")),
                         (

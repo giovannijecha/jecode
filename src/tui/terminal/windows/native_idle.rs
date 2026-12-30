@@ -113,7 +113,7 @@ pub(super) fn collaboration(path: &Path) {
     let config = config(path);
     let main = HttpFixture::new(vec![
         (200, completion("Reviewed the idle return.", vec![])),
-        (200, completion("Reviewed after panel close.", vec![])),
+        (200, completion("Reviewed under the open panel.", vec![])),
     ]);
     let (release_idle, idle) = mpsc::channel();
     let (release_panel, panel) = mpsc::channel();

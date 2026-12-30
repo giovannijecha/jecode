@@ -1,4 +1,4 @@
-//! Compare the actual console buffer with the Trace on both terminal profiles.
+//! Compare the console buffer with the tool divider on both terminal profiles.
 use super::Terminal;
 use crate::{
     events::Event,
@@ -20,10 +20,13 @@ pub(super) fn console() {
         for (name, key, target, result) in [
             ("read", "path", "src/lib.rs", Value::object([])),
             (
-                "bash",
-                "command",
-                "cargo test",
-                Value::object([("exit_code", Value::number(7))]),
+                "execute",
+                "executable",
+                "cargo",
+                Value::object([
+                    ("status", Value::string("completed")),
+                    ("root_exit_code", Value::number(7)),
+                ]),
             ),
             ("write", "path", "report.txt", Value::object([])),
         ] {
@@ -41,7 +44,7 @@ pub(super) fn console() {
         }
         let rows: Vec<_> = state.rows().into_iter().flatten().collect();
         assert_eq!(rows.len(), 1);
-        assert!(rows[0].plain().starts_with("↳ bash cargo test · exit 7"));
+        assert!(rows[0].plain().contains("─ tool use · 3 ─"));
         super::paint(&mut Renderer::new(), rows, width, height);
     }
     super::mark_tests::console(&mut Renderer::new(), width, height);

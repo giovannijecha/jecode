@@ -374,11 +374,9 @@ public sealed partial class JecodeTestPty : IDisposable {
                 File.WriteAllText(Path.Combine(directory, "release-panel"), "release");
                 if (!SpinWait.SpinUntil(() => File.Exists(Path.Combine(directory, "panel-returned")), 5000))
                     throw new IOException("No committed panel return");
-                Thread.Sleep(400);
-                pty.EnsureNoText("Reviewed after panel close.", panel);
-                pty.Send("\x1b");
-                pty.Wait("Reviewed after panel close.", panel); // No key after closing the sheet.
-                Thread.Sleep(150);
+                pty.Wait("Reviewed under the open panel.", panel); // No key required to dispatch.
+                int restored = pty.Mark(); pty.Send("\x1b");
+                pty.Wait("held composer draft", restored);
                 pty.Send("\x11");
                 pty.Wait("NATIVE_IDLE_RESTORED");
                 pty.Finish(true);
@@ -427,8 +425,6 @@ public sealed partial class JecodeTestPty : IDisposable {
                 pty.Send("\x11");
                 pty.Wait("NATIVE_ACTIVE_HISTORY_RESTORED");
                 pty.Finish(true);
-            } else if (scenario == "direct-input" || scenario == "stop-terminal") {
-                pty.TerminalProcess(directory, scenario == "stop-terminal");
             } else if (scenario == "background-light") {
                 pty.WaitRaw("JECODE_LIGHT_BODY");
                 pty.Wait("NATIVE_LIGHT_FRAME");

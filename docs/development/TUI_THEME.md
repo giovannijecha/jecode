@@ -46,7 +46,7 @@ Text roles, with the ink for each kind of terminal:
 
 | Role | Dark | Light | Use |
 | --- | --- | --- | --- |
-| `STRONG` | `#EFF0F3` | `#191B1D` | Drafts, submitted answers to questions, titles, option names, field values and keys. |
+| `STRONG` | `#EFF0F3` | `#191B1D` | Drafts, titles, option names, field values and keys. |
 | `LIT`, `ACCENT` | `STRONG` | `STRONG` | Neutral emphasis for chips, links, matches and current values. |
 | `BODY` | `#D1D2D6` | `#2C2E31` | Assistant reply dots, prose and diagnostics. |
 | `CODE_TEXT` | `#D1D2D6` | `#2C2E31` | Default code, inline code and diff text. |
@@ -78,7 +78,7 @@ Use a surface only for the content it identifies:
 | Surface | Dark | Light | Use |
 | --- | --- | --- | --- |
 | `BASE` | terminal default | terminal default | Every cell without a surface, in both themes. |
-| `USER_SURFACE` | `#292A2F` | `#E6E8EC` | Full rows for sent requests; only the text of submitted answers to questions. |
+| `USER_SURFACE` | `#292A2F` | `#E6E8EC` | Full rows for sent requests. |
 | `SELECTED_SURFACE` | `#3A3B42` | `#D8DBE0` | The focused option row. |
 | `BADGE_IDLE` | `#3A3B42` | `#D8DBE0` | Attachments, references and folded pastes. |
 | `CODE_SURFACE` | `#212226` | `#EEF0F4` | Inline code (`INLINE_CODE_SURFACE`). |

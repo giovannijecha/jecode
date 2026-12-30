@@ -209,13 +209,19 @@ fn native_pty_fixture() {
                 "Running a native foreground command.",
                 vec![tool_call(
                     "native-command",
-                    "bash",
-                    Value::object([(
-                        "command",
-                        Value::string(
-                            "printf started > command-started; sleep 30; printf late > late.txt",
+                    "execute",
+                    Value::object([
+                        ("executable", Value::string("/bin/sh")),
+                        (
+                            "args",
+                            Value::Array(vec![
+                                Value::string("-c"),
+                                Value::string(
+                                    "printf started > command-started; sleep 30; printf late > late.txt",
+                                ),
+                            ]),
                         ),
-                    )]),
+                    ]),
                 )],
             ),
         ),
