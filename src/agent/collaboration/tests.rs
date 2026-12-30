@@ -350,16 +350,16 @@ fn child_cannot_execute_agent_tool_even_if_backend_returns_one() {
 fn group_creation_starts_concurrent_children_and_preserves_one_group_receipt() {
     let project = Directory::new();
     let home = Directory::new();
-    let command = || {
+    let command = |marker| {
         tool_call(
             "check",
-            "bash",
-            Value::object([("command", Value::string("sleep 1"))]),
+            "execute",
+            crate::test_support::execute_args(&[marker, "wait:release"]),
         )
     };
     let fixture = HttpFixture::new(vec![
-        (200, completion("", vec![command()])),
-        (200, completion("", vec![command()])),
+        (200, completion("", vec![command("write:first:ready")])),
+        (200, completion("", vec![command("write:second:ready")])),
         (200, completion("One", vec![])),
         (200, completion("Two", vec![])),
     ]);
@@ -378,20 +378,17 @@ fn group_creation_starts_concurrent_children_and_preserves_one_group_receipt() {
     let observer = parent.collaboration();
     let started = std::time::Instant::now();
     loop {
-        let records = observer.snapshot();
-        if records.len() == 2
-            && records.iter().all(|record| {
-                record
-                    .get("tools")
-                    .and_then(Value::as_array)
-                    .is_some_and(|tools| !tools.is_empty())
-            })
-        {
-            assert!(
-                records
-                    .iter()
-                    .all(|record| record.get("state").and_then(Value::as_str) == Some("running"))
-            );
+        if project.path().join("first").exists() && project.path().join("second").exists() {
+            let records = observer.snapshot();
+            assert_eq!(records.len(), 2);
+            for record in records {
+                assert_eq!(record.get("state").and_then(Value::as_str), Some("running"));
+                let tools = record.get("tools").and_then(Value::as_array).unwrap();
+                assert_eq!(
+                    tools[0].get("name").and_then(Value::as_str),
+                    Some("execute")
+                );
+            }
             break;
         }
         assert!(
@@ -400,6 +397,7 @@ fn group_creation_starts_concurrent_children_and_preserves_one_group_receipt() {
         );
         std::thread::sleep(Duration::from_millis(10));
     }
+    std::fs::write(project.path().join("release"), "").unwrap();
     let receipts = observer.events_since(0).1;
     assert_eq!(
         receipts[0].get("kind").and_then(Value::as_str),

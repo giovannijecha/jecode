@@ -134,13 +134,12 @@ fn resize_windows_smoke() {
                     "Running the fixture command.",
                     vec![tool_call(
                         "resize-command",
-                        "bash",
-                        Value::object([(
-                            "command",
-                            Value::string(
-                                "printf 'executed\\n' >> executions.txt; printf 'resize tool output\\n'; sleep 4",
-                            ),
-                        )]),
+                        "execute",
+                        crate::test_support::execute_args(&[
+                            "append:executions.txt:executed\n",
+                            "out:resize tool output\n",
+                            "sleep:4000",
+                        ]),
                     )],
                 ),
             ),
@@ -152,6 +151,7 @@ fn resize_windows_smoke() {
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(directory.path()).unwrap(),
     );
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     launch(
         agent,
         tests::config(&directory),

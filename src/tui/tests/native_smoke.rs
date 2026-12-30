@@ -69,14 +69,11 @@ fn interactive_windows_smoke() {
                     "",
                     vec![
                         tool_call(
-                            "bash-1",
-                            "bash",
-                            Value::object([(
-                                "command",
-                                Value::string(
-                                    "printf 'stdout fixture\\n'; printf 'stderr fixture\\n' >&2; sleep 2",
-                                ),
-                            )]),
+                            "execute-1",
+                            "execute",
+                            crate::test_support::execute_args(&[
+                                "out:stdout fixture\n", "err:stderr fixture\n", "sleep:2000",
+                            ]),
                         ),
                     ],
                 ),
@@ -86,8 +83,8 @@ fn interactive_windows_smoke() {
                 completion(
                     "",
                     vec![
-                        tool_call("error-1", "bash", Value::object([
-                            ("command", Value::string("printf 'fixture command failed\\n' >&2; exit 7")),
+                        tool_call("error-1", "execute", crate::test_support::execute_args(&[
+                            "err:fixture command failed\n", "exit:7",
                         ])),
                     ],
                 ),
@@ -104,6 +101,7 @@ fn interactive_windows_smoke() {
         OpenRouter::fixture(fixture.endpoint.clone()),
         Tools::new(directory.path()).unwrap(),
     );
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     launch(
         agent,
         config(&directory),
@@ -114,6 +112,11 @@ fn interactive_windows_smoke() {
     )
     .unwrap();
     assert_eq!(fixture.finish().len(), 7);
+    assert!(
+        fs::read_to_string(directory.path().join("generated.rs"))
+            .unwrap()
+            .contains("after")
+    );
     let exports: Vec<_> = fs::read_dir(directory.path())
         .unwrap()
         .flatten()
@@ -128,6 +131,9 @@ fn interactive_windows_smoke() {
     let text = fs::read_to_string(exports.last().unwrap().path()).unwrap();
     assert!(!text.contains("isolated-fixture-key"));
     assert!(json::parse(&text).is_ok());
+    for output in ["stdout fixture", "stderr fixture", "fixture command failed"] {
+        assert!(text.contains(output));
+    }
     assert!(
         text.contains("fixture line 80"),
         "exports keep captured output beyond the preview"

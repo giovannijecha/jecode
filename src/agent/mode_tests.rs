@@ -43,25 +43,34 @@ fn inspect_is_the_unconfigured_mode_and_checks_unadvertised_calls() {
             "edit",
             r#"{"path":"file","edits":[{"old_text":"original","new_text":"no"}]}"#,
         ),
-        ("bash", r#"{"command":"echo bad > file"}"#),
-        ("exec", r#"{"executable":"fixture","tty":true}"#),
         ("browser", r#"{"action":"open"}"#),
+        // Retired actions must not bypass the Inspect allowlist.
         ("agent", r#"{"action":"integrate"}"#),
+        ("process", r#"{"action":"write"}"#),
+        ("process", r#"{"action":"interrupt"}"#),
+        ("process", r#"{"action":"resize"}"#),
         ("web", r#"{"action":"download","method":"POST"}"#),
         ("web", r#"{"action":"fetch","method":"GET","body":""}"#),
         ("web", r#"{"action":"crawl","method":"HEAD"}"#),
     ] {
         refused(&run(&agent, name, crate::json::parse(args).unwrap()));
     }
-    for action in ["write", "stop", "interrupt", "resize"] {
-        refused(&run(
-            &agent,
-            "process",
-            Value::object([("action", Value::string(action))]),
-        ));
-    }
-    assert_eq!(fs::read_to_string(path).unwrap(), "original");
+    let command = crate::test_support::execute_args(&["write:file:changed"]);
+    refused(&run(&agent, "execute", command.clone()));
+    refused(&run(
+        &agent,
+        "process",
+        Value::object([
+            ("action", Value::string("stop")),
+            ("process_id", Value::string("fixture")),
+        ]),
+    ));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "original");
     assert!(agent.processes().processes().unwrap().is_empty());
+    agent.modes().set(Mode::Full).unwrap();
+    let result = run(&agent, "execute", command);
+    assert_eq!(result.get("root_exit_code"), Some(&Value::number(0)));
+    assert_eq!(fs::read_to_string(path).unwrap(), "changed");
 }
 
 #[test]
@@ -260,7 +269,7 @@ fn inspect_catalog_restricts_nested_actions_and_respects_delegation() {
         assert!(find("ask_user").is_none());
         assert!(find("todo_list").is_none());
         assert_eq!(find("agent").is_some(), main);
-        for name in ["exec", "write", "edit", "bash", "browser"] {
+        for name in ["execute", "write", "edit", "browser", "exec", "bash"] {
             assert!(find(name).is_none());
         }
         for name in ["process", "web", "agent"] {

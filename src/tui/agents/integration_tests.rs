@@ -15,8 +15,8 @@ fn delayed_child_return_restarts_idle_main_without_a_user_message() {
                 "Checking.",
                 vec![tool_call(
                     "delay",
-                    "bash",
-                    Value::object([("command", Value::string("sleep 0.3"))]),
+                    "execute",
+                    crate::test_support::execute_args(&["write:started:ready", "wait:release"]),
                 )],
             ),
         ),
@@ -58,10 +58,12 @@ fn delayed_child_return_restarts_idle_main_without_a_user_message() {
                 context: String::new(),
             },
             |root| {
-                Ok(Agent::new(
+                let child = Agent::new(
                     OpenRouter::fixture(child_fixture.endpoint.clone()),
                     Tools::new(root)?,
-                ))
+                );
+                child.modes().set(crate::mode::Mode::Full)?;
+                Ok(child)
             },
         )
         .unwrap();
@@ -69,6 +71,13 @@ fn delayed_child_return_restarts_idle_main_without_a_user_message() {
         .receipt("created", None, 0, "Agents", vec!["a1".into()])
         .unwrap();
     observer.release_created(&["a1".into()]);
+    while !project.path().join("started").exists() {
+        app.poll().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(6));
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(app.worker.is_none());
+    std::fs::write(project.path().join("release"), "").unwrap();
     let mut saw_return = false;
     let mut restarted = false;
     while started.elapsed() < Duration::from_secs(8) {

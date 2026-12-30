@@ -26,8 +26,8 @@ fn stop_active_child_and_cancel_parent_wait_promptly() {
             "",
             vec![tool_call(
                 "long",
-                "bash",
-                Value::object([("command", Value::string("sleep 3"))]),
+                "execute",
+                crate::test_support::execute_args(&["write:started:ready", "wait:release"]),
             )],
         ),
     )]);
@@ -40,11 +40,7 @@ fn stop_active_child_and_cancel_parent_wait_promptly() {
     parent.agent_tool(&create()).unwrap();
     let observer = parent.collaboration();
     let started = std::time::Instant::now();
-    while observer.snapshot()[0]
-        .get("tools")
-        .and_then(Value::as_array)
-        .is_none_or(|tools| tools.is_empty())
-    {
+    while !project.path().join("started").exists() {
         assert!(started.elapsed() < Duration::from_secs(5));
         std::thread::sleep(Duration::from_millis(10));
     }

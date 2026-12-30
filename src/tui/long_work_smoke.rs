@@ -21,11 +21,12 @@ fn long_work_windows_smoke() {
         "Running the foreground command.",
         vec![tool_call(
             "once",
-            "bash",
-            Value::object([(
-                "command",
-                Value::string("printf 'once\\n' >> executions.txt; printf '%70000s' x; sleep 2"),
-            )]),
+            "execute",
+            crate::test_support::execute_args(&[
+                "append:executions.txt:once\n",
+                "pad:69999",
+                "sleep:2000",
+            ]),
         )],
     );
     if let Value::Object(fields) = &mut call {
@@ -62,8 +63,10 @@ fn long_work_windows_smoke() {
     );
     let mut client = OpenRouter::fixture(fixture.endpoint.clone());
     client.fixture_limits(24000, Some(4096));
+    let agent = Agent::new(client, Tools::new(directory.path()).unwrap());
+    agent.modes().set(crate::mode::Mode::Full).unwrap();
     launch(
-        Agent::new(client, Tools::new(directory.path()).unwrap()),
+        agent,
         tests::config(&directory),
         None,
         Default::default(),
@@ -103,7 +106,7 @@ fn long_work_windows_smoke() {
     let text = std::fs::read_to_string(export.path()).unwrap();
     assert!(text.contains("request_recovery"));
     assert!(text.contains("Context compaction"));
-    assert!(text.contains("stdout_file"));
+    assert!(text.contains("output:") && text.contains(":stdout"));
     assert!(!text.contains("isolated-fixture-key"));
     std::fs::write(evidence.join("export.json"), text).unwrap();
     std::fs::write(
