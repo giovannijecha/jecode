@@ -130,9 +130,18 @@ fn interactive_windows_smoke() {
     assert!(!exports.is_empty(), "use /export during the smoke test");
     let text = fs::read_to_string(exports.last().unwrap().path()).unwrap();
     assert!(!text.contains("isolated-fixture-key"));
-    assert!(json::parse(&text).is_ok());
-    for output in ["stdout fixture", "stderr fixture", "fixture command failed"] {
-        assert!(text.contains(output));
+    let export = json::parse(&text).unwrap();
+    let success = exported_execution(&export, "execute-1", 0);
+    let failure = exported_execution(&export, "error-1", 7);
+    for (result, stream, expected) in [
+        (&success, "stdout", "stdout fixture\n"),
+        (&success, "stderr", "stderr fixture\n"),
+        (&failure, "stderr", "fixture command failed\n"),
+    ] {
+        assert_eq!(
+            result.get(stream).unwrap().get("head"),
+            Some(&Value::string(expected))
+        );
     }
     assert!(
         text.contains("fixture line 80"),

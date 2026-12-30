@@ -29,8 +29,7 @@ fn fixture_agent(
 
 fn compacting_agent(directory: &Directory, home: &Directory, endpoint: &str) -> Agent {
     let mut agent = fixture_agent(directory, home, endpoint, usize::MAX);
-    let capacity = agent.fixture_capacity(6_000, crate::context::AUTO_COMPACT_DEFAULT);
-    agent.client.fixture_limits(capacity, Some(4096));
+    agent.fixture_compaction_budget(6_000);
     agent
 }
 

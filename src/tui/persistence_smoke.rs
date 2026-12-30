@@ -129,7 +129,11 @@ fn sessions_windows_smoke() {
         .expect("use /export after resuming");
     let exported = std::fs::read_to_string(export.path()).unwrap();
     assert!(exported.contains("Saved answer"));
-    assert!(exported.contains("saved tool output"));
+    let result = tests::exported_execution(&crate::json::parse(&exported).unwrap(), "once", 0);
+    assert_eq!(
+        result.get("stdout").unwrap().get("head"),
+        Some(&Value::string("saved tool output\n"))
+    );
     assert!(exported.contains("partial second answer"));
     assert!(exported.contains("/resume"));
     assert!(!exported.contains("isolated-fixture-key"));
