@@ -84,11 +84,9 @@ impl Line {
                 "match_byte_offset".into(),
                 Value::number(self.match_byte.unwrap()),
             );
-            if self.truncated || self.window_offset > 0 {
-                fields.insert("byte_offset".into(), Value::number(self.window_offset));
-            }
         }
         if self.truncated {
+            fields.insert("byte_offset".into(), Value::number(self.window_offset));
             fields.insert("text_truncated".into(), Value::Bool(true));
         }
         Value::Object(fields)
@@ -126,7 +124,7 @@ impl<R: BufRead> Lines<R> {
         mut on_chunk: impl FnMut(&[u8]),
     ) -> Result<Option<usize>, Failure> {
         let mut length = 0usize;
-        let mut utf8 = Vec::new();
+        let mut utf8 = crate::utf8::Text::default();
         let mut ending = [0u8; 2];
         loop {
             if cancellation.requested() {
@@ -142,20 +140,18 @@ impl<R: BufRead> Lines<R> {
             if count == 0 {
                 break;
             }
-            if self.chunk.contains(&0) {
-                return Err(Failure::Binary);
-            }
-            utf8.extend_from_slice(&self.chunk);
-            match std::str::from_utf8(&utf8) {
-                Ok(_) => utf8.clear(),
-                Err(error) if error.error_len().is_none() => {
-                    utf8.drain(..error.valid_up_to());
+            utf8.push(&self.chunk).map_err(|_| {
+                if self.chunk.contains(&0) {
+                    Failure::Binary
+                } else {
+                    Failure::Encoding
                 }
-                Err(_) => return Err(Failure::Encoding),
-            }
-            for &byte in &self.chunk {
-                ending = [ending[1], byte];
-            }
+            })?;
+            ending = if count == 1 {
+                [ending[1], self.chunk[0]]
+            } else {
+                [self.chunk[count - 2], self.chunk[count - 1]]
+            };
             on_chunk(&self.chunk);
             length += count;
             self.offset += count as u64;
@@ -163,9 +159,7 @@ impl<R: BufRead> Lines<R> {
                 break;
             }
         }
-        if !utf8.is_empty() {
-            return Err(Failure::Encoding);
-        }
+        utf8.finish().map_err(|_| Failure::Encoding)?;
         if length == 0 {
             return Ok(None);
         }
@@ -183,66 +177,51 @@ impl<R: BufRead> Lines<R> {
         let mut length = 0usize;
         let mut matched = 0usize;
         let mut found: Option<usize> = None;
-        let mut target_end = 0usize;
         let mut head = Vec::new();
-        let mut ring: VecDeque<u8> = VecDeque::new();
-        let mut ring_start = 0usize;
-        let ring_cap = PREVIEW + 4;
+        let mut window = VecDeque::new();
+        let mut window_start = 0;
+        let mut desired = 0;
         let Some(content_length) = self.read_line(cancellation, |chunk| {
-            for &byte in chunk {
-                length += 1;
-                if head.len() < ring_cap {
-                    head.push(byte);
-                }
-                if found.is_none() {
-                    if ring.len() == ring_cap {
-                        ring.pop_front();
-                        ring_start += 1;
+            let base = length;
+            length += chunk.len();
+            if found.is_none() {
+                if let Some(last) = chunk.iter().position(|&b| needle.advance(&mut matched, b)) {
+                    let at = base + last + 1 - needle.bytes.len();
+                    found = Some(at);
+                    desired = (at + needle.bytes.len().div_ceil(2)).saturating_sub(PREVIEW / 2);
+                } else {
+                    // A non-hit needs only its leading context. Keep a rolling
+                    // suffix only if the match might span another block.
+                    if base == 0 {
+                        head.extend_from_slice(&chunk[..PREVIEW.min(chunk.len())]);
                     }
-                    ring.push_back(byte);
-                    if needle.advance(&mut matched, byte) {
-                        let match_at = length - needle.bytes.len();
-                        found = Some(match_at);
-                        let after = PREVIEW.saturating_sub(needle.bytes.len()) / 2;
-                        target_end = match_at + needle.bytes.len() + after;
+                    if chunk.len() == BLOCK {
+                        let retain = PREVIEW.max(needle.bytes.len());
+                        let skip = chunk.len().saturating_sub(retain);
+                        window.extend(&chunk[skip..]);
+                        window.drain(..window.len().saturating_sub(retain));
+                        window_start = length - window.len();
                     }
-                } else if length <= target_end || ring.len() < ring_cap {
-                    if ring.len() == ring_cap {
-                        ring.pop_front();
-                        ring_start += 1;
-                    }
-                    ring.push_back(byte);
+                    return;
                 }
             }
+            let take = (desired + PREVIEW).saturating_sub(base).min(chunk.len());
+            window.extend(&chunk[..take]);
         })?
         else {
             return Ok(None);
         };
-        let (raw_bytes, mut window_start) = if let Some(match_at) = found {
-            let ring_end = ring_start + ring.len();
-            if ring_end > content_length {
-                ring.truncate(ring.len().saturating_sub(ring_end - content_length));
-            }
-            if ring.len() > PREVIEW {
-                let before = PREVIEW.saturating_sub(needle.bytes.len()) / 2;
-                let desired = match_at
-                    .saturating_sub(before)
-                    .min(content_length.saturating_sub(PREVIEW));
-                let target_start = desired
-                    .max(ring_start)
-                    .min(ring_start + ring.len() - PREVIEW);
-                let drop = target_start - ring_start;
-                if drop > 0 {
-                    ring.drain(..drop);
-                    ring_start += drop;
-                }
-                ring.truncate(PREVIEW);
-            }
-            let bytes: Vec<u8> = ring.into_iter().collect();
-            (bytes, ring_start)
+        let raw_bytes = if found.is_some() {
+            // Shift left near EOF so a short suffix does not waste the preview.
+            let start = desired.min(content_length.saturating_sub(PREVIEW));
+            window.drain(..start - window_start);
+            window_start = start;
+            window.truncate(PREVIEW.min(content_length - start));
+            window.make_contiguous()
         } else {
-            head.truncate(head.len().min(content_length));
-            (head, 0)
+            window_start = 0;
+            head.truncate(content_length);
+            head.as_mut_slice()
         };
         let mut first = 0usize;
         while raw_bytes.get(first).is_some_and(|byte| byte & 0xc0 == 0x80) {
@@ -250,12 +229,11 @@ impl<R: BufRead> Lines<R> {
         }
         window_start += first;
         let bytes = &raw_bytes[first..];
-        let valid =
-            std::str::from_utf8(bytes).map_or_else(|error| error.valid_up_to(), |text| text.len());
-        let text = std::str::from_utf8(&bytes[..valid]).unwrap();
-        let end =
-            text.floor_char_boundary(PREVIEW.min(content_length.saturating_sub(window_start)));
-        let text = text[..end].to_owned();
+        let valid = std::str::from_utf8(bytes).unwrap_or_else(|error| {
+            // The whole line was validated, so only a split code point can remain.
+            std::str::from_utf8(&bytes[..error.valid_up_to()]).unwrap()
+        });
+        let text = valid.to_owned();
         let truncated = window_start > 0 || window_start + text.len() < content_length;
         Ok(Some(Line {
             number: self.number,

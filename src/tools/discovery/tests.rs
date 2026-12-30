@@ -419,6 +419,39 @@ fn long_line_search_streams_across_utf8_and_chunk_boundaries_and_can_be_read_aga
 }
 
 #[test]
+fn wide_search_windows_stay_centered_and_locatable_even_on_a_context_line() {
+    let (_directory, root) = fixture();
+    let prefix = "x".repeat(16 * 1024 - 1);
+    for size in [1, 1023, 1024, 1025, 2048, 33000] {
+        let query = "A".repeat(size);
+        let line = format!("{prefix}{query}{}", "z".repeat(1200));
+        put(&root, "wide", format!("{line}\r\n{line}"));
+        let result = run(
+            &root,
+            "search",
+            [
+                ("query", Value::string(&query)),
+                ("context", Value::number(1)),
+                ("limit", Value::number(1)),
+            ],
+        );
+        let block = &result.get("blocks").unwrap().as_array().unwrap()[0];
+        let lines = block.get("lines").unwrap().as_array().unwrap();
+        assert_eq!(lines.len(), 2);
+        let start = prefix.len() + size / 2 - 512;
+        for (index, row) in lines.iter().enumerate() {
+            assert_eq!(row.get("match_byte_offset").is_some(), index == 0);
+            let offset = row.get("byte_offset").and_then(Value::as_usize).unwrap();
+            assert!(offset.abs_diff(start) <= 1, "size={size}, offset={offset}");
+            assert_eq!(
+                row.get("text").unwrap().as_str(),
+                Some(&line[offset..offset + 1024])
+            );
+        }
+    }
+}
+
+#[test]
 fn search_pages_by_encoded_budget_and_does_not_hide_invalid_file_tails() {
     let (_directory, root) = fixture();
     let source = format!("needle{}\n", "x".repeat(1600)).repeat(150);
