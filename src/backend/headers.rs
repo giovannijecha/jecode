@@ -64,11 +64,10 @@ pub(crate) fn send(
         },
     )
     .map_err(|error| {
-        let message = redactor.text(&error);
         let mut failure = if observer_failed || cancellation.requested() {
-            Failure::from(message)
+            Failure::from(error)
         } else {
-            Failure::temporary(message)
+            Failure::temporary(error)
         };
         if let Some(status) = decoder.status {
             failure.message.push_str(&format!("; HTTP {status}"));
@@ -77,6 +76,7 @@ pub(crate) fn send(
             failure.message.push_str(&format!("; request id: {id}"));
         }
         failure.retry_after = decoder.retry_after;
+        sanitize_failure(&mut failure, redactor);
         failure
     })?;
     finish(

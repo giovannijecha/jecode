@@ -108,6 +108,24 @@ fn api_key_catalog_and_tool_stream_use_standard_messages_route() {
 }
 
 #[test]
+fn stream_observer_failure_masks_credentials_in_request_id() {
+    let key = "fixture-secret-api-key";
+    let fixture = HttpFixture::streaming(vec![Response::Http(
+        200,
+        vec![("request-id".into(), format!("req-{key}"))],
+        Value::Null,
+    )]);
+    let api = api_key_client(&fixture, key);
+    let error = api
+        .post_stream("{}", &mut |_| Err("observer stopped".into()))
+        .unwrap_err();
+    fixture.finish();
+    assert!(error.message.contains("observer stopped"));
+    assert!(!error.message.contains(key));
+    assert!(error.message.contains("request id: req-[redacted]"));
+}
+
+#[test]
 fn api_key_errors_redact_the_key_and_do_not_switch_to_subscription() {
     let key = "fixture-secret-api-key";
     assert!(Api::with_api_key("bad key".into()).is_err());

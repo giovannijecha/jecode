@@ -77,7 +77,7 @@ impl std::fmt::Display for ServiceError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.diagnostic)?;
         if let Some(settings) = self.settings {
-            write!(formatter, "; open {settings}")?;
+            write!(formatter, "; run `{settings}`")?;
         }
         Ok(())
     }
@@ -122,7 +122,7 @@ impl Settings {
                         _ => unreachable!(),
                     }
                     .into(),
-                    settings: Some("Settings > Providers"),
+                    settings: Some("jecode providers"),
                 })?;
             crate::backend::Services::for_credential(&session.credential()).map_err(Into::into)
         } else {
@@ -136,7 +136,7 @@ impl Settings {
                         .map_or(id, |info| info.name);
                     ServiceError {
                         diagnostic: format!("{name} has no saved API key"),
-                        settings: Some("Settings > Providers"),
+                        settings: Some("jecode providers"),
                     }
                 })?;
             crate::backend::Services::for_backend(id, key.to_owned()).map_err(Into::into)

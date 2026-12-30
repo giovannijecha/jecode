@@ -68,10 +68,10 @@ fn provider_diagnostics_and_settings_actions_are_separate() {
         .err()
         .unwrap();
     assert_eq!(error.diagnostic, "OpenRouter has no saved API key");
-    assert_eq!(error.settings, Some("Settings > Providers"));
+    assert_eq!(error.settings, Some("jecode providers"));
     assert_eq!(
         error.to_string(),
-        "OpenRouter has no saved API key; open Settings > Providers"
+        "OpenRouter has no saved API key; run `jecode providers`"
     );
 }
 
@@ -106,7 +106,7 @@ fn claude_subscription_needs_an_account_and_preserves_other_provider_defaults() 
         .err()
         .unwrap();
     assert_eq!(error.diagnostic, "Anthropic has no active Claude account");
-    assert_eq!(error.settings, Some("Settings > Providers"));
+    assert_eq!(error.settings, Some("jecode providers"));
     crate::auth::anthropic::Store::fixture_account(
         directory.path().to_path_buf(),
         "isolated-claude-token",

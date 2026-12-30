@@ -49,6 +49,12 @@ $path = Join-Path $env:JECODE_ACL_FIXTURE 'cached'
     let account = directory.path().join("cached");
     protect(&account, true).unwrap();
     protect(&account.join("account.json"), false).unwrap();
+    // A replacement config must retain the private ACL set on the staging file.
+    let store = crate::config::Store::new(directory.path().to_path_buf());
+    let settings =
+        crate::config::Settings::new("fixture-key".into(), "fixture/model".into()).unwrap();
+    store.save(&settings).unwrap();
+    assert!(store.remove_credential("openrouter").unwrap());
     shell(
         &directory,
         r#"

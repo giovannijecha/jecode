@@ -214,10 +214,8 @@ impl Store {
             file.write_all(bytes)?;
             file.sync_all()?;
             drop(file);
-            fs::rename(&temporary, &self.path)?;
-            #[cfg(windows)]
-            crate::auth::protect_file(&self.path).map_err(std::io::Error::other)?;
-            Ok(())
+            // Same-directory rename keeps the staged file's ACL. No fallible work after commit.
+            fs::rename(&temporary, &self.path)
         })();
         if result.is_err() {
             let _ = fs::remove_file(&temporary);
