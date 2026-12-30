@@ -6,10 +6,7 @@ and interpret their scope. The latest recorded measurements are in
 [Historical performance results](../reports/PERFORMANCE_RESULTS.md); each
 section identifies its measured date and host.
 
-For measurements of completed coding tasks, see the
-[historical Jecode, Codex and Claude Code benchmark](../reports/AGENT_BENCHMARK_2026-11.md).
-The probes below measure individual components. Task comparisons need a shared
-workload and evaluator.
+The probes below measure individual components, not end-to-end coding tasks.
 
 ## Measurement rules
 
