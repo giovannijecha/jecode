@@ -165,10 +165,16 @@ fn process_history(messages: &[Value], events: &[Value]) -> String {
         let Ok(parsed) = json::parse(content) else {
             continue;
         };
-        let Some(record) = tool_process_record(&parsed, call) else {
-            continue;
-        };
-        entries.push((index + 1, 0, record));
+        // Listing a finished job acknowledges it, so there may be no event.
+        let observations = parsed
+            .get("processes")
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| std::slice::from_ref(&parsed));
+        for observation in observations {
+            if let Some(record) = tool_process_record(observation, call) {
+                entries.push((index + 1, 0, record));
+            }
+        }
     }
     for (index, event) in events.iter().enumerate() {
         if !matches!(
@@ -204,7 +210,8 @@ fn process_history(messages: &[Value], events: &[Value]) -> String {
         }
         if let Value::Object(fields) = &mut entry {
             for key in ["command", "stdout_file", "stderr_file"] {
-                if !fields.contains_key(key)
+                // A list label may be shorter than the original execute label.
+                if (key == "command" || !fields.contains_key(key))
                     && let Some(value) = previous.get(key)
                 {
                     fields.insert(key.into(), value.clone());
@@ -243,13 +250,17 @@ fn tool_process_record(parsed: &Value, call: &Value) -> Option<Value> {
             Value::string(crate::tools::execute::label(&arguments)),
         ));
     }
-    for key in ["root_exit_code", "error"] {
+    for key in ["command", "root_exit_code", "root_process", "error"] {
         if let Some(value) = parsed.get(key) {
             fields.push((key.into(), value.clone()));
         }
     }
     for stream in ["stdout", "stderr"] {
-        if let Some(reference) = parsed.get(stream).and_then(|value| value.get("reference")) {
+        if let Some(reference) = parsed
+            .get(stream)
+            .and_then(|value| value.get("reference"))
+            .or_else(|| parsed.get(&format!("{stream}_reference")))
+        {
             fields.push((format!("{stream}_file"), reference.clone()));
         }
     }

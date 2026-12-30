@@ -292,6 +292,28 @@ fn resolves_standalone_tmp_words_in_args_and_cwd() {
     assert!(stdout.contains("prefix=tmp:not-expanded"), "{stdout}");
 }
 
+#[cfg(windows)]
+#[test]
+fn execute_does_not_invoke_a_shell_for_windows_batch_files() {
+    let directory = Directory::new();
+    let root = directory.path();
+    for name in ["fixture.CmD", r".\fixture.bat"] {
+        std::fs::write(root.join(name), "@echo started > launched\r\n").unwrap();
+        let result = run(
+            root,
+            &Value::object([
+                ("executable", Value::string(name)),
+                (
+                    "env",
+                    Value::object([("PATH", Value::string(root.to_string_lossy()))]),
+                ),
+            ]),
+        );
+        assert!(!root.join("launched").exists(), "{result:?}");
+        assert!(result.unwrap_err().contains("not native executables"));
+    }
+}
+
 #[test]
 fn resolves_relative_executable_against_requested_cwd() {
     let directory = Directory::new();

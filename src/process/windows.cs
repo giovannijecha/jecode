@@ -369,6 +369,11 @@ public static class JecodeProcess {
             SendStage(2); // Command protocol and channels are available.
             string program = ReadString(protocol);
             string executable = JecodeWindowsCommand.ResolveProgram(program);
+            // CreateProcess silently runs batch files through cmd.exe, which reparses argv.
+            string target = executable.TrimEnd(' ', '.');
+            if (target.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) ||
+                target.EndsWith(".bat", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Batch files are not native executables");
             int count = protocol.ReadInt32();
             if (count < 0 || count > 100000) throw new InvalidDataException("Invalid argument count");
             var commandLine = new StringBuilder(JecodeWindowsCommand.Quote(program));

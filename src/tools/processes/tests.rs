@@ -374,27 +374,54 @@ fn live_reads_mask_credentials_split_across_chunks() {
     assert_eq!(saved.unwrap(), "ready [redacted] done");
 }
 
+fn saved_entry(directory: &Directory, state: State) -> Entry {
+    Entry {
+        id: "process-fixture".into(),
+        command: "fixture".into(),
+        streams: ["stdout", "stderr"].map(|name| Stream {
+            reference: name.into(),
+            path: directory.path().join(name),
+        }),
+        stop: Cancellation::default(),
+        state: Mutex::new(state),
+        changed: Condvar::new(),
+        monitor: Mutex::new(None),
+        started: Instant::now(),
+        scope: Weak::new(),
+        watch: crate::process::Watch::default(),
+    }
+}
+
+#[test]
+fn unconfirmed_cleanup_does_not_claim_output_is_final() {
+    let directory = Directory::new();
+    let error = crate::process::RunError::from("output capture remains active".to_owned());
+    let entry = saved_entry(
+        &directory,
+        State {
+            outcome: Some(Outcome::from(Err(error))),
+            waiters: 1,
+            ..State::default()
+        },
+    );
+    std::fs::write(&entry.streams[0].path, b"partial\xc3").unwrap();
+    std::fs::write(&entry.streams[1].path, "").unwrap();
+    let result = entry.observe(WaitEnd::Elapsed).unwrap();
+    assert_eq!(text(&result, "status"), "unknown");
+    assert_eq!(
+        stream(&result, "stdout").get("final"),
+        Some(&Value::Bool(false))
+    );
+    assert_eq!(stream_head(&result, "stdout"), "partial");
+    assert!(entry.state.lock().unwrap().reported);
+}
+
 #[test]
 fn a_failed_stream_read_preserves_both_output_cursors() {
     let directory = Directory::new();
-    let stdout = directory.path().join("stdout");
-    let stderr = directory.path().join("stderr");
-    std::fs::write(&stdout, "unread stdout").unwrap();
-    let entry = Entry {
-        id: "process-fixture".into(),
-        command: "fixture".into(),
-        streams: [
-            Stream {
-                reference: "stdout".into(),
-                path: stdout,
-            },
-            Stream {
-                reference: "stderr".into(),
-                path: stderr.clone(),
-            },
-        ],
-        stop: Cancellation::default(),
-        state: Mutex::new(State {
+    let entry = saved_entry(
+        &directory,
+        State {
             outcome: Some(Outcome {
                 status: "completed",
                 exit_code: Some(0),
@@ -403,20 +430,16 @@ fn a_failed_stream_read_preserves_both_output_cursors() {
             }),
             waiters: 2,
             ..State::default()
-        }),
-        changed: Condvar::new(),
-        monitor: Mutex::new(None),
-        started: Instant::now(),
-        scope: Weak::new(),
-        watch: crate::process::Watch::default(),
-    };
+        },
+    );
+    std::fs::write(&entry.streams[0].path, "unread stdout").unwrap();
     assert!(
         entry
             .observe(WaitEnd::Elapsed)
             .unwrap_err()
             .contains("saved stderr")
     );
-    std::fs::write(stderr, "unread stderr").unwrap();
+    std::fs::write(&entry.streams[1].path, "unread stderr").unwrap();
     let recovered = entry.observe(WaitEnd::Elapsed).unwrap();
     assert_eq!(stream_head(&recovered, "stdout"), "unread stdout");
     assert_eq!(stream_head(&recovered, "stderr"), "unread stderr");

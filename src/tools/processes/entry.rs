@@ -149,6 +149,10 @@ impl Entry {
         fields.insert("status".into(), Value::string(self.status_name(state)));
         if let Some(code) = self.root_exit_code(state) {
             fields.insert("root_exit_code".into(), Value::number(code));
+        } else if let Some(root) = &state.root {
+            // A signal ends the root without a code. Do not silently consume
+            // its notice while reporting only that the tree is still running.
+            fields.extend(super::root::fields(root, state.outcome.is_none()));
         }
         if let Some(outcome) = &state.outcome
             && let Some(error) = &outcome.error
@@ -164,11 +168,17 @@ impl Entry {
         state.waiters -= 1;
         let mut fields = self.status(&state);
         let finished = state.outcome.is_some();
+        // Supervision can fail while capture is still draining. Report the
+        // terminal outcome, but do not claim EOF or consume incomplete UTF-8.
+        let finalized = state
+            .outcome
+            .as_ref()
+            .is_some_and(|outcome| outcome.status != "unknown");
         let mut cursors = state.cursors;
         for (index, name) in ["stdout", "stderr"].into_iter().enumerate() {
             let stream = &self.streams[index];
             let from = state.cursors[index];
-            let preview = match preview_stream(&stream.path, &stream.reference, from, finished) {
+            let preview = match preview_stream(&stream.path, &stream.reference, from, finalized) {
                 Ok(preview) => preview,
                 Err(error) => {
                     drop(state);
@@ -210,61 +220,73 @@ fn preview_stream(
     let length = file.metadata()?.len();
     let from = from.min(length);
     let available = length - from;
-    if available <= PREVIEW_LIMIT as u64 {
-        file.seek(SeekFrom::Start(from))?;
-        let mut bytes = Vec::with_capacity(available as usize);
-        (&mut file).take(available).read_to_end(&mut bytes)?;
-        let keep = if finished {
-            bytes.len()
-        } else {
-            complete_prefix(&bytes)
-        };
-        let next = from + keep as u64;
-        let head = String::from_utf8_lossy(&bytes[..keep]).into_owned();
-        let value = Value::object([
-            ("reference", Value::string(reference)),
-            ("stored_bytes", Value::number(length)),
-            ("final", Value::Bool(finished)),
-            ("next", Value::number(next)),
-            ("head", Value::string(head)),
-        ]);
-        return Ok(StreamPreview { next, value });
-    }
     let head_budget = PREVIEW_LIMIT / 4;
     let tail_budget = PREVIEW_LIMIT - head_budget;
-    let mut head_bytes = vec![0u8; head_budget];
+    let mut bytes = vec![0; available.min(PREVIEW_LIMIT as u64) as usize];
     file.seek(SeekFrom::Start(from))?;
-    file.read_exact(&mut head_bytes)?;
-    let head_end = complete_prefix(&head_bytes);
-
-    let mut tail_bytes = vec![0u8; tail_budget];
-    file.seek(SeekFrom::Start(length - tail_budget as u64))?;
-    file.read_exact(&mut tail_bytes)?;
-    let tail_start = tail_bytes
-        .iter()
-        .take(3)
-        .take_while(|byte| **byte & 0xC0 == 0x80)
-        .count();
-    let tail_slice = &tail_bytes[tail_start..];
-    let tail_keep = if finished {
-        tail_slice.len()
+    let (prefix, suffix) = if available > PREVIEW_LIMIT as u64 {
+        let (head, tail) = bytes.split_at_mut(head_budget);
+        file.read_exact(head)?;
+        file.seek(SeekFrom::Start(length - tail_budget as u64))?;
+        file.read_exact(tail)?;
+        let skip = tail
+            .iter()
+            .take(3)
+            .take_while(|byte| **byte & 0xC0 == 0x80)
+            .count();
+        (Some(&head[..complete_prefix(head)]), &tail[skip..])
     } else {
-        complete_prefix(tail_slice)
+        file.read_exact(&mut bytes)?;
+        (None, bytes.as_slice())
     };
-    let next = length - (tail_slice.len() - tail_keep) as u64;
-    let omitted = available - head_end as u64 - tail_keep as u64;
-    let head = String::from_utf8_lossy(&head_bytes[..head_end]).into_owned();
-    let tail = String::from_utf8_lossy(&tail_slice[..tail_keep]).into_owned();
-    let value = Value::object([
-        ("reference", Value::string(reference)),
-        ("stored_bytes", Value::number(length)),
-        ("final", Value::Bool(finished)),
-        ("next", Value::number(next)),
-        ("head", Value::string(head)),
-        ("tail", Value::string(tail)),
-        ("omitted_bytes", Value::number(omitted)),
+    let keep = if finished {
+        suffix.len()
+    } else {
+        complete_prefix(suffix)
+    };
+    let next = length - (suffix.len() - keep) as u64;
+    let suffix = &suffix[..keep];
+    let text = String::from_utf8_lossy(suffix);
+    let mut fields = BTreeMap::from([
+        ("reference".into(), Value::string(reference)),
+        ("stored_bytes".into(), Value::number(length)),
+        ("final".into(), Value::Bool(finished)),
+        ("next".into(), Value::number(next)),
     ]);
-    Ok(StreamPreview { next, value })
+    if prefix.is_none() && text.len() <= PREVIEW_LIMIT {
+        fields.insert("head".into(), Value::string(text));
+    } else {
+        // Replacement characters can take more bytes than their source. Bound
+        // the rendered text, but count the gap in the original saved stream.
+        let prefix = prefix.unwrap_or(suffix);
+        let head = String::from_utf8_lossy(prefix);
+        let end = head.floor_char_boundary(head_budget);
+        let start = text.ceil_char_boundary(text.len().saturating_sub(tail_budget));
+        let shown = source_offset(prefix, end) + suffix.len() - source_offset(suffix, start);
+        fields.insert("head".into(), Value::string(&head[..end]));
+        fields.insert("tail".into(), Value::string(&text[start..]));
+        fields.insert(
+            "omitted_bytes".into(),
+            Value::number(next - from - shown as u64),
+        );
+    }
+    Ok(StreamPreview {
+        next,
+        value: Value::Object(fields),
+    })
+}
+
+/// Maps a character boundary in `from_utf8_lossy` back to the saved bytes.
+fn source_offset(bytes: &[u8], mut offset: usize) -> usize {
+    let mut consumed = 0;
+    for chunk in bytes.utf8_chunks() {
+        if offset <= chunk.valid().len() {
+            return consumed + offset;
+        }
+        offset -= chunk.valid().len() + char::REPLACEMENT_CHARACTER.len_utf8();
+        consumed += chunk.valid().len() + chunk.invalid().len();
+    }
+    consumed
 }
 
 impl From<Result<crate::process::Output, RunError>> for Outcome {
@@ -287,6 +309,54 @@ impl From<Result<crate::process::Output, RunError>> for Outcome {
             exit_code,
             error,
             root: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::Directory;
+
+    #[test]
+    fn live_preview_does_not_count_deferred_utf8_as_omitted() {
+        let directory = Directory::new();
+        let path = directory.path().join("stdout");
+        let mut bytes = vec![b'x'; PREVIEW_LIMIT + 10];
+        bytes.push(0xc3);
+        std::fs::write(&path, &bytes).unwrap();
+        let first = preview_stream(&path, "stdout", 3, false).unwrap();
+        assert_eq!(first.next, (bytes.len() - 1) as u64);
+        let shown = first.value.get("head").unwrap().as_str().unwrap().len()
+            + first.value.get("tail").unwrap().as_str().unwrap().len();
+        let gap = first.next - 3 - shown as u64;
+        assert_eq!(first.value.get("omitted_bytes"), Some(&Value::number(gap)));
+        bytes.push(0xa9);
+        std::fs::write(&path, &bytes).unwrap();
+        let last = preview_stream(&path, "stdout", first.next, true).unwrap();
+        assert_eq!(last.value.get("head"), Some(&Value::string("é")));
+    }
+
+    #[test]
+    fn lossy_preview_stays_bounded_and_counts_saved_bytes() {
+        let directory = Directory::new();
+        let path = directory.path().join("stdout");
+        for size in [PREVIEW_LIMIT / 2, PREVIEW_LIMIT * 2] {
+            std::fs::write(&path, vec![0xff; size]).unwrap();
+            let preview = preview_stream(&path, "stdout", 0, true).unwrap();
+            let head = preview.value.get("head").unwrap().as_str().unwrap();
+            let tail = preview
+                .value
+                .get("tail")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            assert!(head.len() + tail.len() <= PREVIEW_LIMIT);
+            let omitted = size - head.chars().count() - tail.chars().count();
+            assert_eq!(
+                preview.value.get("omitted_bytes"),
+                Some(&Value::number(omitted))
+            );
+            assert_eq!(preview.next, size as u64);
         }
     }
 }

@@ -231,19 +231,23 @@ Details:
 - A bare executable name is found through `PATH`. On Windows, `PATH` entries
   are searched in order; a name without a dot is tried as `name.exe`, and a
   dotted name such as `python3.11` is tried as written before adding `.exe`.
+  Windows batch files (`.cmd` and `.bat`) are rejected because Windows runs
+  them through a shell that reinterprets the arguments.
 - Stdin is closed immediately.
 - Every `execute` call returns the unified process observation: `process_id`,
   `status`, `root_exit_code` when known, and `stdout`/`stderr` preview objects
   (`reference`, `stored_bytes`, `final`, `next`, `head`, plus `tail` and
-  `omitted_bytes` when unread bytes exceed 8 KiB). Known credentials are masked
+  `omitted_bytes` when the output would exceed 8 KiB of preview text). Known credentials are masked
   before output is saved.
 - Interrupting a default foreground wait (`wait_ms` omitted) stops the process
   and reports `status: "cancelled"`. Interrupting an explicit `wait_ms` wait
   returns `wait_cancelled: true` and leaves the process running.
 - If the root exits while [supervised descendants](../usage/PLATFORMS.md) keep
   the boundary open half a second later, the waiting call returns
-  `status: "running"` with `root_exit_code` set. Stopping the process or ending
-  the conversation still terminates all supervised descendants.
+  `status: "running"` with `root_exit_code` when known. A root that exits without
+  a code has `root_process.status: "exited"` and `root_process.exit_code: null`.
+  Stopping the process or ending the conversation still terminates all
+  supervised descendants.
 
 ## process
 
@@ -276,8 +280,8 @@ elapsed time, command, `stdout_file`, `stderr_file` and up to 1 KiB from the end
 each stream, credential-masked. It moves no output cursor, so `poll` still returns
 everything unread. A `poll`, `stop` or `list` that reports the final status replaces
 this delivery. An idle main conversation continues when a process ends by itself,
-unless the turn was stopped or failed, or queued input or an open selector
-comes first. The environment's `background_resume` is `automatic`
+unless the turn was stopped or failed. Queued input takes priority, and the
+resume picker and quit confirmation hold dispatch. The environment's `background_resume` is `automatic`
 for idle continuation in the TUI and `none` for single prompts and collaborators,
 whose answer ends the run even if a process ended while it was written.
 Saved outcomes stay readable through `history:processes`, and resuming a saved

@@ -206,6 +206,35 @@ fn process_history_includes_foreground_execute_and_poll_completions() {
 }
 
 #[test]
+fn a_process_list_can_be_the_only_record_of_completion() {
+    let directory = Directory::new();
+    let mut agent = Agent::new(
+        OpenRouter::fixture("http://127.0.0.1:1/chat/completions".into()),
+        Tools::new(directory.path()).unwrap(),
+    );
+    let call = ToolCall {
+        id: "list-jobs".into(),
+        name: "process".into(),
+        arguments: r#"{"action":"list"}"#.into(),
+    };
+    agent.messages.lock().unwrap().push(Value::object([
+        ("role", Value::string("assistant")),
+        ("tool_calls", Value::Array(vec![call.value()])),
+    ]));
+    let result = crate::json::parse(r#"{"processes":[{"process_id":"job","command":"check","status":"completed","root_exit_code":7,"stdout_reference":"output:s:1:stdout"}]}"#).unwrap();
+    agent.tool_result(&call, &result);
+    let page = read(&agent, "history:processes", 0);
+    let record =
+        crate::json::parse(&unnumber(page.get("content").unwrap().as_str().unwrap())).unwrap();
+    assert_eq!(record.get("command"), Some(&Value::string("check")));
+    assert_eq!(record.get("root_exit_code"), Some(&Value::number(7)));
+    assert_eq!(
+        record.get("stdout_file"),
+        Some(&Value::string("output:s:1:stdout"))
+    );
+}
+
+#[test]
 fn returned_input_is_not_readable_through_numeric_or_request_history() {
     let directory = Directory::new();
     let fixture = HttpFixture::new(vec![(

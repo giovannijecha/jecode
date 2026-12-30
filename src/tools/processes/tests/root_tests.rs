@@ -57,6 +57,39 @@ fn a_launch_reports_its_root_exit_while_descendants_keep_running() {
 }
 
 #[test]
+fn a_root_exit_without_a_code_is_visible_to_poll_and_list() {
+    let directory = Directory::new();
+    let tools = tools(&directory, Redactor::empty());
+    // Simulate a Unix signal while a descendant still holds the output open.
+    let entry = saved_entry(
+        &directory,
+        State {
+            root: Some(crate::process::RootExit {
+                pid: 42,
+                exit_code: None,
+                elapsed: Duration::from_secs(1),
+                remaining: None,
+            }),
+            ..State::default()
+        },
+    );
+    for stream in &entry.streams {
+        std::fs::write(&stream.path, "").unwrap();
+    }
+    let id = entry.id.clone();
+    tools.processes.scope().adopt(Arc::new(entry));
+    let poll = process(&tools, "poll", &id, None);
+    let list = tools.execute("process", r#"{"action":"list"}"#);
+    let listed = &list.get("processes").unwrap().as_array().unwrap()[0];
+    for result in [&poll, listed] {
+        assert_eq!(text(result, "status"), "running");
+        let root = result.get("root_process").expect("root exit not reported");
+        assert_eq!(text(root, "status"), "exited");
+        assert_eq!(root.get("exit_code"), Some(&Value::Null));
+    }
+}
+
+#[test]
 fn a_short_lived_descendant_still_gives_an_ordinary_final_result() {
     let directory = Directory::new();
     let tools = tools(&directory, Redactor::empty());
