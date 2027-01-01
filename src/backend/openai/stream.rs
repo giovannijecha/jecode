@@ -154,7 +154,7 @@ impl Stream {
                     .get("headers")
                     .and_then(|headers| headers.get("retry-after"))
                     .and_then(Value::as_str)
-                    .and_then(crate::backend::retry::retry_delay);
+                    .and_then(crate::provider::retry_delay);
                 self.connection_expired = event
                     .get("error")
                     .and_then(|error| error.get("code"))

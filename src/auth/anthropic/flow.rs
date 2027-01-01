@@ -7,9 +7,9 @@ use crate::auth::{
     oauth::{self, CallbackConfig, IdentityRequest, base64url, form},
     openai::{self, native},
 };
-use crate::backend::Failure;
 use crate::cancel::Cancellation;
 use crate::json::Value;
+use crate::provider::Failure;
 
 const CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 const AUTHORIZE: &str = "https://claude.ai/oauth/authorize";

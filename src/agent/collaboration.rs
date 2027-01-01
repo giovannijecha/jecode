@@ -6,6 +6,40 @@ use std::{
     time::Duration,
 };
 
+impl crate::collaboration::Child for Agent {
+    fn session_id(&self) -> Option<String> {
+        self.sessions().map(|handle| handle.id())
+    }
+
+    fn session_events(&self) -> crate::export::Messages {
+        self.archive().events
+    }
+
+    fn processes(&self) -> crate::tools::processes::Observer {
+        self.processes()
+    }
+
+    fn inbox(&self) -> crate::inbox::Inbox {
+        self.inbox()
+    }
+
+    fn cancellation(&self) -> crate::cancel::Cancellation {
+        self.cancellation()
+    }
+
+    fn run(
+        &mut self,
+        prompt: String,
+        mut emit: &mut dyn FnMut(crate::events::Event) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.run_turn(crate::attachments::Prompt::plain(prompt), &mut emit)
+    }
+
+    fn redact(&self, path: &str) -> String {
+        self.redact(path)
+    }
+}
+
 impl Agent {
     pub(crate) fn auto_compact_preference(&self) -> Arc<AtomicU8> {
         Arc::clone(&self.auto_compact)

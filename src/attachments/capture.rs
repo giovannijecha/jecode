@@ -12,7 +12,7 @@ use crate::process;
 use std::process::Command;
 use std::time::Duration;
 
-const OUTPUT_LIMIT: usize = 96 * 1024 * 1024;
+const CAPTURE_OUTPUT_LIMIT: usize = 96 * 1024 * 1024;
 
 /// Reads the clipboard image as PNG bytes.
 pub fn clipboard_image(cancellation: &Cancellation) -> Result<Vec<u8>, String> {
@@ -88,7 +88,7 @@ fn run(
     cancellation: &Cancellation,
 ) -> Result<Vec<u8>, String> {
     let program = command.get_program().to_string_lossy().into_owned();
-    let output = process::run(command, input, timeout, OUTPUT_LIMIT, cancellation)
+    let output = process::run(command, input, timeout, CAPTURE_OUTPUT_LIMIT, cancellation)
         .map_err(|error| format!("{program} could not run: {error}"))?;
     if output.cancelled {
         return Err("Operation cancelled".into());

@@ -121,7 +121,7 @@ impl App {
 
     pub(super) fn open_sessions(&mut self) {
         self.state.clear_notice();
-        let result = crate::session::delete::sessions(self.agent.as_ref().unwrap());
+        let result = crate::session::delete::sessions(self.agent.as_ref().unwrap().sessions());
         match result {
             Ok((mut sessions, warnings)) => {
                 // Mask before indexing: a hidden match must not reveal a credential either.

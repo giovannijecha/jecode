@@ -1,9 +1,9 @@
 //! Shared OAuth encoding, loopback callback handling and identity HTTP requests.
 
 use crate::auth::landing::{self, Landing};
-use crate::backend::{Failure, FailureReason, quota_exhausted, retry::retry_delay};
 use crate::cancel::Cancellation;
 use crate::json::{self, Value};
+use crate::provider::{Failure, FailureReason, quota_exhausted, retry_delay};
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};

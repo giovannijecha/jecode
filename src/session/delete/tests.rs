@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent::Agent;
 use crate::{
     backend::openrouter::OpenRouter, config::Settings, json::Value, test_support::Directory,
     tools::Tools,
@@ -63,7 +64,7 @@ fn deleting_current_resets_context_without_saving_an_empty_replacement() {
     agent.save_session().unwrap();
     let old = agent.sessions().unwrap();
     let id = old.id();
-    let (sessions, _) = sessions(&agent).unwrap();
+    let (sessions, _) = sessions(agent.sessions()).unwrap();
     let current = sessions.iter().find(|entry| entry.id == id).unwrap();
     let settings = Settings::new("isolated-key".into(), "fixture/default".into()).unwrap();
     let (report, was_current) = agent
@@ -95,7 +96,7 @@ fn deleting_current_resets_context_without_saving_an_empty_replacement() {
 #[test]
 fn unsent_current_is_absent_from_the_list() {
     let (_directory, agent) = fixture();
-    let (entries, warnings) = sessions(&agent).unwrap();
+    let (entries, warnings) = sessions(agent.sessions()).unwrap();
     assert!(warnings.is_empty());
     assert!(entries.is_empty());
 }

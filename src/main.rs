@@ -31,6 +31,7 @@ mod native;
 mod output;
 mod path_filter;
 mod process;
+mod provider;
 mod redact;
 mod references;
 mod scratch;

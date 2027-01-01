@@ -1,6 +1,6 @@
 mod control;
-use super::{Assignment, Observer, Record, Spec, State, Tracked, Worker, log::Entry};
-use crate::{agent::Agent, attachments::Prompt, events::Event, json::Value};
+use super::{Assignment, Child, Observer, Record, Spec, State, Tracked, Worker, log::Entry};
+use crate::{events::Event, json::Value};
 use std::{
     collections::VecDeque,
     path::Path,
@@ -47,11 +47,11 @@ impl State {
 }
 
 impl Observer {
-    pub(crate) fn create(
+    pub(crate) fn create<C: Child + 'static>(
         &self,
         project: &Path,
         spec: Spec,
-        make_child: impl FnOnce(&Path) -> Result<Agent, String>,
+        make_child: impl FnOnce(&Path) -> Result<C, String>,
     ) -> Result<Value, String> {
         let Spec {
             title,
@@ -64,8 +64,8 @@ impl Observer {
             state.last_number += 1;
             format!("a{}", state.last_number)
         };
-        let child_session = child.sessions().map(|handle| handle.id());
-        let session_events = Some(child.archive().events);
+        let child_session = child.session_id();
+        let session_events = Some(child.session_events());
         let inbox = child.inbox();
         let cancellation = child.cancellation();
         let record = Record {
@@ -126,7 +126,7 @@ impl Observer {
         ]))
     }
 
-    pub(super) fn run_child(&self, id: &str, child: &mut Agent) {
+    pub(super) fn run_child(&self, id: &str, child: &mut dyn Child) {
         // Select the newest revision only when this turn actually starts.
         // Updates before this handoff replace the initial prompt; later ones
         // enter the active turn through the inbox.
@@ -164,7 +164,7 @@ impl Observer {
             assignment.version, assignment.instructions, assignment.context
         );
         let mut report = String::new();
-        let result = child.run_turn(Prompt::plain(prompt), &mut |event| {
+        let result = child.run(prompt, &mut |event| {
             match event {
                 Event::Message { text } => {
                     self.message(id, &text);

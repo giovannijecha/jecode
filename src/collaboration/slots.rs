@@ -1,22 +1,14 @@
 //! A conversation starts at most eight collaborator turns concurrently. Queue
 //! order is fixed when an assignment is accepted, before any thread is started.
 
-use super::{Observer, State};
-use crate::agent::Agent;
-use std::{
-    panic::AssertUnwindSafe,
-    sync::{Arc, Mutex},
-    thread,
-};
+use super::{Executor, Observer, State};
+use std::{panic::AssertUnwindSafe, sync::Arc, thread};
 
 pub(super) const RUNNING: usize = 8;
 
 /// The caller holds the state lock. Cancelled assignments leave the queue
 /// without consuming a slot or starting a model request.
-fn take_next(
-    state: &mut State,
-    cancelled: &mut Vec<String>,
-) -> Option<(String, Arc<Mutex<Agent>>)> {
+fn take_next(state: &mut State, cancelled: &mut Vec<String>) -> Option<(String, Executor)> {
     while state.running < RUNNING {
         let id = state.queue.front()?.clone();
         let Some(index) = state.workers.iter().position(|worker| worker.id == id) else {
@@ -121,11 +113,11 @@ impl Observer {
         }
     }
 
-    fn run_worker(&self, mut id: String, mut child: Arc<Mutex<Agent>>) {
+    fn run_worker(&self, mut id: String, mut child: Executor) {
         loop {
             let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
                 let mut child = child.lock().unwrap_or_else(|error| error.into_inner());
-                self.run_child(&id, &mut child);
+                self.run_child(&id, &mut *child);
             }));
             let Some((next_id, next_child)) = self.finish_turn(&id, ran.is_err()) else {
                 break;
@@ -136,11 +128,7 @@ impl Observer {
     }
 
     /// Releases a finished turn's slot and takes the next queued turn.
-    pub(super) fn finish_turn(
-        &self,
-        id: &str,
-        panicked: bool,
-    ) -> Option<(String, Arc<Mutex<Agent>>)> {
+    pub(super) fn finish_turn(&self, id: &str, panicked: bool) -> Option<(String, Executor)> {
         let id = id.to_owned();
         let mut cancelled = Vec::new();
         let mut state = self.0.state.lock().unwrap();

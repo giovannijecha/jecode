@@ -7,9 +7,9 @@ use crate::auth::{
     landing::Landing,
     oauth::{self, CallbackConfig},
 };
-use crate::backend::Failure;
 use crate::cancel::Cancellation;
 use crate::json::Value;
+use crate::provider::Failure;
 use std::net::TcpListener;
 use std::process::{Command, Stdio};
 use std::time::Duration;

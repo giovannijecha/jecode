@@ -1,4 +1,5 @@
 use super::*;
+use crate::attachments::Prompt;
 
 const INLINE_RESULT_BYTES: usize = 4 * 1024;
 

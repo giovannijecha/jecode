@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent::Agent;
 use crate::{
     backend::openrouter::OpenRouter,
     sessions::{self, Store},
