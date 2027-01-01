@@ -1,10 +1,7 @@
-use crate::{
-    agent::Agent,
-    sessions::{DeleteReport, Summary},
-};
+use crate::sessions::{DeleteReport, Handle, Summary};
 
-pub(crate) fn sessions(agent: &Agent) -> Result<(Vec<Summary>, Vec<String>), String> {
-    let handle = agent.sessions().ok_or("Session storage is unavailable")?;
+pub(crate) fn sessions(handle: Option<Handle>) -> Result<(Vec<Summary>, Vec<String>), String> {
+    let handle = handle.ok_or("Session storage is unavailable")?;
     let listing = handle.list_sessions()?;
     Ok((listing.sessions, listing.warnings))
 }

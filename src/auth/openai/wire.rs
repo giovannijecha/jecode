@@ -1,7 +1,7 @@
 use crate::auth::oauth::{self, IdentityRequest};
-use crate::backend::Failure;
 use crate::cancel::Cancellation;
 use crate::json::Value;
+use crate::provider::Failure;
 
 pub(super) const AUTHORITY: &str = "https://auth.openai.com";
 pub(super) const AUTHORIZE: &str = "https://auth.openai.com/api/accounts/authorize";

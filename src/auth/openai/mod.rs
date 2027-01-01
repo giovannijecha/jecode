@@ -9,8 +9,8 @@ mod wire;
 
 pub(crate) use flow::open_browser;
 
-use crate::backend::Failure;
 use crate::cancel::Cancellation;
+use crate::provider::Failure;
 use crate::redact::Redactor;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

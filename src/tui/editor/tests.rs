@@ -1,4 +1,40 @@
 use super::*;
+
+mod attachment_tests;
+mod layout_tests;
+mod paste_tests;
+
+fn image() -> Attachment {
+    Attachment {
+        id: "fixture".into(),
+        name: "test.png".into(),
+        media: "image/png".into(),
+        size: 12,
+        width: Some(1),
+        height: Some(1),
+        pages: None,
+    }
+}
+
+fn draft(text: &str) -> Editor {
+    let mut editor = Editor::default();
+    assert!(editor.compose(text, false));
+    editor
+}
+
+fn shown(editor: &Editor, width: usize) -> Vec<String> {
+    editor
+        .layout(width)
+        .rows
+        .iter()
+        .flat_map(|row| {
+            row.labels
+                .iter()
+                .map(|range| row.text[range.clone()].to_owned())
+        })
+        .collect()
+}
+
 fn key(code: u16, modifiers: u8) -> Key {
     Key {
         code,

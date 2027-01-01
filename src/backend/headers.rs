@@ -1,7 +1,7 @@
 //! Shared streaming HTTP runner, response header/body decoder and failure sanitization.
 
-use crate::backend::{Failure, retry::retry_delay};
 use crate::cancel::Cancellation;
+use crate::provider::{Failure, retry_delay};
 use crate::redact::Redactor;
 use std::time::Duration;
 

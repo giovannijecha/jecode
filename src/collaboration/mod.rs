@@ -21,10 +21,7 @@ mod tracked;
 const MAX_UPDATES: usize = 64;
 const UPDATE_CHARS: usize = 2000;
 
-use crate::{
-    agent::Agent, cancel::Cancellation, export::Archive, inbox::Inbox, json::Value,
-    sessions::Handle,
-};
+use crate::{cancel::Cancellation, export::Archive, inbox::Inbox, json::Value, sessions::Handle};
 use std::{
     collections::VecDeque,
     sync::{Arc, Condvar, Mutex},
@@ -108,9 +105,27 @@ fn sequence(record: &Value) -> usize {
     id.max(number).unwrap_or(0)
 }
 
+/// Only the turn executor is locked during a turn. Its handles remain available
+/// to the scheduler for steering, cancellation and process supervision.
+pub(crate) trait Child: Send {
+    fn session_id(&self) -> Option<String>;
+    fn session_events(&self) -> crate::export::Messages;
+    fn processes(&self) -> crate::tools::processes::Observer;
+    fn inbox(&self) -> Inbox;
+    fn cancellation(&self) -> Cancellation;
+    fn run(
+        &mut self,
+        prompt: String,
+        emit: &mut dyn FnMut(crate::events::Event) -> Result<(), String>,
+    ) -> Result<(), String>;
+    fn redact(&self, path: &str) -> String;
+}
+
+type Executor = Arc<Mutex<dyn Child>>;
+
 struct Worker {
     id: String,
-    child: Arc<Mutex<Agent>>,
+    child: Executor,
     processes: crate::tools::processes::Observer,
     inbox: Inbox,
     cancellation: Cancellation,

@@ -3,8 +3,8 @@
 mod flow;
 mod storage;
 
-use crate::backend::Failure;
 use crate::cancel::Cancellation;
+use crate::provider::Failure;
 use crate::redact::Redactor;
 use std::path::PathBuf;
 use storage::{Files, Record};

@@ -1,20 +1,17 @@
 //! Model inference and account services independent of a provider's wire format.
 
 pub(crate) mod anthropic;
-mod charges;
 #[cfg(test)]
 mod delegation_tests;
-mod failure;
 pub(crate) mod headers;
 pub(crate) mod openai;
 pub(crate) mod openrouter;
 mod providers;
 pub(crate) mod retention;
-pub(crate) mod retry;
 pub(crate) mod unconfigured;
 mod window;
-pub(crate) use charges::quantity;
-pub(crate) use failure::quota_exhausted;
+pub use crate::provider::{Charges, Failure, FailureKind, FailureReason};
+pub(crate) use crate::provider::{quantity, quota_exhausted};
 pub use providers::{available, info};
 pub use retention::CacheRetention;
 pub use window::{Limits, ModelContext};
@@ -35,34 +32,6 @@ use crate::effort::Effort;
 use crate::json::Value;
 use crate::redact::Redactor;
 use std::sync::Arc;
-use std::time::Duration;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FailureKind {
-    Temporary,
-    Empty,
-    Context,
-    Length,
-    Terminal,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FailureReason {
-    RateLimited,
-    RejectedKey,
-}
-
-#[derive(Clone, Debug)]
-pub struct Failure {
-    pub kind: FailureKind,
-    pub reason: Option<FailureReason>,
-    pub message: String,
-    /// Diagnostic without a consumer-specific next-step hint, when one exists.
-    pub diagnostic: Option<String>,
-    pub retry_after: Option<Duration>,
-    pub charges: Option<Box<Charges>>,
-}
-
 pub enum Update {
     /// Request construction is complete and the backend is about to send it.
     Waiting {
@@ -128,18 +97,6 @@ impl Usage {
                 .map(|input| input.saturating_add(self.output_tokens.unwrap_or(0)))
         })
     }
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Charges {
-    pub providers: Vec<String>,
-    pub requests: usize,
-    pub priced: usize,
-    pub cost: f64,
-    pub cached: usize,
-    pub cache_written: usize,
-    pub byok: bool,
-    pub upstream: f64,
 }
 
 pub fn validate_model(model: &str) -> Result<(), String> {
